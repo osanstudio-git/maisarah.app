@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  Calendar, Check, X, FileText, Info, PlusCircle, AlertCircle, Clock, CheckCircle2, Loader2, User
+  Calendar, Check, X, FileText, Info, PlusCircle, AlertCircle, Clock, CheckCircle2, Loader2, User, Mail
 } from 'lucide-react';
 
 interface EmployeeProfile {
@@ -49,6 +49,19 @@ export default function HRLeave() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showApplyModal, setShowApplyModal] = useState(false);
+  const [inboxFilter, setInboxFilter] = useState<'pending' | 'all'>('pending');
+
+  const getTimeAgo = (dateStr?: string) => {
+    if (!dateStr) return '2h ago';
+    const diff = Date.now() - new Date(dateStr).getTime();
+    if (isNaN(diff) || diff < 0) return 'Recently';
+    const mins = Math.floor(diff / (1000 * 60));
+    if (mins < 60) return `${Math.max(1, mins)}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  };
 
   // New Request Form State
   const [newReq, setNewReq] = useState({
@@ -355,87 +368,123 @@ export default function HRLeave() {
       {/* ── Content Grid ───────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
-        {/* Left Side: Pending Approval Requests Inbox */}
+        {/* Left Side: Leave Requests Inbox (Synchronized with Live DB) */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-black text-gray-500 uppercase tracking-widest flex items-center gap-1.5">
-              <Clock size={14} className="text-[#A11212]" /> {isAr ? 'صندوق طلبات الإجازة المعلقة للموافقة' : 'Pending HR Approval Inbox'}
-            </h3>
-            <span className="bg-red-50 text-[#A11212] text-[10px] font-black px-2.5 py-0.5 rounded-full border border-red-100">
-              {pendingRequests.length} {isAr ? 'معلق' : 'Pending'}
-            </span>
-          </div>
-          
-          {loading ? (
-            <div className="p-12 text-center text-gray-400 bg-white rounded-2xl border border-gray-100">
-              <Loader2 size={28} className="animate-spin text-[#A11212] mx-auto mb-2" />
-              <p className="text-xs font-bold">{isAr ? 'جاري مزامنة الطلبات...' : 'Syncing live leave requests...'}</p>
+          <div className="bg-white rounded-[2rem] border border-gray-150 p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+              <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                <Mail size={18} className="text-[#A11212]" />
+                {isAr ? 'صندوق طلبات الإجازة' : 'Leave Requests Inbox'}
+              </h3>
+              <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setInboxFilter('pending')}
+                  className={`px-3 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
+                    inboxFilter === 'pending'
+                      ? 'bg-white text-gray-900 shadow-xs'
+                      : 'text-gray-500 hover:text-gray-900'
+                  }`}
+                >
+                  {isAr ? 'المعلقة' : 'Pending'} ({pendingRequests.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInboxFilter('all')}
+                  className={`px-3 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
+                    inboxFilter === 'all'
+                      ? 'bg-white text-gray-900 shadow-xs'
+                      : 'text-gray-500 hover:text-gray-900'
+                  }`}
+                >
+                  {isAr ? 'كل الطلبات' : 'All Requests'} ({requests.length})
+                </button>
+              </div>
             </div>
-          ) : (
-            <div className="space-y-4">
-              {pendingRequests.map(req => (
-                <div key={req.id} className="bg-white border border-gray-150 rounded-2xl p-5 shadow-xs hover:border-gray-300 transition-all">
-                  <div className="flex justify-between items-start flex-wrap gap-2">
-                    <div>
-                      <h4 className="font-black text-sm text-gray-900">{req.employeeName}</h4>
-                      <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">{req.type}</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
-                        req.managerApproval === 'Approved' ? 'bg-green-50 text-green-700 border border-green-150' : 'bg-orange-50 text-orange-700'
-                      }`}>
-                        Manager: {req.managerApproval}
-                      </span>
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
-                        req.hrApproval === 'Approved' ? 'bg-green-50 text-green-700' :
-                        req.hrApproval === 'Rejected' ? 'bg-red-50 text-red-700' : 'bg-orange-50 text-orange-700 border border-orange-150'
-                      }`}>
-                        HR: {req.hrApproval}
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-xl">
-                    <div>
-                      <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'الفترة' : 'Duration'}</p>
-                      <p className="text-xs font-black text-gray-800">{req.startDate} {isAr ? 'إلى' : 'to'} {req.endDate}</p>
+            {loading ? (
+              <div className="p-12 text-center text-gray-400">
+                <Loader2 size={28} className="animate-spin text-[#A11212] mx-auto mb-2" />
+                <p className="text-xs font-bold">{isAr ? 'جاري مزامنة الطلبات...' : 'Syncing live leave requests...'}</p>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {(inboxFilter === 'pending' ? pendingRequests : requests).map(req => (
+                  <div key={req.id} className="bg-gray-50/80 rounded-2xl p-4 sm:p-5 border border-gray-150 hover:border-gray-300 transition-all shadow-2xs">
+                    <div className="flex justify-between items-start mb-2">
+                      <span className="text-[9px] font-black text-orange-600 bg-orange-100 px-2.5 py-0.5 rounded uppercase tracking-widest">
+                        {req.type}
+                      </span>
+                      <span className="text-[10px] text-gray-400 font-bold">{getTimeAgo(req.createdAt)}</span>
                     </div>
-                    <div>
-                      <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'عدد الأيام' : 'Total Days'}</p>
-                      <p className="text-xs font-black text-[#A11212]">{req.days} {isAr ? 'أيام' : 'Days'}</p>
-                    </div>
+
+                    <p className="text-xs sm:text-sm font-bold text-gray-900">{req.employeeName}</p>
+                    <p className="text-[11px] sm:text-xs text-gray-500 font-medium mt-1">
+                      {isAr
+                        ? `طلب إجازة لمدة ${req.days} أيام من ${req.startDate} إلى ${req.endDate}.`
+                        : `Requesting ${req.days} days from ${req.startDate}${req.endDate && req.endDate !== req.startDate ? ` to ${req.endDate}` : ''}.`}
+                    </p>
+
                     {req.notes && (
-                      <div className="col-span-2 border-t border-gray-200/50 pt-2">
-                        <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'السبب / الملاحظات' : 'Reason / Notes'}</p>
-                        <p className="text-xs text-gray-700 font-medium">{req.notes}</p>
+                      <p className="text-[11px] text-gray-600 italic mt-2 bg-white/80 p-2.5 rounded-xl border border-gray-150">
+                        "{req.notes}"
+                      </p>
+                    )}
+
+                    {req.hrApproval === 'Pending' ? (
+                      <div className="flex gap-2 mt-4 pt-3 border-t border-gray-200/60">
+                        <button
+                          onClick={() => handleAction(req.id, 'Reject')}
+                          className="flex-1 bg-white border border-gray-200 hover:bg-gray-100 text-[10px] font-black uppercase tracking-widest py-2 rounded-xl transition-colors cursor-pointer text-gray-700 shadow-2xs"
+                        >
+                          {isAr ? 'رفض' : 'DENY'}
+                        </button>
+                        <button
+                          onClick={() => handleAction(req.id, 'Approve')}
+                          className="flex-1 bg-[#A11212] hover:bg-[#800e0e] text-white text-[10px] font-black uppercase tracking-widest py-2 rounded-xl transition-colors cursor-pointer shadow-xs"
+                        >
+                          {isAr ? 'اعتماد' : 'APPROVE'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-200/60">
+                        <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md ${
+                          req.hrApproval === 'Approved' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                        }`}>
+                          {req.hrApproval === 'Approved' ? (isAr ? 'معتمد من الموارد البشرية' : 'Approved by HR') : (isAr ? 'مرفوض' : 'Denied by HR')}
+                        </span>
+                        <button
+                          onClick={() => handleAction(req.id, req.hrApproval === 'Approved' ? 'Reject' : 'Approve')}
+                          className="text-[10px] font-bold text-gray-500 hover:text-brand-dark underline cursor-pointer"
+                        >
+                          {isAr ? 'تغيير الحالة' : 'Change Decision'}
+                        </button>
                       </div>
                     )}
                   </div>
+                ))}
 
-                  <div className="mt-4 flex gap-2 border-t border-gray-100 pt-3 justify-end">
-                    <button
-                      onClick={() => handleAction(req.id, 'Reject')}
-                      className="bg-white border border-gray-200 text-gray-700 hover:text-red-700 hover:border-red-200 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1 transition-colors"
-                    >
-                      <X size={14} /> {isAr ? 'رفض' : 'Reject'}
-                    </button>
-                    <button
-                      onClick={() => handleAction(req.id, 'Approve')}
-                      className="bg-[#A11212] text-white hover:bg-[#800e0e] px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1 transition-colors"
-                    >
-                      <Check size={14} /> {isAr ? 'اعتماد وخصم الرصيد' : 'Approve & Deduct'}
-                    </button>
+                {(inboxFilter === 'pending' ? pendingRequests : requests).length === 0 && (
+                  <div className="p-8 text-center text-gray-400 border border-dashed border-gray-200 rounded-2xl bg-gray-50/50">
+                    <CheckCircle2 size={32} className="mx-auto mb-2 opacity-20 text-green-600" />
+                    <p className="font-bold text-sm">
+                      {inboxFilter === 'pending'
+                        ? (isAr ? 'لا توجد طلبات إجازة معلقة حالياً' : 'No pending leave requests.')
+                        : (isAr ? 'لا توجد أي طلبات إجازة مسجلة' : 'No leave requests recorded yet.')}
+                    </p>
+                    {inboxFilter === 'pending' && requests.length > 0 && (
+                      <button
+                        onClick={() => setInboxFilter('all')}
+                        className="mt-3 text-xs font-bold text-[#A11212] hover:underline cursor-pointer"
+                      >
+                        {isAr ? 'عرض الطلبات السابقة' : 'View past requests'} ({requests.length}) &rarr;
+                      </button>
+                    )}
                   </div>
-                </div>
-              ))}
-              {pendingRequests.length === 0 && (
-                <div className="p-8 text-center text-gray-400 border border-dashed border-gray-200 rounded-2xl bg-gray-50/50">
-                  <CheckCircle2 size={32} className="mx-auto mb-2 opacity-20 text-green-600" />
-                  <p className="font-bold text-sm">{isAr ? 'لا توجد طلبات إجازة معلقة حالياً' : 'No pending leave requests.'}</p>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Side: Employee Leave Balances Summary */}

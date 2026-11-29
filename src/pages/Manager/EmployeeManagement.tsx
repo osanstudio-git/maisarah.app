@@ -1909,7 +1909,6 @@ const EmployeeManagement = () => {
   // ── Computed Stats ───────────────────────────────────────────────────────
   const onLeave = employees.filter(e => e.status === 'on_leave');
   const avgCompletion = employees.length > 0 ? Math.round(employees.reduce((acc, curr) => acc + curr.completionRate, 0) / employees.length) : 0;
-  const mockLeaveRequests = 3;
 
   const filtered = employees.filter(e => {
     const matchSearch = e.name_en.toLowerCase().includes(searchTerm.toLowerCase()) || e.email.toLowerCase().includes(searchTerm.toLowerCase());
@@ -1976,11 +1975,11 @@ const EmployeeManagement = () => {
         </div>
 
         <div className="bg-white border border-gray-100 rounded-[2rem] p-6 shadow-sm relative overflow-hidden group">
-          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 relative z-10">{isAr ? 'طلبات معلقة' : 'Pending Requests'}</p>
+          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2 relative z-10">{isAr ? 'تعيينات جديدة معلقة' : 'Pending Placements'}</p>
           <div className="flex justify-between items-end relative z-10">
-            <p className="text-4xl font-black text-gray-900 leading-none">{mockLeaveRequests}</p>
+            <p className="text-4xl font-black text-gray-900 leading-none">{pendingPlacements.length}</p>
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-500 flex items-center justify-center">
-              <AlertTriangle size={20} />
+              <UserCheck size={20} />
             </div>
           </div>
         </div>
@@ -1996,10 +1995,9 @@ const EmployeeManagement = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
-        {/* ── Main Roster Table ─────────────────────────────────────────── */}
-        <div className="xl:col-span-3 space-y-4">
-          <div className="bg-white rounded-[2rem] shadow-sm border border-gray-100 overflow-hidden">
+      {/* ── Main Roster & Placements Table (Full Width) ─────────────────── */}
+      <div className="space-y-4">
+        <div className="bg-white rounded-[2rem] shadow-sm border border-gray-100 overflow-hidden">
             {/* Tab Switcher */}
             <div className="flex border-b border-gray-100 px-6 pt-4 bg-gray-50/20">
               <button
@@ -2285,38 +2283,6 @@ const EmployeeManagement = () => {
             )}
           </div>
         </div>
-
-        {/* ── HR Inbox (Side Panel) ──────────────────────────────────────── */}
-        <div className="xl:col-span-1 space-y-4">
-          <div className="bg-white rounded-[2rem] border border-gray-100 p-5 shadow-sm">
-            <h3 className="text-sm font-black text-gray-900 flex items-center gap-2 mb-4">
-              <Mail size={16} className="text-brand-dark" />
-              {isAr ? 'صندوق طلبات الإجازة' : 'Leave Requests Inbox'}
-            </h3>
-
-            <div className="space-y-3">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="bg-gray-50 rounded-xl p-4 border border-gray-100 hover:border-gray-300 transition-colors cursor-pointer">
-                  <div className="flex justify-between items-start mb-2">
-                    <span className="text-[9px] font-black text-orange-500 bg-orange-100 px-2 py-0.5 rounded uppercase tracking-widest">Annual Leave</span>
-                    <span className="text-[10px] text-gray-400 font-bold">2h ago</span>
-                  </div>
-                  <p className="text-xs font-bold text-gray-900">Sara Al-Balushi</p>
-                  <p className="text-[10px] text-gray-500 mt-1">Requesting 5 days from Oct 12.</p>
-                  <div className="flex gap-2 mt-3">
-                    <button className="flex-1 bg-white border border-gray-200 hover:bg-gray-100 text-[10px] font-black uppercase tracking-widest py-1.5 rounded-lg transition-colors">Deny</button>
-                    <button className="flex-1 bg-brand-dark text-white text-[10px] font-black uppercase tracking-widest py-1.5 rounded-lg transition-colors">Approve</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <button className="w-full mt-4 text-center text-xs font-bold text-gray-500 hover:text-brand-dark">
-              {isAr ? 'عرض كل الطلبات' : 'View all requests'} &rarr;
-            </button>
-          </div>
-        </div>
-      </div>
 
       {/* ── Add / Edit Employee Modal ───────────────────────────────────── */}
       {isModalOpen && (
