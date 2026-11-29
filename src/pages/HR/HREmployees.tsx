@@ -378,9 +378,9 @@ export default function HREmployees() {
           const nameLower = (empName || '').trim().toLowerCase();
           return deletedBlacklist.some(d => {
             const dLower = d.trim().toLowerCase();
-            return (idLower && dLower === idLower) || 
-                   (emailLower && dLower === emailLower) || 
-                   (nameLower && dLower === nameLower);
+            return (idLower && dLower === idLower) ||
+              (emailLower && dLower === emailLower) ||
+              (nameLower && dLower === nameLower);
           });
         };
 
@@ -728,8 +728,8 @@ export default function HREmployees() {
       setNotification({
         show: true,
         title: isAr ? 'تم تحديث الراتب بنجاح' : 'Salary Updated Successfully',
-        message: isAr 
-          ? `تم تحديث الراتب الأساسي والبدلات للموظف ${selectedEmp.name} وتحديث نظام الرواتب (WPS).` 
+        message: isAr
+          ? `تم تحديث الراتب الأساسي والبدلات للموظف ${selectedEmp.name} وتحديث نظام الرواتب (WPS).`
           : `Compensation details for ${selectedEmp.name} have been updated and synced with HR Payroll.`,
         type: 'success'
       });
@@ -806,7 +806,7 @@ export default function HREmployees() {
           full_name: profileEditForm.name,
           phone: profileEditForm.phone
         }).eq('id', selectedEmp.id);
-      } catch {}
+      } catch { }
 
       const updatedEmployees = employees.map(emp => {
         if (emp.id === selectedEmp.id) {
@@ -1229,13 +1229,13 @@ export default function HREmployees() {
     if (isUuid) {
       try {
         // 1. Unassign foreign keys safely
-        try { await supabase.from('services').update({ employee_id: null }).eq('employee_id', id); } catch {}
-        try { await supabase.from('clients').update({ assigned_employee_id: null }).eq('assigned_employee_id', id); } catch {}
+        try { await supabase.from('services').update({ employee_id: null }).eq('employee_id', id); } catch { }
+        try { await supabase.from('clients').update({ assigned_employee_id: null }).eq('assigned_employee_id', id); } catch { }
 
         // 2. Clean up child tables safely
-        try { await supabase.from('hr_leave_requests').delete().eq('employee_id', id); } catch {}
-        try { await supabase.from('hr_leave_balances').delete().eq('employee_id', id); } catch {}
-        try { await supabase.from('hr_attendance').delete().eq('employee_id', id); } catch {}
+        try { await supabase.from('hr_leave_requests').delete().eq('employee_id', id); } catch { }
+        try { await supabase.from('hr_leave_balances').delete().eq('employee_id', id); } catch { }
+        try { await supabase.from('hr_attendance').delete().eq('employee_id', id); } catch { }
 
         // 3. Delete from hr_employees & profiles
         try { await supabase.from('hr_employees').delete().eq('id', id); } catch (e) { console.warn('hr_employees delete notice:', e); }
@@ -1257,8 +1257,8 @@ export default function HREmployees() {
         setNotification({
           show: true,
           title: isAr ? 'تم الحذف بنجاح' : 'Dossier & Account Deleted',
-          message: isAr 
-            ? `تم حذف ملف الموظف "${empName}" وسجلاته وحساب وصوله بالكامل.` 
+          message: isAr
+            ? `تم حذف ملف الموظف "${empName}" وسجلاته وحساب وصوله بالكامل.`
             : `Employee dossier and portal account for "${empName}" permanently removed from database.`,
           type: 'success'
         });
@@ -1737,7 +1737,7 @@ export default function HREmployees() {
             return p;
           });
           localStorage.setItem('maisarah_placed_employees', JSON.stringify(nextPlaced));
-        } catch {}
+        } catch { }
 
         window.dispatchEvent(new CustomEvent('maisarah_employees_updated'));
         window.dispatchEvent(new CustomEvent('maisarah_recruits_updated'));
@@ -1903,7 +1903,7 @@ export default function HREmployees() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
-      
+
       {/* Header Controls */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
         <div>
@@ -1919,17 +1919,15 @@ export default function HREmployees() {
           <div className="bg-gray-100 p-1 rounded-xl flex">
             <button
               onClick={() => setViewMode('split')}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${
-                viewMode === 'split' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-400 hover:text-gray-700'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${viewMode === 'split' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-400 hover:text-gray-700'
+                }`}
             >
               Split View
             </button>
             <button
               onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${
-                viewMode === 'table' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-400 hover:text-gray-700'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${viewMode === 'table' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-400 hover:text-gray-700'
+                }`}
             >
               Grid Table
             </button>
@@ -2060,11 +2058,10 @@ export default function HREmployees() {
                 <button
                   key={emp.id}
                   onClick={() => setSelectedEmpId(emp.id)}
-                  className={`w-full p-3 rounded-xl flex items-center justify-between border transition-all text-start ${
-                    selectedEmpId === emp.id
+                  className={`w-full p-3 rounded-xl flex items-center justify-between border transition-all text-start ${selectedEmpId === emp.id
                       ? 'bg-[#A11212]/5 border-[#A11212]'
                       : 'bg-white border-gray-100 hover:bg-gray-50'
-                  }`}
+                    }`}
                 >
                   <div className="flex-1 min-w-0 me-2">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -2168,11 +2165,10 @@ export default function HREmployees() {
                     <button
                       key={tab.id}
                       onClick={() => setActiveSubTab(tab.id as any)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-black tracking-widest uppercase transition-all whitespace-nowrap ${
-                        activeSubTab === tab.id
+                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-black tracking-widest uppercase transition-all whitespace-nowrap ${activeSubTab === tab.id
                           ? 'bg-[#A11212] text-white shadow-sm'
                           : 'text-gray-500 hover:bg-gray-50'
-                      }`}
+                        }`}
                     >
                       <tab.icon size={14} />
                       <span>{tab.label}</span>
@@ -2477,8 +2473,8 @@ export default function HREmployees() {
                               <div>
                                 <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'أيام العمل' : 'Work Schedule'}</p>
                                 <p className="text-xs font-black text-gray-900">
-                                  {isAr 
-                                    ? `${getWorkSchedule(selectedEmp.nationality).days} أيام (${getWorkSchedule(selectedEmp.nationality).scheduleAr})` 
+                                  {isAr
+                                    ? `${getWorkSchedule(selectedEmp.nationality).days} أيام (${getWorkSchedule(selectedEmp.nationality).scheduleAr})`
                                     : `${getWorkSchedule(selectedEmp.nationality).days} Days (${getWorkSchedule(selectedEmp.nationality).schedule})`
                                   }
                                 </p>
@@ -2486,8 +2482,8 @@ export default function HREmployees() {
                               <div>
                                 <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'عطلة نهاية الأسبوع' : 'Weekly Rest (Weekend)'}</p>
                                 <p className="text-xs font-black text-[#A11212]">
-                                  {isAr 
-                                    ? getWorkSchedule(selectedEmp.nationality).weekendAr 
+                                  {isAr
+                                    ? getWorkSchedule(selectedEmp.nationality).weekendAr
                                     : getWorkSchedule(selectedEmp.nationality).weekend
                                   }
                                 </p>
@@ -2495,8 +2491,8 @@ export default function HREmployees() {
                               <div className="col-span-2 border-t border-gray-200/50 pt-2.5">
                                 <p className="text-[10px] text-gray-400 font-bold">Emergency Contact</p>
                                 <p className="text-xs font-black text-gray-900">
-                                  {selectedEmp.emergencyContact?.name 
-                                    ? `${selectedEmp.emergencyContact.name} (${selectedEmp.emergencyContact.relation || 'Relation'})` 
+                                  {selectedEmp.emergencyContact?.name
+                                    ? `${selectedEmp.emergencyContact.name} (${selectedEmp.emergencyContact.relation || 'Relation'})`
                                     : 'N/A'}
                                 </p>
                                 {selectedEmp.emergencyContact?.phone && (
@@ -3140,11 +3136,10 @@ export default function HREmployees() {
                               </div>
                             </div>
                             <div className="flex items-center gap-3">
-                              <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                                doc.status === 'active' ? 'bg-green-50 text-green-700 border border-green-150' :
-                                doc.status === 'warning' ? 'bg-orange-50 text-orange-700 border border-orange-150' :
-                                'bg-red-50 text-red-700 border border-red-150'
-                              }`}>
+                              <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md ${doc.status === 'active' ? 'bg-green-50 text-green-700 border border-green-150' :
+                                  doc.status === 'warning' ? 'bg-orange-50 text-orange-700 border border-orange-150' :
+                                    'bg-red-50 text-red-700 border border-red-150'
+                                }`}>
                                 {doc.status}
                               </span>
                               <button
@@ -3340,7 +3335,7 @@ export default function HREmployees() {
                         <div className="w-8 h-8 rounded-lg bg-[#A11212]/5 text-[#A11212] font-black text-xs flex items-center justify-center">
                           {emp.name.charAt(0)}
                         </div>
-                        <div 
+                        <div
                           className="cursor-pointer group"
                           onClick={() => {
                             setSelectedEmpId(emp.id);
@@ -3361,11 +3356,10 @@ export default function HREmployees() {
                     </td>
                     <td className="p-4 text-xs font-bold text-gray-600">{emp.dept}</td>
                     <td className="p-4">
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
-                        emp.type === 'Experienced' ? 'bg-red-50 text-red-700 border-red-100' :
-                        emp.type === 'Trainee' ? 'bg-amber-50 text-amber-700 border-amber-100' :
-                        'bg-green-50 text-green-700 border-green-100'
-                      }`}>
+                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${emp.type === 'Experienced' ? 'bg-red-50 text-red-700 border-red-100' :
+                          emp.type === 'Trainee' ? 'bg-amber-50 text-amber-700 border-amber-100' :
+                            'bg-green-50 text-green-700 border-green-100'
+                        }`}>
                         {emp.type}
                       </span>
                     </td>
@@ -3641,8 +3635,8 @@ export default function HREmployees() {
                     <span>
                       {isAr ? 'نظام العمل: ' : 'Schedule: '}
                       <span className="text-[#A11212]">
-                        {isAr 
-                          ? `${getWorkSchedule(formData.nationality).days} أيام (${getWorkSchedule(formData.nationality).scheduleAr})` 
+                        {isAr
+                          ? `${getWorkSchedule(formData.nationality).days} أيام (${getWorkSchedule(formData.nationality).scheduleAr})`
                           : `${getWorkSchedule(formData.nationality).days} Days (${getWorkSchedule(formData.nationality).schedule})`
                         }
                       </span>
@@ -3949,7 +3943,7 @@ export default function HREmployees() {
                 {isAr ? 'تم تسجيل الموظف وتفعيل الحساب بنجاح' : 'EMPLOYEE REGISTERED SUCCESSFULLY'}
               </h3>
               <p className="text-xs text-gray-500 font-bold mt-1">
-                {isAr 
+                {isAr
                   ? 'تم إنشاء الملف الوظيفي وبيانات تسجيل الدخول إلى منصة ميسرة.'
                   : 'Employee profile dossier and authentication access credentials have been initialized.'
                 }
@@ -4005,11 +3999,10 @@ export default function HREmployees() {
               </div>
 
               {/* Email dispatch badge */}
-              <div className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 ${
-                createdCredentials.emailDispatched
+              <div className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 ${createdCredentials.emailDispatched
                   ? 'bg-green-50 border-green-200 text-green-800'
                   : 'bg-amber-50 border-amber-200 text-amber-800'
-              }`}>
+                }`}>
                 <Mail size={16} className={createdCredentials.emailDispatched ? 'text-green-600' : 'text-amber-600'} />
                 <span>
                   {createdCredentials.emailDispatched
@@ -4070,7 +4063,7 @@ export default function HREmployees() {
                 {isAr ? 'تأكيد حذف الملف' : 'Confirm Dossier Deletion'}
               </h3>
               <p className="text-xs text-gray-505 mt-2 leading-relaxed font-bold">
-                {isAr 
+                {isAr
                   ? `هل أنت متأكد من حذف ملف الموظف "${employees.find(e => e.id === pendingDeleteId)?.name}" نهائياً؟ لا يمكن التراجع عن هذا الإجراء وسيتم حذفه من قاعدة البيانات.`
                   : `Are you sure you want to permanently delete the employee dossier for "${employees.find(e => e.id === pendingDeleteId)?.name}"? This action is irreversible and will remove all database records.`
                 }
@@ -4111,7 +4104,7 @@ export default function HREmployees() {
                 {isAr ? 'تأكيد إلغاء صلاحية الوصول' : 'Suspend Portal Access'}
               </h3>
               <p className="text-xs text-gray-505 mt-2 leading-relaxed font-bold">
-                {isAr 
+                {isAr
                   ? `هل أنت متأكد من إلغاء صلاحيات وصول الموظف "${employees.find(e => e.id === pendingRevokeId)?.name}" للنظام فوراً؟ سيتم تعليق حسابه ومنعه من تسجيل الدخول.`
                   : `Are you sure you want to suspend portal login access for "${employees.find(e => e.id === pendingRevokeId)?.name}"? Their account access will be frozen immediately.`
                 }
@@ -4144,9 +4137,8 @@ export default function HREmployees() {
       {notification.show && (
         <div className="fixed top-20 end-6 z-[9999] max-w-md w-full animate-slide-down pointer-events-auto" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-2xl border border-gray-100/80 flex items-start gap-3.5 ring-1 ring-black/5">
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
-              notification.type === 'success' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-[#A11212]'
-            }`}>
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${notification.type === 'success' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-[#A11212]'
+              }`}>
               {notification.type === 'success' ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}
             </div>
             <div className="flex-1 min-w-0 pt-0.5">
@@ -4178,8 +4170,8 @@ export default function HREmployees() {
                 <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">Document Preview</h3>
                 <p className="text-[10px] text-gray-400 font-bold mt-1">File: {viewingDoc.name}</p>
               </div>
-              <button 
-                onClick={() => setViewingDoc(null)} 
+              <button
+                onClick={() => setViewingDoc(null)}
                 className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-200 transition-colors cursor-pointer"
               >
                 <X size={18} />
