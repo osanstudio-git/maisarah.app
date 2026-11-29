@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { 
   Home, 
   Users, 
@@ -32,18 +32,35 @@ import {
   CreditCard,
   Send,
   FileSpreadsheet,
-  Landmark
+  Landmark,
+  ChevronDown
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
+
+interface SubMenuItem {
+  title: string;
+  icon?: any;
+  path: string;
+}
+
+interface MenuItem {
+  title: string;
+  icon: any;
+  path?: string;
+  key?: string;
+  children?: SubMenuItem[];
+}
 
 const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: () => void }) => {
   const { t, i18n } = useTranslation();
   const { role, signOut } = useAuth();
   const isAr = i18n.language === 'ar';
+  const location = useLocation();
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   // Define menus based on role
-  const getMenuItems = () => {
+  const getMenuItems = (): MenuItem[] => {
     switch (role) {
       case 'department_head':
         return [
@@ -85,21 +102,49 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
         return [
           { title: isAr ? 'لوحة القيادة التنفيذية' : 'Executive Dashboard', icon: BarChart2, path: '/manager' },
           { title: isAr ? 'مركز العمليات' : 'Operations Center', icon: Activity, path: '/manager/operations' },
-          { title: isAr ? 'الرقابة المالية' : 'Financial Control', icon: Wallet, path: '/manager/finance' },
-          { title: isAr ? 'تحليل التدفق النقدي' : 'Cash Flow Hub', icon: FileBarChart, path: '/accountant/cashflow' },
-          { title: isAr ? 'سجل DSR والمبيعات' : 'DSR & Sales Register', icon: FileSpreadsheet, path: '/accountant/dsr' },
-          { title: isAr ? 'قوائم تالي (Tally P&L)' : 'Tally Monthly P&L', icon: TrendingUp, path: '/accountant/tally-pl' },
-          { title: isAr ? 'مسير الرواتب المعتمد (WPS)' : 'Payroll Sheet (WPS)', icon: CreditCard, path: '/accountant/payroll' },
-          { title: isAr ? 'ذكاء العملاء' : 'Client Intelligence', icon: Building2, path: '/manager/clients' },
-          { title: isAr ? 'نادي الأعمال' : 'Business Club', icon: Star, path: '/manager/club' },
-          { title: isAr ? 'أداء الأقسام' : 'Department Performance', icon: Layers, path: '/manager/departments' },
-          { title: isAr ? 'إدارة الموظفين والتعيينات' : 'Employee Placements', icon: Users, path: '/manager/hr' },
-          { title: isAr ? 'الحضور والانصراف' : 'Staff Attendance', icon: Clock, path: '/hr/attendance' },
-          { title: isAr ? 'إدارة الإجازات' : 'Leave Management', icon: Calendar, path: '/hr/leave' },
-          { title: isAr ? 'التحليلات الاستراتيجية' : 'Strategic Analytics', icon: Target, path: '/manager/analytics' },
-          { title: isAr ? 'الاعتمادات التنفيذية' : 'Executive Approvals', icon: ClipboardCheck, path: '/manager/approvals' },
-          { title: isAr ? 'التقارير الشاملة' : 'Executive Reports', icon: FileBarChart, path: '/manager/reports' },
-          { title: isAr ? 'سجل النشاطات' : 'Activity Log', icon: FileText, path: '/manager/activity-log' },
+          { 
+            key: 'finance',
+            title: isAr ? 'المالية والحسابات' : 'Finance & Accounts', 
+            icon: Wallet,
+            children: [
+              { title: isAr ? 'الرقابة المالية' : 'Financial Control', icon: Wallet, path: '/manager/finance' },
+              { title: isAr ? 'تحليل التدفق النقدي' : 'Cash Flow Hub', icon: FileBarChart, path: '/accountant/cashflow' },
+              { title: isAr ? 'سجل DSR والمبيعات' : 'DSR & Sales Register', icon: FileSpreadsheet, path: '/accountant/dsr' },
+              { title: isAr ? 'قوائم تالي (Tally P&L)' : 'Tally Monthly P&L', icon: TrendingUp, path: '/accountant/tally-pl' },
+              { title: isAr ? 'مسير الرواتب المعتمد (WPS)' : 'Payroll Sheet (WPS)', icon: CreditCard, path: '/accountant/payroll' },
+            ]
+          },
+          {
+            key: 'hr',
+            title: isAr ? 'الموارد البشرية' : 'Workforce & HR',
+            icon: Users,
+            children: [
+              { title: isAr ? 'إدارة الموظفين والتعيينات' : 'Employee Placements', icon: Users, path: '/manager/hr' },
+              { title: isAr ? 'الحضور والانصراف' : 'Staff Attendance', icon: Clock, path: '/hr/attendance' },
+              { title: isAr ? 'إدارة الإجازات' : 'Leave Management', icon: Calendar, path: '/hr/leave' },
+            ]
+          },
+          {
+            key: 'clients',
+            title: isAr ? 'العملاء والخدمات' : 'Clients & Practice',
+            icon: Building2,
+            children: [
+              { title: isAr ? 'ذكاء العملاء' : 'Client Intelligence', icon: Building2, path: '/manager/clients' },
+              { title: isAr ? 'نادي الأعمال' : 'Business Club', icon: Star, path: '/manager/club' },
+              { title: isAr ? 'أداء الأقسام' : 'Department Performance', icon: Layers, path: '/manager/departments' },
+            ]
+          },
+          {
+            key: 'governance',
+            title: isAr ? 'الحوكمة والتقارير' : 'Governance & Reports',
+            icon: ClipboardCheck,
+            children: [
+              { title: isAr ? 'الاعتمادات التنفيذية' : 'Executive Approvals', icon: ClipboardCheck, path: '/manager/approvals' },
+              { title: isAr ? 'التحليلات الاستراتيجية' : 'Strategic Analytics', icon: Target, path: '/manager/analytics' },
+              { title: isAr ? 'التقارير الشاملة' : 'Executive Reports', icon: FileBarChart, path: '/manager/reports' },
+              { title: isAr ? 'سجل النشاطات' : 'Activity Log', icon: FileText, path: '/manager/activity-log' },
+            ]
+          },
           { title: t('messaging.messages'), icon: MessageCircle, path: '/manager/messages' },
           { title: t('vault.documents'), icon: Folder, path: '/manager/documents' },
         ];
@@ -156,6 +201,29 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
 
   const menuItems = getMenuItems();
 
+  // Auto-expand any group when current route matches one of its children
+  useEffect(() => {
+    const currentPath = location.pathname;
+    menuItems.forEach((item) => {
+      if (item.children && item.key) {
+        const hasActiveChild = item.children.some(child => 
+          currentPath === child.path || 
+          (child.path !== '/manager' && currentPath.startsWith(child.path))
+        );
+        if (hasActiveChild) {
+          setOpenGroups(prev => ({ ...prev, [item.key!]: true }));
+        }
+      }
+    });
+  }, [location.pathname]);
+
+  const toggleGroup = (key: string) => {
+    setOpenGroups(prev => ({
+      ...prev,
+      [key]: !prev[key]
+    }));
+  };
+
   return (
     <>
       {/* Mobile Overlay */}
@@ -192,27 +260,97 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto mt-6 scrollbar-hide">
           <ul className="space-y-2 px-4">
-            {menuItems.map((item, index) => (
-              <li key={index}>
-                <NavLink 
-                  to={item.path}
-                  onClick={() => {
-                    if (window.innerWidth < 1024) toggleSidebar();
-                  }}
-                  end
-                  className={({ isActive }) => `
-                    flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200
-                    ${isAr ? 'flex-row' : 'flex-row'}
-                    ${isActive 
-                      ? 'bg-red-900 shadow-inner font-bold text-white scale-[1.02]' 
-                      : 'text-red-100 hover:bg-red-800/40 hover:translate-x-1 ltr:hover:translate-x-1 rtl:hover:-translate-x-1'}
-                  `}
-                >
-                  <item.icon size={20} className="flex-shrink-0 opacity-90" />
-                  <span className="text-sm truncate">{item.title}</span>
-                </NavLink>
-              </li>
-            ))}
+            {menuItems.map((item, index) => {
+              if (item.children) {
+                const groupKey = item.key || item.title;
+                const isChildActive = item.children.some(child => 
+                  location.pathname === child.path || 
+                  (child.path !== '/manager' && location.pathname.startsWith(child.path))
+                );
+                const isGroupOpen = openGroups[groupKey] ?? isChildActive;
+
+                return (
+                  <li key={index} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(groupKey)}
+                      className={`
+                        w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all duration-200 cursor-pointer
+                        ${isChildActive 
+                          ? 'bg-red-950/70 text-white font-bold border border-red-500/25 shadow-xs' 
+                          : 'text-red-100/90 hover:bg-red-800/30 hover:text-white'}
+                      `}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <item.icon size={18} className={`flex-shrink-0 ${isChildActive ? 'text-amber-300' : 'text-red-200/80'}`} />
+                        <span className="text-xs font-black tracking-wide truncate">{item.title}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/10 text-white/70 font-mono font-bold">
+                          {item.children.length}
+                        </span>
+                        <ChevronDown 
+                          size={14} 
+                          className={`transition-transform duration-200 text-white/70 ${isGroupOpen ? 'rotate-180' : ''}`} 
+                        />
+                      </div>
+                    </button>
+
+                    {/* Collapsible Sub-menu */}
+                    {isGroupOpen && (
+                      <ul className={`space-y-1 py-1 mt-0.5 ${isAr ? 'mr-3 pr-2.5 border-r-2 border-red-500/30' : 'ml-3 pl-2.5 border-l-2 border-red-500/30'}`}>
+                        {item.children.map((child, cIdx) => (
+                          <li key={cIdx}>
+                            <NavLink
+                              to={child.path}
+                              onClick={() => {
+                                if (window.innerWidth < 1024) toggleSidebar();
+                              }}
+                              end
+                              className={({ isActive }) => `
+                                flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-all duration-150
+                                ${isActive
+                                  ? 'bg-red-900 text-white font-black shadow-inner scale-[1.01]'
+                                  : 'text-red-200/80 hover:bg-red-800/30 hover:text-white font-medium'}
+                              `}
+                            >
+                              {child.icon ? (
+                                <child.icon size={14} className="flex-shrink-0 opacity-80" />
+                              ) : (
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-400/60 flex-shrink-0" />
+                              )}
+                              <span className="truncate">{child.title}</span>
+                            </NavLink>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              }
+
+              return (
+                <li key={index}>
+                  <NavLink 
+                    to={item.path!}
+                    onClick={() => {
+                      if (window.innerWidth < 1024) toggleSidebar();
+                    }}
+                    end
+                    className={({ isActive }) => `
+                      flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200
+                      ${isAr ? 'flex-row' : 'flex-row'}
+                      ${isActive 
+                        ? 'bg-red-900 shadow-inner font-bold text-white scale-[1.02]' 
+                        : 'text-red-100 hover:bg-red-800/40 hover:translate-x-1 ltr:hover:translate-x-1 rtl:hover:-translate-x-1'}
+                    `}
+                  >
+                    <item.icon size={20} className="flex-shrink-0 opacity-90" />
+                    <span className="text-sm truncate">{item.title}</span>
+                  </NavLink>
+                </li>
+              );
+            })}
           </ul>
         </nav>
 
