@@ -586,6 +586,470 @@ export default function HREmployees() {
   }, [notification.show]);
   const [viewingDoc, setViewingDoc] = useState<{ name: string; type: string; expiry: string; status: string; employeeName: string } | null>(null);
 
+  // ── Tab-Specific In-Place Edit States & Handlers ──
+  // 1. Compensation (Salary) Edit State
+  const [isEditingSalary, setIsEditingSalary] = useState(false);
+  const [savingSalary, setSavingSalary] = useState(false);
+  const [salaryEditForm, setSalaryEditForm] = useState({
+    basicSalary: 0,
+    housing: 0,
+    transport: 0,
+    other: 0
+  });
+
+  // 2. Profile Edit State
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileEditForm, setProfileEditForm] = useState({
+    name: '',
+    role: '',
+    dept: '',
+    email: '',
+    phone: '',
+    companyPhone: '',
+    civilId: '',
+    passportNo: '',
+    residencyNo: '',
+    dob: '',
+    gender: 'Male',
+    maritalStatus: 'Single',
+    joinedDate: '',
+    accommodationStatus: 'Lives with family',
+    accommodationDetails: '',
+    supervisor: '',
+    emergencyName: '',
+    emergencyRelation: '',
+    emergencyPhone: ''
+  });
+
+  // 3. Credentials & Family Edit State
+  const [isEditingBackground, setIsEditingBackground] = useState(false);
+  const [savingBackground, setSavingBackground] = useState(false);
+  const [editEducation, setEditEducation] = useState<Array<{ degree: string; field: string; institution: string; year: string }>>([]);
+  const [editExperience, setEditExperience] = useState<Array<{ role: string; company: string; duration: string }>>([]);
+  const [editFamily, setEditFamily] = useState<Array<{ name: string; relation: string; dob: string }>>([]);
+
+  // 4. Documents Tab Add State
+  const [isAddingDoc, setIsAddingDoc] = useState(false);
+  const [savingDoc, setSavingDoc] = useState(false);
+  const [newDocForm, setNewDocForm] = useState({
+    name: '',
+    type: 'Civil ID',
+    expiry: '',
+    number: '',
+    url: ''
+  });
+
+  // 5. History & Records Tab Add State
+  const [isAddingHistory, setIsAddingHistory] = useState(false);
+  const [savingHistory, setSavingHistory] = useState(false);
+  const [newHistoryForm, setNewHistoryForm] = useState({
+    category: 'promotion' as 'promotion' | 'disciplinary' | 'bonus' | 'transfer',
+    title: '',
+    from: '',
+    to: '',
+    date: new Date().toISOString().split('T')[0],
+    reason: '',
+    action: '',
+    amount: ''
+  });
+
+  // Reset tab-specific edit states whenever selected employee or sub-tab changes
+  useEffect(() => {
+    setIsEditingSalary(false);
+    setIsEditingProfile(false);
+    setIsEditingBackground(false);
+    setIsAddingDoc(false);
+    setIsAddingHistory(false);
+  }, [selectedEmpId, activeSubTab]);
+
+  const handleStartEditSalary = (emp: Employee) => {
+    setSalaryEditForm({
+      basicSalary: emp.basicSalary,
+      housing: emp.allowances?.housing ?? 0,
+      transport: emp.allowances?.transport ?? 0,
+      other: emp.allowances?.other ?? 0
+    });
+    setIsEditingSalary(true);
+  };
+
+  const handleSaveSalary = async () => {
+    if (!selectedEmp) return;
+    try {
+      setSavingSalary(true);
+      const basic = Number(salaryEditForm.basicSalary) || 0;
+      const housing = Number(salaryEditForm.housing) || 0;
+      const transport = Number(salaryEditForm.transport) || 0;
+      const other = Number(salaryEditForm.other) || 0;
+
+      // 1. Update Supabase hr_employees
+      const { error: dbErr } = await supabase.from('hr_employees').update({
+        basic_salary: basic,
+        allowances: {
+          housing,
+          transport,
+          other
+        }
+      }).eq('id', selectedEmp.id);
+
+      if (dbErr) console.warn('DB update hr_employees warning:', dbErr);
+
+      // 2. Also update live payroll runs if exists for this employee
+      try {
+        await supabase.from('hr_payroll_runs').update({
+          basic_salary: basic,
+          housing_allowance: housing,
+          transport_allowance: transport,
+          other_allowance: other
+        }).eq('employee_id', selectedEmp.id);
+      } catch (prErr) {
+        console.warn('Payroll runs sync note:', prErr);
+      }
+
+      // 3. Update local state
+      const updatedEmployees = employees.map(emp => {
+        if (emp.id === selectedEmp.id) {
+          return {
+            ...emp,
+            basicSalary: basic,
+            allowances: {
+              housing,
+              transport,
+              other
+            }
+          };
+        }
+        return emp;
+      });
+      setEmployees(updatedEmployees);
+      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
+
+      setIsEditingSalary(false);
+      setNotification({
+        show: true,
+        title: isAr ? 'تم تحديث الراتب بنجاح' : 'Salary Updated Successfully',
+        message: isAr 
+          ? `تم تحديث الراتب الأساسي والبدلات للموظف ${selectedEmp.name} وتحديث نظام الرواتب (WPS).` 
+          : `Compensation details for ${selectedEmp.name} have been updated and synced with HR Payroll.`,
+        type: 'success'
+      });
+    } catch (err) {
+      console.error('Error saving salary:', err);
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ في التحديث' : 'Update Failed',
+        message: isAr ? 'حدث خطأ أثناء حفظ التعديلات' : 'An error occurred while saving salary updates.',
+        type: 'error'
+      });
+    } finally {
+      setSavingSalary(false);
+    }
+  };
+
+  const handleStartEditProfile = (emp: Employee) => {
+    setProfileEditForm({
+      name: emp.name || '',
+      role: emp.role || '',
+      dept: emp.dept || '',
+      email: emp.email || '',
+      phone: emp.phone || '',
+      companyPhone: emp.companyPhone || '',
+      civilId: emp.civilId || '',
+      passportNo: emp.passportNo || '',
+      residencyNo: emp.residencyNo || '',
+      dob: emp.dob || '',
+      gender: emp.gender || 'Male',
+      maritalStatus: emp.maritalStatus || 'Single',
+      joinedDate: emp.joinedDate || '',
+      accommodationStatus: emp.accommodationStatus || 'Lives with family',
+      accommodationDetails: emp.accommodationDetails || '',
+      supervisor: emp.immediateSupervisor || '',
+      emergencyName: emp.emergencyContact?.name || '',
+      emergencyRelation: emp.emergencyContact?.relation || '',
+      emergencyPhone: emp.emergencyContact?.phone || ''
+    });
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!selectedEmp) return;
+    try {
+      setSavingProfile(true);
+      const { error: dbErr } = await supabase.from('hr_employees').update({
+        full_name: profileEditForm.name,
+        role: profileEditForm.role,
+        dept: profileEditForm.dept,
+        email: profileEditForm.email,
+        phone: profileEditForm.phone,
+        company_phone: profileEditForm.companyPhone,
+        civil_id: profileEditForm.civilId,
+        passport_no: profileEditForm.passportNo,
+        residency_no: profileEditForm.residencyNo,
+        dob: profileEditForm.dob,
+        gender: profileEditForm.gender,
+        marital_status: profileEditForm.maritalStatus,
+        joined_date: profileEditForm.joinedDate,
+        accommodation_status: profileEditForm.accommodationStatus,
+        accommodation_details: profileEditForm.accommodationDetails,
+        immediate_supervisor: profileEditForm.supervisor,
+        emergency_contact: {
+          name: profileEditForm.emergencyName,
+          relation: profileEditForm.emergencyRelation,
+          phone: profileEditForm.emergencyPhone
+        }
+      }).eq('id', selectedEmp.id);
+
+      if (dbErr) console.warn('hr_employees profile update notice:', dbErr);
+
+      try {
+        await supabase.from('profiles').update({
+          full_name: profileEditForm.name,
+          phone: profileEditForm.phone
+        }).eq('id', selectedEmp.id);
+      } catch {}
+
+      const updatedEmployees = employees.map(emp => {
+        if (emp.id === selectedEmp.id) {
+          return {
+            ...emp,
+            name: profileEditForm.name,
+            role: profileEditForm.role,
+            dept: profileEditForm.dept,
+            email: profileEditForm.email,
+            phone: profileEditForm.phone,
+            companyPhone: profileEditForm.companyPhone,
+            civilId: profileEditForm.civilId,
+            passportNo: profileEditForm.passportNo,
+            residencyNo: profileEditForm.residencyNo,
+            dob: profileEditForm.dob,
+            gender: profileEditForm.gender,
+            maritalStatus: profileEditForm.maritalStatus,
+            joinedDate: profileEditForm.joinedDate,
+            accommodationStatus: profileEditForm.accommodationStatus,
+            accommodationDetails: profileEditForm.accommodationDetails,
+            immediateSupervisor: profileEditForm.supervisor,
+            emergencyContact: {
+              name: profileEditForm.emergencyName,
+              relation: profileEditForm.emergencyRelation,
+              phone: profileEditForm.emergencyPhone
+            }
+          };
+        }
+        return emp;
+      });
+
+      setEmployees(updatedEmployees);
+      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
+      setIsEditingProfile(false);
+      setNotification({
+        show: true,
+        title: isAr ? 'تم تحديث الملف الشخصي' : 'Profile Updated Successfully',
+        message: isAr ? 'تم حفظ التعديلات على البيانات الشخصية ومعلومات الاتصال بنجاح.' : 'Personal details and contact information have been saved.',
+        type: 'success'
+      });
+    } catch (err) {
+      console.error('Error saving profile:', err);
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ' : 'Error',
+        message: isAr ? 'تعذر حفظ بيانات الملف الشخصي' : 'Failed to save profile details.',
+        type: 'error'
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleStartEditBackground = (emp: Employee) => {
+    setEditEducation(emp.education && emp.education.length > 0 ? emp.education.map(e => ({ ...e })) : [{ degree: '', field: '', institution: '', year: '' }]);
+    setEditExperience(emp.experience && emp.experience.length > 0 ? emp.experience.map(e => ({ ...e })) : [{ role: '', company: '', duration: '' }]);
+    setEditFamily(emp.family && emp.family.length > 0 ? emp.family.map(f => ({ ...f })) : [{ name: '', relation: 'Spouse', dob: '' }]);
+    setIsEditingBackground(true);
+  };
+
+  const handleSaveBackground = async () => {
+    if (!selectedEmp) return;
+    try {
+      setSavingBackground(true);
+      const cleanEdu = editEducation.filter(e => e.degree.trim() || e.institution.trim());
+      const cleanExp = editExperience.filter(e => e.role.trim() || e.company.trim());
+      const cleanFam = editFamily.filter(f => f.name.trim());
+
+      const { error: dbErr } = await supabase.from('hr_employees').update({
+        education: cleanEdu,
+        experience: cleanExp,
+        family: cleanFam
+      }).eq('id', selectedEmp.id);
+
+      if (dbErr) console.warn('hr_employees background update notice:', dbErr);
+
+      const updatedEmployees = employees.map(emp => {
+        if (emp.id === selectedEmp.id) {
+          return {
+            ...emp,
+            education: cleanEdu,
+            experience: cleanExp,
+            family: cleanFam
+          };
+        }
+        return emp;
+      });
+
+      setEmployees(updatedEmployees);
+      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
+      setIsEditingBackground(false);
+      setNotification({
+        show: true,
+        title: isAr ? 'تم تحديث السجلات الأكاديمية والأسرة' : 'Credentials & Family Updated',
+        message: isAr ? 'تم حفظ سجلات التعليم والخبرات السابقة وأفراد الأسرة بنجاح.' : 'Education, prior work experience, and family records have been saved.',
+        type: 'success'
+      });
+    } catch (err) {
+      console.error('Error saving background:', err);
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ' : 'Error',
+        message: isAr ? 'تعذر حفظ السجلات' : 'Failed to save background details.',
+        type: 'error'
+      });
+    } finally {
+      setSavingBackground(false);
+    }
+  };
+
+  const handleSaveNewDoc = async () => {
+    if (!selectedEmp || !newDocForm.name.trim()) return;
+    try {
+      setSavingDoc(true);
+      const newDocItem = {
+        name: newDocForm.name.trim(),
+        type: newDocForm.type,
+        expiry: newDocForm.expiry || '2028-12-31',
+        status: 'active',
+        url: newDocForm.url || undefined
+      };
+
+      const updatedDocs = [...(selectedEmp.documents || []), newDocItem];
+
+      // Update hr_employees.documents
+      await supabase.from('hr_employees').update({
+        documents: updatedDocs
+      }).eq('id', selectedEmp.id);
+
+      // Also create record in hr_documents table
+      try {
+        await supabase.from('hr_documents').insert({
+          employee_id: selectedEmp.id,
+          doc_name: newDocForm.name.trim(),
+          doc_type: newDocForm.type as any,
+          number: newDocForm.number || `DOC-${Date.now().toString().slice(-6)}`,
+          expiry_date: newDocForm.expiry || '2028-12-31',
+          file_url: newDocForm.url || null,
+          status: 'Active'
+        });
+      } catch (dErr) {
+        console.warn('hr_documents insert notice:', dErr);
+      }
+
+      const updatedEmployees = employees.map(emp => {
+        if (emp.id === selectedEmp.id) {
+          return {
+            ...emp,
+            documents: updatedDocs
+          };
+        }
+        return emp;
+      });
+
+      setEmployees(updatedEmployees);
+      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
+      setIsAddingDoc(false);
+      setNewDocForm({ name: '', type: 'Civil ID', expiry: '', number: '', url: '' });
+      setNotification({
+        show: true,
+        title: isAr ? 'تمت إضافة الوثيقة' : 'Document Added Successfully',
+        message: isAr ? 'تم تسجيل الوثيقة الجديدة في ملف الموظف وخزينة الوثائق.' : 'New document has been archived in employee dossier.',
+        type: 'success'
+      });
+    } catch (err) {
+      console.error('Error adding document:', err);
+    } finally {
+      setSavingDoc(false);
+    }
+  };
+
+  const handleSaveNewHistory = async () => {
+    if (!selectedEmp || !newHistoryForm.title.trim()) return;
+    try {
+      setSavingHistory(true);
+      const cat = newHistoryForm.category;
+      let updatedEmp = { ...selectedEmp };
+
+      if (cat === 'promotion') {
+        const item = {
+          from: newHistoryForm.from || selectedEmp.role,
+          to: newHistoryForm.to || newHistoryForm.title,
+          date: newHistoryForm.date
+        };
+        const list = [...(selectedEmp.promotions || []), item];
+        updatedEmp.promotions = list;
+        await supabase.from('hr_employees').update({ promotions: list, role: item.to }).eq('id', selectedEmp.id);
+      } else if (cat === 'disciplinary') {
+        const item = {
+          reason: newHistoryForm.reason || newHistoryForm.title,
+          date: newHistoryForm.date,
+          action: newHistoryForm.action || 'Written Warning'
+        };
+        const list = [...(selectedEmp.disciplinaries || []), item];
+        updatedEmp.disciplinaries = list;
+        await supabase.from('hr_employees').update({ disciplinaries: list }).eq('id', selectedEmp.id);
+      } else if (cat === 'bonus') {
+        const item = {
+          reason: newHistoryForm.title,
+          date: newHistoryForm.date,
+          amount: newHistoryForm.amount ? `${newHistoryForm.amount} OMR` : '100 OMR'
+        };
+        const list = [...(selectedEmp.bonuses || []), item];
+        updatedEmp.bonuses = list;
+        await supabase.from('hr_employees').update({ bonuses: list }).eq('id', selectedEmp.id);
+      } else if (cat === 'transfer') {
+        const item = {
+          from: newHistoryForm.from || selectedEmp.dept,
+          to: newHistoryForm.to || newHistoryForm.title,
+          date: newHistoryForm.date
+        };
+        const list = [...(selectedEmp.transfers || []), item];
+        updatedEmp.transfers = list;
+        await supabase.from('hr_employees').update({ transfers: list, dept: item.to }).eq('id', selectedEmp.id);
+      }
+
+      const updatedEmployees = employees.map(emp => emp.id === selectedEmp.id ? updatedEmp : emp);
+      setEmployees(updatedEmployees);
+      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
+      setIsAddingHistory(false);
+      setNewHistoryForm({
+        category: 'promotion',
+        title: '',
+        from: '',
+        to: '',
+        date: new Date().toISOString().split('T')[0],
+        reason: '',
+        action: '',
+        amount: ''
+      });
+      setNotification({
+        show: true,
+        title: isAr ? 'تم تسجيل القيد في السجل' : 'Record Registered Successfully',
+        message: isAr ? 'تم حفظ القيد وتحديث ملف السجلات الوظيفية بنجاح.' : 'Career record added to employee profile.',
+        type: 'success'
+      });
+    } catch (err) {
+      console.error('Error adding history record:', err);
+    } finally {
+      setSavingHistory(false);
+    }
+  };
+
   // Form Fields State
   const [formData, setFormData] = useState({
     id: '',
@@ -1718,199 +2182,951 @@ export default function HREmployees() {
 
                 {/* Sub Tab contents */}
                 <div className="flex-1 space-y-6">
+                  {/* ── 1. PROFILE TAB ── */}
                   {activeSubTab === 'profile' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-4">
-                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Personal Data</h3>
-                        <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-xl">
-                          <div className="col-span-2">
-                            <p className="text-[10px] text-gray-400 font-bold">System Employee ID (UUID)</p>
-                            <p className="text-xs font-black text-gray-900 select-all font-mono break-all">{selectedEmp.id}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Civil ID</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.civilId || 'N/A'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Passport No.</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.passportNo || 'N/A'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Residency No.</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.residencyNo || 'N/A'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Date of Birth</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.dob || 'N/A'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Gender</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.gender}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Marital Status</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.maritalStatus}</p>
-                          </div>
-                        </div>
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                        <span className="text-xs font-bold text-gray-500">
+                          {isAr ? 'بيانات الموظف والاتصال' : 'Employee personal data & official contact record'}
+                        </span>
+                        {!isEditingProfile && (
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditProfile(selectedEmp)}
+                            className="bg-gray-100 hover:bg-[#A11212] hover:text-white text-gray-800 text-xs font-black uppercase tracking-wider px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                          >
+                            <Edit size={13} />
+                            {isAr ? 'تعديل البيانات' : 'Edit Profile'}
+                          </button>
+                        )}
                       </div>
 
-                      <div className="space-y-4">
-                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Contact & Work Info</h3>
-                        <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-xl">
-                          <div className="col-span-2">
-                            <p className="text-[10px] text-gray-400 font-bold">Email Address</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.email}</p>
+                      {isEditingProfile ? (
+                        /* In-Place Profile Edit Form */
+                        <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-5 animate-in fade-in duration-200">
+                          <div className="flex justify-between items-center border-b border-gray-150 pb-3">
+                            <h4 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                              <User size={16} className="text-[#A11212]" />
+                              {isAr ? `تعديل الملف الشخصي: ${selectedEmp.name}` : `Edit Profile Details: ${selectedEmp.name}`}
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingProfile(false)}
+                              className="p-1 text-gray-400 hover:text-gray-700 rounded-lg"
+                            >
+                              <X size={18} />
+                            </button>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Personal Phone</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.phone || 'N/A'}</p>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            {/* Personal Details */}
+                            <div className="space-y-3">
+                              <h5 className="text-[11px] font-black uppercase tracking-wider text-[#A11212]">
+                                {isAr ? 'البيانات الشخصية والوطنية' : 'Personal & National ID'}
+                              </h5>
+
+                              <div>
+                                <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الاسم الكامل' : 'Full Name'}</label>
+                                <input
+                                  type="text"
+                                  value={profileEditForm.name}
+                                  onChange={(e) => setProfileEditForm(prev => ({ ...prev, name: e.target.value }))}
+                                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الرقم المدني' : 'Civil ID'}</label>
+                                  <input
+                                    type="text"
+                                    value={profileEditForm.civilId}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, civilId: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'رقم جواز السفر' : 'Passport No'}</label>
+                                  <input
+                                    type="text"
+                                    value={profileEditForm.passportNo}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, passportNo: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-2">
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                                  <input
+                                    type="date"
+                                    value={profileEditForm.dob}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, dob: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الجنس' : 'Gender'}</label>
+                                  <select
+                                    value={profileEditForm.gender}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, gender: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  >
+                                    <option value="Male">{isAr ? 'ذكر' : 'Male'}</option>
+                                    <option value="Female">{isAr ? 'أنثى' : 'Female'}</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الحالة الاجتماعية' : 'Marital Status'}</label>
+                                  <select
+                                    value={profileEditForm.maritalStatus}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, maritalStatus: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  >
+                                    <option value="Single">{isAr ? 'أعزب' : 'Single'}</option>
+                                    <option value="Married">{isAr ? 'متزوج' : 'Married'}</option>
+                                    <option value="Divorced">{isAr ? 'مطلق' : 'Divorced'}</option>
+                                  </select>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Contact & Employment */}
+                            <div className="space-y-3">
+                              <h5 className="text-[11px] font-black uppercase tracking-wider text-[#A11212]">
+                                {isAr ? 'معلومات العمل والاتصال' : 'Employment & Contacts'}
+                              </h5>
+
+                              <div>
+                                <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'البريد الإلكتروني' : 'Email Address'}</label>
+                                <input
+                                  type="email"
+                                  value={profileEditForm.email}
+                                  onChange={(e) => setProfileEditForm(prev => ({ ...prev, email: e.target.value }))}
+                                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الهاتف الشخصي' : 'Personal Phone'}</label>
+                                  <input
+                                    type="text"
+                                    value={profileEditForm.phone}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, phone: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'هاتف العمل' : 'Company Phone'}</label>
+                                  <input
+                                    type="text"
+                                    value={profileEditForm.companyPhone}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, companyPhone: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'المسمى الوظيفي' : 'Job Title / Role'}</label>
+                                  <input
+                                    type="text"
+                                    value={profileEditForm.role}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, role: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'تاريخ الانضمام' : 'Joined Date'}</label>
+                                  <input
+                                    type="date"
+                                    value={profileEditForm.joinedDate}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, joinedDate: e.target.value }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-2 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'المشرف المباشر' : 'Immediate Supervisor'}</label>
+                                <input
+                                  type="text"
+                                  value={profileEditForm.supervisor}
+                                  onChange={(e) => setProfileEditForm(prev => ({ ...prev, supervisor: e.target.value }))}
+                                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                              </div>
+
+                              {/* Emergency Contact */}
+                              <div className="pt-2 border-t border-gray-150">
+                                <label className="text-[10px] font-black uppercase text-gray-400 block mb-1">{isAr ? 'جهة الاتصال في الطوارئ' : 'Emergency Contact'}</label>
+                                <div className="grid grid-cols-3 gap-2">
+                                  <input
+                                    type="text"
+                                    placeholder={isAr ? 'الاسم' : 'Name'}
+                                    value={profileEditForm.emergencyName}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, emergencyName: e.target.value }))}
+                                    className="bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 text-xs font-bold"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder={isAr ? 'صلة القرابة' : 'Relation'}
+                                    value={profileEditForm.emergencyRelation}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, emergencyRelation: e.target.value }))}
+                                    className="bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 text-xs font-bold"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder={isAr ? 'الهاتف' : 'Phone'}
+                                    value={profileEditForm.emergencyPhone}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, emergencyPhone: e.target.value }))}
+                                    className="bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Company Phone</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.companyPhone || 'N/A'}</p>
+
+                          <div className="flex justify-end gap-2 pt-3 border-t border-gray-150">
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingProfile(false)}
+                              className="px-4 py-2 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-100 transition-colors"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingProfile}
+                              onClick={handleSaveProfile}
+                              className="bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black uppercase tracking-wider px-5 py-2 rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                            >
+                              {savingProfile ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                              {isAr ? 'حفظ وتحديث الملف' : 'Update & Save Profile'}
+                            </button>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Joined Date</p>
-                            <p className="text-xs font-black text-gray-900">{selectedEmp.joinedDate || 'N/A'}</p>
+                        </div>
+                      ) : (
+                        /* Read-Only Profile View */
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                          <div className="space-y-4">
+                            <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Personal Data</h3>
+                            <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-xl">
+                              <div className="col-span-2">
+                                <p className="text-[10px] text-gray-400 font-bold">System Employee ID</p>
+                                <p className="text-xs font-black text-gray-900 select-all font-mono break-all">{selectedEmp.id}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Civil ID</p>
+                                <p className="text-xs font-black text-gray-900 font-mono">{selectedEmp.civilId || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Passport No.</p>
+                                <p className="text-xs font-black text-gray-900 font-mono">{selectedEmp.passportNo || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Residency No.</p>
+                                <p className="text-xs font-black text-gray-900 font-mono">{selectedEmp.residencyNo || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Date of Birth</p>
+                                <p className="text-xs font-black text-gray-900">{selectedEmp.dob || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Gender</p>
+                                <p className="text-xs font-black text-gray-900">{selectedEmp.gender}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Marital Status</p>
+                                <p className="text-xs font-black text-gray-900">{selectedEmp.maritalStatus}</p>
+                              </div>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">Accommodation Status</p>
-                            <p className="text-xs font-black text-[#A11212]">
-                              {selectedEmp.accommodationStatus || 'Lives with family'}
-                              {selectedEmp.accommodationStatus === 'Company Accommodation' && selectedEmp.accommodationDetails && (
-                                <span className="block text-[10px] text-gray-500 font-normal mt-0.5">({selectedEmp.accommodationDetails})</span>
+
+                          <div className="space-y-4">
+                            <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Contact & Work Info</h3>
+                            <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-xl">
+                              <div className="col-span-2">
+                                <p className="text-[10px] text-gray-400 font-bold">Email Address</p>
+                                <p className="text-xs font-black text-gray-900">{selectedEmp.email}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Personal Phone</p>
+                                <p className="text-xs font-black text-gray-900 font-mono">{selectedEmp.phone || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Company Phone</p>
+                                <p className="text-xs font-black text-gray-900 font-mono">{selectedEmp.companyPhone || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Joined Date</p>
+                                <p className="text-xs font-black text-gray-900">{selectedEmp.joinedDate || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">Accommodation Status</p>
+                                <p className="text-xs font-black text-[#A11212]">
+                                  {selectedEmp.accommodationStatus || 'Lives with family'}
+                                  {selectedEmp.accommodationStatus === 'Company Accommodation' && selectedEmp.accommodationDetails && (
+                                    <span className="block text-[10px] text-gray-500 font-normal mt-0.5">({selectedEmp.accommodationDetails})</span>
+                                  )}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'أيام العمل' : 'Work Schedule'}</p>
+                                <p className="text-xs font-black text-gray-900">
+                                  {isAr 
+                                    ? `${getWorkSchedule(selectedEmp.nationality).days} أيام (${getWorkSchedule(selectedEmp.nationality).scheduleAr})` 
+                                    : `${getWorkSchedule(selectedEmp.nationality).days} Days (${getWorkSchedule(selectedEmp.nationality).schedule})`
+                                  }
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'عطلة نهاية الأسبوع' : 'Weekly Rest (Weekend)'}</p>
+                                <p className="text-xs font-black text-[#A11212]">
+                                  {isAr 
+                                    ? getWorkSchedule(selectedEmp.nationality).weekendAr 
+                                    : getWorkSchedule(selectedEmp.nationality).weekend
+                                  }
+                                </p>
+                              </div>
+                              <div className="col-span-2 border-t border-gray-200/50 pt-2.5">
+                                <p className="text-[10px] text-gray-400 font-bold">Emergency Contact</p>
+                                <p className="text-xs font-black text-gray-900">
+                                  {selectedEmp.emergencyContact?.name 
+                                    ? `${selectedEmp.emergencyContact.name} (${selectedEmp.emergencyContact.relation || 'Relation'})` 
+                                    : 'N/A'}
+                                </p>
+                                {selectedEmp.emergencyContact?.phone && (
+                                  <p className="text-[10px] text-gray-500 mt-0.5 font-mono">{selectedEmp.emergencyContact.phone}</p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ── 2. COMPENSATION (SALARY) TAB ── */}
+                  {activeSubTab === 'salary' && (
+                    <div className="space-y-6">
+                      <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                        <span className="text-xs font-bold text-gray-500">
+                          {isAr ? 'بيانات الراتب والبدلات الرسمية المسجلة بنظام حماية الأجور' : 'Official salary & allowances package registered in WPS'}
+                        </span>
+                        {!isEditingSalary && (
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditSalary(selectedEmp)}
+                            className="bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black uppercase tracking-wider px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                          >
+                            <Edit size={14} />
+                            {isAr ? 'تعديل الراتب والبدلات' : 'Edit Salary Details'}
+                          </button>
+                        )}
+                      </div>
+
+                      {isEditingSalary ? (
+                        /* In-Place Salary Edit Form */
+                        <div className="bg-white border-2 border-[#A11212]/30 rounded-3xl p-6 space-y-6 shadow-sm animate-in fade-in duration-200">
+                          <div className="flex justify-between items-center border-b border-gray-150 pb-3">
+                            <div>
+                              <h4 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                                <DollarSign size={18} className="text-[#A11212]" />
+                                {isAr ? `تعديل تفاصيل الراتب والبدلات للموظف: ${selectedEmp.name}` : `Update Compensation Details: ${selectedEmp.name}`}
+                              </h4>
+                              <p className="text-[11px] text-gray-500 font-bold mt-0.5">
+                                {isAr ? 'يتم حفظ التعديلات وتحديثها فورياً في ملف الموظف ومسير الرواتب المعتمد (WPS)' : 'Updates are saved immediately to employee file and synced with Bank Muscat WPS payroll runs'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingSalary(false)}
+                              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-xl"
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+
+                          {/* 4 Inputs Grid */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            {/* Basic Salary */}
+                            <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200">
+                              <label className="text-[10px] font-black uppercase text-gray-600 tracking-wider block mb-1.5">
+                                {isAr ? 'الراتب الأساسي' : 'Basic Salary'}
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={salaryEditForm.basicSalary}
+                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, basicSalary: Number(e.target.value) || 0 }))}
+                                  className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                                <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
+                              </div>
+                            </div>
+
+                            {/* Housing Allowance */}
+                            <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200">
+                              <label className="text-[10px] font-black uppercase text-gray-600 tracking-wider block mb-1.5">
+                                {isAr ? 'بدل السكن' : 'Housing Allowance'}
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={salaryEditForm.housing}
+                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, housing: Number(e.target.value) || 0 }))}
+                                  className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                                <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
+                              </div>
+                            </div>
+
+                            {/* Transport Allowance */}
+                            <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200">
+                              <label className="text-[10px] font-black uppercase text-gray-600 tracking-wider block mb-1.5">
+                                {isAr ? 'بدل النقل' : 'Transport Allowance'}
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={salaryEditForm.transport}
+                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, transport: Number(e.target.value) || 0 }))}
+                                  className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                                <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
+                              </div>
+                            </div>
+
+                            {/* Other Allowances */}
+                            <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200">
+                              <label className="text-[10px] font-black uppercase text-gray-600 tracking-wider block mb-1.5">
+                                {isAr ? 'بدلات أخرى' : 'Other Allowances'}
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={salaryEditForm.other}
+                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, other: Number(e.target.value) || 0 }))}
+                                  className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                />
+                                <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Live Recalculated Package Banner */}
+                          <div className="bg-[#A11212]/5 border border-[#A11212]/20 rounded-2xl p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                            <div>
+                              <span className="text-[10px] font-black uppercase text-[#A11212] tracking-wider block">
+                                {isAr ? 'إجمالي الراتب الشهري الجديد (Total Package)' : 'New Total Monthly Package'}
+                              </span>
+                              <div className="text-3xl font-black text-gray-900 mt-1">
+                                {(Number(salaryEditForm.basicSalary) || 0) + (Number(salaryEditForm.housing) || 0) + (Number(salaryEditForm.transport) || 0) + (Number(salaryEditForm.other) || 0)} OMR
+                              </div>
+                            </div>
+                            <div className="text-end text-xs font-bold text-gray-600 bg-white/80 px-4 py-2.5 rounded-xl border border-gray-200">
+                              <div>{isAr ? 'الراتب الأساسي:' : 'Basic Salary:'} <strong className="text-gray-900 font-mono">{Number(salaryEditForm.basicSalary) || 0} OMR</strong></div>
+                              <div className="text-[11px] text-gray-500 mt-0.5">{isAr ? 'مجموع البدلات:' : 'Total Allowances:'} <strong className="text-[#A11212] font-mono">{(Number(salaryEditForm.housing) || 0) + (Number(salaryEditForm.transport) || 0) + (Number(salaryEditForm.other) || 0)} OMR</strong></div>
+                            </div>
+                          </div>
+
+                          {/* Action Buttons */}
+                          <div className="flex justify-end gap-2.5 pt-3 border-t border-gray-150">
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingSalary(false)}
+                              className="px-4.5 py-2.5 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-100 transition-colors"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingSalary}
+                              onClick={handleSaveSalary}
+                              className="bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black uppercase tracking-wider px-6 py-2.5 rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                            >
+                              {savingSalary ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                              {isAr ? 'حفظ وتحديث الراتب' : 'Update & Save Salary'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Read-Only Salary View */
+                        <>
+                          <div className="bg-[#A11212]/5 border border-[#A11212]/20 rounded-2xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                            <div>
+                              <p className="text-xs font-black text-[#A11212] uppercase tracking-wider">Total Monthly Package</p>
+                              <h3 className="text-3xl font-black text-gray-900 mt-1">
+                                {selectedEmp.basicSalary + selectedEmp.allowances.transport + selectedEmp.allowances.housing + selectedEmp.allowances.other} OMR
+                              </h3>
+                            </div>
+                            <div className="text-end">
+                              <p className="text-[10px] text-gray-400 font-bold">Basic Salary</p>
+                              <p className="text-lg font-black text-gray-700 font-mono">{selectedEmp.basicSalary} OMR</p>
+                            </div>
+                          </div>
+
+                          <div className="bg-white border border-gray-100 rounded-2xl p-6 space-y-4">
+                            <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Allowances Breakdown</h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              <div className="bg-gray-50 p-4 rounded-xl">
+                                <p className="text-[10px] text-gray-400 font-bold">Housing Allowance</p>
+                                <p className="text-base font-black text-gray-900 font-mono">{selectedEmp.allowances.housing} OMR</p>
+                              </div>
+                              <div className="bg-gray-50 p-4 rounded-xl">
+                                <p className="text-[10px] text-gray-400 font-bold">Transport Allowance</p>
+                                <p className="text-base font-black text-gray-900 font-mono">{selectedEmp.allowances.transport} OMR</p>
+                              </div>
+                              <div className="bg-gray-50 p-4 rounded-xl">
+                                <p className="text-[10px] text-gray-400 font-bold">Other Allowances</p>
+                                <p className="text-base font-black text-gray-900 font-mono">{selectedEmp.allowances.other} OMR</p>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ── 3. CREDENTIALS & FAMILY TAB ── */}
+                  {activeSubTab === 'background' && (
+                    <div className="space-y-6">
+                      <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                        <span className="text-xs font-bold text-gray-500">
+                          {isAr ? 'السجل الأكاديمي، الخبرات وأفراد الأسرة' : 'Education credentials, prior work experience & family records'}
+                        </span>
+                        {!isEditingBackground && (
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditBackground(selectedEmp)}
+                            className="bg-gray-100 hover:bg-[#A11212] hover:text-white text-gray-800 text-xs font-black uppercase tracking-wider px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                          >
+                            <Edit size={13} />
+                            {isAr ? 'تعديل وإضافة السجلات' : 'Edit & Add Records'}
+                          </button>
+                        )}
+                      </div>
+
+                      {isEditingBackground ? (
+                        /* In-Place Background Edit Form */
+                        <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-6 animate-in fade-in duration-200">
+                          <div className="flex justify-between items-center border-b border-gray-150 pb-3">
+                            <h4 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                              <GraduationCap size={18} className="text-[#A11212]" />
+                              {isAr ? `تعديل السجلات الأكاديمية والأسرة: ${selectedEmp.name}` : `Edit Credentials & Family: ${selectedEmp.name}`}
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingBackground(false)}
+                              className="p-1 text-gray-400 hover:text-gray-700 rounded-lg"
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+
+                          {/* Education Editor */}
+                          <div className="space-y-3">
+                            <div className="flex justify-between items-center">
+                              <h5 className="text-xs font-black uppercase tracking-widest text-[#A11212]">
+                                {isAr ? 'المؤهلات التعليمية' : 'Education Degrees'}
+                              </h5>
+                              <button
+                                type="button"
+                                onClick={() => setEditEducation(prev => [...prev, { degree: '', field: '', institution: '', year: '' }])}
+                                className="text-xs font-bold text-[#A11212] hover:underline flex items-center gap-1 cursor-pointer"
+                              >
+                                <Plus size={13} /> {isAr ? 'إضافة مؤهل' : 'Add Degree'}
+                              </button>
+                            </div>
+
+                            {editEducation.map((edu, idx) => (
+                              <div key={idx} className="bg-gray-50 p-3.5 rounded-xl border border-gray-200 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'الدرجة' : 'Degree'}</label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. Bachelor, Master"
+                                    value={edu.degree}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditEducation(prev => prev.map((item, i) => i === idx ? { ...item, degree: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'التخصص' : 'Field'}</label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. Accounting, Finance"
+                                    value={edu.field}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditEducation(prev => prev.map((item, i) => i === idx ? { ...item, field: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'الجامعة / الكلية' : 'Institution'}</label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. Sultan Qaboos Univ."
+                                    value={edu.institution}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditEducation(prev => prev.map((item, i) => i === idx ? { ...item, institution: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1">
+                                    <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'السنة' : 'Year'}</label>
+                                    <input
+                                      type="text"
+                                      placeholder="2020"
+                                      value={edu.year}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditEducation(prev => prev.map((item, i) => i === idx ? { ...item, year: val } : item));
+                                      }}
+                                      className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditEducation(prev => prev.filter((_, i) => i !== idx))}
+                                    className="p-2 text-gray-400 hover:text-red-600 rounded-lg transition-colors"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Prior Experience Editor */}
+                          <div className="space-y-3 pt-3 border-t border-gray-150">
+                            <div className="flex justify-between items-center">
+                              <h5 className="text-xs font-black uppercase tracking-widest text-[#A11212]">
+                                {isAr ? 'الخبرات المهنية السابقة' : 'Prior Work Experience'}
+                              </h5>
+                              <button
+                                type="button"
+                                onClick={() => setEditExperience(prev => [...prev, { role: '', company: '', duration: '' }])}
+                                className="text-xs font-bold text-[#A11212] hover:underline flex items-center gap-1 cursor-pointer"
+                              >
+                                <Plus size={13} /> {isAr ? 'إضافة خبرة' : 'Add Experience'}
+                              </button>
+                            </div>
+
+                            {editExperience.map((exp, idx) => (
+                              <div key={idx} className="bg-gray-50 p-3.5 rounded-xl border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'المسمى الوظيفي' : 'Role / Position'}</label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. Junior Accountant"
+                                    value={exp.role}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditExperience(prev => prev.map((item, i) => i === idx ? { ...item, role: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'الشركة / جهة العمل' : 'Company'}</label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. Alizz Islamic Bank"
+                                    value={exp.company}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditExperience(prev => prev.map((item, i) => i === idx ? { ...item, company: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1">
+                                    <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'المدة' : 'Duration'}</label>
+                                    <input
+                                      type="text"
+                                      placeholder="e.g. 2 Years (2021-2023)"
+                                      value={exp.duration}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditExperience(prev => prev.map((item, i) => i === idx ? { ...item, duration: val } : item));
+                                      }}
+                                      className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditExperience(prev => prev.filter((_, i) => i !== idx))}
+                                    className="p-2 text-gray-400 hover:text-red-600 rounded-lg transition-colors"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Family Members Editor */}
+                          <div className="space-y-3 pt-3 border-t border-gray-150">
+                            <div className="flex justify-between items-center">
+                              <h5 className="text-xs font-black uppercase tracking-widest text-[#A11212]">
+                                {isAr ? 'أفراد الأسرة' : 'Family Members'}
+                              </h5>
+                              <button
+                                type="button"
+                                onClick={() => setEditFamily(prev => [...prev, { name: '', relation: 'Spouse', dob: '' }])}
+                                className="text-xs font-bold text-[#A11212] hover:underline flex items-center gap-1 cursor-pointer"
+                              >
+                                <Plus size={13} /> {isAr ? 'إضافة فرد أسرة' : 'Add Family Member'}
+                              </button>
+                            </div>
+
+                            {editFamily.map((fam, idx) => (
+                              <div key={idx} className="bg-gray-50 p-3.5 rounded-xl border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'الاسم' : 'Name'}</label>
+                                  <input
+                                    type="text"
+                                    placeholder="Family member full name"
+                                    value={fam.name}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditFamily(prev => prev.map((item, i) => i === idx ? { ...item, name: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'صلة القرابة' : 'Relation'}</label>
+                                  <select
+                                    value={fam.relation}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditFamily(prev => prev.map((item, i) => i === idx ? { ...item, relation: val } : item));
+                                    }}
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                  >
+                                    <option value="Spouse">{isAr ? 'زوج / زوجة' : 'Spouse'}</option>
+                                    <option value="Child">{isAr ? 'ابن / ابنة' : 'Child'}</option>
+                                    <option value="Parent">{isAr ? 'أب / أم' : 'Parent'}</option>
+                                    <option value="Sibling">{isAr ? 'أخ / أخت' : 'Sibling'}</option>
+                                  </select>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1">
+                                    <label className="text-[9px] font-bold text-gray-500 block mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                                    <input
+                                      type="date"
+                                      value={fam.dob}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditFamily(prev => prev.map((item, i) => i === idx ? { ...item, dob: val } : item));
+                                      }}
+                                      className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditFamily(prev => prev.filter((_, i) => i !== idx))}
+                                    className="p-2 text-gray-400 hover:text-red-600 rounded-lg transition-colors"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Action Buttons */}
+                          <div className="flex justify-end gap-2.5 pt-3 border-t border-gray-150">
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingBackground(false)}
+                              className="px-4.5 py-2.5 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-100 transition-colors"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingBackground}
+                              onClick={handleSaveBackground}
+                              className="bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black uppercase tracking-wider px-6 py-2.5 rounded-xl flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                            >
+                              {savingBackground ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                              {isAr ? 'حفظ وتحديث السجلات' : 'Update & Save Credentials'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Read-Only Background View */
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                          <div className="space-y-6">
+                            <div className="space-y-4">
+                              <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Education</h3>
+                              {selectedEmp.education && selectedEmp.education.length > 0 ? (
+                                <div className="space-y-3">
+                                  {selectedEmp.education.map((edu, idx) => (
+                                    <div key={idx} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                                      <p className="text-xs font-black text-gray-900">{edu.degree} in {edu.field}</p>
+                                      <p className="text-[10px] text-gray-500 font-bold">{edu.institution} · {edu.year}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="text-center p-6 bg-gray-50 rounded-xl text-gray-400 text-xs">
+                                  {isAr ? 'لا توجد مؤهلات مسجلة بعد' : 'No education records registered yet.'}
+                                </div>
                               )}
-                            </p>
+                            </div>
+
+                            <div className="space-y-4 border-t border-gray-100 pt-4">
+                              <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Prior Work Experience</h3>
+                              {selectedEmp.experience && selectedEmp.experience.length > 0 ? (
+                                <div className="space-y-3">
+                                  {selectedEmp.experience.map((exp, idx) => (
+                                    <div key={idx} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                                      <p className="text-xs font-black text-gray-900">{exp.role}</p>
+                                      <p className="text-[10px] text-gray-550 font-bold">{exp.company} · {exp.duration}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="text-center p-8 bg-gray-50 rounded-xl text-gray-400 text-xs">
+                                  No prior experience records registered.
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'أيام العمل' : 'Work Schedule'}</p>
-                            <p className="text-xs font-black text-gray-900">
-                              {isAr 
-                                ? `${getWorkSchedule(selectedEmp.nationality).days} أيام (${getWorkSchedule(selectedEmp.nationality).scheduleAr})` 
-                                : `${getWorkSchedule(selectedEmp.nationality).days} Days (${getWorkSchedule(selectedEmp.nationality).schedule})`
-                              }
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-gray-400 font-bold">{isAr ? 'عطلة نهاية الأسبوع' : 'Weekly Rest (Weekend)'}</p>
-                            <p className="text-xs font-black text-[#A11212]">
-                              {isAr 
-                                ? getWorkSchedule(selectedEmp.nationality).weekendAr 
-                                : getWorkSchedule(selectedEmp.nationality).weekend
-                              }
-                            </p>
-                          </div>
-                          <div className="col-span-2 border-t border-gray-200/50 pt-2.5">
-                            <p className="text-[10px] text-gray-400 font-bold">Emergency Contact</p>
-                            <p className="text-xs font-black text-gray-900">
-                              {selectedEmp.emergencyContact?.name 
-                                ? `${selectedEmp.emergencyContact.name} (${selectedEmp.emergencyContact.relation || 'Relation'})` 
-                                : 'N/A'}
-                            </p>
-                            {selectedEmp.emergencyContact?.phone && (
-                              <p className="text-[10px] text-gray-500 mt-0.5">{selectedEmp.emergencyContact.phone}</p>
+
+                          <div className="space-y-4">
+                            <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Family Members</h3>
+                            {selectedEmp.family && selectedEmp.family.length > 0 ? (
+                              <div className="space-y-3">
+                                {selectedEmp.family.map((fam, idx) => (
+                                  <div key={idx} className="flex items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-100">
+                                    <div>
+                                      <p className="text-xs font-black text-gray-900">{fam.name}</p>
+                                      <p className="text-[10px] text-gray-500 font-bold">{fam.relation}</p>
+                                    </div>
+                                    <span className="text-[10px] text-gray-400 font-bold">DOB: {fam.dob}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="text-center p-8 bg-gray-50 rounded-xl text-gray-400 text-xs">
+                                No family member records registered.
+                              </div>
                             )}
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   )}
 
-                  {activeSubTab === 'salary' && (
-                    <div className="space-y-6">
-                      <div className="bg-[#A11212]/5 border border-[#A11212]/20 rounded-2xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                        <div>
-                          <p className="text-xs font-black text-[#A11212] uppercase tracking-wider">Total Monthly Package</p>
-                          <h3 className="text-3xl font-black text-gray-900 mt-1">
-                            {selectedEmp.basicSalary + selectedEmp.allowances.transport + selectedEmp.allowances.housing + selectedEmp.allowances.other} OMR
-                          </h3>
-                        </div>
-                        <div className="text-end">
-                          <p className="text-[10px] text-gray-400 font-bold">Basic Salary</p>
-                          <p className="text-lg font-black text-gray-700">{selectedEmp.basicSalary} OMR</p>
-                        </div>
-                      </div>
-
-                      <div className="bg-white border border-gray-100 rounded-2xl p-6 space-y-4">
-                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Allowances Breakdown</h3>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                          <div className="bg-gray-50 p-4 rounded-xl">
-                            <p className="text-[10px] text-gray-400 font-bold">Housing Allowance</p>
-                            <p className="text-base font-black text-gray-900">{selectedEmp.allowances.housing} OMR</p>
-                          </div>
-                          <div className="bg-gray-50 p-4 rounded-xl">
-                            <p className="text-[10px] text-gray-400 font-bold">Transport Allowance</p>
-                            <p className="text-base font-black text-gray-900">{selectedEmp.allowances.transport} OMR</p>
-                          </div>
-                          <div className="bg-gray-50 p-4 rounded-xl">
-                            <p className="text-[10px] text-gray-400 font-bold">Other Allowances</p>
-                            <p className="text-base font-black text-gray-900">{selectedEmp.allowances.other} OMR</p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {activeSubTab === 'background' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-6">
-                        <div className="space-y-4">
-                          <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Education</h3>
-                          <div className="space-y-3">
-                            {selectedEmp.education.map((edu, idx) => (
-                              <div key={idx} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                                <p className="text-xs font-black text-gray-900">{edu.degree} in {edu.field}</p>
-                                <p className="text-[10px] text-gray-500 font-bold">{edu.institution} · {edu.year}</p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-4 border-t border-gray-100 pt-4">
-                          <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Prior Work Experience</h3>
-                          {selectedEmp.experience && selectedEmp.experience.length > 0 ? (
-                            <div className="space-y-3">
-                              {selectedEmp.experience.map((exp, idx) => (
-                                <div key={idx} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                                  <p className="text-xs font-black text-gray-900">{exp.role}</p>
-                                  <p className="text-[10px] text-gray-550 font-bold">{exp.company} · {exp.duration}</p>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="text-center p-8 bg-gray-50 rounded-xl text-gray-400 text-xs">
-                              No prior experience records registered.
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-4">
-                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Family Members</h3>
-                        {selectedEmp.family.length > 0 ? (
-                          <div className="space-y-3">
-                            {selectedEmp.family.map((fam, idx) => (
-                              <div key={idx} className="flex items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-100">
-                                <div>
-                                  <p className="text-xs font-black text-gray-900">{fam.name}</p>
-                                  <p className="text-[10px] text-gray-500 font-bold">{fam.relation}</p>
-                                </div>
-                                <span className="text-[10px] text-gray-400 font-bold">DOB: {fam.dob}</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="text-center p-8 bg-gray-50 rounded-xl text-gray-400 text-xs">
-                            No family member records registered.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
+                  {/* ── 4. DOCUMENTS TAB ── */}
                   {activeSubTab === 'documents' && (
                     <div className="space-y-4">
-                      <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Dossier Documents</h3>
+                      <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Dossier Documents</h3>
+                        {!isAddingDoc && (
+                          <button
+                            type="button"
+                            onClick={() => setIsAddingDoc(true)}
+                            className="bg-gray-100 hover:bg-[#A11212] hover:text-white text-gray-800 text-xs font-black uppercase tracking-wider px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                          >
+                            <Plus size={13} />
+                            {isAr ? 'إضافة وثيقة' : 'Add Document'}
+                          </button>
+                        )}
+                      </div>
+
+                      {isAddingDoc && (
+                        /* Add Document Form */
+                        <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4.5 space-y-4 animate-in fade-in duration-200">
+                          <div className="flex justify-between items-center">
+                            <h5 className="text-xs font-black text-gray-900">{isAr ? 'إرفاق وثيقة جديدة للموظف' : 'Attach New Employee Document'}</h5>
+                            <button type="button" onClick={() => setIsAddingDoc(false)} className="text-gray-400 hover:text-gray-700">
+                              <X size={16} />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'اسم الوثيقة' : 'Document Name'}</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Civil ID Scan"
+                                value={newDocForm.name}
+                                onChange={(e) => setNewDocForm(prev => ({ ...prev, name: e.target.value }))}
+                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'نوع الوثيقة' : 'Document Type'}</label>
+                              <select
+                                value={newDocForm.type}
+                                onChange={(e) => setNewDocForm(prev => ({ ...prev, type: e.target.value }))}
+                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold"
+                              >
+                                <option value="Civil ID">Civil ID</option>
+                                <option value="Passport">Passport</option>
+                                <option value="Residency Card">Residency Card</option>
+                                <option value="Academic Degree">Academic Degree</option>
+                                <option value="Medical Report">Medical Report</option>
+                                <option value="Driver License">Driver License</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'تاريخ الانتهاء' : 'Expiry Date'}</label>
+                              <input
+                                type="date"
+                                value={newDocForm.expiry}
+                                onChange={(e) => setNewDocForm(prev => ({ ...prev, expiry: e.target.value }))}
+                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex justify-end gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setIsAddingDoc(false)}
+                              className="px-3.5 py-1.5 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-100"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingDoc || !newDocForm.name.trim()}
+                              onClick={handleSaveNewDoc}
+                              className="bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black uppercase tracking-wider px-4 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                            >
+                              {savingDoc ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                              {isAr ? 'حفظ الوثيقة' : 'Save Document'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="space-y-3">
                         {selectedEmp.documents.map((doc, idx) => (
                           <div key={idx} className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-150 hover:border-gray-300 transition-all">
@@ -1953,48 +3169,138 @@ export default function HREmployees() {
                             </div>
                           </div>
                         ))}
+
+                        {selectedEmp.documents.length === 0 && (
+                          <div className="text-center p-8 bg-gray-50 rounded-xl text-gray-400 text-xs">
+                            {isAr ? 'لا توجد وثائق مرفقة بعد. اضغط على "إضافة وثيقة" لإرفاق مستند.' : 'No documents attached yet. Click "Add Document" to upload.'}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
 
+                  {/* ── 5. HISTORY & RECORDS TAB ── */}
                   {activeSubTab === 'history' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-4">
-                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Promotion History</h3>
-                        {selectedEmp.promotions.length > 0 ? (
-                          <div className="space-y-3">
-                            {selectedEmp.promotions.map((p, idx) => (
-                              <div key={idx} className="bg-gray-50 p-4 rounded-xl border border-gray-100 flex items-center justify-between">
-                                <div>
-                                  <p className="text-xs font-black text-gray-900">{p.to}</p>
-                                  <p className="text-[10px] text-gray-500 font-bold">From: {p.from}</p>
-                                </div>
-                                <span className="text-[10px] text-gray-400 font-bold">{p.date}</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-gray-450 italic">No promotions recorded.</p>
+                    <div className="space-y-6">
+                      <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                        <span className="text-xs font-bold text-gray-500">
+                          {isAr ? 'سجلات الترقيات، المكافآت والقرارات الإدارية' : 'Career promotions, rewards & administrative records'}
+                        </span>
+                        {!isAddingHistory && (
+                          <button
+                            type="button"
+                            onClick={() => setIsAddingHistory(true)}
+                            className="bg-gray-100 hover:bg-[#A11212] hover:text-white text-gray-800 text-xs font-black uppercase tracking-wider px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                          >
+                            <Plus size={13} />
+                            {isAr ? 'إضافة سجل' : 'Add Record'}
+                          </button>
                         )}
                       </div>
 
-                      <div className="space-y-4">
-                        <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Disciplinary Records</h3>
-                        {selectedEmp.disciplinaries.length > 0 ? (
-                          <div className="space-y-3">
-                            {selectedEmp.disciplinaries.map((d, idx) => (
-                              <div key={idx} className="bg-red-50/50 p-4 rounded-xl border border-red-100">
-                                <p className="text-xs font-bold text-gray-900">{d.reason}</p>
-                                <p className="text-[10px] text-red-700 font-black mt-1">Action: {d.action}</p>
-                              </div>
-                            ))}
+                      {isAddingHistory && (
+                        /* Add History Form */
+                        <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4.5 space-y-4 animate-in fade-in duration-200">
+                          <div className="flex justify-between items-center">
+                            <h5 className="text-xs font-black text-gray-900">{isAr ? 'تسجيل قيد وظيفي جديد' : 'Register New Career Record'}</h5>
+                            <button type="button" onClick={() => setIsAddingHistory(false)} className="text-gray-400 hover:text-gray-700">
+                              <X size={16} />
+                            </button>
                           </div>
-                        ) : (
-                          <div className="bg-green-50/30 border border-green-100 p-4 rounded-xl flex items-center gap-2 text-green-700">
-                            <CheckCircle2 size={16} />
-                            <span className="text-xs font-bold">Clean record. No disciplinaries.</span>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'نوع السجل' : 'Record Category'}</label>
+                              <select
+                                value={newHistoryForm.category}
+                                onChange={(e) => setNewHistoryForm(prev => ({ ...prev, category: e.target.value as any }))}
+                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold"
+                              >
+                                <option value="promotion">{isAr ? 'ترقية وظيفية' : 'Promotion'}</option>
+                                <option value="disciplinary">{isAr ? 'قرار إداري / جزاء' : 'Disciplinary Action'}</option>
+                                <option value="bonus">{isAr ? 'مكافأة تشجيعية' : 'Bonus / Reward'}</option>
+                                <option value="transfer">{isAr ? 'نقل قسم' : 'Department Transfer'}</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'العنوان / السبب' : 'Title / Reason'}</label>
+                              <input
+                                type="text"
+                                placeholder={newHistoryForm.category === 'promotion' ? 'New Role Title' : 'Record Details'}
+                                value={newHistoryForm.title}
+                                onChange={(e) => setNewHistoryForm(prev => ({ ...prev, title: e.target.value }))}
+                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'التاريخ' : 'Date'}</label>
+                              <input
+                                type="date"
+                                value={newHistoryForm.date}
+                                onChange={(e) => setNewHistoryForm(prev => ({ ...prev, date: e.target.value }))}
+                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold"
+                              />
+                            </div>
                           </div>
-                        )}
+
+                          <div className="flex justify-end gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setIsAddingHistory(false)}
+                              className="px-3.5 py-1.5 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-100"
+                            >
+                              {isAr ? 'إلغاء' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingHistory || !newHistoryForm.title.trim()}
+                              onClick={handleSaveNewHistory}
+                              className="bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black uppercase tracking-wider px-4 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                            >
+                              {savingHistory ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                              {isAr ? 'تسجيل القيد' : 'Save Record'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="space-y-4">
+                          <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Promotion History</h3>
+                          {selectedEmp.promotions.length > 0 ? (
+                            <div className="space-y-3">
+                              {selectedEmp.promotions.map((p, idx) => (
+                                <div key={idx} className="bg-gray-50 p-4 rounded-xl border border-gray-100 flex items-center justify-between">
+                                  <div>
+                                    <p className="text-xs font-black text-gray-900">{p.to}</p>
+                                    <p className="text-[10px] text-gray-500 font-bold">From: {p.from}</p>
+                                  </div>
+                                  <span className="text-[10px] text-gray-400 font-bold">{p.date}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-gray-450 italic">No promotions recorded.</p>
+                          )}
+                        </div>
+
+                        <div className="space-y-4">
+                          <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Disciplinary Records</h3>
+                          {selectedEmp.disciplinaries.length > 0 ? (
+                            <div className="space-y-3">
+                              {selectedEmp.disciplinaries.map((d, idx) => (
+                                <div key={idx} className="bg-red-50/50 p-4 rounded-xl border border-red-100">
+                                  <p className="text-xs font-bold text-gray-900">{d.reason}</p>
+                                  <p className="text-[10px] text-red-700 font-black mt-1">Action: {d.action}</p>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="bg-green-50/30 border border-green-100 p-4 rounded-xl flex items-center gap-2 text-green-700">
+                              <CheckCircle2 size={16} />
+                              <span className="text-xs font-bold">Clean record. No disciplinaries.</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
