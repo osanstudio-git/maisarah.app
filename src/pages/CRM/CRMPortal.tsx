@@ -812,7 +812,7 @@ export default function CRMPortal() {
     clientType: 'B2B' as 'B2B' | 'B2C',
     b2bPartnerId: '',
     services: ['Business Advisory'] as string[],
-    billingAmount: '10',
+    billingAmount: '0',
     manager: DEFAULT_STAFF[0].name,
     sendPortalAccess: false,
   });
@@ -1285,7 +1285,7 @@ export default function CRMPortal() {
         clientType: 'B2B',
         b2bPartnerId: '',
         services: ['Business Advisory'],
-        billingAmount: '10',
+        billingAmount: '0',
         manager: DEFAULT_STAFF[0].name,
         sendPortalAccess: false
       });
@@ -3771,7 +3771,6 @@ export default function CRMPortal() {
                     </label>
                     <input
                       type="number"
-                      required
                       value={onboardForm.monthlyBilling}
                       onChange={(e) => setOnboardForm({ ...onboardForm, monthlyBilling: Number(e.target.value) })}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
@@ -5388,17 +5387,7 @@ export default function CRMPortal() {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-gray-700 mb-1">{isAr ? 'قيمة الاتفاق الشهري (OMR)' : 'Monthly Billing Amount (OMR)'}</label>
-                <input
-                  type="number"
-                  step="0.001"
-                  required
-                  value={directClientForm.billingAmount}
-                  onChange={e => setDirectClientForm(p => ({ ...p, billingAmount: e.target.value }))}
-                  className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold text-brand-dark"
-                />
-              </div>
+
 
               {/* Portal Access Toggle */}
               <div className="flex items-center gap-2.5 p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-200">
