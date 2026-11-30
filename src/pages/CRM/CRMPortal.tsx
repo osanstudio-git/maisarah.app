@@ -809,10 +809,9 @@ export default function CRMPortal() {
     registrationNumber: '',
     email: '',
     phone: '',
-    clientType: 'B2B' as 'B2B' | 'B2C',
+    clientType: 'B2C' as 'B2B' | 'B2C',
     b2bPartnerId: '',
     services: ['Business Advisory'] as string[],
-    billingAmount: '0',
     manager: DEFAULT_STAFF[0].name,
     sendPortalAccess: false,
   });
@@ -1183,7 +1182,7 @@ export default function CRMPortal() {
       }
 
       const selectedPartner = b2bPartnersList.find(p => p.id === directClientForm.b2bPartnerId);
-      const isB2B = Boolean(selectedPartner || (directClientForm.clientType === 'B2B' && directClientForm.companyName));
+      const isCorporate = Boolean(directClientForm.companyName.trim());
 
       // 1. Insert into clients table
       let { data: newClient, error: clientErr } = await supabase.from('clients').insert([{
@@ -1192,10 +1191,10 @@ export default function CRMPortal() {
         cr_number: cleanCr,
         email: cleanEmail,
         phone: cleanPhone,
-        monthly_billing: billing,
+        monthly_billing: 0,
         contract_expiry_date: expiryDate,
         source: selectedPartner ? 'b2b' : 'direct',
-        client_type: isB2B ? 'B2B' : 'B2C',
+        client_type: isCorporate ? 'B2B' : 'B2C',
         b2b_partner_id: selectedPartner ? selectedPartner.id : null,
         b2b_partner_name: selectedPartner ? selectedPartner.name : null,
       }]).select().maybeSingle();
@@ -1207,7 +1206,7 @@ export default function CRMPortal() {
           cr_number: cleanCr,
           email: cleanEmail,
           phone: cleanPhone,
-          monthly_billing: billing,
+          monthly_billing: 0,
           contract_expiry_date: expiryDate,
           source: selectedPartner ? 'b2b' : 'direct',
           b2b_partner_id: selectedPartner ? selectedPartner.id : null,
@@ -1224,11 +1223,11 @@ export default function CRMPortal() {
         await supabase.from('client_jobs').insert([{
           client_id: newClient ? newClient.id : null,
           service_type: directClientForm.services.join(', '),
-          billing_type: 'recurring',
+          billing_type: 'one_time',
           status: 'pending',
-          amount: billing,
-          vat_amount: +(billing * 0.05).toFixed(3),
-          description: `Direct Client Job Task for ${company}`,
+          amount: 0,
+          vat_amount: 0,
+          description: `Client Task for ${company}`,
           deadline: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
         }]);
 
@@ -1253,8 +1252,8 @@ export default function CRMPortal() {
       await supabase.from('notifications').insert([{
         role: 'hod',
         type: 'new_client',
-        title: 'New Direct Client Onboarded',
-        message: `Direct Client "${company}" added. Services: ${directClientForm.services.join(', ')}.`,
+        title: 'New Client Onboarded',
+        message: `Client "${company}" added. Services: ${directClientForm.services.join(', ')}.`,
         ref_id: newClient ? newClient.id : undefined,
         ref_table: 'clients',
       }]);
@@ -1282,10 +1281,9 @@ export default function CRMPortal() {
         registrationNumber: '',
         email: '',
         phone: '',
-        clientType: 'B2B',
+        clientType: 'B2C',
         b2bPartnerId: '',
         services: ['Business Advisory'],
-        billingAmount: '0',
         manager: DEFAULT_STAFF[0].name,
         sendPortalAccess: false
       });
@@ -5283,9 +5281,11 @@ export default function CRMPortal() {
               <div>
                 <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
                   <UserPlus className="text-brand-dark" size={20} />
-                  {isAr ? 'إضافة عميل مباشر (تجاوز الفرصة)' : 'Direct Client Onboarding'}
+                  {isAr ? 'إضافة عميل جديد' : 'New Client Onboarding'}
                 </h3>
-                <p className="text-xs text-gray-400 mt-0.5">For walk-in, recurring, or direct contract clients</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {isAr ? 'للعملاء المباشرين، الأفراد، أو الشركات والمؤسسات' : 'For walk-in, direct individual, or corporate clients'}
+                </p>
               </div>
               <button onClick={() => setShowDirectClientModal(false)} className="p-1 hover:bg-gray-100 rounded-full">
                 <X size={18} className="text-gray-400" />
@@ -5301,15 +5301,17 @@ export default function CRMPortal() {
                     required
                     value={directClientForm.name}
                     onChange={e => setDirectClientForm(p => ({ ...p, name: e.target.value }))}
+                    placeholder={isAr ? 'مثال: أجش أو اسم العميل' : 'e.g. Ajeesh or Full Name'}
                     className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'اسم الشركة (B2B)' : 'Company Name (B2B)'}</label>
+                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'اسم المنشأة / الشركة (اختياري)' : 'Company Name (Optional)'}</label>
                   <input
                     type="text"
                     value={directClientForm.companyName}
                     onChange={e => setDirectClientForm(p => ({ ...p, companyName: e.target.value }))}
+                    placeholder={isAr ? 'اختياري إذا كان شركة' : 'Optional (if company)'}
                     className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
                   />
                 </div>
@@ -5341,19 +5343,19 @@ export default function CRMPortal() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-gray-700 mb-1">CR</label>
+                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'السجل التجاري (CR) (اختياري)' : 'CR Number (Optional)'}</label>
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={7}
                     value={directClientForm.registrationNumber}
                     onChange={e => setDirectClientForm(p => ({ ...p, registrationNumber: e.target.value.replace(/\D/g, '').slice(0, 7) }))}
-                    placeholder="e.g. 1361665"
+                    placeholder="e.g. 1088686"
                     className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'قناة شريك B2B (اختياري)' : 'B2B Partner Channel (Optional)'}</label>
+                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'جهة التحويل / الشريك (اختياري)' : 'Referral / Partner Channel (Optional)'}</label>
                   <select
                     value={directClientForm.b2bPartnerId}
                     onChange={e => setDirectClientForm(p => ({ ...p, b2bPartnerId: e.target.value }))}
@@ -5361,7 +5363,7 @@ export default function CRMPortal() {
                   >
                     <option value="">{isAr ? 'عميل مباشر (بدون وسيط)' : 'Direct Client (No Partner)'}</option>
                     {b2bPartnersList.map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.partner_type || 'B2B'})</option>
+                      <option key={p.id} value={p.id}>{p.name} ({p.partner_type || (isAr ? 'شريك' : 'Partner')})</option>
                     ))}
                   </select>
                 </div>
