@@ -5650,7 +5650,7 @@ export default function CRMLeadManagement() {
                   <p className="text-xs text-gray-500 font-medium">
                     {editingLead
                       ? (editingLead.company_name || editingLead.contact_name)
-                      : (isAr ? 'أدخل تفاصيل الفرصة والخدمات المطلوبة بدقة' : 'Capture prospective client, services, and deal value')}
+                      : (isAr ? 'أدخل بيانات التواصل والخدمات المطلوبة' : 'Capture prospective client contact and requested services')}
                   </p>
                 </div>
               </div>
@@ -5841,86 +5841,88 @@ export default function CRMLeadManagement() {
                 </div>
               </div>
 
-              {/* Section 4: Stage, Deal Value & Win Probability */}
-              <div className="space-y-3 pt-2 border-t border-gray-100">
-                <div className="text-[11px] font-black uppercase text-gray-400 tracking-wider flex items-center gap-1.5">
-                  <TrendingUp size={13} className="text-gray-500" />
-                  <span>{isAr ? 'المرحلة، القيمة، ونسبة الفوز' : 'Stage, Value & Win Probability'}</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      {isAr ? 'مرحلة خط الأنابيب *' : 'Pipeline Stage *'}
-                    </label>
-                    <select
-                      value={leadForm.stage}
-                      onChange={e => {
-                        const newStage = e.target.value as SalesStage;
-                        const defaultProb = STAGE_CONFIG[newStage]?.probability ?? 10;
-                        setLeadForm({
-                          ...leadForm,
-                          stage: newStage,
-                          probability: defaultProb
-                        });
-                      }}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
-                    >
-                      <option value="new">{isAr ? 'جديدة (New - 10%)' : 'New (10%)'}</option>
-                      <option value="contacted">{isAr ? 'تم التواصل (Contacted - 25%)' : 'Contacted (25%)'}</option>
-                      <option value="consultation">{isAr ? 'استشارة (Consultation - 35%)' : 'Consultation (35%)'}</option>
-                      <option value="proposal_sent">{isAr ? 'عرض سعر (Proposal Sent - 50%)' : 'Proposal Sent (50%)'}</option>
-                      <option value="negotiation">{isAr ? 'تفاوض (Negotiation - 75%)' : 'Negotiation (75%)'}</option>
-                      <option value="won">{isAr ? 'صفقة ناجحة (Won - 100%)' : 'Won (100%)'}</option>
-                      <option value="lost">{isAr ? 'ملغاة / مفقودة (Lost - 0%)' : 'Lost (0%)'}</option>
-                    </select>
+              {/* Section 4: Stage, Deal Value & Win Probability (Shown when editing an established deal) */}
+              {editingLead && (
+                <div className="space-y-3 pt-2 border-t border-gray-100">
+                  <div className="text-[11px] font-black uppercase text-gray-400 tracking-wider flex items-center gap-1.5">
+                    <TrendingUp size={13} className="text-gray-500" />
+                    <span>{isAr ? 'المرحلة، القيمة، ونسبة الفوز' : 'Stage, Value & Win Probability'}</span>
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
+                        {isAr ? 'مرحلة خط الأنابيب *' : 'Pipeline Stage *'}
+                      </label>
+                      <select
+                        value={leadForm.stage}
+                        onChange={e => {
+                          const newStage = e.target.value as SalesStage;
+                          const defaultProb = STAGE_CONFIG[newStage]?.probability ?? 10;
+                          setLeadForm({
+                            ...leadForm,
+                            stage: newStage,
+                            probability: defaultProb
+                          });
+                        }}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
+                      >
+                        <option value="new">{isAr ? 'جديدة (New - 10%)' : 'New (10%)'}</option>
+                        <option value="contacted">{isAr ? 'تم التواصل (Contacted - 25%)' : 'Contacted (25%)'}</option>
+                        <option value="consultation">{isAr ? 'استشارة (Consultation - 35%)' : 'Consultation (35%)'}</option>
+                        <option value="proposal_sent">{isAr ? 'عرض سعر (Proposal Sent - 50%)' : 'Proposal Sent (50%)'}</option>
+                        <option value="negotiation">{isAr ? 'تفاوض (Negotiation - 75%)' : 'Negotiation (75%)'}</option>
+                        <option value="won">{isAr ? 'صفقة ناجحة (Won - 100%)' : 'Won (100%)'}</option>
+                        <option value="lost">{isAr ? 'ملغاة / مفقودة (Lost - 0%)' : 'Lost (0%)'}</option>
+                      </select>
+                    </div>
 
-                  <div>
-                    <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      {isAr ? 'قيمة الصفقة (OMR)' : 'Deal Value (OMR)'}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.001"
-                      min="0"
-                      value={leadForm.estimated_value}
-                      onChange={e => setLeadForm({ ...leadForm, estimated_value: e.target.value })}
-                      placeholder={isAr ? 'فارغ = السعر لم يحدد (TBD)' : 'Empty = Price TBD'}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                    />
-                    <div className="text-[10px] text-gray-400 mt-1">
-                      {isAr ? 'اتركه فارغاً ليكون "Price TBD"' : 'Leave empty for "Price TBD"'}
+                    <div>
+                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
+                        {isAr ? 'قيمة الصفقة (OMR)' : 'Deal Value (OMR)'}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        value={leadForm.estimated_value}
+                        onChange={e => setLeadForm({ ...leadForm, estimated_value: e.target.value })}
+                        placeholder={isAr ? 'فارغ = السعر لم يحدد (TBD)' : 'Empty = Price TBD'}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                      />
+                      <div className="text-[10px] text-gray-400 mt-1">
+                        {isAr ? 'اتركه فارغاً ليكون "Price TBD"' : 'Leave empty for "Price TBD"'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
+                        {isAr ? 'احتمال الفوز (%)' : 'Win Probability (%)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={leadForm.probability}
+                        onChange={e => setLeadForm({ ...leadForm, probability: Number(e.target.value) || 0 })}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
+                      />
+                      <div className="text-[10px] text-gray-400 mt-1">
+                        {isAr ? 'يتم تعيينه تلقائياً حسب المرحلة' : 'Auto-filled based on stage'}
+                      </div>
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      {isAr ? 'احتمال الفوز (%)' : 'Win Probability (%)'}
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={leadForm.probability}
-                      onChange={e => setLeadForm({ ...leadForm, probability: Number(e.target.value) || 0 })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
-                    />
-                    <div className="text-[10px] text-gray-400 mt-1">
-                      {isAr ? 'يتم تعيينه تلقائياً حسب المرحلة' : 'Auto-filled based on stage'}
-                    </div>
+                  {/* Validation Reminder Note */}
+                  <div className="p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl text-[11px] text-amber-800 font-semibold flex items-center gap-2">
+                    <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? 'قاعدة أعمال: لا يمكن نقل الصفقة إلى مرحلة ناجحة (Won) دون تحديد قيمة الصفقة واختيار خدمة واحدة على الأقل.'
+                        : 'Business Rule: A lead cannot be marked as Won without a deal price and at least one selected service.'}
+                    </span>
                   </div>
                 </div>
-
-                {/* Validation Reminder Note */}
-                <div className="p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl text-[11px] text-amber-800 font-semibold flex items-center gap-2">
-                  <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-                  <span>
-                    {isAr
-                      ? 'قاعدة أعمال: لا يمكن نقل الصفقة إلى مرحلة ناجحة (Won) دون تحديد قيمة الصفقة واختيار خدمة واحدة على الأقل.'
-                      : 'Business Rule: A lead cannot be marked as Won without a deal price and at least one selected service.'}
-                  </span>
-                </div>
-              </div>
+              )}
 
               {/* Section 5: Dates & Priority */}
               <div className="space-y-3 pt-2 border-t border-gray-100">
@@ -5928,18 +5930,20 @@ export default function CRMLeadManagement() {
                   <Calendar size={13} className="text-gray-500" />
                   <span>{isAr ? 'المواعيد والأولوية' : 'Dates & Priority'}</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      {isAr ? 'تاريخ الإغلاق المتوقع' : 'Expected Close Date'}
-                    </label>
-                    <input
-                      type="date"
-                      value={leadForm.expected_close}
-                      onChange={e => setLeadForm({ ...leadForm, expected_close: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  {editingLead && (
+                    <div>
+                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
+                        {isAr ? 'تاريخ الإغلاق المتوقع' : 'Expected Close Date'}
+                      </label>
+                      <input
+                        type="date"
+                        value={leadForm.expected_close}
+                        onChange={e => setLeadForm({ ...leadForm, expected_close: e.target.value })}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">

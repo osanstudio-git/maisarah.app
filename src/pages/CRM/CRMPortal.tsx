@@ -608,14 +608,7 @@ export default function CRMPortal() {
   const [onboardForm, setOnboardForm] = useState(getInitialOnboardForm());
 
   const handleOpenOnboardWithPartner = (partnerId?: string, partnerName?: string) => {
-    setOnboardForm(prev => ({
-      ...prev,
-      b2bPartnerId: partnerId || '',
-      b2bPartnerName: partnerName || '',
-      leadSource: partnerName ? `B2B: ${partnerName}` : 'B2B Referral Channel'
-    }));
-    setClientType('B2B');
-    setShowOnboardingModal(true);
+    openNewClientModal('b2b', partnerId, partnerName);
   };
 
   const SERVICE_RATES: Record<string, number> = {
@@ -800,7 +793,39 @@ export default function CRMPortal() {
     return result;
   };
 
-  // ── Direct Client Onboarding Modal ───────────────────────────────────────
+    // ── Unified Client Onboarding Modal State (Normal & B2B) ──────────────────
+  const [showClientModal, setShowClientModal] = useState(false);
+  const [clientCategory, setClientCategory] = useState<'normal' | 'b2b'>('normal');
+  const [isSubmittingClient, setIsSubmittingClient] = useState(false);
+  const [clientForm, setClientForm] = useState({
+    name: '',
+    companyName: '',
+    registrationNumber: '',
+    email: '',
+    phone: '',
+    b2bPartnerId: '',
+    services: ['Tax & VAT'] as string[],
+    notes: '',
+    sendPortalAccess: false,
+  });
+
+  const openNewClientModal = (category: 'normal' | 'b2b' = 'normal', partnerId?: string, partnerName?: string) => {
+    setClientCategory(category);
+    setClientForm({
+      name: '',
+      companyName: '',
+      registrationNumber: '',
+      email: '',
+      phone: '',
+      b2bPartnerId: partnerId || '',
+      services: ['Tax & VAT'],
+      notes: partnerName ? `Referred by B2B Partner: ${partnerName}` : '',
+      sendPortalAccess: false,
+    });
+    setShowClientModal(true);
+  };
+
+// ── Direct Client Onboarding Modal ───────────────────────────────────────
   const [showDirectClientModal, setShowDirectClientModal] = useState(false);
   const [isSubmittingDirectClient, setIsSubmittingDirectClient] = useState(false);
   const [directClientForm, setDirectClientForm] = useState({
@@ -1159,6 +1184,139 @@ export default function CRMPortal() {
       fetchAll();
     } catch (err: any) {
       alert(err.message || 'Error resetting quote status');
+    }
+  };
+
+  const handleClientSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmittingClient) return;
+    setIsSubmittingClient(true);
+
+    try {
+      const isCorporate = clientCategory === 'b2b';
+      const contactName = (clientForm.name || '').trim();
+      const company = isCorporate ? (clientForm.companyName || contactName).trim() : contactName;
+      const cleanEmail = clientForm.email?.trim() || null;
+      const cleanPhone = clientForm.phone?.trim() || null;
+      const cleanCr = isCorporate ? (clientForm.registrationNumber?.trim() || null) : null;
+
+      if (!contactName && !company) {
+        throw new Error(isAr ? 'يرجى إدخال اسم العميل أو اسم المنشأة' : 'Please enter contact person or company name');
+      }
+
+      const selectedPartner = b2bPartnersList.find(p => p.id === clientForm.b2bPartnerId);
+      const expiryDate = new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0];
+
+      // 1. Insert into clients table
+      let { data: newClient, error: clientErr } = await supabase.from('clients').insert([{
+        company_name: company,
+        contact_person: contactName,
+        cr_number: cleanCr,
+        email: cleanEmail,
+        phone: cleanPhone,
+        monthly_billing: 0,
+        contract_expiry_date: expiryDate,
+        source: selectedPartner ? 'b2b' : 'direct',
+        client_type: isCorporate ? 'B2B' : 'B2C',
+        b2b_partner_id: selectedPartner ? selectedPartner.id : null,
+        b2b_partner_name: selectedPartner ? selectedPartner.name : null,
+        notes: clientForm.notes || null,
+      }]).select().maybeSingle();
+
+      if (clientErr && clientErr.message?.includes('client_type')) {
+        const retry = await supabase.from('clients').insert([{
+          company_name: company,
+          contact_person: contactName,
+          cr_number: cleanCr,
+          email: cleanEmail,
+          phone: cleanPhone,
+          monthly_billing: 0,
+          contract_expiry_date: expiryDate,
+          source: selectedPartner ? 'b2b' : 'direct',
+          b2b_partner_id: selectedPartner ? selectedPartner.id : null,
+          b2b_partner_name: selectedPartner ? selectedPartner.name : null,
+          notes: clientForm.notes || null,
+        }]).select().maybeSingle();
+        newClient = retry.data;
+        clientErr = retry.error;
+      }
+
+      if (clientErr) throw clientErr;
+
+      // 2. Insert into client_jobs
+      if (clientForm.services.length > 0) {
+        await supabase.from('client_jobs').insert([{
+          client_id: newClient ? newClient.id : null,
+          service_type: clientForm.services.join(', '),
+          billing_type: 'one_time',
+          status: 'pending',
+          amount: 0,
+          vat_amount: 0,
+          description: `Onboarding services for ${company}`,
+          deadline: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
+        }]);
+
+        // 3. Insert into services table for immediate tracking
+        for (const srv of clientForm.services) {
+          let dept = 'accounting';
+          const srvLower = srv.toLowerCase();
+          if (srvLower.includes('audit')) dept = 'audit';
+          else if (srvLower.includes('vat') || srvLower.includes('tax')) dept = 'tax';
+          else if (srvLower.includes('advisory')) dept = 'advisory';
+
+          await supabase.from('services').insert([{
+            client_id: newClient ? newClient.id : null,
+            title: `${srv} - ${company}`,
+            department_id: dept,
+            status: 'ongoing'
+          }]);
+        }
+      }
+
+      // 4. Send notification to HOD
+      await supabase.from('notifications').insert([{
+        role: 'hod',
+        type: 'new_client',
+        title: isCorporate ? 'New B2B Client Onboarded' : 'New Direct Client Onboarded',
+        message: `Client "${company}" added. Services: ${clientForm.services.join(', ')}.`,
+        ref_id: newClient ? newClient.id : undefined,
+        ref_table: 'clients',
+      }]);
+
+      // 5. Open portal access modal if checked and email provided
+      if (clientForm.sendPortalAccess && cleanEmail) {
+        setPortalTarget({
+          id: newClient ? newClient.id : 'client',
+          type: 'client',
+          name: contactName,
+          companyName: company,
+          email: cleanEmail,
+          phone: cleanPhone || '',
+          portalAccessSent: false
+        });
+        setIsPortalModalOpen(true);
+      } else {
+        alert(isAr ? 'تم إضافة العميل بنجاح!' : '🎉 Client successfully onboarded!');
+      }
+
+      setShowClientModal(false);
+      setClientForm({
+        name: '',
+        companyName: '',
+        registrationNumber: '',
+        email: '',
+        phone: '',
+        b2bPartnerId: '',
+        services: ['Tax & VAT'],
+        notes: '',
+        sendPortalAccess: false,
+      });
+      await fetchAll();
+    } catch (err: any) {
+      console.error('Error adding client:', err);
+      alert(err.message || 'Error adding client');
+    } finally {
+      setIsSubmittingClient(false);
     }
   };
 
@@ -2132,7 +2290,7 @@ export default function CRMPortal() {
 
               <button
                 type="button"
-                onClick={() => setShowDirectClientModal(true)}
+                onClick={() => openNewClientModal('normal')}
                 className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-[#800000]/20 active:scale-95 transition-all cursor-pointer"
               >
                 <UserPlus size={14} />
@@ -3254,7 +3412,7 @@ export default function CRMPortal() {
       {/* --- MODALS & POPUPS --- */}
 
       {/* A. Comprehensive B2B Client Onboarding & Intake Modal (Maisarah 2-Page Form) */}
-      {showOnboardingModal && (
+      {false && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-xs p-4 overflow-y-auto">
           <form onSubmit={handleOnboardSubmit} className="bg-white rounded-3xl w-full max-w-3xl shadow-2xl overflow-hidden my-6 animate-in fade-in zoom-in duration-200 border border-gray-100">
             {/* Modal Header */}
@@ -5273,115 +5431,218 @@ export default function CRMPortal() {
         </div>
       )}
 
-      {/* ── MODAL 3: Direct Client Onboarding Modal ────────────────────── */}
-      {showDirectClientModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200">
+      {/* ── UNIFIED CLIENT ONBOARDING MODAL (Normal & Corporate / B2B) ───── */}
+      {showClientModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200 border border-gray-100 my-8">
+            
+            {/* Header */}
             <div className="flex justify-between items-center border-b border-gray-100 pb-3">
               <div>
-                <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
-                  <UserPlus className="text-brand-dark" size={20} />
-                  {isAr ? 'إضافة عميل جديد' : 'New Client Onboarding'}
+                <h3 className="font-black text-gray-900 text-lg flex items-center gap-2">
+                  <UserPlus className="text-[#800000]" size={20} />
+                  {isAr ? 'إضافة وتسجيل عميل جديد' : 'New Client Onboarding'}
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  {isAr ? 'للعملاء المباشرين، الأفراد، أو الشركات والمؤسسات' : 'For walk-in, direct individual, or corporate clients'}
+                  {isAr ? 'اختر نوع العميل وأدخل البيانات الأساسية' : 'Select client category and fill core details'}
                 </p>
               </div>
-              <button onClick={() => setShowDirectClientModal(false)} className="p-1 hover:bg-gray-100 rounded-full">
-                <X size={18} className="text-gray-400" />
+              <button 
+                type="button"
+                onClick={() => setShowClientModal(false)} 
+                className="p-1 hover:bg-gray-100 rounded-full transition cursor-pointer text-gray-400 hover:text-gray-700"
+              >
+                <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleDirectClientSubmit} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'اسم العميل / المفوض *' : 'Contact Person Name *'}</label>
-                  <input
-                    type="text"
-                    required
-                    value={directClientForm.name}
-                    onChange={e => setDirectClientForm(p => ({ ...p, name: e.target.value }))}
-                    placeholder={isAr ? 'مثال: أجش أو اسم العميل' : 'e.g. Ajeesh or Full Name'}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'اسم المنشأة / الشركة (اختياري)' : 'Company Name (Optional)'}</label>
-                  <input
-                    type="text"
-                    value={directClientForm.companyName}
-                    onChange={e => setDirectClientForm(p => ({ ...p, companyName: e.target.value }))}
-                    placeholder={isAr ? 'اختياري إذا كان شركة' : 'Optional (if company)'}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                  />
-                </div>
-              </div>
+            {/* Category Segmented Toggle: Normal vs Corporate/B2B */}
+            <div className="flex bg-rose-50/70 p-1.5 rounded-2xl border border-rose-200/60 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setClientCategory('normal')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  clientCategory === 'normal'
+                    ? 'bg-[#800000] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <User size={15} />
+                <span>{isAr ? 'عميل عادي / فردي' : 'Normal / Individual'}</span>
+              </button>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)'}</label>
-                  <input
-                    type="email"
-                    value={directClientForm.email}
-                    onChange={e => setDirectClientForm(p => ({ ...p, email: e.target.value }))}
-                    placeholder={isAr ? 'اختياري (client@example.com)' : 'Optional (client@example.com)'}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'رقم الهاتف *' : 'Phone Number *'}</label>
-                  <input
-                    type="text"
-                    required
-                    value={directClientForm.phone}
-                    onChange={e => setDirectClientForm(p => ({ ...p, phone: e.target.value }))}
-                    placeholder="+968 9000 0000"
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none"
-                  />
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => setClientCategory('b2b')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  clientCategory === 'b2b'
+                    ? 'bg-[#800000] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Building2 size={15} />
+                <span>{isAr ? 'شركة / شريك B2B' : 'Company / B2B'}</span>
+              </button>
+            </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'السجل التجاري (CR) (اختياري)' : 'CR Number (Optional)'}</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={7}
-                    value={directClientForm.registrationNumber}
-                    onChange={e => setDirectClientForm(p => ({ ...p, registrationNumber: e.target.value.replace(/\D/g, '').slice(0, 7) }))}
-                    placeholder="e.g. 1088686"
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'جهة التحويل / الشريك (اختياري)' : 'Referral / Partner Channel (Optional)'}</label>
-                  <select
-                    value={directClientForm.b2bPartnerId}
-                    onChange={e => setDirectClientForm(p => ({ ...p, b2bPartnerId: e.target.value }))}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold cursor-pointer"
-                  >
-                    <option value="">{isAr ? 'عميل مباشر (بدون وسيط)' : 'Direct Client (No Partner)'}</option>
-                    {b2bPartnersList.map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.partner_type || (isAr ? 'شريك' : 'Partner')})</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+            <form onSubmit={handleClientSubmit} className="space-y-4 text-xs">
+              
+              {/* Category-specific fields */}
+              {clientCategory === 'normal' ? (
+                /* ── FORM 1: Normal / Individual Client ── */
+                <div className="space-y-3">
+                  <div>
+                    <label className="block font-bold text-gray-700 mb-1">
+                      {isAr ? 'اسم العميل الكامل *' : 'Client Full Name *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={clientForm.name}
+                      onChange={e => setClientForm(p => ({ ...p, name: e.target.value }))}
+                      placeholder={isAr ? 'مثال: أجهش أو اسم العميل' : 'e.g. Ajeesh or Full Name'}
+                      className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold focus:border-[#800000]"
+                    />
+                  </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={clientForm.phone}
+                        onChange={e => setClientForm(p => ({ ...p, phone: e.target.value }))}
+                        placeholder="+968 9000 0000"
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)'}
+                      </label>
+                      <input
+                        type="email"
+                        value={clientForm.email}
+                        onChange={e => setClientForm(p => ({ ...p, email: e.target.value }))}
+                        placeholder={isAr ? 'اختياري (client@example.com)' : 'Optional (client@example.com)'}
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* ── FORM 2: Corporate / B2B Client ── */
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'اسم الشركة / المؤسسة *' : 'Company / Business Name *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={clientForm.companyName}
+                        onChange={e => setClientForm(p => ({ ...p, companyName: e.target.value }))}
+                        placeholder={isAr ? 'مثال: شركة مسقط الدولية' : 'e.g. Muscat International LLC'}
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold focus:border-[#800000]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'السجل التجاري (CR) (اختياري)' : 'CR Number (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={7}
+                        value={clientForm.registrationNumber}
+                        onChange={e => setClientForm(p => ({ ...p, registrationNumber: e.target.value.replace(/\D/g, '').slice(0, 7) }))}
+                        placeholder="e.g. 1088686"
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold focus:border-[#800000]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'اسم المفوض / الشخص المسؤول *' : 'Contact Person Name *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={clientForm.name}
+                        onChange={e => setClientForm(p => ({ ...p, name: e.target.value }))}
+                        placeholder={isAr ? 'اسم المدير / المفوض' : 'Manager / Authorized Contact'}
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold focus:border-[#800000]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'رقم الهاتف *' : 'Phone Number *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={clientForm.phone}
+                        onChange={e => setClientForm(p => ({ ...p, phone: e.target.value }))}
+                        placeholder="+968 9000 0000"
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)'}
+                      </label>
+                      <input
+                        type="email"
+                        value={clientForm.email}
+                        onChange={e => setClientForm(p => ({ ...p, email: e.target.value }))}
+                        placeholder="contact@company.om"
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        {isAr ? 'شريك وقناة B2B (اختياري)' : 'B2B Partner Channel (Optional)'}
+                      </label>
+                      <select
+                        value={clientForm.b2bPartnerId}
+                        onChange={e => setClientForm(p => ({ ...p, b2bPartnerId: e.target.value }))}
+                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold cursor-pointer focus:border-[#800000]"
+                      >
+                        <option value="">{isAr ? 'مباشر (بدون شريك محيل)' : 'Direct (No Referral Partner)'}</option>
+                        {b2bPartnersList.map(p => (
+                          <option key={p.id} value={p.id}>{p.name} ({p.partner_type || (isAr ? 'شريك' : 'Partner')})</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Services Package Checkboxes */}
               <div>
-                <label className="block font-bold text-gray-700 mb-1">{isAr ? 'باقة الخدمات المطلوبة' : 'Services Package'}</label>
+                <label className="block font-bold text-gray-700 mb-1">
+                  {isAr ? 'باقة الخدمات المطلوبة' : 'Services Package'}
+                </label>
                 <div className="grid grid-cols-2 gap-2">
                   {['Tax & VAT', 'Audit', 'Bookkeeping', 'Business Advisory'].map(srv => (
-                    <label key={srv} className="flex items-center gap-2 bg-gray-50 border p-2 rounded-xl cursor-pointer">
+                    <label key={srv} className="flex items-center gap-2 bg-gray-50 border border-gray-200/80 p-2 rounded-xl cursor-pointer hover:bg-gray-100/70 transition">
                       <input
                         type="checkbox"
-                        checked={directClientForm.services.includes(srv)}
+                        checked={clientForm.services.includes(srv)}
                         onChange={e => {
-                          if (e.target.checked) setDirectClientForm(p => ({ ...p, services: [...p.services, srv] }));
-                          else setDirectClientForm(p => ({ ...p, services: p.services.filter(s => s !== srv) }));
+                          if (e.target.checked) setClientForm(p => ({ ...p, services: [...p.services, srv] }));
+                          else setClientForm(p => ({ ...p, services: p.services.filter(s => s !== srv) }));
                         }}
-                        className="rounded accent-brand-dark"
+                        className="rounded accent-[#800000]"
                       />
                       <span className="font-bold text-gray-700">{srv}</span>
                     </label>
@@ -5389,179 +5650,58 @@ export default function CRMPortal() {
                 </div>
               </div>
 
-
+              {/* Notes */}
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">
+                  {isAr ? 'ملاحظات وتفاصيل العمل (اختياري)' : 'Work Notes & Scope (Optional)'}
+                </label>
+                <input
+                  type="text"
+                  value={clientForm.notes}
+                  onChange={e => setClientForm(p => ({ ...p, notes: e.target.value }))}
+                  placeholder={isAr ? 'ملاحظات عن متطلبات العميل...' : 'Notes about client requirements...'}
+                  className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                />
+              </div>
 
               {/* Portal Access Toggle */}
-              <div className="flex items-center gap-2.5 p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-200">
+              <div className="flex items-center gap-2.5 p-3 bg-emerald-50/70 rounded-2xl border border-emerald-200">
                 <input
                   type="checkbox"
-                  id="directPortalAccessCheck"
-                  checked={directClientForm.sendPortalAccess}
-                  onChange={(e) => setDirectClientForm(p => ({ ...p, sendPortalAccess: e.target.checked }))}
+                  id="unifiedPortalAccessCheck"
+                  checked={clientForm.sendPortalAccess}
+                  onChange={(e) => setClientForm(p => ({ ...p, sendPortalAccess: e.target.checked }))}
                   className="w-4 h-4 text-emerald-600 accent-emerald-600 rounded cursor-pointer"
                 />
-                <label htmlFor="directPortalAccessCheck" className="text-xs font-black text-emerald-950 cursor-pointer select-none">
+                <label htmlFor="unifiedPortalAccessCheck" className="text-xs font-black text-emerald-950 cursor-pointer select-none">
                   {isAr ? '🔑 إنشاء حساب بوابة العميل وإرسال بيانات الدخول الآن' : '🔑 Create Client Portal Access & Send Credentials Now'}
                 </label>
               </div>
 
+              {/* Action Buttons */}
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
-                  disabled={isSubmittingDirectClient}
-                  onClick={() => setShowDirectClientModal(false)}
+                  disabled={isSubmittingClient}
+                  onClick={() => setShowClientModal(false)}
                   className="px-4 py-2 text-xs font-bold text-gray-500 hover:bg-gray-100 rounded-xl cursor-pointer"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingDirectClient}
-                  className="px-5 py-2.5 text-xs font-bold bg-[#A11212] hover:bg-[#800e0e] text-white rounded-xl shadow-md transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+                  disabled={isSubmittingClient}
+                  className="px-5 py-2.5 text-xs font-black bg-[#800000] hover:bg-[#660000] text-white rounded-xl shadow-md transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
                 >
-                  {isSubmittingDirectClient && <Loader2 size={13} className="animate-spin" />}
+                  {isSubmittingClient && <Loader2 size={13} className="animate-spin" />}
                   <span>
-                    {isSubmittingDirectClient
+                    {isSubmittingClient
                       ? (isAr ? 'جاري حفظ العميل...' : 'Saving Client...')
                       : (isAr ? 'إضافة العميل وإرسال المهمة لرئيس القسم' : 'Add Client & Send HOD Task')}
                   </span>
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
 
-      {/* ── MODAL 4: Quick Add Lead Modal ────────────────────────────────── */}
-      {showQuickAddLeadModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200">
-            <div className="flex justify-between items-center border-b border-gray-100 pb-3">
-              <div>
-                <h3 className="font-bold text-gray-800 text-base flex items-center gap-2">
-                  <UserPlus className="text-[#A11212]" size={18} />
-                  {isAr ? 'إضافة فرصة جديدة بسرعة' : 'Quick Add Lead'}
-                </h3>
-                <p className="text-xs text-gray-400 mt-0.5">Fast capture for new prospects and inquiries</p>
-              </div>
-              <button onClick={() => setShowQuickAddLeadModal(false)} className="p-1 hover:bg-gray-100 rounded-full">
-                <X size={18} className="text-gray-400" />
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickAddLeadSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-gray-700 mb-1">{isAr ? 'الاسم الكامل للعميل *' : 'Contact Full Name *'}</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Salim Al-Busaidi"
-                  value={quickLeadForm.name}
-                  onChange={e => setQuickLeadForm(p => ({ ...p, name: e.target.value }))}
-                  className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'اسم الشركة' : 'Company Name'}</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Busaidi Logistics"
-                    value={quickLeadForm.companyName}
-                    onChange={e => setQuickLeadForm(p => ({ ...p, companyName: e.target.value }))}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'مصدر الفرصة' : 'Lead Source'}</label>
-                  <select
-                    value={quickLeadForm.source}
-                    onChange={e => setQuickLeadForm(p => ({ ...p, source: e.target.value as any }))}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                  >
-                    <option value="b2b">Corporate Sales / B2B</option>
-                    <option value="social_media">Social Media</option>
-                    <option value="website">Website Form</option>
-                    <option value="referral">Referral</option>
-                    <option value="direct">Direct Walk-in / Phone</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp *'}</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="+968 9XXXXXXX"
-                    value={quickLeadForm.phone}
-                    onChange={e => setQuickLeadForm(p => ({ ...p, phone: e.target.value }))}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">{isAr ? 'البريد الإلكتروني' : 'Email Address'}</label>
-                  <input
-                    type="email"
-                    placeholder="client@gmail.com"
-                    value={quickLeadForm.email}
-                    onChange={e => setQuickLeadForm(p => ({ ...p, email: e.target.value }))}
-                    className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 mb-1">{isAr ? 'حالة الاهتمام الأولية' : 'Initial Interest Status'}</label>
-                <select
-                  value={quickLeadForm.status}
-                  onChange={e => setQuickLeadForm(p => ({ ...p, status: e.target.value as any }))}
-                  className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold"
-                >
-                  <option value="interested">🔵 Interested</option>
-                  <option value="called">🟡 Called / Discussed</option>
-                  <option value="whatsapp_connected">🟢 Connected on WhatsApp</option>
-                  <option value="quoted">🟣 Quoted Sent</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 mb-1">{isAr ? 'ملاحظات / متطلبات الخدمة' : 'Requirements / Notes'}</label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Interested in annual VAT return filing and bookkeeping."
-                  value={quickLeadForm.notes}
-                  onChange={e => setQuickLeadForm(p => ({ ...p, notes: e.target.value }))}
-                  className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-medium"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setShowQuickAddLeadModal(false)}
-                  className="px-4 py-2 text-xs font-bold text-gray-500 hover:bg-gray-100 rounded-xl"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingQuickLead}
-                  className="px-5 py-2 text-xs font-bold bg-[#A11212] text-white rounded-xl hover:bg-[#800e0e] disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  {isSubmittingQuickLead ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      <span>{isAr ? 'جاري الإضافة...' : 'Adding...'}</span>
-                    </>
-                  ) : (
-                    <span>{isAr ? 'إضافة الفرصة' : 'Add Lead to Pipeline'}</span>
-                  )}
-                </button>
-              </div>
             </form>
           </div>
         </div>
