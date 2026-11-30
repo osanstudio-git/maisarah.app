@@ -140,8 +140,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
             icon: ClipboardCheck,
             children: [
               { title: isAr ? 'الاعتمادات التنفيذية' : 'Executive Approvals', icon: ClipboardCheck, path: '/manager/approvals' },
-              { title: isAr ? 'التحليلات الاستراتيجية' : 'Strategic Analytics', icon: Target, path: '/manager/analytics' },
-              { title: isAr ? 'التقارير الشاملة' : 'Executive Reports', icon: FileBarChart, path: '/manager/reports' },
+              { title: isAr ? 'التقارير والتحليلات الاستراتيجية' : 'Reports & Strategic Analytics', icon: FileBarChart, path: '/manager/reports' },
               { title: isAr ? 'سجل النشاطات' : 'Activity Log', icon: FileText, path: '/manager/activity-log' },
             ]
           },

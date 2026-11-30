@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   FileBarChart,
   Printer,
@@ -31,6 +31,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments } from '../../config/departments';
 import MonthlyPerformanceReportModal from '../../components/reports/MonthlyPerformanceReportModal';
 import { getDSREntries, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import StrategicAnalytics from './StrategicAnalytics';
 
 type ReportType = 'financial' | 'operations' | 'compliance' | 'clients' | 'dsr_sales' | 'cashflow';
 type DateRange = 'month' | 'quarter' | 'year';
@@ -38,6 +39,12 @@ type DateRange = 'month' | 'quarter' | 'year';
 const ExecutiveReports = () => {
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeMainTab = searchParams.get('tab') === 'strategic' ? 'strategic' : 'reports';
+
+  const handleTabChange = (tab: 'reports' | 'strategic') => {
+    setSearchParams(tab === 'strategic' ? { tab: 'strategic' } : {});
+  };
 
   const [reportType, setReportType] = useState<ReportType>('financial');
   const [dateRange, setDateRange] = useState<DateRange>('month');
@@ -305,18 +312,18 @@ const ExecutiveReports = () => {
         <div>
           <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
             <FileBarChart className="text-brand-dark" size={32} />
-            {isAr ? 'التقارير التنفيذية' : 'Executive Reports'}
+            {isAr ? 'التقارير والتحليلات الاستراتيجية' : 'Executive Reports & Strategic Analytics'}
           </h1>
           <p className="text-sm text-gray-500 mt-2 font-medium">
-            {isAr ? 'توليد تقارير احترافية مجمعة من قاعدة البيانات للطباعة والمشاركة' : 'Generate professional executive reports compiled directly from live database'}
+            {isAr ? 'مركز موحد يجمع تقارير الأداء الرسمية والتصدير مع ذكاء الأعمال والتحليلات الاستراتيجية' : 'Unified hub combining official performance reports, exports, and strategic BI analytics'}
           </p>
         </div>
 
-        {reportGenerated && (
+        {reportGenerated && activeMainTab === 'reports' && (
           <div className="flex gap-3">
             <button 
               onClick={handlePrint}
-              className="bg-white border border-gray-200 text-gray-700 hover:text-brand-dark hover:border-brand-dark px-4 py-2 rounded-xl font-black text-sm uppercase tracking-widest flex items-center gap-2 transition-all shadow-sm"
+              className="bg-white border border-gray-200 text-gray-700 hover:text-brand-dark hover:border-brand-dark px-4 py-2 rounded-xl font-black text-sm uppercase tracking-widest flex items-center gap-2 transition-all shadow-sm cursor-pointer"
             >
               <Printer size={18} /> {isAr ? 'طباعة / PDF' : 'Print / PDF'}
             </button>
@@ -325,7 +332,7 @@ const ExecutiveReports = () => {
                 navigator.clipboard.writeText(window.location.href);
                 alert(isAr ? 'تم نسخ رابط التقرير' : 'Report link copied to clipboard');
               }}
-              className="bg-brand-dark text-white hover:bg-gray-800 px-4 py-2 rounded-xl font-black text-sm uppercase tracking-widest flex items-center gap-2 transition-all shadow-lg shadow-gray-200"
+              className="bg-brand-dark text-white hover:bg-gray-800 px-4 py-2 rounded-xl font-black text-sm uppercase tracking-widest flex items-center gap-2 transition-all shadow-lg shadow-gray-200 cursor-pointer"
             >
               <Share2 size={18} /> {isAr ? 'مشاركة' : 'Share'}
             </button>
@@ -333,7 +340,38 @@ const ExecutiveReports = () => {
         )}
       </div>
 
-      {/* ── Featured: Monthly Office Performance Report (6-Page Executive Suite) ───────────────────────────── */}
+      {/* ── Main Hub Tab Switcher: Reports & Exports vs Strategic BI ───────────────────── */}
+      <div className="print:hidden flex items-center gap-2 p-1.5 bg-rose-50/70 border border-rose-200/60 rounded-2xl w-fit">
+        <button
+          onClick={() => handleTabChange('reports')}
+          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
+            activeMainTab === 'reports'
+              ? 'bg-[#881337] text-white shadow-md'
+              : 'text-slate-600 hover:text-[#881337] hover:bg-white/60'
+          }`}
+        >
+          <FileBarChart size={16} />
+          <span>{isAr ? 'التقارير الشاملة والتصدير' : 'Comprehensive Reports & Exports'}</span>
+        </button>
+
+        <button
+          onClick={() => handleTabChange('strategic')}
+          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
+            activeMainTab === 'strategic'
+              ? 'bg-[#881337] text-white shadow-md'
+              : 'text-slate-600 hover:text-[#881337] hover:bg-white/60'
+          }`}
+        >
+          <TrendingUp size={16} />
+          <span>{isAr ? 'التحليلات الاستراتيجية والمؤشرات (BI)' : 'Strategic BI & Analytics'}</span>
+        </button>
+      </div>
+
+      {activeMainTab === 'strategic' ? (
+        <StrategicAnalytics embedded />
+      ) : (
+        <>
+          {/* ── Featured: Monthly Office Performance Report (6-Page Executive Suite) ───────────────────────────── */}
       <div className="print:hidden bg-gradient-to-r from-slate-900 via-zinc-900 to-[#4a0808] rounded-[2rem] p-6 sm:p-8 text-white shadow-xl relative overflow-hidden border border-red-900/30">
         <div className="absolute -top-24 -end-24 w-72 h-72 bg-red-600/20 rounded-full blur-3xl pointer-events-none"></div>
         <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
@@ -856,6 +894,8 @@ const ExecutiveReports = () => {
           <PieChart size={48} className="mb-4 opacity-20" />
           <p className="font-bold">{isAr ? 'حدد الإعدادات واضغط على توليد لإنشاء التقرير المباشر' : 'Configure settings and hit Generate to build the live report'}</p>
         </div>
+      )}
+        </>
       )}
 
       {/* Monthly Performance Report Modal */}

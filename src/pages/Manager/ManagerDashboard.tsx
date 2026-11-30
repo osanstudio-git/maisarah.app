@@ -958,157 +958,105 @@ export default function ManagerDashboard() {
 
           </div>
 
-          {/* ROW 3: CLIENT ENGAGEMENTS & OPERATIONAL DELIVERABLES TABLE ─────── */}
-          <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_4px_20px_-4px_rgba(136,19,55,0.05)] border border-rose-100/70 space-y-4">
+          {/* ROW 3: EXECUTIVE DELIVERABLES & CASELOAD COCKPIT ─────── */}
+          <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_4px_20px_-4px_rgba(136,19,55,0.05)] border border-rose-100/70 space-y-5">
             
-            {/* Table Header & Controls */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            {/* Header & Direct Navigation */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-rose-100/80 pb-4">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                   <FileSpreadsheet size={18} className="text-red-900" />
-                  {isAr ? 'سجل العمليات والخدمات التنفيذية الحية' : 'Live Client Deliverables Register'}
+                  {isAr ? 'مؤشرات العمليات وسجل التسليمات التنفيذية' : 'Executive Deliverables & Operations Cockpit'}
                 </h3>
                 <p className="text-[10px] text-slate-400 font-medium">
-                  {isAr ? 'البيانات الحية المرتبطة مباشرة بسجل DSR والمطابقة البنكية' : 'Live records connected directly with DSR Register & Bank Reconciliation'}
+                  {isAr ? 'ملخص مخرجات الخدمات المرتبطة بسجل DSR والمطابقة البنكية الفورية' : 'Deliverables performance summary linked to DSR register and bank matching'}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                {/* Search */}
-                <div className="relative flex-1 sm:w-56">
-                  <Search size={14} className="absolute left-3 rtl:right-3 rtl:left-auto top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={tableSearch}
-                    onChange={(e) => setTableSearch(e.target.value)}
-                    placeholder={isAr ? 'بحث بالعميل، السجل، الخدمة...' : 'Search client, CR, service...'}
-                    className="w-full text-xs pl-8 pr-3 rtl:pr-8 rtl:pl-3 py-1.5 bg-rose-50/40 border border-rose-200/70 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-900/20"
-                  />
-                </div>
+              <button
+                onClick={() => navigate('/accountant/dsr')}
+                className="px-4 py-2 bg-red-900 hover:bg-red-800 text-amber-300 hover:text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <span>{isAr ? 'فتح سجل DSR الكامل' : 'Open Full DSR Register'}</span>
+                <ArrowUpRight size={14} />
+              </button>
+            </div>
 
-                {/* Status Dropdown */}
-                <div className="relative">
-                  <select
-                    value={statusFilter}
-                    onChange={(e: any) => setStatusFilter(e.target.value)}
-                    className="appearance-none bg-rose-50/40 border border-rose-200/70 text-slate-800 font-bold text-xs rounded-xl px-3 py-1.5 pr-7 rtl:pr-3 rtl:pl-7 cursor-pointer hover:bg-rose-100/50 transition focus:outline-none"
-                  >
-                    <option value="all">{isAr ? 'جميع الحالات' : 'All Status'}</option>
-                    <option value="Paid">{isAr ? 'مدفوع (محصل)' : 'Paid (Collected)'}</option>
-                    <option value="verified">{isAr ? 'معتمد ومقفل' : 'Verified & Locked'}</option>
-                    <option value="Unpaid">{isAr ? 'غير مدفوع' : 'Unpaid'}</option>
-                    <option value="Partial">{isAr ? 'سداد جزئي' : 'Partial'}</option>
-                  </select>
-                  <ChevronDown size={13} className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 text-red-900 pointer-events-none" />
-                </div>
+            {/* 4 Summary Deliverables Metric Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <span className="text-[10px] font-bold text-slate-400 block uppercase">{isAr ? 'إجمالي الملفات المقيدة' : 'Total Deliverables'}</span>
+                <span className="text-xl font-black text-slate-900 mt-1 block">{metrics.totalCount}</span>
+                <span className="text-[10px] text-slate-500 font-medium">{isAr ? 'ملف مسجل في DSR' : 'Active DSR files'}</span>
+              </div>
+              <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-100">
+                <span className="text-[10px] font-bold text-emerald-700 block uppercase">{isAr ? 'معتمد ومقفل' : 'Audited & Locked'}</span>
+                <span className="text-xl font-black text-emerald-950 mt-1 block">{metrics.verifiedCount}</span>
+                <span className="text-[10px] text-emerald-700 font-extrabold">{metrics.completedWorkPct}% {isAr ? 'نسبة الإنجاز' : 'Completion'}</span>
+              </div>
+              <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-100">
+                <span className="text-[10px] font-bold text-amber-700 block uppercase">{isAr ? 'قيد التنفيذ' : 'Ongoing Execution'}</span>
+                <span className="text-xl font-black text-amber-950 mt-1 block">{metrics.ongoingWorkCount}</span>
+                <span className="text-[10px] text-amber-700 font-extrabold">{metrics.ongoingWorkPct}% {isAr ? 'ملفات نشطة' : 'Active files'}</span>
+              </div>
+              <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-100">
+                <span className="text-[10px] font-bold text-rose-700 block uppercase">{isAr ? 'مستحقات غير محصلة' : 'Awaiting Payment'}</span>
+                <span className="text-xl font-black text-rose-950 mt-1 block">OMR {metrics.totalOutstanding.toFixed(0)}</span>
+                <span className="text-[10px] text-rose-700 font-extrabold">{metrics.unpaidCount} {isAr ? 'ملفات معلقة' : 'Pending files'}</span>
               </div>
             </div>
 
-            {/* Table Content (Real Records from DSR) */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left rtl:text-right text-xs">
-                <thead>
-                  <tr className="border-b border-rose-100 text-slate-400 font-bold text-[11px]">
-                    <th className="pb-3 font-semibold">{isAr ? 'العميل ومعرف القيد' : 'Client & DSR Ref'}</th>
-                    <th className="pb-3 font-semibold">{isAr ? 'الخدمة المنفذة' : 'Deliverable'}</th>
-                    <th className="pb-3 font-semibold text-center">{isAr ? 'السجل التجاري CR' : 'CR Number'}</th>
-                    <th className="pb-3 font-semibold text-center">{isAr ? 'المبلغ' : 'Amount'}</th>
-                    <th className="pb-3 font-semibold">{isAr ? 'الموظف المسؤول' : 'Staff'}</th>
-                    <th className="pb-3 font-semibold">{isAr ? 'تاريخ الخدمة والدفع' : 'Dates'}</th>
-                    <th className="pb-3 font-semibold text-center">{isAr ? 'حالة السداد والتدقيق' : 'Audit Status'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-rose-50/80">
-                  {filteredEngagements.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
-                        {isAr ? 'لا توجد سجلات مطابقة لمعايير البحث' : 'No records match your filter criteria'}
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredEngagements.slice(0, 8).map((item, idx) => {
-                      const isPaid = item.status === 'Paid';
-                      const isVerified = item.verified_by_accountant;
-                      const isReconciled = item.reconciled;
+            {/* Preview of Top Recent Deliverables */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-400 px-1">
+                <span>{isAr ? 'أحدث المعاملات المنجزة' : 'Recent Key Deliverables'}</span>
+                <span className="text-[11px] font-normal">{isAr ? 'عرض 4 من أصل ' + metrics.totalCount : `Showing 4 of ${metrics.totalCount}`}</span>
+              </div>
 
-                      return (
-                        <tr key={item.id} className="hover:bg-rose-50/30 transition group">
-                          {/* Client Name & ID */}
-                          <td className="py-3.5 pr-3">
-                            <span className="font-mono text-red-900 font-bold text-[10px] block">{item.id}</span>
-                            <span className="font-extrabold text-slate-900 block truncate max-w-[190px]">
-                              {item.company_name}
-                            </span>
-                          </td>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {filteredEngagements.slice(0, 4).map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => navigate('/accountant/dsr')}
+                    className="p-3 rounded-2xl bg-rose-50/30 hover:bg-rose-50/80 border border-rose-100/70 transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-red-900 font-black text-[10px]">{item.id}</span>
+                        <span className="font-bold text-xs text-slate-900 truncate block">{item.company_name}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.service} &bull; {item.employee_name}</p>
+                    </div>
 
-                          {/* Service */}
-                          <td className="py-3.5 text-slate-700 font-medium">
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-red-900" />
-                              {item.service}
-                            </span>
-                          </td>
+                    <div className="text-right shrink-0">
+                      <span className="text-xs font-black text-slate-900 block font-mono">OMR {item.amount.toFixed(0)}</span>
+                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full inline-block mt-0.5 ${
+                        item.verified_by_accountant
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : item.status === 'Paid'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}>
+                        {item.verified_by_accountant ? (isAr ? 'معتمد' : 'Verified') : item.status === 'Paid' ? (isAr ? 'مدفوع' : 'Paid') : (isAr ? 'معلق' : 'Unpaid')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-                          {/* CR */}
-                          <td className="py-3.5 text-center font-mono font-bold text-slate-700">
-                            {item.cr_number || '—'}
-                          </td>
-
-                          {/* Amount */}
-                          <td className="py-3.5 text-center font-black text-slate-900">
-                            OMR {item.amount.toFixed(3)}
-                          </td>
-
-                          {/* Employee */}
-                          <td className="py-3.5 text-slate-600 font-medium">
-                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
-                              {item.employee_name}
-                            </span>
-                          </td>
-
-                          {/* Dates */}
-                          <td className="py-3.5 font-medium text-slate-500 whitespace-nowrap text-[11px]">
-                            <span>{item.date}</span>
-                            {item.payment_date && (
-                              <span className="text-[10px] text-emerald-700 block font-mono">
-                                {item.payment_date} ({item.payment_method || 'Paid'})
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Status Badge */}
-                          <td className="py-3.5 text-center whitespace-nowrap">
-                            {isVerified ? (
-                              <div className="flex flex-col items-center gap-0.5">
-                                <span className="bg-emerald-100 text-emerald-800 font-black text-[10px] px-2.5 py-0.5 rounded-full border border-emerald-200">
-                                  ✓ {isAr ? 'معتمد' : 'Verified'}
-                                </span>
-                                {isReconciled && (
-                                  <span className="text-[9px] text-blue-700 font-bold">
-                                    {isAr ? 'مطابق بنكياً' : 'Bank Matched'}
-                                  </span>
-                                )}
-                              </div>
-                            ) : isPaid ? (
-                              <span className="bg-amber-100 text-amber-900 font-black text-[10px] px-2.5 py-1 rounded-full border border-amber-200">
-                                {isAr ? 'مدفوع' : 'Paid'}
-                              </span>
-                            ) : item.status === 'Partial' ? (
-                              <span className="bg-purple-100 text-purple-800 font-bold text-[10px] px-2.5 py-1 rounded-full border border-purple-200">
-                                {isAr ? 'جزئي' : 'Partial'}
-                              </span>
-                            ) : (
-                              <span className="bg-rose-100 text-rose-800 font-bold text-[10px] px-2.5 py-1 rounded-full border border-rose-200">
-                                {isAr ? 'غير مدفوع' : 'Unpaid'}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+            {/* Quick Link Footer Strip */}
+            <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200/70 flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-medium">
+                {isAr ? 'هل تحتاج إلى تصدير تقارير DSR كملف Excel أو تدقيق سجل العمليات كاملاً؟' : 'Need to export full DSR records to Excel or audit transaction ledgers?'}
+              </span>
+              <button
+                onClick={() => navigate('/accountant/dsr')}
+                className="font-bold text-red-900 hover:text-red-700 underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>{isAr ? 'الانتقال إلى سجل المبيعات' : 'DSR Register & Excel'}</span>
+                <ArrowRight size={12} className="rtl:rotate-180" />
+              </button>
             </div>
 
           </div>
@@ -1230,7 +1178,7 @@ export default function ManagerDashboard() {
 
 
 
-          {/* WIDGET 3: EXECUTIVE DECISIONS & ACTIONS (PERSISTED) ─────────────── */}
+          {/* WIDGET 2: EXECUTIVE DECISIONS & APPROVALS HUB ─────────────── */}
           <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_4px_20px_-4px_rgba(136,19,55,0.05)] border border-rose-100/70 space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -1243,14 +1191,34 @@ export default function ManagerDashboard() {
                 </p>
               </div>
               
-              {/* Maisarah Crimson & Gold plus button */}
               <button
                 onClick={() => setIsAddingTask(!isAddingTask)}
                 className="w-8 h-8 rounded-full bg-red-900 hover:bg-red-800 text-amber-300 flex items-center justify-center font-black transition shadow-xs"
-                title="Add Task"
+                title={isAr ? 'إضافة ملاحظة جديدة' : 'Add Note'}
               >
                 <Plus size={18} />
               </button>
+            </div>
+
+            {/* Live Sign-off Action Banner connected to Executive Approvals Engine */}
+            <div 
+              onClick={() => navigate('/manager/approvals')}
+              className="p-3.5 bg-gradient-to-r from-red-50 via-rose-50 to-amber-50/50 hover:from-red-100/70 hover:to-amber-100/70 border border-red-200/80 rounded-2xl cursor-pointer transition-all flex items-center justify-between shadow-2xs group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-red-900 text-amber-300 flex items-center justify-center font-black text-sm shadow-xs shrink-0">
+                  {opsMetrics.pendingApprovalsCount}
+                </div>
+                <div>
+                  <p className="text-xs font-black text-red-950 group-hover:text-red-900 transition-colors">
+                    {isAr ? 'معاملات بانتظار توقيع واعتماد الشريك التنفيذي' : 'Items Awaiting Managing Partner Sign-off'}
+                  </p>
+                  <p className="text-[10px] text-red-800/80 font-medium mt-0.5">
+                    {isAr ? 'عروض أسعار، طلبات إجازة، واعتمادات عقود' : 'Quotations, leave requests & client contracts'}
+                  </p>
+                </div>
+              </div>
+              <ArrowUpRight size={16} className="text-red-900 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
             </div>
 
             {/* Inline Task Form */}
@@ -1261,45 +1229,48 @@ export default function ManagerDashboard() {
                   autoFocus
                   value={newTaskInput}
                   onChange={(e) => setNewTaskInput(e.target.value)}
-                  placeholder={isAr ? 'إجراء تنفيذي جديد...' : 'New executive task...'}
+                  placeholder={isAr ? 'ملاحظة أو مهمة تنفيذية جديدة...' : 'New executive task note...'}
                   className="flex-1 text-xs p-2 bg-rose-50/50 border border-rose-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-900/20"
                 />
                 <button
                   type="submit"
-                  className="px-3 py-2 bg-red-900 text-amber-300 text-xs font-bold rounded-xl"
+                  className="px-3 py-2 bg-red-900 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
                 >
                   {isAr ? 'إضافة' : 'Add'}
                 </button>
               </form>
             )}
 
-            {/* Tasks List */}
-            <div className="space-y-3">
+            {/* Quick Priority Checklist */}
+            <div className="space-y-2 pt-1">
+              <span className="text-[10px] font-bold text-slate-400 block uppercase tracking-wider px-1">
+                {isAr ? 'المفكرة التنفيذية للمدير' : 'Executive Priority Notes'}
+              </span>
               {tasks.map((task: any) => (
                 <div
                   key={task.id}
                   onClick={() => toggleTask(task.id)}
-                  className="flex items-start gap-3 p-2.5 rounded-2xl hover:bg-rose-50/40 transition cursor-pointer group border border-transparent hover:border-rose-100"
+                  className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-rose-50/40 transition cursor-pointer group border border-transparent hover:border-rose-100"
                 >
-                  <div className={`w-5 h-5 rounded-lg border flex items-center justify-center mt-0.5 transition ${
+                  <div className={`w-4 h-4 rounded-md border flex items-center justify-center mt-0.5 transition ${
                     task.done ? 'bg-red-900 border-red-900 text-amber-300' : 'border-slate-300 bg-white group-hover:border-red-900'
                   }`}>
-                    {task.done && <Check size={12} strokeWidth={3} />}
+                    {task.done && <Check size={10} strokeWidth={3} />}
                   </div>
-                  <div className="flex-1">
-                    <p className={`text-xs font-bold leading-snug transition ${
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-xs font-bold leading-snug truncate transition ${
                       task.done ? 'line-through text-slate-400' : 'text-slate-800'
                     }`}>
                       {task.text}
                     </p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">{task.date}</p>
+                    <p className="text-[9px] text-slate-400 mt-0.5">{task.date}</p>
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* WIDGET 3: FIRM AUDIT ACTIVITY STREAM (CONNECTED TO RECENT ACTIONS) ─ */}
+          {/* WIDGET 3: COMPACT FIRM AUDIT ACTIVITY STREAM ─ */}
           <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_4px_20px_-4px_rgba(136,19,55,0.05)] border border-rose-100/70 space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -1311,13 +1282,17 @@ export default function ManagerDashboard() {
                   {isAr ? 'آخر العمليات المنفذة في ميسرة' : 'Recent operations & clearances'}
                 </p>
               </div>
-              <button className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-red-900 rounded-xl transition">
-                <MoreHorizontal size={18} />
+              <button 
+                onClick={() => navigate('/manager/activity-log')}
+                className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-red-900 rounded-xl transition cursor-pointer"
+                title={isAr ? 'فتح سجل النشاطات' : 'Open Activity Log'}
+              >
+                <ArrowUpRight size={16} />
               </button>
             </div>
 
-            {/* Vertical Activity Stream with Real Context */}
-            <div className="space-y-4">
+            {/* Vertical Activity Stream (Top 3 Recent Actions) */}
+            <div className="space-y-3.5">
               {[
                 {
                   iconColor: 'bg-red-900 text-amber-300',
@@ -1340,37 +1315,32 @@ export default function ManagerDashboard() {
                   desc: isAr ? 'اعتماد خطاب ارتباط شركة زهرة القصر (140 ر.ع)' : 'Signed Engagement Letter for Zahrat Al Qasr (OMR 140)',
                   time: '08:50 AM'
                 },
-                {
-                  iconColor: 'bg-slate-100 text-slate-700 border border-slate-200',
-                  icon: Briefcase,
-                  title: isAr ? 'التدقيق الخارجي (أزهار)' : 'Assurance & Auditing (Azhaar)',
-                  desc: isAr ? 'اكتمال ملف التدقيق العابر للحدود KSA لمجموعة أيوب' : 'Completed KSA audit compliance file for Ayoob Group',
-                  time: '08:10 AM'
-                },
-                {
-                  iconColor: 'bg-rose-100 text-red-900 border border-rose-200',
-                  icon: FileSpreadsheet,
-                  title: isAr ? 'النظام المالي - قفل الشهر' : 'Financial Engine - Ledger Sync',
-                  desc: isAr ? 'توليد سجل تسوية DSR المعتمد وحساب الأرباح' : 'Generated DSR verified ledger & net profit report',
-                  time: '08:00 AM'
-                },
               ].map((activity, idx) => {
                 const IconComponent = activity.icon;
                 return (
                   <div key={idx} className="flex items-start gap-3">
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 shadow-xs ${activity.iconColor}`}>
-                      <IconComponent size={16} />
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-xs ${activity.iconColor}`}>
+                      <IconComponent size={14} />
                     </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold text-slate-900">{activity.title}</h4>
-                      </div>
-                      <p className="text-[11px] text-slate-500 font-medium leading-relaxed mt-0.5">{activity.desc}</p>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-xs font-bold text-slate-900 truncate">{activity.title}</h4>
+                      <p className="text-[11px] text-slate-500 font-medium leading-relaxed mt-0.5 line-clamp-2">{activity.desc}</p>
                       <p className="text-[10px] text-slate-400 mt-0.5">{activity.time}</p>
                     </div>
                   </div>
                 );
               })}
+            </div>
+
+            {/* Link to Full Activity Log */}
+            <div className="pt-2 border-t border-rose-100/70">
+              <button
+                onClick={() => navigate('/manager/activity-log')}
+                className="w-full text-center text-xs font-bold text-red-900 hover:text-red-700 flex items-center justify-center gap-1 cursor-pointer py-1"
+              >
+                <span>{isAr ? 'عرض سجل الأنشطة والتدقيق بالكامل' : 'View Full Activity & Audit Log'}</span>
+                <ArrowRight size={12} className="rtl:rotate-180" />
+              </button>
             </div>
           </div>
 

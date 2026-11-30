@@ -155,7 +155,7 @@ function App() {
               <Route path="/manager/club" element={<ManagerBusinessClub />} />
               <Route path="/manager/departments" element={<DepartmentPerformance />} />
               <Route path="/manager/hr" element={<EmployeeManagement />} />
-              <Route path="/manager/analytics" element={<StrategicAnalytics />} />
+              <Route path="/manager/analytics" element={<Navigate to="/manager/reports?tab=strategic" replace />} />
               <Route path="/manager/approvals" element={<ExecutiveApprovals />} />
               <Route path="/manager/reports" element={<ExecutiveReports />} />
               <Route path="/manager/activity-log" element={<SystemControl />} />

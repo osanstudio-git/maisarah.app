@@ -31,7 +31,11 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments } from '../../config/departments';
 
-const StrategicAnalytics = () => {
+interface StrategicAnalyticsProps {
+  embedded?: boolean;
+}
+
+const StrategicAnalytics: React.FC<StrategicAnalyticsProps> = ({ embedded = false }) => {
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const [loading, setLoading] = useState(true);
@@ -201,23 +205,43 @@ const StrategicAnalytics = () => {
   return (
     <div className="space-y-6 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
       {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
-            <BarChart2 className="text-brand-dark" size={32} />
-            {isAr ? 'التحليلات الاستراتيجية' : 'Strategic Analytics'}
-          </h1>
-          <p className="text-sm text-gray-500 mt-2 font-medium">
-            {isAr ? 'ذكاء الأعمال، التوقعات المالية، ومؤشرات الأداء المتزامنة لحظياً' : 'Real-time business intelligence, financial forecasting, and growth metrics'}
-          </p>
+      {!embedded ? (
+        <div className="flex justify-between items-end">
+          <div>
+            <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
+              <BarChart2 className="text-brand-dark" size={32} />
+              {isAr ? 'التحليلات الاستراتيجية' : 'Strategic Analytics'}
+            </h1>
+            <p className="text-sm text-gray-500 mt-2 font-medium">
+              {isAr ? 'ذكاء الأعمال، التوقعات المالية، ومؤشرات الأداء المتزامنة لحظياً' : 'Real-time business intelligence, financial forecasting, and growth metrics'}
+            </p>
+          </div>
+          <button
+            onClick={() => fetchLiveAnalyticsData()}
+            className="bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm"
+          >
+            <RefreshCw size={14} /> {isAr ? 'تحديث' : 'Refresh'}
+          </button>
         </div>
-        <button
-          onClick={() => fetchLiveAnalyticsData()}
-          className="bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all shadow-sm"
-        >
-          <RefreshCw size={14} /> {isAr ? 'تحديث' : 'Refresh'}
-        </button>
-      </div>
+      ) : (
+        <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-rose-100/80 shadow-xs">
+          <div>
+            <h2 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
+              <BarChart2 className="text-[#881337]" size={20} />
+              {isAr ? 'ذكاء الأعمال والمؤشرات الاستراتيجية الحية' : 'Strategic BI & Predictive Visualizations'}
+            </h2>
+            <p className="text-xs text-gray-500 font-medium mt-0.5">
+              {isAr ? 'تحديث لحظي لمعدلات النمو، مسار الإيرادات، ومصفوفة أداء الأقسام' : 'Real-time sync of growth predictors, revenue trajectory, and department radar'}
+            </p>
+          </div>
+          <button
+            onClick={() => fetchLiveAnalyticsData()}
+            className="bg-rose-50 hover:bg-rose-100 text-[#881337] border border-rose-200 px-3.5 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+          >
+            <RefreshCw size={13} /> {isAr ? 'تحديث المؤشرات' : 'Refresh BI'}
+          </button>
+        </div>
+      )}
 
       {/* ── Section 1: The Growth Predictor ────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
