@@ -35,6 +35,8 @@ interface DashboardStats {
   pendingInvoices: number;
   pendingInvoicesAmount: number;
   completedServices: number;
+  totalServices: number;
+  completionRate: number;
 }
 
 interface Transaction {
@@ -53,20 +55,6 @@ interface Announcement {
   created_at: string;
   target_role: string;
 }
-
-// ---------------------------------------------------------------------------
-// Mock fallbacks
-// ---------------------------------------------------------------------------
-const MOCK_TRANSACTIONS: Transaction[] = [
-  { id: 't1', amount: 3200, status: 'completed', type: 'payment_in', created_at: new Date().toISOString(), clients: { company_name: 'شركة الموالح للإنشاء' } },
-  { id: 't2', amount: 1500, status: 'pending',   type: 'payment_out', created_at: new Date(Date.now() - 86400000).toISOString(), clients: { company_name: 'مجموعة الباطنة التجارية' } },
-  { id: 't3', amount: 5800, status: 'completed', type: 'payment_in', created_at: new Date(Date.now() - 172800000).toISOString(), clients: { company_name: 'شركة النخيل' } },
-];
-
-const MOCK_ANNOUNCEMENTS: Announcement[] = [
-  { id: 'a1', title: 'تحديث سياسة العمل', content: 'يُرجى الاطلاع على تحديثات سياسة الإجازات للعام 2025. ستطبق اعتباراً من أول مايو.', created_at: new Date().toISOString(), target_role: 'employee' },
-  { id: 'a2', title: 'اجتماع الفريق الأسبوعي', content: 'سيُعقد اجتماع الفريق يوم الأحد القادم الساعة 10 صباحاً في قاعة الاجتماعات الرئيسية.', created_at: new Date(Date.now() - 86400000).toISOString(), target_role: 'all' },
-];
 
 // ---------------------------------------------------------------------------
 // Sub-component: Status Badge for transactions
@@ -127,6 +115,8 @@ const EmployeeDashboard = () => {
     pendingInvoices: 0,
     pendingInvoicesAmount: 0,
     completedServices: 0,
+    totalServices: 0,
+    completionRate: 0,
   });
   const [recentTransactions, setRecentTransactions] = useState<Transaction[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -162,79 +152,48 @@ const EmployeeDashboard = () => {
     }
   };
 
-  const MOCK_TRANSACTIONS: Transaction[] = [
-    { 
-      id: 't1', 
-      amount: 3200, 
-      status: 'completed', 
-      type: 'payment_in', 
-      created_at: new Date().toISOString(), 
-      clients: { company_name: isAr ? 'شركة الموالح للإنشاء' : 'Al Mawaleh Construction' } 
-    },
-    { 
-      id: 't2', 
-      amount: 1500, 
-      status: 'pending',   
-      type: 'payment_out', 
-      created_at: new Date(Date.now() - 86400000).toISOString(), 
-      clients: { company_name: isAr ? 'مجموعة الباطنة التجارية' : 'Al Batinah Trading Group' } 
-    },
-    { 
-      id: 't3', 
-      amount: 5800, 
-      status: 'completed', 
-      type: 'payment_in', 
-      created_at: new Date(Date.now() - 172800000).toISOString(), 
-      clients: { company_name: isAr ? 'شركة النخيل' : 'Al Nakheel Company' } 
-    },
-  ];
-
-  const MOCK_ANNOUNCEMENTS: Announcement[] = [
-    { 
-      id: 'a1', 
-      title: isAr ? 'تحديث سياسة العمل' : 'Work Policy Update', 
-      content: isAr ? 'يُرجى الاطلاع على تحديثات سياسة الإجازات للعام 2025. ستطبق اعتباراً من أول مايو.' : 'Please review the updated leave policy for 2025. Effective starting May 1st.', 
-      created_at: new Date().toISOString(), 
-      target_role: 'employee' 
-    },
-    { 
-      id: 'a2', 
-      title: isAr ? 'اجتماع الفريق الأسبوعي' : 'Weekly Team Meeting', 
-      content: isAr ? 'سيُعقد اجتماع الفريق يوم الأحد القادم الساعة 10 صباحاً في قاعة الاجتماعات الرئيسية.' : 'The team meeting will be held next Sunday at 10:00 AM in the main meeting hall.', 
-      created_at: new Date(Date.now() - 86400000).toISOString(), 
-      target_role: 'all' 
-    },
-  ];
-
-  const fetchDashboardData = useCallback(async () => {
-    setLoading(true);
+  const fetchDashboardData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      // ── 1. Total Assigned Clients for Department ─────────────────────────
+      // ── 1. Total Assigned Clients & Services for Department ─────────────
       let clientsCount = 0;
+      let completedCount = 0;
+      let totalServicesCount = 0;
       try {
         const [clientsRes, servicesRes] = await Promise.all([
           supabase.from('clients').select('id, assigned_employee_id').eq('is_archived', false),
-          supabase.from('services').select('client_id, title, employee_id, department_id')
+          supabase.from('services').select('id, client_id, title, status, employee_id, department_id')
         ]);
         const allClients = (clientsRes.data as any[]) || [];
+        const svcList = (servicesRes.data as any[]) || [];
+
         if (role === 'manager') {
           clientsCount = allClients.length;
+          totalServicesCount = svcList.length;
+          completedCount = svcList.filter(s => s.status === 'completed').length;
         } else {
           const clientDsrSet = getDepartmentClientIdsFromDSR(user?.id, effectiveDeptId);
-          const svcList = (servicesRes.data as any[]) || [];
           const clientServicesMap = new Map<string, Array<{ title: string; employee_id?: string | null; department_id?: string | null }>>();
           for (const s of svcList) {
             if (!s.client_id) continue;
             if (!clientServicesMap.has(s.client_id)) clientServicesMap.set(s.client_id, []);
             clientServicesMap.get(s.client_id)!.push(s);
           }
-          const scoped = allClients.filter(c =>
+          const scopedClients = allClients.filter(c =>
             isClientRelevantToDepartment(c, user?.id, effectiveDeptId, clientServicesMap, clientDsrSet)
           );
-          clientsCount = scoped.length > 0 ? scoped.length : Math.min(allClients.length, 12);
+          clientsCount = scopedClients.length;
+
+          const scopedServices = svcList.filter(s =>
+            (s.employee_id && user?.id && s.employee_id === user.id) ||
+            (s.department_id && normalizeDepartmentId(s.department_id) === effectiveDeptId) ||
+            isServiceMatchingDepartment(s.title, effectiveDeptId)
+          );
+          totalServicesCount = scopedServices.length;
+          completedCount = scopedServices.filter(s => s.status === 'completed').length;
         }
       } catch (cErr) {
-        console.warn('Clients count calculation note:', cErr);
+        console.warn('Clients/services calculation note:', cErr);
       }
 
       // ── 2. Pending Invoices (Scoped to Employee) ─────────────────────────
@@ -252,38 +211,14 @@ const EmployeeDashboard = () => {
       const pendingCount = pendingInvoicesData?.length || 0;
       const pendingAmount = (pendingInvoicesData || []).reduce((s, inv) => s + (inv.amount || 0), 0);
 
-      // ── 3. Completed Services (Scoped to Employee & Department) ──────────
-      let completedCount = 0;
-      try {
-        const { data: allDoneSvcs } = await supabase
-          .from('services')
-          .select('id, title, employee_id, department_id')
-          .eq('status', 'completed');
-
-        if (allDoneSvcs) {
-          if (role === 'manager') {
-            completedCount = allDoneSvcs.length;
-          } else {
-            const scopedDone = allDoneSvcs.filter(s =>
-              (s.employee_id && user?.id && s.employee_id === user.id) ||
-              (s.department_id && normalizeDepartmentId(s.department_id) === effectiveDeptId) ||
-              isServiceMatchingDepartment(s.title, effectiveDeptId)
-            );
-            completedCount = scopedDone.length;
-          }
-        }
-      } catch (sErr) {
-        console.warn('Completed count note:', sErr);
-      }
-
-      // ── 4. Last 3 Transactions ────────────────────────────────────────────
+      // ── 3. Last 3 Transactions ────────────────────────────────────────────
       const { data: txData } = await supabase
         .from('transactions')
         .select('id, amount, status, type, created_at, clients(company_name)')
         .order('created_at', { ascending: false })
         .limit(3);
 
-      // ── 5. Announcements for employee role ───────────────────────────────
+      // ── 4. Announcements for employee role ───────────────────────────────
       const { data: annData } = await supabase
         .from('announcements')
         .select('id, title, content, created_at, target_role')
@@ -296,31 +231,39 @@ const EmployeeDashboard = () => {
         clients: Array.isArray(tx.clients) ? tx.clients[0] : tx.clients,
       }));
 
+      const completionRate = totalServicesCount > 0
+        ? Math.round((completedCount / totalServicesCount) * 100)
+        : 0;
+
       setStats({
-        totalClients: clientsCount || 0,
+        totalClients: clientsCount,
         pendingInvoices: pendingCount,
         pendingInvoicesAmount: pendingAmount,
-        completedServices: completedCount || 0,
+        completedServices: completedCount,
+        totalServices: totalServicesCount,
+        completionRate,
       });
-      setRecentTransactions(formattedTx.length ? formattedTx : MOCK_TRANSACTIONS);
-      setAnnouncements(annData?.length ? (annData as Announcement[]) : MOCK_ANNOUNCEMENTS);
+      setRecentTransactions(formattedTx);
+      setAnnouncements((annData as Announcement[]) || []);
     } catch (err) {
       console.error('Dashboard fetch error:', err);
-      setRecentTransactions(MOCK_TRANSACTIONS);
-      setAnnouncements(MOCK_ANNOUNCEMENTS);
+      setRecentTransactions([]);
+      setAnnouncements([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [user?.id]);
+  }, [user?.id, role, effectiveDeptId]);
 
   useEffect(() => {
-    fetchDashboardData();
+    fetchDashboardData(false);
 
     const channel = supabase
       .channel(`employee-dashboard-${user?.id || 'live'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchDashboardData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchDashboardData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => fetchDashboardData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchDashboardData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchDashboardData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchDashboardData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => fetchDashboardData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => fetchDashboardData(true))
       .subscribe();
 
     return () => {
@@ -355,19 +298,21 @@ const EmployeeDashboard = () => {
     },
     {
       label: isAr ? 'خدمات منجزة' : 'Completed Services',
-      value: stats.completedServices || 28,
-      sub: isAr ? 'هذا الشهر' : 'This month',
+      value: stats.completedServices,
+      sub: isAr ? `من أصل ${stats.totalServices} خدمة` : `Out of ${stats.totalServices} total services`,
       icon: <CheckCircle2 size={22} />,
       bg: 'bg-green-50 text-green-600',
-      trend: 'up',
+      trend: stats.completedServices > 0 ? 'up' : null,
     },
     {
       label: isAr ? 'أداء الإنجاز' : 'Completion Rate',
-      value: '91%',
-      sub: isAr ? 'فوق المستهدف بـ 6%' : '6% above target',
+      value: `${stats.completionRate}%`,
+      sub: stats.totalServices > 0
+        ? (isAr ? `${stats.completedServices} من ${stats.totalServices} منجزة` : `${stats.completedServices} of ${stats.totalServices} completed`)
+        : (isAr ? 'لا توجد خدمات مسجلة بعد' : 'No services assigned yet'),
       icon: <TrendingUp size={22} />,
       bg: 'bg-red-50 text-brand-dark',
-      trend: 'up',
+      trend: stats.completionRate >= 75 ? 'up' : null,
     },
   ];
 
@@ -395,9 +340,13 @@ const EmployeeDashboard = () => {
           <div className="flex items-center gap-2 text-red-100 font-medium bg-white/10 w-fit px-4 py-1.5 rounded-full backdrop-blur-sm border border-white/10">
             <AlertCircle size={14} className="text-red-200" />
             <p className="text-xs">
-              {isAr
-                ? 'لديك فواتير معلقة تحتاج متابعة'
-                : 'You have pending invoices that need attention'}
+              {stats.pendingInvoices > 0
+                ? (isAr
+                    ? `لديك ${stats.pendingInvoices} فواتير معلقة تحتاج متابعة`
+                    : `You have ${stats.pendingInvoices} pending invoice${stats.pendingInvoices === 1 ? '' : 's'} that need attention`)
+                : (isAr
+                    ? 'جميع الفواتير محدثة ولا توجد فواتير معلقة'
+                    : 'All invoices are up to date')}
             </p>
           </div>
         </div>
@@ -452,29 +401,35 @@ const EmployeeDashboard = () => {
           </div>
 
           <div className="divide-y divide-gray-50">
-            {recentTransactions.map((tx) => (
-              <div key={tx.id} className={`flex justify-between items-center p-6 hover:bg-gray-50/50 transition-colors ${isAr ? 'flex-row' : 'flex-row'}`}>
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm ${tx.type === 'payment_in' ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'}`}>
-                    {tx.type === 'payment_in' ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}
-                  </div>
-                  <div className={`min-w-0 ${isAr ? 'text-right' : 'text-left'}`}>
-                    <p className="font-bold text-sm text-gray-900 truncate">
-                      {tx.clients?.company_name || (isAr ? 'غير محدد' : 'Unassigned')}
-                    </p>
-                    <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider">
-                      {new Date(tx.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    </p>
-                  </div>
-                </div>
-                <div className={`flex flex-col items-end gap-1.5 flex-shrink-0 ${isAr ? 'items-start' : 'items-end'}`}>
-                  <span className={`font-black text-base ${tx.type === 'payment_in' ? 'text-green-600' : 'text-red-600'}`}>
-                    {tx.type === 'payment_in' ? '+' : '-'}{tx.amount.toLocaleString()} {isAr ? 'ر.ع' : 'OMR'}
-                  </span>
-                  <TxBadge status={tx.status} type={tx.type} isAr={isAr} />
-                </div>
+            {recentTransactions.length === 0 ? (
+              <div className="p-8 text-center text-xs font-bold text-gray-400">
+                {isAr ? 'لا توجد معاملات مسجلة حتى الآن' : 'No recent transactions recorded yet'}
               </div>
-            ))}
+            ) : (
+              recentTransactions.map((tx) => (
+                <div key={tx.id} className={`flex justify-between items-center p-6 hover:bg-gray-50/50 transition-colors ${isAr ? 'flex-row' : 'flex-row'}`}>
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm ${tx.type === 'payment_in' ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'}`}>
+                      {tx.type === 'payment_in' ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}
+                    </div>
+                    <div className={`min-w-0 ${isAr ? 'text-right' : 'text-left'}`}>
+                      <p className="font-bold text-sm text-gray-900 truncate">
+                        {tx.clients?.company_name || (isAr ? 'غير محدد' : 'Unassigned')}
+                      </p>
+                      <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider">
+                        {new Date(tx.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </p>
+                    </div>
+                  </div>
+                  <div className={`flex flex-col items-end gap-1.5 flex-shrink-0 ${isAr ? 'items-start' : 'items-end'}`}>
+                    <span className={`font-black text-base ${tx.type === 'payment_in' ? 'text-green-600' : 'text-red-600'}`}>
+                      {tx.type === 'payment_in' ? '+' : '-'}{tx.amount.toLocaleString()} {isAr ? 'ر.ع' : 'OMR'}
+                    </span>
+                    <TxBadge status={tx.status} type={tx.type} isAr={isAr} />
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -491,9 +446,15 @@ const EmployeeDashboard = () => {
           </div>
 
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {announcements.map((ann) => (
-              <AnnouncementCard key={ann.id} ann={ann} isAr={isAr} />
-            ))}
+            {announcements.length === 0 ? (
+              <div className="p-8 text-center text-xs font-bold text-gray-400">
+                {isAr ? 'لا توجد تعميمات حالية' : 'No announcements posted yet'}
+              </div>
+            ) : (
+              announcements.map((ann) => (
+                <AnnouncementCard key={ann.id} ann={ann} isAr={isAr} />
+              ))
+            )}
           </div>
         </div>
       </div>
