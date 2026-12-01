@@ -256,7 +256,7 @@ export default function InvoiceManagement() {
 
         if (dsrErr) console.warn('Supabase DSR insert notice:', dsrErr.message);
 
-        // Also sync to local DSR memory state for instant cross-tab sync
+        // Also sync to local DSR memory state for instant cross-tab sync (already inserted above)
         addDSREntry({
           id: `dsr-${receipt.id}`,
           date: receipt.payment_date || new Date().toISOString().split('T')[0],
@@ -277,7 +277,7 @@ export default function InvoiceManagement() {
           receipt_number: receipt.receipt_number,
           payment_reference: receipt.payment_reference || undefined,
           verified_by_accountant: true
-        });
+        }, { skipCloudSync: true });
       }
 
       // Step D: Re-evaluate and Update Linked Invoice Status

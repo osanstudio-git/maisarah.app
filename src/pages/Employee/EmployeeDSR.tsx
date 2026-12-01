@@ -210,9 +210,10 @@ export default function EmployeeDSR() {
     }
     const deptServicesSet = new Set(activeServiceCatalog.map(s => s.title.toLowerCase()));
     return all.filter(e => {
-      // Logged by this employee
+      // Logged by this employee or same department
       if (user?.id && (e.created_by === user.id || e.employee_id === user.id)) return true;
       if (e.employee_name && employeeName && e.employee_name.toLowerCase() === employeeName.toLowerCase()) return true;
+      if (e.department_id && e.department_id.toLowerCase().trim() === effectiveDeptId) return true;
       // Service belongs to this department's catalog
       if (e.service && deptServicesSet.has(e.service.toLowerCase())) return true;
       // Keyword heuristic for legacy department data
@@ -392,36 +393,45 @@ export default function EmployeeDSR() {
       ? 0
       : Math.max(0, Number((totalContract - paidNow).toFixed(3)));
 
-    const added = addDSREntry({
-      date: newForm.date,
-      employee_name: employeeName,
-      employee_id: user?.id,
-      created_by: user?.id,
-      department_id: effectiveDeptId,
-      service: finalServiceName,
-      company_name: newForm.company_name,
-      client_id: matchedClient?.id,
-      cr_number: cleanCR,
-      amount: Number(newForm.amount),
-      gov_fee: Number(newForm.gov_fee),
-      status: newForm.status,
-      work_status: newForm.work_status,
-      payment_terms: newForm.payment_terms,
-      total_agreed_amount: totalContract,
-      paid_amount: paidNow,
-      remaining_balance: remaining,
-      installment_number: newForm.installment_number,
-      payment_date: newForm.status === 'Paid' || newForm.status === 'Partial' ? (newForm.payment_date || newForm.date) : '',
-      payment_method: newForm.status === 'Paid' || newForm.status === 'Partial' ? newForm.payment_method : '',
-      payment_reference: newForm.payment_reference,
-      accountant_note: newForm.accountant_note,
-      invoice_issued: false,
-    });
+    const added = addDSREntry(
+      {
+        date: newForm.date,
+        employee_name: employeeName,
+        employee_id: user?.id,
+        created_by: user?.id,
+        department_id: effectiveDeptId,
+        service: finalServiceName,
+        company_name: newForm.company_name,
+        client_id: matchedClient?.id,
+        cr_number: cleanCR,
+        amount: Number(newForm.amount),
+        gov_fee: Number(newForm.gov_fee),
+        status: newForm.status,
+        work_status: newForm.work_status,
+        payment_terms: newForm.payment_terms,
+        total_agreed_amount: totalContract,
+        paid_amount: paidNow,
+        remaining_balance: remaining,
+        installment_number: newForm.installment_number,
+        payment_date: newForm.status === 'Paid' || newForm.status === 'Partial' ? (newForm.payment_date || newForm.date) : '',
+        payment_method: newForm.status === 'Paid' || newForm.status === 'Partial' ? newForm.payment_method : '',
+        payment_reference: newForm.payment_reference,
+        accountant_note: newForm.accountant_note,
+        invoice_issued: false,
+      },
+      { skipCloudSync: true }
+    );
 
-    // Cloud sync with Supabase dsr_entries & invoices
-    syncDSRToCloud(added, matchedClient?.id).catch(err => {
-      console.warn('DSR cloud sync:', err);
-    });
+    // Cloud sync with Supabase dsr_entries & invoices (single awaited sync)
+    const syncRes = await syncDSRToCloud(added, matchedClient?.id);
+    if (syncRes.error) {
+      console.error('DSR cloud sync failed:', syncRes.error);
+      alert(
+        isAr
+          ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
+          : `Saved locally, but cloud sync to Accounts failed: ${syncRes.error}`
+      );
+    }
 
     // Notify Accounts Portal via Supabase Realtime
     try {

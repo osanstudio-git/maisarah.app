@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, fetchCloudDSREntries, type DSREntry
+  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries, type DSREntry
 } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
@@ -265,12 +265,14 @@ export default function DSRRegister() {
     }
 
     return entries.filter(e => {
+      const q = searchTerm.toLowerCase();
       const matchSearch =
-        e.company_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.cr_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.service.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.employee_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.accountant_note.toLowerCase().includes(searchTerm.toLowerCase());
+        !q ||
+        (e.company_name || '').toLowerCase().includes(q) ||
+        (e.cr_number || '').toLowerCase().includes(q) ||
+        (e.service || '').toLowerCase().includes(q) ||
+        (e.employee_name || '').toLowerCase().includes(q) ||
+        (e.accountant_note || '').toLowerCase().includes(q);
 
       const matchEmp = employeeFilter === 'all' || e.employee_name === employeeFilter;
       const matchStatus = statusFilter === 'all' || e.status === statusFilter;
@@ -469,28 +471,36 @@ export default function DSRRegister() {
   };
 
   // Submit New Entry Form
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newForm.company_name.trim()) {
       alert(isAr ? 'يرجى إدخال اسم الشركة / العميل' : 'Please enter company name');
       return;
     }
 
-    addDSREntry({
-      date: newForm.date,
-      employee_name: newForm.employee_name,
-      service: newForm.service,
-      company_name: newForm.company_name,
-      cr_number: newForm.cr_number,
-      amount: Number(newForm.amount),
-      gov_fee: Number(newForm.gov_fee),
-      status: newForm.status,
-      payment_date: newForm.payment_date || newForm.date,
-      payment_method: newForm.payment_method,
-      payment_reference: newForm.payment_reference,
-      accountant_note: newForm.accountant_note,
-      invoice_issued: false,
-    });
+    const added = addDSREntry(
+      {
+        date: newForm.date,
+        employee_name: newForm.employee_name,
+        service: newForm.service,
+        company_name: newForm.company_name,
+        cr_number: newForm.cr_number,
+        amount: Number(newForm.amount),
+        gov_fee: Number(newForm.gov_fee),
+        status: newForm.status,
+        payment_date: newForm.payment_date || newForm.date,
+        payment_method: newForm.payment_method,
+        payment_reference: newForm.payment_reference,
+        accountant_note: newForm.accountant_note,
+        invoice_issued: false,
+      },
+      { skipCloudSync: true }
+    );
+
+    const syncRes = await syncDSRToCloud(added);
+    if (syncRes.error) {
+      console.warn('Accountant DSR cloud sync warning:', syncRes.error);
+    }
 
     setIsAddModalOpen(false);
     setNewForm({
@@ -507,7 +517,7 @@ export default function DSRRegister() {
       payment_reference: '',
       accountant_note: '',
     });
-    loadData();
+    await loadData();
   };
 
   // ── BASELINE 2026 MATRICES (Directly from User Attached Reference Models) ──
@@ -1171,9 +1181,14 @@ export default function DSRRegister() {
                     <td className="px-3 py-2.5 font-semibold text-gray-900 border-e border-gray-200 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <span className="w-6 h-6 rounded-full bg-red-100 text-red-800 text-[10px] font-bold flex items-center justify-center">
-                          {e.employee_name.charAt(0)}
+                          {(e.employee_name || 'S').charAt(0).toUpperCase()}
                         </span>
-                        {e.employee_name}
+                        <span>{e.employee_name || 'Staff Member'}</span>
+                        {e.department_id && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
+                            {e.department_id.replace('_', ' ')}
+                          </span>
+                        )}
                       </div>
                     </td>
 
