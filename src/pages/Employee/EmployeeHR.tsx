@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import EmployeeTimesheet from '../../components/employee/EmployeeTimesheet';
+import NumericInput from '../../components/common/NumericInput';
 
 interface AttendanceLog {
   id: string;
@@ -1242,12 +1243,11 @@ function formatDisplayTime(rawTime?: string | null): string {
                 </div>
                 <div>
                   <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'المدة (بالأيام)' : 'Duration (Days)'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="1"
                     required
                     value={leaveForm.days}
-                    onChange={(e) => handleDaysChange(Number(e.target.value))}
+                    onValueChange={(val) => handleDaysChange(val)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
                   />
                 </div>

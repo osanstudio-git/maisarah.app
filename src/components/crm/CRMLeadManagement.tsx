@@ -15,6 +15,7 @@ import { isDirectEmployeeMode } from '../../utils/workflowConfig';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAccessCredentialModal';
 import EngagementLetterModal from './EngagementLetterModal';
 import ModernCRMDashboard from './ModernCRMDashboard';
+import NumericInput from '../common/NumericInput';
 import {
   type SalesStage,
   PIPELINE_COLUMNS,
@@ -5146,12 +5147,11 @@ export default function CRMLeadManagement() {
                               <span className="text-[11px] font-bold text-gray-400">—</span>
                             ) : (
                               <div className="flex items-center gap-1.5">
-                                <input
-                                  type="number"
+                                <NumericInput
                                   min="0"
                                   max="100"
                                   value={p.commissionRate}
-                                  onChange={e => handleUpdatePartnerCommission(p.name, Number(e.target.value) || 0)}
+                                  onValueChange={val => handleUpdatePartnerCommission(p.name, val)}
                                   className="w-14 text-center text-xs font-black bg-gray-50 border border-gray-200 rounded-lg py-1 focus:outline-none focus:border-[#A11212]"
                                 />
                                 <span className="font-bold text-gray-500">%</span>
@@ -5254,12 +5254,11 @@ export default function CRMLeadManagement() {
                 <label className="block text-xs font-black text-gray-700 mb-1.5">
                   {isAr ? 'نسبة عمولة الإحالة المتفق عليها (%)' : 'Agreed Referral Commission Rate (%)'}
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min="0"
                   max="100"
                   value={newPartnerCommission}
-                  onChange={e => setNewPartnerCommission(Number(e.target.value) || 0)}
+                  onValueChange={val => setNewPartnerCommission(val)}
                   placeholder="10"
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-purple-600"
                   required
@@ -5470,14 +5469,13 @@ export default function CRMLeadManagement() {
                       <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
                         {isAr ? 'المبلغ الأساسي (OMR)' : 'Subtotal Fee (OMR)'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         step="0.001"
                         min="0"
                         required
+                        placeholder="0.000"
                         value={quoteForm.subtotal}
-                        onChange={e => {
-                          const sub = parseFloat(e.target.value) || 0;
+                        onValueChange={sub => {
                           const vat = Number(((sub * quoteForm.vat_rate) / 100).toFixed(3));
                           const tot = Number((sub + vat).toFixed(3));
                           setQuoteForm({
@@ -5898,12 +5896,11 @@ export default function CRMLeadManagement() {
                       <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
                         {isAr ? 'احتمال الفوز (%)' : 'Win Probability (%)'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min="0"
                         max="100"
                         value={leadForm.probability}
-                        onChange={e => setLeadForm({ ...leadForm, probability: Number(e.target.value) || 0 })}
+                        onValueChange={val => setLeadForm({ ...leadForm, probability: val })}
                         className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
                       />
                       <div className="text-[10px] text-gray-400 mt-1">

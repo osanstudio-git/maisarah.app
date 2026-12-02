@@ -30,6 +30,7 @@ import type { MonthlyPerformanceReportData } from '../../types/monthlyPerformanc
 import { generateDefaultMonthlyReport } from '../../utils/monthlyReportAggregator';
 import { supabase } from '../../lib/supabaseClient';
 import ExecutiveA4ReportPrintView from './ExecutiveA4ReportPrintView';
+import NumericInput from '../common/NumericInput';
 
 interface MonthlyPerformanceReportModalProps {
   isOpen: boolean;
@@ -375,15 +376,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'إجمالي الإيرادات (ر.ع)' : 'Total Revenue (OMR)'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.executiveSummary.totalRevenue}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             executiveSummary: {
                               ...reportData.executiveSummary,
-                              totalRevenue: Number(e.target.value)
+                              totalRevenue: val
                             }
                           })
                         }
@@ -394,15 +394,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'عدد الخدمات المنجزة/النشطة' : 'Number of Services'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.executiveSummary.numberOfServices}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             executiveSummary: {
                               ...reportData.executiveSummary,
-                              numberOfServices: Number(e.target.value)
+                              numberOfServices: val
                             }
                           })
                         }
@@ -413,15 +412,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'العملاء الجدد' : 'New Clients'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.executiveSummary.newClientsCount}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             executiveSummary: {
                               ...reportData.executiveSummary,
-                              newClientsCount: Number(e.target.value)
+                              newClientsCount: val
                             }
                           })
                         }
@@ -546,15 +544,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'الإيرادات المحققة' : 'Current Revenue'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.financialPerformance.currentRevenue}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             financialPerformance: {
                               ...reportData.financialPerformance,
-                              currentRevenue: Number(e.target.value)
+                              currentRevenue: val
                             }
                           })
                         }
@@ -565,15 +562,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'المصروفات الحالية' : 'Current Expenses'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.financialPerformance.currentExpenses}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             financialPerformance: {
                               ...reportData.financialPerformance,
-                              currentExpenses: Number(e.target.value)
+                              currentExpenses: val
                             }
                           })
                         }
@@ -584,15 +580,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'المبالغ المحصلة' : 'Collected Amount'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.financialPerformance.collectedFromClients}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             financialPerformance: {
                               ...reportData.financialPerformance,
-                              collectedFromClients: Number(e.target.value)
+                              collectedFromClients: val
                             }
                           })
                         }
@@ -603,15 +598,14 @@ export default function MonthlyPerformanceReportModal({
                       <label className="block text-xs font-bold text-slate-500 mb-1">
                         {isAr ? 'المبالغ غير المحصلة' : 'Uncollected Amount'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={reportData.financialPerformance.uncollectedReceivables}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setReportData({
                             ...reportData,
                             financialPerformance: {
                               ...reportData.financialPerformance,
-                              uncollectedReceivables: Number(e.target.value)
+                              uncollectedReceivables: val
                             }
                           })
                         }
@@ -679,11 +673,10 @@ export default function MonthlyPerformanceReportModal({
                             <span className="text-[10px] text-slate-400 block mb-0.5">
                               {isAr ? 'المحقق (ر.ع)' : 'Achieved (OMR)'}
                             </span>
-                            <input
-                              type="number"
+                            <NumericInput
                               value={srv.revenue}
-                              onChange={(e) => {
-                                const rev = Number(e.target.value);
+                              onValueChange={(val) => {
+                                const rev = val;
                                 const newBreakdown = [...reportData.financialPerformance.revenueByService];
                                 const target = newBreakdown[idx].target;
                                 newBreakdown[idx] = {
@@ -706,11 +699,10 @@ export default function MonthlyPerformanceReportModal({
                             <span className="text-[10px] text-slate-400 block mb-0.5">
                               {isAr ? 'المستهدف (ر.ع)' : 'Target (OMR)'}
                             </span>
-                            <input
-                              type="number"
+                            <NumericInput
                               value={srv.target}
-                              onChange={(e) => {
-                                const trg = Number(e.target.value);
+                              onValueChange={(val) => {
+                                const trg = val;
                                 const newBreakdown = [...reportData.financialPerformance.revenueByService];
                                 const rev = newBreakdown[idx].revenue;
                                 newBreakdown[idx] = {
@@ -854,15 +846,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-slate-500 mb-1">
                           {isAr ? 'عدد الموظفين نهاية الشهر' : 'Total Staff at Month-End'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.humanResources.totalStaffMonthEnd}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               humanResources: {
                                 ...reportData.humanResources,
-                                totalStaffMonthEnd: Number(e.target.value)
+                                totalStaffMonthEnd: val
                               }
                             })
                           }
@@ -873,15 +864,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-emerald-600 mb-1">
                           {isAr ? 'التعيينات الجديدة (+)' : 'New Hires (+)'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.humanResources.hiresCount}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               humanResources: {
                                 ...reportData.humanResources,
-                                hiresCount: Number(e.target.value)
+                                hiresCount: val
                               }
                             })
                           }
@@ -892,15 +882,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-rose-600 mb-1">
                           {isAr ? 'المغادرون والاستقالات (-)' : 'Departures (-)'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.humanResources.departuresCount}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               humanResources: {
                                 ...reportData.humanResources,
-                                departuresCount: Number(e.target.value)
+                                departuresCount: val
                               }
                             })
                           }
@@ -911,15 +900,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-slate-500 mb-1">
                           {isAr ? 'تأثير الإجازات' : 'Leave Impact Count'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.humanResources.leaveImpactCount}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               humanResources: {
                                 ...reportData.humanResources,
-                                leaveImpactCount: Number(e.target.value)
+                                leaveImpactCount: val
                               }
                             })
                           }
@@ -1064,13 +1052,12 @@ export default function MonthlyPerformanceReportModal({
                           </div>
                           <div>
                             <span className="text-[10px] text-slate-400 block mb-0.5">{isAr ? 'العدد' : 'Count'}</span>
-                            <input
-                              type="number"
+                            <NumericInput
                               min={1}
                               value={need.count}
-                              onChange={(e) => {
+                              onValueChange={(val) => {
                                 const newNeeds = [...(reportData.humanResources.staffingNeeds || [])];
-                                newNeeds[reqIdx].count = Number(e.target.value) || 1;
+                                newNeeds[reqIdx].count = val || 1;
                                 setReportData({
                                   ...reportData,
                                   humanResources: {
@@ -1188,11 +1175,9 @@ export default function MonthlyPerformanceReportModal({
                               <span className="text-[10px] text-slate-400 block mb-1">
                                 {isAr ? 'الملفات النشطة' : 'Active Files'}
                               </span>
-                              <input
-                                type="number"
+                              <NumericInput
                                 value={dep.activeFiles}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
+                                onValueChange={(val) => {
                                   const newDep = [...reportData.servicePerformance.departments];
                                   newDep[idx].activeFiles = val;
                                   const total = val + newDep[idx].completedFiles;
@@ -1209,11 +1194,9 @@ export default function MonthlyPerformanceReportModal({
                               <span className="text-[10px] text-slate-400 block mb-1">
                                 {isAr ? 'الملفات المنجزة' : 'Completed'}
                               </span>
-                              <input
-                                type="number"
+                              <NumericInput
                                 value={dep.completedFiles}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
+                                onValueChange={(val) => {
                                   const newDep = [...reportData.servicePerformance.departments];
                                   newDep[idx].completedFiles = val;
                                   const total = val + newDep[idx].activeFiles;
@@ -1230,11 +1213,9 @@ export default function MonthlyPerformanceReportModal({
                               <span className="text-[10px] text-slate-400 block mb-1">
                                 {isAr ? 'الملفات المتأخرة' : 'Delayed'}
                               </span>
-                              <input
-                                type="number"
+                              <NumericInput
                                 value={dep.delayedFiles}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
+                                onValueChange={(val) => {
                                   const newDep = [...reportData.servicePerformance.departments];
                                   newDep[idx].delayedFiles = val;
                                   setReportData({
@@ -1318,15 +1299,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-slate-500 mb-1">
                           {isAr ? 'عدد العملاء المطلوب تقييمهم' : 'Clients Surveyed'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.clientSatisfaction.clientsSurveyed}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               clientSatisfaction: {
                                 ...reportData.clientSatisfaction,
-                                clientsSurveyed: Number(e.target.value)
+                                clientsSurveyed: val
                               }
                             })
                           }
@@ -1337,15 +1317,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-slate-500 mb-1">
                           {isAr ? 'عدد الردود المستلمة' : 'Responses Received'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.clientSatisfaction.responsesReceived}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               clientSatisfaction: {
                                 ...reportData.clientSatisfaction,
-                                responsesReceived: Number(e.target.value)
+                                responsesReceived: val
                               }
                             })
                           }
@@ -1356,18 +1335,17 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-[#A11212] mb-1">
                           {isAr ? 'متوسط تقييم الرضا (من 5 ⭐)' : 'Average Rating (out of 5 ⭐)'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           step="0.1"
                           max={5}
                           min={1}
                           value={reportData.clientSatisfaction.averageRating}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               clientSatisfaction: {
                                 ...reportData.clientSatisfaction,
-                                averageRating: Number(e.target.value)
+                                averageRating: val
                               }
                             })
                           }
@@ -1382,31 +1360,29 @@ export default function MonthlyPerformanceReportModal({
                           {isAr ? 'الشكاوى المستلمة والمعالجة' : 'Complaints (Received / Resolved)'}
                         </label>
                         <div className="flex gap-2">
-                          <input
-                            type="number"
+                          <NumericInput
                             placeholder="Received"
                             value={reportData.clientSatisfaction.complaintsReceived}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               setReportData({
                                 ...reportData,
                                 clientSatisfaction: {
                                   ...reportData.clientSatisfaction,
-                                  complaintsReceived: Number(e.target.value)
+                                  complaintsReceived: val
                                 }
                               })
                             }
                             className="w-1/2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-xs font-bold"
                           />
-                          <input
-                            type="number"
+                          <NumericInput
                             placeholder="Resolved"
                             value={reportData.clientSatisfaction.closedComplaints}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               setReportData({
                                 ...reportData,
                                 clientSatisfaction: {
                                   ...reportData.clientSatisfaction,
-                                  closedComplaints: Number(e.target.value)
+                                  closedComplaints: val
                                 }
                               })
                             }
@@ -1418,15 +1394,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-emerald-600 mb-1">
                           {isAr ? 'العملاء المجددون للخدمة (+)' : 'Renewed Clients (+)'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.clientSatisfaction.renewedClientsCount}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               clientSatisfaction: {
                                 ...reportData.clientSatisfaction,
-                                renewedClientsCount: Number(e.target.value)
+                                renewedClientsCount: val
                               }
                             })
                           }
@@ -1437,15 +1412,14 @@ export default function MonthlyPerformanceReportModal({
                         <label className="block text-xs font-bold text-rose-600 mb-1">
                           {isAr ? 'العملاء المنسحبون (-)' : 'Withdrawn Clients (-)'}
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.clientSatisfaction.withdrawnClientsCount}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               clientSatisfaction: {
                                 ...reportData.clientSatisfaction,
-                                withdrawnClientsCount: Number(e.target.value)
+                                withdrawnClientsCount: val
                               }
                             })
                           }
@@ -1485,15 +1459,14 @@ export default function MonthlyPerformanceReportModal({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'المكالمات التسويقية' : 'Marketing Calls'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.marketingCalls}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                marketingCalls: Number(e.target.value)
+                                marketingCalls: val
                               }
                             })
                           }
@@ -1502,15 +1475,14 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'الاجتماعات مع عملاء محتملين' : 'Prospective Meetings'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.prospectiveMeetings}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                prospectiveMeetings: Number(e.target.value)
+                                prospectiveMeetings: val
                               }
                             })
                           }
@@ -1519,15 +1491,14 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'الفرص الجديدة المسجلة' : 'New Leads Captured'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.newLeadsCount}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                newLeadsCount: Number(e.target.value)
+                                newLeadsCount: val
                               }
                             })
                           }
@@ -1536,15 +1507,14 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'عروض الأسعار المرسلة' : 'Quotations Sent'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.quotationsSent}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                quotationsSent: Number(e.target.value)
+                                quotationsSent: val
                               }
                             })
                           }
@@ -1556,15 +1526,14 @@ export default function MonthlyPerformanceReportModal({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'عروض الأسعار المعتمدة' : 'Accepted Quotations'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.quotationsAccepted}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                quotationsAccepted: Number(e.target.value)
+                                quotationsAccepted: val
                               }
                             })
                           }
@@ -1573,15 +1542,14 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'العملاء الجدد المتعاقد معهم' : 'Newly Contracted Clients'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.newlyContractedClients}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                newlyContractedClients: Number(e.target.value)
+                                newlyContractedClients: val
                               }
                             })
                           }
@@ -1590,15 +1558,14 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'قيمة العقود الجديدة (ر.ع)' : 'New Contracts Value (OMR)'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.newContractsValue}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                newContractsValue: Number(e.target.value)
+                                newContractsValue: val
                               }
                             })
                           }
@@ -1607,15 +1574,14 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'تكلفة التسويق (ر.ع)' : 'Marketing Cost (OMR)'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.marketingCost}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
-                                marketingCost: Number(e.target.value)
+                                marketingCost: val
                               }
                             })
                           }
@@ -1637,17 +1603,16 @@ export default function MonthlyPerformanceReportModal({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'مراكز سند والاتصال' : 'Sanad / Direct Calls'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.sourcesDistribution?.calls || 0}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
                                 sourcesDistribution: {
                                   ...reportData.marketingAndSales.sourcesDistribution,
-                                  calls: Number(e.target.value)
+                                  calls: val
                                 }
                               }
                             })
@@ -1657,17 +1622,16 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'الاستثمار الأجنبي (FDI)' : 'FDI / In-Person Visits'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.sourcesDistribution?.visits || 0}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
                                 sourcesDistribution: {
                                   ...reportData.marketingAndSales.sourcesDistribution,
-                                  visits: Number(e.target.value)
+                                  visits: val
                                 }
                               }
                             })
@@ -1677,17 +1641,16 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'التسويق الرقمي والموقع' : 'Digital & Social Media'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.sourcesDistribution?.socialMedia || 0}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
                                 sourcesDistribution: {
                                   ...reportData.marketingAndSales.sourcesDistribution,
-                                  socialMedia: Number(e.target.value)
+                                  socialMedia: val
                                 }
                               }
                             })
@@ -1697,17 +1660,16 @@ export default function MonthlyPerformanceReportModal({
                       </div>
                       <div>
                         <span className="text-[10px] text-slate-400 block mb-1">{isAr ? 'شركاء الأعمال (B2B)' : 'B2B Partner Referrals'}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={reportData.marketingAndSales.sourcesDistribution?.referralsB2B || 0}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setReportData({
                               ...reportData,
                               marketingAndSales: {
                                 ...reportData.marketingAndSales,
                                 sourcesDistribution: {
                                   ...reportData.marketingAndSales.sourcesDistribution,
-                                  referralsB2B: Number(e.target.value)
+                                  referralsB2B: val
                                 }
                               }
                             })

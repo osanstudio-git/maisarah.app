@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Printer, ShieldCheck, FileCheck, Building2, Check, Download, Sparkles } from 'lucide-react';
+import NumericInput from '../common/NumericInput';
 
 interface PaymentReceiptModalProps {
   isOpen: boolean;
@@ -249,11 +250,12 @@ export default function PaymentReceiptModal({
 
             <div>
               <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Paid Amount (OMR)</label>
-              <input
-                type="number"
+              <NumericInput
                 step="0.001"
+                min="0"
                 value={amountPaid}
-                onChange={e => setAmountPaid(parseFloat(e.target.value) || 0)}
+                onValueChange={val => setAmountPaid(val)}
+                placeholder="0.000"
                 className="w-full bg-slate-950 border border-slate-700 text-red-400 font-black rounded-xl px-3 py-2 text-sm outline-none focus:border-red-500"
               />
             </div>

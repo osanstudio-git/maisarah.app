@@ -25,6 +25,7 @@ import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { addDSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
+import NumericInput from '../../components/common/NumericInput';
 
 // --- Types & Interfaces ---
 interface Lead {
@@ -611,32 +612,13 @@ export default function CRMPortal() {
     openNewClientModal('b2b', partnerId, partnerName);
   };
 
-  const SERVICE_RATES: Record<string, number> = {
-    'Audit & Assurance': 350,
-    'Accounting & Bookkeeping': 250,
-    'VAT Services': 150,
-    'Tax Consultation': 200,
-    'Corporate Tax': 300,
-    'Feasibility Study': 600,
-    'Financial Reporting': 250,
-    'Business Advisory': 400,
-    'CFO Services': 500,
-    'Business Valuation': 700,
-    'Internal Audit': 450,
-    'Payroll Services': 150,
-    'Company Formation': 300,
-    'Audit': 300,
-    'Tax & VAT': 150,
-    'Bookkeeping': 250
-  };
-
-  // --- Combo Work Configuration States ---
+  // Custom pricing per client scope & timeline (no fixed service rates)
   const [selectedClientForCombo, setSelectedClientForCombo] = useState<string>('');
   const [comboSetup, setComboSetup] = useState({
     overallManager: DEFAULT_STAFF[0].name,
     services: ['Tax & VAT'] as string[],
     delegation: { 'Tax & VAT': DEFAULT_STAFF[1]?.name || DEFAULT_STAFF[0].name } as Record<string, string>,
-    prices: { 'Tax & VAT': 120 } as Record<string, number>,
+    prices: {} as Record<string, number>,
     cycles: { 'Tax & VAT': 'quarterly' } as Record<string, string>,
     deadlines: { 'Tax & VAT': new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0] } as Record<string, string>,
     notes: {} as Record<string, string>,
@@ -1479,13 +1461,7 @@ export default function CRMPortal() {
         throw new Error(isAr ? 'يرجى إدخال اسم العميل أو المنشأة' : 'Please enter Client or Company name');
       }
 
-      let calculatedBilling = onboardForm.monthlyBilling;
-      if (calculatedBilling === 0) {
-        calculatedBilling = onboardForm.servicePackage.reduce((sum, pkg) => sum + (SERVICE_RATES[pkg] || 0), 0);
-        if (onboardForm.isClubMember) {
-          calculatedBilling = Math.round(calculatedBilling * 0.90);
-        }
-      }
+      const calculatedBilling = onboardForm.monthlyBilling || 0;
 
       const expiryDate = onboardForm.contractExpiryDate ||
         new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -1592,11 +1568,8 @@ export default function CRMPortal() {
       // A. Auto-create quotation in Studio (strictly matching Supabase schema)
       if (onboardForm.autoQuotation && onboardForm.servicePackage.length > 0) {
         const quoteRows = onboardForm.servicePackage.map(pkg => {
-          let budget = SERVICE_RATES[pkg] || 0;
-          if (onboardForm.isClubMember) {
-            budget = Math.round(budget * 0.90);
-          }
-          const vatAmt = +(budget * 0.05).toFixed(3);
+          const budget = 0;
+          const vatAmt = 0;
           const quoteNum = `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
           return {
             client_id: finalClientId,
@@ -1606,7 +1579,7 @@ export default function CRMPortal() {
             services: [pkg],
             subtotal: budget,
             vat_amount: vatAmt,
-            total_amount: +(budget + vatAmt).toFixed(3),
+            total_amount: 0,
             status: 'pending',
             valid_until: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
           };
@@ -1617,7 +1590,7 @@ export default function CRMPortal() {
       // B. Create client_jobs and services deliverables for each selected service
       if (onboardForm.servicePackage.length > 0) {
         for (const serviceName of onboardForm.servicePackage) {
-          const rate = SERVICE_RATES[serviceName] || 250;
+          const rate = 0;
           const sLower = serviceName.toLowerCase();
           const deptId = sLower.includes('tax') || sLower.includes('vat') ? 'tax'
             : sLower.includes('bookkeeping') || sLower.includes('accounting') ? 'bookkeeping'
@@ -2732,13 +2705,12 @@ export default function CRMPortal() {
                               <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
                                 {isAr ? 'الأتعاب المتفق عليها (OMR)' : 'Agreed Fee (OMR)'}
                               </label>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min="0"
                                 step="5"
+                                placeholder="0.000"
                                 value={priceVal}
-                                onChange={(e) => {
-                                  const num = Number(e.target.value) || 0;
+                                onValueChange={(num) => {
                                   setComboSetup(prev => ({
                                     ...prev,
                                     prices: { ...prev.prices, [dept]: num }
@@ -3911,26 +3883,16 @@ export default function CRMPortal() {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1 flex justify-between">
+                    <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1">
                       <span>Monthly Billing (OMR)</span>
-                      <span className="text-[#A11212] font-black">
-                        Est: {onboardForm.servicePackage.reduce((sum, pkg) => sum + (SERVICE_RATES[pkg] || 0), 0) > 0 ? (
-                          (() => {
-                            let sum = onboardForm.servicePackage.reduce((acc, pkg) => acc + (SERVICE_RATES[pkg] || 0), 0);
-                            if (onboardForm.isClubMember) {
-                              sum = Math.round(sum * 0.90);
-                            }
-                            return `${sum} OMR`;
-                          })()
-                        ) : 'Select services'}
-                      </span>
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
+                      step="0.001"
+                      min="0"
                       value={onboardForm.monthlyBilling}
-                      onChange={(e) => setOnboardForm({ ...onboardForm, monthlyBilling: Number(e.target.value) })}
+                      onValueChange={(val) => setOnboardForm({ ...onboardForm, monthlyBilling: val })}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                      placeholder="Enter 0 to use Auto-Estimate"
+                      placeholder="0.000"
                     />
                   </div>
 
@@ -3980,11 +3942,10 @@ export default function CRMPortal() {
                           <option value="yes">Proposal: YES</option>
                           <option value="no">Proposal: NO</option>
                         </select>
-                        <input
-                          type="number"
+                        <NumericInput
                           placeholder="Probability %"
                           value={onboardForm.probabilityOfClosing}
-                          onChange={(e) => setOnboardForm({ ...onboardForm, probabilityOfClosing: Number(e.target.value) })}
+                          onValueChange={(val) => setOnboardForm({ ...onboardForm, probabilityOfClosing: val })}
                           className="w-1/2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-[#A11212]"
                         />
                       </div>
@@ -5019,12 +4980,12 @@ export default function CRMPortal() {
                         />
 
                         {quoteShowQty && (
-                          <input
-                            type="number"
+                          <NumericInput
                             min="1"
+                            emptyValue={1}
+                            placeholder="1"
                             value={item.qty}
-                            onChange={(e) => {
-                              const val = parseInt(e.target.value) || 1;
+                            onValueChange={(val) => {
                               setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, qty: val } : i));
                             }}
                             className="w-14 bg-slate-950 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs text-center outline-none"
@@ -5032,12 +4993,11 @@ export default function CRMPortal() {
                         )}
 
                         <div className="flex items-center gap-1">
-                          <input
-                            type="number"
+                          <NumericInput
                             step="0.001"
+                            placeholder="0.000"
                             value={item.rate}
-                            onChange={(e) => {
-                              const val = parseFloat(e.target.value) || 0;
+                            onValueChange={(val) => {
                               setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, rate: val } : i));
                             }}
                             className="w-24 bg-slate-950 border border-slate-700 text-red-300 font-bold rounded-lg px-2 py-1.5 text-xs text-end outline-none focus:border-red-500"
@@ -5062,11 +5022,11 @@ export default function CRMPortal() {
                   <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
                     <div>
                       <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Discount (OMR)</label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min="0"
+                        placeholder="0.000"
                         value={quoteDiscount}
-                        onChange={e => setQuoteDiscount(parseFloat(e.target.value) || 0)}
+                        onValueChange={val => setQuoteDiscount(val)}
                         className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs font-bold outline-none"
                       />
                     </div>

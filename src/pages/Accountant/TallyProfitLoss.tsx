@@ -9,6 +9,7 @@ import {
   Plus, Sparkles, RefreshCw, X, AlertTriangle
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import NumericInput from '../../components/common/NumericInput';
 
 export interface TallyPLReport {
   id: string;
@@ -620,10 +621,11 @@ export default function TallyProfitLoss() {
 
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'السنة المالية' : 'Fiscal Year'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={newYear}
-                    onChange={(e) => setNewYear(parseInt(e.target.value) || 2026)}
+                    onValueChange={(val) => setNewYear(val)}
+                    emptyValue={2026}
+                    placeholder="2026"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-bold text-xs outline-none focus:border-red-900"
                   />
                 </div>
@@ -633,33 +635,36 @@ export default function TallyProfitLoss() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'الإيرادات (OMR)' : 'Total Revenue'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newRevenue}
-                    onChange={(e) => setNewRevenue(parseFloat(e.target.value) || 0)}
+                    onValueChange={(val) => setNewRevenue(val)}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs font-bold outline-none focus:border-red-900"
                   />
                 </div>
 
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'التكاليف المباشرة' : 'Direct Costs'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newDirectCosts}
-                    onChange={(e) => setNewDirectCosts(parseFloat(e.target.value) || 0)}
+                    onValueChange={(val) => setNewDirectCosts(val)}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs outline-none focus:border-red-900"
                   />
                 </div>
 
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'المصروفات التشغيلية' : 'Operating Exp'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newOperatingExpenses}
-                    onChange={(e) => setNewOperatingExpenses(parseFloat(e.target.value) || 0)}
+                    onValueChange={(val) => setNewOperatingExpenses(val)}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs outline-none focus:border-red-900"
                   />
                 </div>

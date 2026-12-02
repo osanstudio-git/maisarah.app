@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Printer, FileText, CheckCircle2 } from 'lucide-react';
+import NumericInput from '../common/NumericInput';
 
 interface BookkeepingProposalModalProps {
   isOpen: boolean;
@@ -109,10 +110,12 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
 
             <div>
               <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Monthly Bookkeeping Fee (OMR)</label>
-              <input
-                type="number"
+              <NumericInput
+                step="0.001"
+                min="0"
                 value={monthlyRate}
-                onChange={e => setMonthlyRate(parseFloat(e.target.value) || 0)}
+                onValueChange={val => setMonthlyRate(val)}
+                placeholder="0.000"
                 className="w-full bg-slate-950 border border-slate-700 text-red-400 font-black rounded-xl px-3 py-2 text-sm outline-none focus:border-red-500"
               />
             </div>

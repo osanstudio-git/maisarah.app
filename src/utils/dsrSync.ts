@@ -39,6 +39,27 @@ export interface DSREntry {
 const STORAGE_KEY = 'maisarah_dsr_entries_v1';
 const DELETED_KEY = 'maisarah_dsr_deleted_ids_v1';
 
+/**
+ * Formats a Date (defaults to now) as YYYY-MM-DD in local time rather than UTC,
+ * avoiding off-by-one day defaults between 00:00 and 03:59 AM in UTC+4 (Oman).
+ */
+export function getLocalTodayDate(d: Date = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Converts an ISO timestamp (such as Supabase created_at) to local YYYY-MM-DD.
+ */
+export function getLocalDateFromTimestamp(ts?: string | null): string {
+  if (!ts) return '';
+  const parsed = new Date(ts);
+  if (Number.isNaN(parsed.getTime())) return String(ts).split('T')[0] || '';
+  return getLocalTodayDate(parsed);
+}
+
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 export function isUUID(val?: string | null): val is string {
@@ -301,7 +322,7 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
           const resolvedDate =
             row.date ||
             matchedLocal?.date ||
-            (row.created_at ? String(row.created_at).split('T')[0] : new Date().toISOString().split('T')[0]);
+            (row.created_at ? getLocalDateFromTimestamp(row.created_at) : getLocalTodayDate());
 
           const resolvedPayDate =
             row.payment_date ||
@@ -404,7 +425,7 @@ export function addDSREntry(
 
   const newEntry: DSREntry = {
     id: assignedId,
-    date: entry.date || new Date().toISOString().split('T')[0],
+    date: entry.date || getLocalTodayDate(),
     employee_name: entry.employee_name || 'Staff Member',
     employee_id: entry.employee_id,
     created_by: entry.created_by || entry.employee_id,
@@ -525,6 +546,7 @@ export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry |
     const cloudUpdate: Record<string, any> = {
       profit: updatedProfit,
     };
+    if (patch.date !== undefined) cloudUpdate.date = patch.date;
     if (patch.amount !== undefined) cloudUpdate.amount = updatedAmount;
     if (patch.gov_fee !== undefined) cloudUpdate.gov_fee = updatedGovFee;
     if (patch.status !== undefined) cloudUpdate.status = patch.status;
@@ -572,7 +594,7 @@ export function autoCreateDSREntryFromTask(params: {
   date?: string;
   paymentMethod?: DSREntry['payment_method'];
 }): DSREntry {
-  const dateStr = params.date || new Date().toISOString().split('T')[0];
+  const dateStr = params.date || getLocalTodayDate();
   const amt = Number(params.amount || 0);
   const gov = Number(params.govFee || 0);
 
@@ -660,7 +682,7 @@ export async function syncDSRToCloud(
       : undefined;
 
     const fullPayload: Record<string, any> = {
-      date: entry.date || new Date().toISOString().split('T')[0],
+      date: entry.date || getLocalTodayDate(),
       employee_name: staffName,
       company_name: (entry.company_name || 'Valued Client').trim(),
       service_name: (entry.service || 'General Service').trim(),

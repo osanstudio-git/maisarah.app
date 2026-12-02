@@ -2149,7 +2149,7 @@ const ClientManagement = () => {
                       required
                       value={quickOpForm.charge_amount}
                       onChange={(e) => setQuickOpForm({ ...quickOpForm, charge_amount: e.target.value })}
-                      placeholder="350"
+                      placeholder="0.000"
                       className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark font-mono"
                     />
                     <span className="absolute end-3 top-2.5 text-xs font-bold text-gray-400">OMR</span>

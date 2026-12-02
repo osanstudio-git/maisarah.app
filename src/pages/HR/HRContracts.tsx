@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import {
   FileCheck, ShieldAlert, PlusCircle, CheckCircle2, Download, UploadCloud, Trash2, Calendar, Clock, AlertTriangle, FileText, X, Loader2
 } from 'lucide-react';
+import NumericInput from '../../components/common/NumericInput';
 
 interface EmployeeProfile {
   id: string;
@@ -414,12 +415,11 @@ export default function HRContracts() {
                   <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'فترة التجربة (أشهر)' : 'Probation (Months)'}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="0"
                     max="6"
                     value={newContract.probationMonths}
-                    onChange={(e) => setNewContract({ ...newContract, probationMonths: Number(e.target.value) })}
+                    onValueChange={(val) => setNewContract({ ...newContract, probationMonths: val })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
                   />
                 </div>
@@ -427,12 +427,11 @@ export default function HRContracts() {
                   <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'فترة الإشعار (أيام)' : 'Notice Period (Days)'}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="0"
                     max="90"
                     value={newContract.noticeDays}
-                    onChange={(e) => setNewContract({ ...newContract, noticeDays: Number(e.target.value) })}
+                    onValueChange={(val) => setNewContract({ ...newContract, noticeDays: val })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
                   />
                 </div>

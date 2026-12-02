@@ -12,48 +12,48 @@ ALTER TABLE public.service_catalog ADD COLUMN IF NOT EXISTS department_id TEXT;
 /*
 DELETE FROM public.service_catalog;
 
-INSERT INTO public.service_catalog (name_en, name_ar, department_id, base_price) VALUES
+INSERT INTO public.service_catalog (name_en, name_ar, department_id) VALUES
 -- Audit
-('Internal Audit', 'تدقيق داخلي', 'audit', 0),
-('KSA Audit', 'تدقيق في السعودية', 'audit', 0),
-('Financial Statements', 'القوائم المالية', 'audit', 0),
-('Tax Audit', 'تدقيق ضريبي', 'audit', 0),
-('Bank Audit', 'تدقيق بنكي', 'audit', 0),
+('Internal Audit', 'تدقيق داخلي', 'audit'),
+('KSA Audit', 'تدقيق في السعودية', 'audit'),
+('Financial Statements', 'القوائم المالية', 'audit'),
+('Tax Audit', 'تدقيق ضريبي', 'audit'),
+('Bank Audit', 'تدقيق بنكي', 'audit'),
 
 -- Tax & VAT
-('Income Tax filing', 'تقديم الإقرار الضريبي', 'tax_vat', 0),
-('VAT filing', 'تقديم إقرار ضريبة القيمة المضافة', 'tax_vat', 0),
-('Tax Certificate', 'الشهادة الضريبية', 'tax_vat', 0),
-('Renew Tax Certificate', 'تجديد الشهادة الضريبية', 'tax_vat', 0),
-('Objection', 'الاعتراض', 'tax_vat', 0),
-('Exemption', 'الإعفاء', 'tax_vat', 0),
-('VAT Cancelation', 'إلغاء ضريبة القيمة المضافة', 'tax_vat', 0),
+('Income Tax filing', 'تقديم الإقرار الضريبي', 'tax_vat'),
+('VAT filing', 'تقديم إقرار ضريبة القيمة المضافة', 'tax_vat'),
+('Tax Certificate', 'الشهادة الضريبية', 'tax_vat'),
+('Renew Tax Certificate', 'تجديد الشهادة الضريبية', 'tax_vat'),
+('Objection', 'الاعتراض', 'tax_vat'),
+('Exemption', 'الإعفاء', 'tax_vat'),
+('VAT Cancelation', 'إلغاء ضريبة القيمة المضافة', 'tax_vat'),
 
 -- Bookkeeping
-('Bookkeeping', 'مسك الدفاتر', 'bookkeeping', 0),
+('Bookkeeping', 'مسك الدفاتر', 'bookkeeping'),
 
 -- Business Advisory and Development
-('Consultancy', 'استشارات', 'business_advisory', 0),
-('Feasibility', 'دراسة جدوى', 'business_advisory', 0),
-('Liquidation', 'تصفية', 'business_advisory', 0),
-('Corporate Services', 'خدمات الشركات', 'business_advisory', 0),
-('Business plan', 'خطة عمل', 'business_advisory', 0),
-('Project budgeting', 'ميزانية المشروع', 'business_advisory', 0),
-('Bank feasibility study', 'دراسة جدوى بنكية', 'business_advisory', 0),
-('CR cancelation', 'إلغاء السجل التجاري', 'business_advisory', 0),
+('Consultancy', 'استشارات', 'business_advisory'),
+('Feasibility', 'دراسة جدوى', 'business_advisory'),
+('Liquidation', 'تصفية', 'business_advisory'),
+('Corporate Services', 'خدمات الشركات', 'business_advisory'),
+('Business plan', 'خطة عمل', 'business_advisory'),
+('Project budgeting', 'ميزانية المشروع', 'business_advisory'),
+('Bank feasibility study', 'دراسة جدوى بنكية', 'business_advisory'),
+('CR cancelation', 'إلغاء السجل التجاري', 'business_advisory'),
 
 -- Client Success and Operations Coordination
-('Client support and coordination', 'دعم العملاء والتنسيق', 'client_success', 0),
+('Client support and coordination', 'دعم العملاء والتنسيق', 'client_success'),
 
 -- Innovation and Development
-('Digital Marketing', 'التسويق الرقمي', 'innovation_dev', 0),
-('Technology Projects', 'مشاريع التقنية', 'innovation_dev', 0),
+('Digital Marketing', 'التسويق الرقمي', 'innovation_dev'),
+('Technology Projects', 'مشاريع التقنية', 'innovation_dev'),
 
 -- Internal Support & Administration
-('HR Management', 'إدارة الموارد البشرية', 'internal_support', 0),
-('Internal Accounting', 'محاسبة داخلية', 'internal_support', 0),
-('Facility Maintenance', 'صيانة المرافق', 'internal_support', 0),
+('HR Management', 'إدارة الموارد البشرية', 'internal_support'),
+('Internal Accounting', 'محاسبة داخلية', 'internal_support'),
+('Facility Maintenance', 'صيانة المرافق', 'internal_support'),
 
 -- Management
-('Strategic Oversight', 'الإشراف الاستراتيجي', 'management', 0);
+('Strategic Oversight', 'الإشراف الاستراتيجي', 'management');
 */

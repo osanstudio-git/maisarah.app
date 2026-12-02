@@ -240,14 +240,9 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
                 {/* Bottom Metadata & CTAs */}
                 <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-2 relative z-10">
                   <div className="min-w-0">
-                    {service.starting_price_omr ? (
-                      <div>
-                        <span className="text-[9px] font-bold text-gray-400 block">{isAr ? 'يبدأ من' : 'From'}</span>
-                        <span className="text-xs font-black text-gray-900 truncate block">OMR {Number(service.starting_price_omr).toFixed(0)}</span>
-                      </div>
-                    ) : (
-                      <span className="text-[11px] font-bold text-emerald-700 truncate block">{service.typical_turnaround || 'Fast Track'}</span>
-                    )}
+                    <span className="text-[11px] font-bold text-emerald-700 truncate block">
+                      {service.typical_turnaround || (isAr ? 'تسعير مخصص حسب المتطلبات' : 'Custom Quote & Scope')}
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">

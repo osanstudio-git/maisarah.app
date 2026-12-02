@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
+import NumericInput from '../../components/common/NumericInput';
 
 interface PayrollItem {
   id: string;
@@ -984,37 +985,41 @@ export default function AccountantPayroll() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'الراتب الأساسي (OMR)' : 'Basic Salary'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={editingItem.basicSalary}
-                    onChange={e => setEditingItem({ ...editingItem, basicSalary: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setEditingItem({ ...editingItem, basicSalary: val })}
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs outline-none focus:border-red-900"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'بدل السكن (OMR)' : 'Housing Allowance'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={editingItem.housingAllowance}
-                    onChange={e => setEditingItem({ ...editingItem, housingAllowance: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setEditingItem({ ...editingItem, housingAllowance: val })}
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs outline-none focus:border-red-900"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'بدل النقل (OMR)' : 'Transport Allowance'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={editingItem.transportAllowance}
-                    onChange={e => setEditingItem({ ...editingItem, transportAllowance: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setEditingItem({ ...editingItem, transportAllowance: val })}
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs outline-none focus:border-red-900"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">{isAr ? 'الخصومات / التأمينات (OMR)' : 'Deductions'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={editingItem.deductions}
-                    onChange={e => setEditingItem({ ...editingItem, deductions: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setEditingItem({ ...editingItem, deductions: val })}
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-mono text-xs text-rose-700 outline-none focus:border-red-900 font-bold"
                   />
                 </div>

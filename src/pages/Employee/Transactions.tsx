@@ -130,7 +130,7 @@ export default function Transactions() {
   // Payment Form State
   const [paymentData, setPaymentData] = useState({
     amount: '',
-    gov_fee: '0',
+    gov_fee: '',
     payment_method: 'Bank transfer' as 'Mobile Payment' | 'POS' | 'Bank transfer' | 'Cash' | 'Cheque' | 'Online',
     payment_reference: '',
     payment_date: new Date().toISOString().split('T')[0],

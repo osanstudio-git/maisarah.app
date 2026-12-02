@@ -186,7 +186,7 @@ const ClientDetail = ({
     custom_title: '',
     use_custom_title: true,
     department_id: effectiveDeptId || 'audit',
-    charge_amount: '300',
+    charge_amount: '',
     duration_type: 'quarterly' as 'one_time' | 'quarterly' | 'annual' | 'monthly',
     due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
     description: '',
@@ -816,7 +816,7 @@ const ClientDetail = ({
                     required
                     value={newJobForm.charge_amount}
                     onChange={(e) => setNewJobForm({ ...newJobForm, charge_amount: e.target.value })}
-                    placeholder="300"
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
                   />
                 </div>
@@ -2945,7 +2945,7 @@ const ClientManager = () => {
                                     step="0.001"
                                     value={initialTaskCharge}
                                     onChange={e => setInitialTaskCharge(e.target.value)}
-                                    placeholder="300"
+                                    placeholder="0.000"
                                     className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-black text-gray-900 focus:border-brand-dark outline-none"
                                   />
                                   <span className={`absolute ${isAr ? 'left-3' : 'right-3'} top-2.5 text-[10px] font-black text-gray-400`}>

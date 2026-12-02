@@ -20,7 +20,6 @@ interface ServiceType {
   name_ar: string;
   name_en: string;
   department_id: string;
-  base_price?: number;
   created_at: string;
 }
 
@@ -38,8 +37,7 @@ const ServiceManagement = () => {
   const [formData, setFormData] = useState({
     name_ar: '',
     name_en: '',
-    department_id: 'tax_vat',
-    base_price: ''
+    department_id: 'tax_vat'
   });
 
   // ── Fetch Services ────────────────────────────────────────────────────────
@@ -88,8 +86,7 @@ const ServiceManagement = () => {
       const payload = {
         name_ar: formData.name_ar,
         name_en: formData.name_en,
-        department_id: formData.department_id,
-        base_price: formData.base_price ? parseFloat(formData.base_price) : null
+        department_id: formData.department_id
       };
 
       if (editingId) {
@@ -107,7 +104,7 @@ const ServiceManagement = () => {
 
       setIsModalOpen(false);
       setEditingId(null);
-      setFormData({ name_ar: '', name_en: '', department_id: 'tax_vat', base_price: '' });
+      setFormData({ name_ar: '', name_en: '', department_id: 'tax_vat' });
       fetchServices();
     } catch (err: any) {
       alert(isAr ? 'حدث خطأ أثناء حفظ الخدمة' : 'Error saving service');
@@ -122,8 +119,7 @@ const ServiceManagement = () => {
     setFormData({
       name_ar: svc.name_ar,
       name_en: svc.name_en,
-      department_id: svc.department_id || 'tax_vat',
-      base_price: svc.base_price?.toString() || ''
+      department_id: svc.department_id || 'tax_vat'
     });
     setIsModalOpen(true);
   };
@@ -160,7 +156,7 @@ const ServiceManagement = () => {
         <button
           onClick={() => {
             setEditingId(null);
-            setFormData({ name_ar: '', name_en: '', department_id: 'tax_vat', base_price: '' });
+            setFormData({ name_ar: '', name_en: '', department_id: 'tax_vat' });
             setIsModalOpen(true);
           }}
           className="flex items-center gap-2 px-5 py-2.5 bg-brand-dark text-white rounded-xl hover:bg-red-800 transition-colors text-sm font-bold shadow-sm shadow-brand-dark/20"
@@ -216,7 +212,7 @@ const ServiceManagement = () => {
                 <tr>
                   <th className="px-6 py-4 text-start">{isAr ? 'اسم الخدمة' : 'Service Name'}</th>
                   <th className="px-6 py-4 text-start">{isAr ? 'القسم' : 'Department'}</th>
-                  <th className="px-6 py-4 text-start">{isAr ? 'السعر الأساسي' : 'Base Price'}</th>
+                  <th className="px-6 py-4 text-start">{isAr ? 'التسعير' : 'Pricing'}</th>
                   <th className="px-6 py-4 text-end">{isAr ? 'الإجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
@@ -232,8 +228,8 @@ const ServiceManagement = () => {
                         {getDepartmentById(svc.department_id)?.name || svc.department_id}
                       </span>
                     </td>
-                    <td className="px-6 py-4 font-mono font-bold text-gray-700">
-                      {svc.base_price ? `${svc.base_price.toLocaleString()} OMR` : '---'}
+                    <td className="px-6 py-4 text-xs font-bold text-gray-500">
+                      {isAr ? 'حسب المتطلبات والمدة' : 'Custom per client'}
                     </td>
                     <td className="px-6 py-4 text-end">
                       <div className="flex items-center justify-end gap-2">
@@ -309,17 +305,6 @@ const ServiceManagement = () => {
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'السعر التقديري (ر.ع)' : 'Estimated Price (OMR)'}</label>
-                <input 
-                  type="number"
-                  value={formData.base_price}
-                  onChange={e => setFormData({...formData, base_price: e.target.value})}
-                  placeholder="0.000"
-                  className="w-full p-3 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-brand-dark text-sm font-bold"
-                />
               </div>
 
               <button 

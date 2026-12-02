@@ -12,10 +12,12 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries, type DSREntry
+  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
+  getLocalTodayDate, getLocalDateFromTimestamp, type DSREntry
 } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
+import NumericInput from '../../components/common/NumericInput';
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
@@ -42,8 +44,9 @@ export default function DSRRegister() {
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Inline edit state for note & gov fee
+  // Inline edit state for note & gov fee & date
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [editDate, setEditDate] = useState<string>('');
   const [editGovFee, setEditGovFee] = useState<number>(0);
   const [editNote, setEditNote] = useState<string>('');
   const [editStatus, setEditStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Paid');
@@ -60,9 +63,11 @@ export default function DSRRegister() {
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [modalClientData, setModalClientData] = useState<any>(null);
 
+  const todayStr = getLocalTodayDate();
+
   // New Entry Form State
   const [newForm, setNewForm] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalTodayDate(),
     employee_name: '',
     service: '',
     company_name: '',
@@ -70,7 +75,7 @@ export default function DSRRegister() {
     amount: 0,
     gov_fee: 0,
     status: 'Paid' as 'Paid' | 'Unpaid' | 'Partial',
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: getLocalTodayDate(),
     payment_method: 'Bank transfer' as DSREntry['payment_method'],
     payment_reference: '',
     accountant_note: '',
@@ -356,16 +361,18 @@ export default function DSRRegister() {
   // Start inline editing
   const startInlineEdit = (e: DSREntry) => {
     setEditingRowId(e.id);
+    setEditDate(e.date || getLocalTodayDate());
     setEditGovFee(e.gov_fee);
     setEditNote(e.accountant_note);
     setEditStatus(e.status);
     setEditPayMethod(e.payment_method);
-    setEditPayDate(e.payment_date || new Date().toISOString().split('T')[0]);
+    setEditPayDate(e.payment_date || getLocalTodayDate());
   };
 
   // Save inline editing
   const saveInlineEdit = (id: string) => {
     updateDSREntry(id, {
+      date: editDate,
       gov_fee: editGovFee,
       accountant_note: editNote,
       status: editStatus,
@@ -397,7 +404,7 @@ export default function DSRRegister() {
       invoice_number: invNum,
       receipt_number: recNum,
       status: 'Paid',
-      payment_date: selectedEntryForInvoice.payment_date || new Date().toISOString().split('T')[0],
+      payment_date: selectedEntryForInvoice.payment_date || getLocalTodayDate(),
       payment_method: selectedEntryForInvoice.payment_method || 'Mobile Payment',
       verified_by_accountant: true,
     });
@@ -409,7 +416,7 @@ export default function DSRRegister() {
         vat_amount: vatAmt,
         total_amount: totalAmt,
         status: 'paid',
-        due_date: new Date().toISOString().split('T')[0],
+        due_date: getLocalTodayDate(),
         notes: `Auto-generated from Employee DSR: ${selectedEntryForInvoice.service} (${selectedEntryForInvoice.employee_name})`
       }]);
 
@@ -504,7 +511,7 @@ export default function DSRRegister() {
 
     setIsAddModalOpen(false);
     setNewForm({
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayDate(),
       employee_name: '',
       service: '',
       company_name: '',
@@ -512,7 +519,7 @@ export default function DSRRegister() {
       amount: 0,
       gov_fee: 0,
       status: 'Paid',
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: getLocalTodayDate(),
       payment_method: 'Bank transfer',
       payment_reference: '',
       accountant_note: '',
@@ -1174,7 +1181,27 @@ export default function DSRRegister() {
                   >
                     {/* Date */}
                     <td className="px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                      {e.date}
+                      {isEditing ? (
+                        <input
+                          type="date"
+                          max={todayStr}
+                          value={editDate}
+                          onChange={ev => setEditDate(ev.target.value)}
+                          className="text-xs border border-red-700 rounded px-1 py-0.5 outline-none"
+                        />
+                      ) : (
+                        <>
+                          <div>{e.date}</div>
+                          {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
+                            <span
+                              className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
+                              title={isAr ? `تم الإدخال بتاريخ ${getLocalDateFromTimestamp(e.created_at)}` : `Submitted on ${getLocalDateFromTimestamp(e.created_at)}`}
+                            >
+                              {isAr ? `أُدخل ${getLocalDateFromTimestamp(e.created_at)}` : `Logged ${getLocalDateFromTimestamp(e.created_at)}`}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </td>
 
                     {/* Employee */}
@@ -1215,11 +1242,11 @@ export default function DSRRegister() {
                     {/* Gov Fee */}
                     <td className="px-3 py-2.5 text-end text-gray-600 border-e border-gray-200 whitespace-nowrap">
                       {isEditing ? (
-                        <input
-                          type="number"
-                          step="0.5"
+                        <NumericInput
+                          step="0.001"
+                          min="0"
                           value={editGovFee}
-                          onChange={ev => setEditGovFee(parseFloat(ev.target.value) || 0)}
+                          onValueChange={val => setEditGovFee(val)}
                           className="w-16 px-1.5 py-0.5 border border-red-700 rounded text-end text-xs outline-none"
                         />
                       ) : (
@@ -1772,7 +1799,7 @@ export default function DSRRegister() {
                     </label>
                     <input
                       type="date"
-                      value={selectedEntryForInvoice.payment_date || new Date().toISOString().split('T')[0]}
+                      value={selectedEntryForInvoice.payment_date || todayStr}
                       onChange={e =>
                         setSelectedEntryForInvoice({
                           ...selectedEntryForInvoice,
@@ -1832,6 +1859,7 @@ export default function DSRRegister() {
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'التاريخ' : 'Date'}</label>
                   <input
                     type="date"
+                    max={todayStr}
                     value={newForm.date}
                     onChange={e => {
                       const d = e.target.value;
@@ -1844,6 +1872,11 @@ export default function DSRRegister() {
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
                     required
                   />
+                  {newForm.date && newForm.date < todayStr && (
+                    <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
+                      {isAr ? 'تسجيل بتاريخ سابق (متأخر)' : 'Backdated service date'}
+                    </span>
+                  )}
                 </div>
 
                 <div>
@@ -1900,11 +1933,12 @@ export default function DSRRegister() {
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'المبلغ (OMR)' : 'Amount (OMR)'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newForm.amount}
-                    onChange={e => setNewForm({ ...newForm, amount: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setNewForm({ ...newForm, amount: val })}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold"
                     required
                   />
@@ -1912,11 +1946,12 @@ export default function DSRRegister() {
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الرسوم الحكومية' : 'Gov Fee (OMR)'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newForm.gov_fee}
-                    onChange={e => setNewForm({ ...newForm, gov_fee: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setNewForm({ ...newForm, gov_fee: val })}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
                   />
                 </div>

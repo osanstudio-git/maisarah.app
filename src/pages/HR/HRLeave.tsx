@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import {
   Calendar, Check, X, FileText, Info, PlusCircle, AlertCircle, Clock, CheckCircle2, Loader2, User, Mail
 } from 'lucide-react';
+import NumericInput from '../../components/common/NumericInput';
 
 interface EmployeeProfile {
   id: string;
@@ -595,12 +596,11 @@ export default function HRLeave() {
                 <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                   {isAr ? 'عدد الأيام' : 'Days Duration'}
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min="1"
                   required
                   value={newReq.days}
-                  onChange={(e) => setNewReq({ ...newReq, days: Number(e.target.value) })}
+                  onValueChange={(val) => setNewReq({ ...newReq, days: val })}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
                 />
               </div>

@@ -5,6 +5,7 @@ import {
   UserMinus, CheckSquare, Square, FileText, CheckCircle2, PlusCircle, Trash2, Calendar, ShieldAlert, Award, Download, X, Loader2
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import NumericInput from '../../components/common/NumericInput';
 
 interface EmployeeProfile {
   id: string;
@@ -545,11 +546,11 @@ We thank them for their service and wish them continuous success in their future
                 <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                   {isAr ? 'مستحقات نهاية الخدمة التقديرية (OMR)' : 'Estimated EOS Settlement (OMR)'}
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min="0"
+                  placeholder="0.000"
                   value={newTerm.eosBenefits}
-                  onChange={(e) => setNewTerm({ ...newTerm, eosBenefits: Number(e.target.value) })}
+                  onValueChange={(val) => setNewTerm({ ...newTerm, eosBenefits: val })}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
                 />
               </div>

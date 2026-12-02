@@ -12,6 +12,7 @@ import {
   invokeEdgeFunctionWithTimeout,
   DEFAULT_OFFERED_RECRUITS
 } from '../../utils/recruitmentSync';
+import NumericInput from '../../components/common/NumericInput';
 import {
   Users,
   UserPlus,
@@ -3381,19 +3382,19 @@ const EmployeeManagement = () => {
                     <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                       <div>
                         <label className="block text-[9px] uppercase text-gray-400 mb-1">{isAr ? 'الراتب الأساسي (ريال):' : 'Basic Salary (OMR):'}</label>
-                        <input type="number" value={editFormData.basicSalary} onChange={e => setEditFormData({ ...editFormData, basicSalary: Number(e.target.value) })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
+                        <NumericInput placeholder="0.000" value={editFormData.basicSalary} onValueChange={val => setEditFormData({ ...editFormData, basicSalary: val })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
                       </div>
                       <div>
                         <label className="block text-[9px] uppercase text-gray-400 mb-1">{isAr ? 'بدل النقل (ريال):' : 'Transport Allowance (OMR):'}</label>
-                        <input type="number" value={editFormData.transportAllowance} onChange={e => setEditFormData({ ...editFormData, transportAllowance: Number(e.target.value) })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
+                        <NumericInput placeholder="0.000" value={editFormData.transportAllowance} onValueChange={val => setEditFormData({ ...editFormData, transportAllowance: val })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
                       </div>
                       <div>
                         <label className="block text-[9px] uppercase text-gray-400 mb-1">{isAr ? 'بدل السكن (ريال):' : 'Housing Allowance (OMR):'}</label>
-                        <input type="number" value={editFormData.housingAllowance} onChange={e => setEditFormData({ ...editFormData, housingAllowance: Number(e.target.value) })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
+                        <NumericInput placeholder="0.000" value={editFormData.housingAllowance} onValueChange={val => setEditFormData({ ...editFormData, housingAllowance: val })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
                       </div>
                       <div>
                         <label className="block text-[9px] uppercase text-gray-400 mb-1">{isAr ? 'بدلات أخرى (ريال):' : 'Other Allowance (OMR):'}</label>
-                        <input type="number" value={editFormData.otherAllowance} onChange={e => setEditFormData({ ...editFormData, otherAllowance: Number(e.target.value) })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
+                        <NumericInput placeholder="0.000" value={editFormData.otherAllowance} onValueChange={val => setEditFormData({ ...editFormData, otherAllowance: val })} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-brand-dark" />
                       </div>
                     </div>
                   </div>

@@ -6,6 +6,7 @@ import {
   CheckCircle2, XCircle, AlertTriangle, Coffee, Loader2, Plus, Edit, X, Save,
   Calendar, Filter, CalendarDays, Settings2, Trash2, Sun, Moon, Briefcase, RefreshCw, Palmtree
 } from 'lucide-react';
+import NumericInput from '../../components/common/NumericInput';
 import {
   getWorkSchedules,
   saveWorkSchedules,
@@ -1270,12 +1271,11 @@ function formatDisplayTime(rawTime?: string | null): string {
                 <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                   {isAr ? 'مدة الاستراحة (بالدقائق)' : 'Break Duration (Minutes)'}
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min="0"
                   max="180"
                   value={editData.breakDuration}
-                  onChange={(e) => setEditData({ ...editData, breakDuration: Number(e.target.value) })}
+                  onValueChange={(val) => setEditData({ ...editData, breakDuration: val })}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
                 />
               </div>

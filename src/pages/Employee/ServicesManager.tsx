@@ -19,6 +19,7 @@ import {
 import { getDSREntries, updateDSREntry, addDSREntry, deleteDSRsByTask, type DSREntry } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
+import NumericInput from '../../components/common/NumericInput';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -171,7 +172,7 @@ const ServicesManager = () => {
     due_date: '',
     description: '',
     status: 'ongoing',
-    charge_amount: '300',
+    charge_amount: '',
     duration_type: 'quarterly',
   });
   const [selectedDeptId, setSelectedDeptId] = useState(effectiveDeptId);
@@ -199,7 +200,7 @@ const ServicesManager = () => {
   const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
   const [paymentModalService, setPaymentModalService] = useState<ServiceRecord | null>(null);
   const [paymentForm, setPaymentForm] = useState({
-    amount: 30,
+    amount: 0,
     method: 'Mobile Payment' as DSREntry['payment_method'],
     date: new Date().toISOString().split('T')[0],
     reference: '',
@@ -376,7 +377,7 @@ const ServicesManager = () => {
         }
       }
 
-      setFormData({ title: '', custom_name: '', client_id: '', due_date: '', description: '', status: 'ongoing', charge_amount: '300', duration_type: 'quarterly' });
+      setFormData({ title: '', custom_name: '', client_id: '', due_date: '', description: '', status: 'ongoing', charge_amount: '', duration_type: 'quarterly' });
       setTimeout(() => { setIsModalOpen(false); setEditingService(null); setFormMsg(null); }, 1600);
     } catch (err: any) {
       setFormMsg({ type: 'err', text: err.message || 'Error saving service' });
@@ -399,7 +400,7 @@ const ServicesManager = () => {
       due_date: svc.due_date || '',
       description: svc.description || '',
       status: svc.status,
-      charge_amount: String(svc.charge_amount ?? svc.budget ?? '300'),
+      charge_amount: (svc.charge_amount ?? svc.budget) ? String(svc.charge_amount ?? svc.budget) : '',
       duration_type: svc.duration_type || 'quarterly',
     });
     setUseCustomName(!isMaster);
@@ -511,7 +512,7 @@ const ServicesManager = () => {
     const dsr = getDSRForService(svc);
     setPaymentModalService(svc);
     setPaymentForm({
-      amount: dsr?.amount || 30,
+      amount: dsr?.amount || Number(svc.charge_amount) || Number(svc.budget) || 0,
       method: dsr?.payment_method || 'Mobile Payment',
       date: dsr?.payment_date || new Date().toISOString().split('T')[0],
       reference: dsr?.payment_reference || '',
@@ -1096,7 +1097,7 @@ const ServicesManager = () => {
                         step="0.001"
                         value={formData.charge_amount}
                         onChange={e => setFormData({ ...formData, charge_amount: e.target.value })}
-                        placeholder="300"
+                        placeholder="0.000"
                         className="w-full p-2.5 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 outline-none focus:border-red-700"
                       />
                       <span className={`absolute ${isAr ? 'left-3' : 'right-3'} top-2.5 text-xs font-bold text-gray-400`}>
@@ -1315,11 +1316,12 @@ const ServicesManager = () => {
                 <label className="text-xs font-semibold text-gray-700 block mb-1">
                   {isAr ? 'المبلغ المستلم (ر.ع)' : 'Amount Paid (OMR)'} *
                 </label>
-                <input
-                  type="number"
-                  step="0.5"
+                <NumericInput
+                  step="0.001"
+                  min="0"
                   value={paymentForm.amount}
-                  onChange={e => setPaymentForm({ ...paymentForm, amount: parseFloat(e.target.value) || 0 })}
+                  onValueChange={val => setPaymentForm({ ...paymentForm, amount: val })}
+                  placeholder="0.000"
                   className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 outline-none focus:border-emerald-600"
                   required
                 />

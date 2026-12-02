@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
+import NumericInput from '../common/NumericInput';
 
 // --- Interfaces ---
 export interface BusinessClubMember {
@@ -1438,10 +1439,10 @@ export const BusinessClubAdmin = () => {
 
                 <div className="space-y-1">
                   <label className="font-bold text-gray-700">{isAr ? 'الحد الأقصى للحضور' : 'Max Attendees'}</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    min="0"
                     value={eventForm.max_attendees}
-                    onChange={(e) => setEventForm({ ...eventForm, max_attendees: Number(e.target.value) })}
+                    onValueChange={(val) => setEventForm({ ...eventForm, max_attendees: val })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 font-semibold"
                   />
                 </div>
@@ -1513,10 +1514,9 @@ export const BusinessClubAdmin = () => {
               <div className="space-y-1">
                 <label className="font-bold text-gray-700">{isAr ? 'إضافة / خصم نقاط ولاء' : 'Add / Deduct Points'}</label>
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number"
+                  <NumericInput
                     value={adjustPointsDelta}
-                    onChange={(e) => setAdjustPointsDelta(Number(e.target.value))}
+                    onValueChange={(val) => setAdjustPointsDelta(val)}
                     className="flex-1 bg-gray-50 border border-gray-200 rounded-xl p-2.5 font-mono font-bold"
                   />
                   <span className="text-gray-400 font-bold">PTS</span>

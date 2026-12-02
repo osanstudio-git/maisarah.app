@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getLocalRecruits, upsertLocalRecruit, deleteLocalRecruit, upsertRecruitToDatabase, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../config/departments';
+import NumericInput from '../../components/common/NumericInput';
 
 interface Employee {
   id: string;
@@ -2555,12 +2556,12 @@ export default function HREmployees() {
                                 {isAr ? 'الراتب الأساسي' : 'Basic Salary'}
                               </label>
                               <div className="relative">
-                                <input
-                                  type="number"
+                                <NumericInput
                                   min="0"
                                   step="1"
+                                  placeholder="0.000"
                                   value={salaryEditForm.basicSalary}
-                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, basicSalary: Number(e.target.value) || 0 }))}
+                                  onValueChange={(val) => setSalaryEditForm(prev => ({ ...prev, basicSalary: val }))}
                                   className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
                                 />
                                 <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
@@ -2573,12 +2574,12 @@ export default function HREmployees() {
                                 {isAr ? 'بدل السكن' : 'Housing Allowance'}
                               </label>
                               <div className="relative">
-                                <input
-                                  type="number"
+                                <NumericInput
                                   min="0"
                                   step="1"
+                                  placeholder="0.000"
                                   value={salaryEditForm.housing}
-                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, housing: Number(e.target.value) || 0 }))}
+                                  onValueChange={(val) => setSalaryEditForm(prev => ({ ...prev, housing: val }))}
                                   className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
                                 />
                                 <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
@@ -2591,12 +2592,12 @@ export default function HREmployees() {
                                 {isAr ? 'بدل النقل' : 'Transport Allowance'}
                               </label>
                               <div className="relative">
-                                <input
-                                  type="number"
+                                <NumericInput
                                   min="0"
                                   step="1"
+                                  placeholder="0.000"
                                   value={salaryEditForm.transport}
-                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, transport: Number(e.target.value) || 0 }))}
+                                  onValueChange={(val) => setSalaryEditForm(prev => ({ ...prev, transport: val }))}
                                   className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
                                 />
                                 <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>
@@ -2609,12 +2610,12 @@ export default function HREmployees() {
                                 {isAr ? 'بدلات أخرى' : 'Other Allowances'}
                               </label>
                               <div className="relative">
-                                <input
-                                  type="number"
+                                <NumericInput
                                   min="0"
                                   step="1"
+                                  placeholder="0.000"
                                   value={salaryEditForm.other}
-                                  onChange={(e) => setSalaryEditForm(prev => ({ ...prev, other: Number(e.target.value) || 0 }))}
+                                  onValueChange={(val) => setSalaryEditForm(prev => ({ ...prev, other: val }))}
                                   className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-base font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
                                 />
                                 <span className="absolute inset-y-0 end-3 flex items-center text-xs font-bold text-gray-400 pointer-events-none">OMR</span>

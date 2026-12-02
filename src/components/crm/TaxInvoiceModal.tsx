@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Printer, FileCheck } from 'lucide-react';
+import NumericInput from '../common/NumericInput';
 
 interface TaxInvoiceModalProps {
   isOpen: boolean;
@@ -181,11 +182,12 @@ export default function TaxInvoiceModal({ isOpen, onClose, clientData }: TaxInvo
 
             <div>
               <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Amount (OMR)</label>
-              <input
-                type="number"
+              <NumericInput
                 step="0.001"
+                min="0"
                 value={lineAmount}
-                onChange={e => setLineAmount(parseFloat(e.target.value) || 0)}
+                onValueChange={val => setLineAmount(val)}
+                placeholder="0.000"
                 className="w-full bg-slate-950 border border-slate-700 text-red-400 font-black rounded-xl px-3 py-2 text-sm outline-none focus:border-red-500"
               />
             </div>

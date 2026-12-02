@@ -11,6 +11,7 @@ import * as XLSX from 'xlsx';
 import {
   getDSREntries, updateDSREntry, addDSREntry, fetchCloudDSREntries, type DSREntry
 } from '../../utils/dsrSync';
+import NumericInput from '../../components/common/NumericInput';
 
 export interface BankTransaction {
   id: string;
@@ -1603,11 +1604,12 @@ export default function BankReconciliation() {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     {isAr ? 'الرسوم الحكومية (OMR)' : 'Official Gov Fee (OMR)'}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.001"
+                    min="0"
                     value={createDsrForm.gov_fee}
-                    onChange={(e) => setCreateDsrForm({ ...createDsrForm, gov_fee: Number(e.target.value) })}
+                    onValueChange={(val) => setCreateDsrForm({ ...createDsrForm, gov_fee: val })}
+                    placeholder="0.000"
                     className="w-full text-xs p-2.5 bg-gray-50 border border-gray-200 rounded-xl"
                   />
                 </div>

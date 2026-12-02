@@ -10,7 +10,8 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries, type DSREntry
+  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
+  getLocalTodayDate, getLocalDateFromTimestamp, type DSREntry
 } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
@@ -19,59 +20,60 @@ import {
   getDepartmentClientIdsFromDSR
 } from '../../utils/departmentScoping';
 import { getAllDepartments } from '../../config/departments';
+import NumericInput from '../../components/common/NumericInput';
 
-// Department-specific service catalogs with standard pricing
-const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string; defaultAmount: number; defaultGov: number }>> = {
+// Department-specific service catalogs (custom pricing per client scope & timeline)
+const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string }>> = {
   bookkeeping: [
-    { title: 'Bookkeeping (Monthly)', titleAr: 'مسك الدفاتر المحاسبية (شهري)', defaultAmount: 50, defaultGov: 0 },
-    { title: 'Monthly Reconciliation', titleAr: 'التسوية والمطابقة البنكية الشهرية', defaultAmount: 35, defaultGov: 0 },
-    { title: 'Financial Statement Prep', titleAr: 'تجهيز وإعداد القوائم المالية', defaultAmount: 75, defaultGov: 0 },
-    { title: 'Net Wealth Certificate', titleAr: 'شهادة صافي الثروة المعتمدة', defaultAmount: 40, defaultGov: 0 },
-    { title: 'Accounting Consultancy', titleAr: 'استشارات محاسبية وإقفال قيود', defaultAmount: 30, defaultGov: 0 },
-    { title: 'Financial Reports (Merge)', titleAr: 'دمج وتوحيد التقارير المالية', defaultAmount: 45, defaultGov: 0 },
-    { title: 'Custom Operational Service', titleAr: 'خدمة مسك دفاتر مخصصة', defaultAmount: 35, defaultGov: 0 },
+    { title: 'Bookkeeping (Monthly)', titleAr: 'مسك الدفاتر المحاسبية (شهري)' },
+    { title: 'Monthly Reconciliation', titleAr: 'التسوية والمطابقة البنكية الشهرية' },
+    { title: 'Financial Statement Prep', titleAr: 'تجهيز وإعداد القوائم المالية' },
+    { title: 'Net Wealth Certificate', titleAr: 'شهادة صافي الثروة المعتمدة' },
+    { title: 'Accounting Consultancy', titleAr: 'استشارات محاسبية وإقفال قيود' },
+    { title: 'Financial Reports (Merge)', titleAr: 'دمج وتوحيد التقارير المالية' },
+    { title: 'Custom Operational Service', titleAr: 'خدمة مسك دفاتر مخصصة' },
   ],
   tax_vat: [
-    { title: 'VAT FILING 2026 Q2', titleAr: 'إقرار ضريبة القيمة المضافة Q2', defaultAmount: 30, defaultGov: 0 },
-    { title: 'VAT FILING 2026 Q1', titleAr: 'إقرار ضريبة القيمة المضافة Q1', defaultAmount: 25, defaultGov: 0 },
-    { title: 'Tax Certificate', titleAr: 'استخراج الشهادة الضريبية وبراءة الذمة', defaultAmount: 35, defaultGov: 0 },
-    { title: 'Renew Tax Certificate', titleAr: 'تجديد الشهادة الضريبية', defaultAmount: 25, defaultGov: 0 },
-    { title: 'Vat Cancellation', titleAr: 'إلغاء التسجيل في ضريبة القيمة المضافة', defaultAmount: 35, defaultGov: 0 },
-    { title: 'Tax Objection', titleAr: 'تقديم الاعتراض الضريبي ودراسة الفروقات', defaultAmount: 100, defaultGov: 0 },
-    { title: 'Tax Exemption', titleAr: 'طلب الإعفاء الضريبي', defaultAmount: 50, defaultGov: 0 },
-    { title: 'Custom Operational Service', titleAr: 'خدمة ضريبية مخصصة', defaultAmount: 30, defaultGov: 0 },
+    { title: 'VAT FILING 2026 Q2', titleAr: 'إقرار ضريبة القيمة المضافة Q2' },
+    { title: 'VAT FILING 2026 Q1', titleAr: 'إقرار ضريبة القيمة المضافة Q1' },
+    { title: 'Tax Certificate', titleAr: 'استخراج الشهادة الضريبية وبراءة الذمة' },
+    { title: 'Renew Tax Certificate', titleAr: 'تجديد الشهادة الضريبية' },
+    { title: 'Vat Cancellation', titleAr: 'إلغاء التسجيل في ضريبة القيمة المضافة' },
+    { title: 'Tax Objection', titleAr: 'تقديم الاعتراض الضريبي ودراسة الفروقات' },
+    { title: 'Tax Exemption', titleAr: 'طلب الإعفاء الضريبي' },
+    { title: 'Custom Operational Service', titleAr: 'خدمة ضريبية مخصصة' },
   ],
   audit: [
-    { title: 'Statutory Audit', titleAr: 'التدقيق القانوني السنوي', defaultAmount: 250, defaultGov: 0 },
-    { title: 'Internal Audit', titleAr: 'التدقيق والرقابة الداخلية', defaultAmount: 180, defaultGov: 0 },
-    { title: 'Financial Statements Audit', titleAr: 'تدقيق ومصادقة القوائم المالية', defaultAmount: 200, defaultGov: 0 },
-    { title: 'KSA Audit', titleAr: 'تدقيق حسابات فروع السعودية', defaultAmount: 300, defaultGov: 0 },
-    { title: 'Fraud Audit', titleAr: 'فحص الاحتيال والمراجعة الجنائية', defaultAmount: 220, defaultGov: 0 },
-    { title: 'Bank Audit', titleAr: 'تدقيق التقارير للأغراض البنكية والتمويل', defaultAmount: 150, defaultGov: 0 },
-    { title: 'Custom Operational Service', titleAr: 'خدمة تدقيق ومراجعة مخصصة', defaultAmount: 100, defaultGov: 0 },
+    { title: 'Statutory Audit', titleAr: 'التدقيق القانوني السنوي' },
+    { title: 'Internal Audit', titleAr: 'التدقيق والرقابة الداخلية' },
+    { title: 'Financial Statements Audit', titleAr: 'تدقيق ومصادقة القوائم المالية' },
+    { title: 'KSA Audit', titleAr: 'تدقيق حسابات فروع السعودية' },
+    { title: 'Fraud Audit', titleAr: 'فحص الاحتيال والمراجعة الجنائية' },
+    { title: 'Bank Audit', titleAr: 'تدقيق التقارير للأغراض البنكية والتمويل' },
+    { title: 'Custom Operational Service', titleAr: 'خدمة تدقيق ومراجعة مخصصة' },
   ],
   income_tax: [
-    { title: 'Corporate Tax Return', titleAr: 'إقرار ضريبة الدخل السنوي للشركات', defaultAmount: 75, defaultGov: 0 },
-    { title: 'Tax Card Renewal', titleAr: 'تجديد البطاقة الضريبية السنوية', defaultAmount: 30, defaultGov: 0 },
-    { title: 'P&L Preparation', titleAr: 'إعداد حساب الأرباح والخسائر للضريبة', defaultAmount: 45, defaultGov: 0 },
-    { title: 'Zero Filing (0 Filing)', titleAr: 'تقديم الإقرار الضريبي الصفري', defaultAmount: 25, defaultGov: 0 },
-    { title: 'Custom Operational Service', titleAr: 'خدمة ضريبة دخل مخصصة', defaultAmount: 40, defaultGov: 0 },
+    { title: 'Corporate Tax Return', titleAr: 'إقرار ضريبة الدخل السنوي للشركات' },
+    { title: 'Tax Card Renewal', titleAr: 'تجديد البطاقة الضريبية السنوية' },
+    { title: 'P&L Preparation', titleAr: 'إعداد حساب الأرباح والخسائر للضريبة' },
+    { title: 'Zero Filing (0 Filing)', titleAr: 'تقديم الإقرار الضريبي الصفري' },
+    { title: 'Custom Operational Service', titleAr: 'خدمة ضريبة دخل مخصصة' },
   ],
   consultancy: [
-    { title: 'Feasibility Study', titleAr: 'دراسة جدوى اقتصادية متكاملة', defaultAmount: 150, defaultGov: 0 },
-    { title: 'Business Plan', titleAr: 'خطة عمل استراتيجية ونموذج أعمال', defaultAmount: 100, defaultGov: 0 },
-    { title: 'Financial Modelling', titleAr: 'النمذجة والتحليل المالي الاستشاري', defaultAmount: 120, defaultGov: 0 },
-    { title: 'Market Survey', titleAr: 'أبحاث ودراسات السوق الميدانية', defaultAmount: 80, defaultGov: 0 },
-    { title: 'Jaheez Program Advisory', titleAr: 'استشارات برنامج جاهز لرواد الأعمال', defaultAmount: 60, defaultGov: 0 },
-    { title: 'Custom Operational Service', titleAr: 'خدمة استشارية وتطوير أعمال مخصصة', defaultAmount: 50, defaultGov: 0 },
+    { title: 'Feasibility Study', titleAr: 'دراسة جدوى اقتصادية متكاملة' },
+    { title: 'Business Plan', titleAr: 'خطة عمل استراتيجية ونموذج أعمال' },
+    { title: 'Financial Modelling', titleAr: 'النمذجة والتحليل المالي الاستشاري' },
+    { title: 'Market Survey', titleAr: 'أبحاث ودراسات السوق الميدانية' },
+    { title: 'Jaheez Program Advisory', titleAr: 'استشارات برنامج جاهز لرواد الأعمال' },
+    { title: 'Custom Operational Service', titleAr: 'خدمة استشارية وتطوير أعمال مخصصة' },
   ],
   liquidation: [
-    { title: 'Company Liquidation', titleAr: 'تصفية وحل شركات وتعيين المصفي', defaultAmount: 175, defaultGov: 0 },
-    { title: 'CR Cancellation', titleAr: 'إلغاء وشطب السجل التجاري نهائياً', defaultAmount: 75, defaultGov: 10 },
-    { title: 'Tax Clearance Certificate', titleAr: 'استخراج براءة ذمة الضرائب للتصفية', defaultAmount: 50, defaultGov: 0 },
-    { title: 'GOSI Clearance', titleAr: 'براءة ذمة التأمينات الاجتماعية', defaultAmount: 35, defaultGov: 0 },
-    { title: 'Ministry Approvals Tracking', titleAr: 'متابعة موافقات وتصاريح الوزارات', defaultAmount: 45, defaultGov: 5 },
-    { title: 'Custom Operational Service', titleAr: 'خدمة تصفية وإجراءات شركات مخصصة', defaultAmount: 50, defaultGov: 0 },
+    { title: 'Company Liquidation', titleAr: 'تصفية وحل شركات وتعيين المصفي' },
+    { title: 'CR Cancellation', titleAr: 'إلغاء وشطب السجل التجاري نهائياً' },
+    { title: 'Tax Clearance Certificate', titleAr: 'استخراج براءة ذمة الضرائب للتصفية' },
+    { title: 'GOSI Clearance', titleAr: 'براءة ذمة التأمينات الاجتماعية' },
+    { title: 'Ministry Approvals Tracking', titleAr: 'متابعة موافقات وتصاريح الوزارات' },
+    { title: 'Custom Operational Service', titleAr: 'خدمة تصفية وإجراءات شركات مخصصة' },
   ]
 };
 
@@ -134,39 +136,37 @@ export default function EmployeeDSR() {
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [modalClientData, setModalClientData] = useState<any>(null);
 
+  // Local YYYY-MM-DD (Oman local timezone rather than UTC)
+  const todayStr = getLocalTodayDate();
+
   // New Entry Form State
   const [newForm, setNewForm] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalTodayDate(),
     service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',
     isCustomService: false,
     customServiceName: '',
     company_name: '',
     cr_number: '',
-    total_agreed_amount: activeServiceCatalog[0]?.defaultAmount || 50,
-    amount: activeServiceCatalog[0]?.defaultAmount || 50,
-    gov_fee: activeServiceCatalog[0]?.defaultGov || 0,
+    total_agreed_amount: 0,
+    amount: 0,
+    gov_fee: 0,
     status: 'Paid' as 'Paid' | 'Unpaid' | 'Partial',
     work_status: 'In Progress' as 'Pending' | 'In Progress' | 'Completed',
     payment_terms: 'Full Upfront' as 'Full Upfront' | 'Advance Payment' | 'Milestone (3-Parts)' | 'Quarterly' | 'Post-Work',
     remaining_balance: 0,
     installment_number: '',
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: getLocalTodayDate(),
     payment_method: 'Mobile Payment' as DSREntry['payment_method'],
     payment_reference: '',
     accountant_note: '',
   });
 
-  // Keep newForm service in sync with department catalog
+  // Keep newForm service in sync with department catalog (without auto-filling any price)
   useEffect(() => {
     if (activeServiceCatalog.length > 0 && !newForm.isCustomService) {
-      const defAmt = activeServiceCatalog[0].defaultAmount;
       setNewForm(prev => ({
         ...prev,
         service: activeServiceCatalog[0].title,
-        total_agreed_amount: defAmt,
-        amount: defAmt,
-        gov_fee: activeServiceCatalog[0].defaultGov,
-        remaining_balance: 0
       }));
     }
   }, [activeServiceCatalog]);
@@ -341,7 +341,7 @@ export default function EmployeeDSR() {
     }));
   };
 
-  // When service is selected in form, auto-fill standard pricing and default gov fee
+  // When service is selected in form, update deliverable title without auto-filling fixed prices
   const handleServiceSelect = (serviceTitle: string) => {
     if (serviceTitle === '__custom__') {
       setNewForm(prev => ({
@@ -352,16 +352,10 @@ export default function EmployeeDSR() {
       }));
       return;
     }
-    const matched = activeServiceCatalog.find(s => s.title === serviceTitle);
-    const standardAmt = matched ? matched.defaultAmount : 50;
     setNewForm(prev => ({
       ...prev,
       isCustomService: false,
       service: serviceTitle,
-      total_agreed_amount: standardAmt,
-      amount: standardAmt,
-      gov_fee: matched ? matched.defaultGov : 0,
-      remaining_balance: 0
     }));
   };
 
@@ -450,21 +444,21 @@ export default function EmployeeDSR() {
 
     setIsAddModalOpen(false);
     setNewForm({
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayDate(),
       service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',
       isCustomService: false,
       customServiceName: '',
       company_name: '',
       cr_number: '',
-      total_agreed_amount: activeServiceCatalog[0]?.defaultAmount || 50,
-      amount: activeServiceCatalog[0]?.defaultAmount || 50,
-      gov_fee: activeServiceCatalog[0]?.defaultGov || 0,
+      total_agreed_amount: 0,
+      amount: 0,
+      gov_fee: 0,
       status: 'Paid',
       work_status: 'In Progress',
       payment_terms: 'Full Upfront',
       remaining_balance: 0,
       installment_number: '',
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: getLocalTodayDate(),
       payment_method: 'Mobile Payment',
       payment_reference: '',
       accountant_note: '',
@@ -550,6 +544,7 @@ export default function EmployeeDSR() {
         await supabase
           .from('dsr_entries')
           .update({
+            ...(editingEntry.verified_by_accountant ? {} : { date: editingEntry.date }),
             gov_fee: Number(editingEntry.gov_fee),
             profit: Number(editingEntry.amount) - Number(editingEntry.gov_fee),
             accountant_note: editingEntry.accountant_note,
@@ -830,7 +825,7 @@ export default function EmployeeDSR() {
                       ...task,
                       amount: task.amount || 30,
                       status: 'Paid',
-                      payment_date: new Date().toISOString().split('T')[0],
+                      payment_date: getLocalTodayDate(),
                       payment_method: 'Mobile Payment'
                     });
                   }}
@@ -877,7 +872,15 @@ export default function EmployeeDSR() {
                 >
                   {/* Date */}
                   <td className="px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                    {e.date}
+                    <div>{e.date}</div>
+                    {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
+                      <span
+                        className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
+                        title={isAr ? `تم الإدخال بتاريخ ${getLocalDateFromTimestamp(e.created_at)}` : `Logged on ${getLocalDateFromTimestamp(e.created_at)}`}
+                      >
+                        {isAr ? `أُدخل ${getLocalDateFromTimestamp(e.created_at)}` : `Logged ${getLocalDateFromTimestamp(e.created_at)}`}
+                      </span>
+                    )}
                   </td>
 
                   {/* Service */}
@@ -1053,7 +1056,7 @@ export default function EmployeeDSR() {
                   {isAr ? 'تسجيل خدمة جديدة في سجل DSR' : 'Log New DSR Service'}
                 </h3>
                 <p className="text-xs text-rose-200 font-light">
-                  {isAr ? 'التعبئة التلقائية للأسعار والسجل التجاري وحساب الأرباح مباشرة' : 'Auto-fill pricing, 7-digit CR, and calculate net profit margins'}
+                  {isAr ? 'اختر العميل لتعبئة السجل التجاري وأدخل السعر المتفق عليه وحساب الأرباح' : 'Select client for 7-digit CR and enter custom agreed pricing & margins'}
                 </p>
               </div>
               <button
@@ -1070,11 +1073,24 @@ export default function EmployeeDSR() {
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'تاريخ الخدمة' : 'Service Date'}</label>
                   <input
                     type="date"
+                    max={todayStr}
                     value={newForm.date}
-                    onChange={e => setNewForm({ ...newForm, date: e.target.value })}
+                    onChange={e => {
+                      const d = e.target.value;
+                      setNewForm(prev => ({
+                        ...prev,
+                        date: d,
+                        payment_date: prev.payment_date === prev.date ? d : prev.payment_date
+                      }));
+                    }}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
                     required
                   />
+                  {newForm.date && newForm.date < todayStr && (
+                    <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
+                      {isAr ? 'تسجيل بتاريخ سابق (متأخر)' : 'Backdated service date'}
+                    </span>
+                  )}
                 </div>
 
                 <div>
@@ -1141,7 +1157,7 @@ export default function EmployeeDSR() {
                     >
                       {activeServiceCatalog.map(s => (
                         <option key={s.title} value={s.title}>
-                          {isAr ? `${s.titleAr} (${s.defaultAmount} ر.ع)` : `${s.title} (OMR ${s.defaultAmount})`}
+                          {isAr ? s.titleAr : s.title}
                         </option>
                       ))}
                       <option value="__custom__">
@@ -1221,18 +1237,18 @@ export default function EmployeeDSR() {
                       <label className="text-[10px] font-bold text-gray-600 block mb-0.5">
                         {isAr ? 'إجمالي قيمة العقد (ر.ع)' : 'Contract Value (OMR)'}
                       </label>
-                      <input
-                        type="number"
-                        step="0.5"
+                      <NumericInput
+                        step="0.001"
+                        min="0"
                         value={newForm.total_agreed_amount}
-                        onChange={e => {
-                          const val = parseFloat(e.target.value) || 0;
+                        onValueChange={val => {
                           setNewForm(prev => ({
                             ...prev,
                             total_agreed_amount: val,
                             remaining_balance: Math.max(0, val - prev.amount)
                           }));
                         }}
+                        placeholder="0.000"
                         className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-900"
                       />
                     </div>
@@ -1240,18 +1256,18 @@ export default function EmployeeDSR() {
                       <label className="text-[10px] font-bold text-gray-600 block mb-0.5">
                         {isAr ? 'المدفوع حالياً (ر.ع)' : 'Paid Now (OMR)'}
                       </label>
-                      <input
-                        type="number"
-                        step="0.5"
+                      <NumericInput
+                        step="0.001"
+                        min="0"
                         value={newForm.amount}
-                        onChange={e => {
-                          const val = parseFloat(e.target.value) || 0;
+                        onValueChange={val => {
                           setNewForm(prev => ({
                             ...prev,
                             amount: val,
                             remaining_balance: Math.max(0, prev.total_agreed_amount - val)
                           }));
                         }}
+                        placeholder="0.000"
                         className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-bold text-emerald-700"
                       />
                     </div>
@@ -1292,11 +1308,16 @@ export default function EmployeeDSR() {
                       ? (isAr ? 'المبلغ الإجمالي (ر.ع) *' : 'Total Amount (OMR) *')
                       : (isAr ? 'المبلغ المحصل الآن (ر.ع) *' : 'Collected Now (OMR) *')}
                   </label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newForm.amount}
-                    onChange={e => setNewForm({ ...newForm, amount: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setNewForm(prev => ({
+                      ...prev,
+                      amount: val,
+                      total_agreed_amount: prev.payment_terms === 'Full Upfront' ? val : prev.total_agreed_amount
+                    }))}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-blue-700"
                     required
                   />
@@ -1305,11 +1326,12 @@ export default function EmployeeDSR() {
                 {/* Gov Fee */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الرسوم الحكومية (ر.ع)' : 'Government Fee (OMR)'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={newForm.gov_fee}
-                    onChange={e => setNewForm({ ...newForm, gov_fee: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setNewForm(prev => ({ ...prev, gov_fee: val }))}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-amber-700"
                   />
                 </div>
@@ -1437,8 +1459,38 @@ export default function EmployeeDSR() {
 
             <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3 text-xs">
+                {/* Service Date (Editable unless already verified & locked by Accountant) */}
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">
+                    {isAr ? 'تاريخ الخدمة' : 'Service Date'}
+                  </label>
+                  <input
+                    type="date"
+                    max={todayStr}
+                    disabled={Boolean(editingEntry.verified_by_accountant)}
+                    value={editingEntry.date}
+                    onChange={e => {
+                      const d = e.target.value;
+                      setEditingEntry(prev => prev ? ({
+                        ...prev,
+                        date: d,
+                        payment_date: prev.payment_date === prev.date ? d : prev.payment_date
+                      }) : prev);
+                    }}
+                    className={`w-full p-2.5 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium ${
+                      editingEntry.verified_by_accountant ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : 'bg-gray-50'
+                    }`}
+                    required
+                  />
+                  {editingEntry.verified_by_accountant && (
+                    <span className="text-[10px] font-semibold text-emerald-700 mt-1 block">
+                      {isAr ? 'مقفل بعد اعتماد المحاسب' : 'Locked after Accountant verification'}
+                    </span>
+                  )}
+                </div>
+
                 {/* Service Name (Editable / Custom) */}
-                <div className="col-span-2">
+                <div>
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'اسم الخدمة (يمكن تعديلها وتخصيصها)' : 'Service Deliverable Name (Customizable)'}
                   </label>
@@ -1491,18 +1543,18 @@ export default function EmployeeDSR() {
                     <label className="text-[10px] font-bold text-gray-600 block mb-0.5">
                       {isAr ? 'إجمالي قيمة العقد (ر.ع)' : 'Contract Value (OMR)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={editingEntry.total_agreed_amount || editingEntry.amount}
-                      onChange={e => {
-                        const val = parseFloat(e.target.value) || 0;
+                    <NumericInput
+                      step="0.001"
+                      min="0"
+                      value={editingEntry.total_agreed_amount ?? editingEntry.amount}
+                      onValueChange={val => {
                         setEditingEntry({
                           ...editingEntry,
                           total_agreed_amount: val,
                           remaining_balance: Math.max(0, val - editingEntry.amount)
                         });
                       }}
+                      placeholder="0.000"
                       className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-900"
                     />
                   </div>
@@ -1533,11 +1585,12 @@ export default function EmployeeDSR() {
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'المبلغ المحصل الآن (ر.ع)' : 'Collected Now (OMR)'}
                   </label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={editingEntry.amount}
-                    onChange={e => setEditingEntry({ ...editingEntry, amount: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setEditingEntry({ ...editingEntry, amount: val })}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-blue-700"
                     required
                   />
@@ -1545,11 +1598,12 @@ export default function EmployeeDSR() {
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الرسوم الحكومية (ر.ع)' : 'Gov Fee (OMR)'}</label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <NumericInput
+                    step="0.001"
+                    min="0"
                     value={editingEntry.gov_fee}
-                    onChange={e => setEditingEntry({ ...editingEntry, gov_fee: parseFloat(e.target.value) || 0 })}
+                    onValueChange={val => setEditingEntry({ ...editingEntry, gov_fee: val })}
+                    placeholder="0.000"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-amber-700"
                   />
                 </div>

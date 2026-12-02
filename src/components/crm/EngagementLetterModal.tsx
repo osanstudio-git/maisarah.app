@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Printer, FileText, RotateCcw, Plus, Trash2, Check, Edit3 } from 'lucide-react';
+import NumericInput from '../common/NumericInput';
 
 export interface EngagementLetterClientData {
   clientName?: string;
@@ -580,10 +581,12 @@ export default function EngagementLetterModal({
 
                     <div className="space-y-1">
                       <label className="text-[10px] font-bold text-slate-400">Total Fee Amount (OMR)</label>
-                      <input
-                        type="number"
+                      <NumericInput
+                        step="0.001"
+                        min="0"
                         value={totalFeeOMR}
-                        onChange={e => handleFeeAmountChange(parseFloat(e.target.value) || 0)}
+                        onValueChange={val => handleFeeAmountChange(val)}
+                        placeholder="0.000"
                         className="w-full bg-slate-900 border border-slate-700 text-red-400 font-black rounded-xl px-3 py-2 text-sm outline-none"
                       />
                     </div>

@@ -35,7 +35,6 @@ export interface CatalogServiceItem {
   statutory_deadline_ar?: string | null;
   governing_authority?: string;
   typical_turnaround?: string;
-  starting_price_omr?: number | null;
   icon_name?: string;
   badge_tag?: string | null;
 }
@@ -178,19 +177,10 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
               </p>
             </div>
 
-            {service.starting_price_omr ? (
-              <div className="bg-gradient-to-br from-amber-500/15 via-red-500/10 to-amber-500/10 border border-amber-400/30 rounded-xl p-2.5 backdrop-blur-sm col-span-2 sm:col-span-1">
-                <p className="text-amber-300/80 text-[10px] font-bold uppercase tracking-wider">{isAr ? 'رسوم الاستشارة تبدأ من' : 'Starting From'}</p>
-                <p className="font-black text-amber-300 mt-0.5 text-sm">
-                  OMR {Number(service.starting_price_omr).toFixed(2)}
-                </p>
-              </div>
-            ) : (
-              <div className="bg-white/5 border border-white/10 rounded-xl p-2.5 backdrop-blur-sm col-span-2 sm:col-span-1">
-                <p className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">{isAr ? 'نوع الخدمة' : 'Service Tier'}</p>
-                <p className="font-bold text-emerald-300 text-xs mt-0.5">{isAr ? 'تسعير مخصص' : 'Custom Scope'}</p>
-              </div>
-            )}
+            <div className="bg-white/5 border border-white/10 rounded-xl p-2.5 backdrop-blur-sm col-span-2 sm:col-span-1">
+              <p className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">{isAr ? 'التسعير' : 'Pricing'}</p>
+              <p className="font-bold text-emerald-300 text-xs mt-0.5">{isAr ? 'مخصص حسب المتطلبات' : 'Custom Scope'}</p>
+            </div>
           </div>
         </div>
 
