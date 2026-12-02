@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { parseLeadNotes, encodeLeadNotes } from '../../utils/salesCrmSync';
+import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 
 interface SalesLead {
   id: string;
@@ -522,6 +523,7 @@ export default function FieldSalesPortal() {
         .single();
 
       if (clientErr) throw clientErr;
+      await ensureCompanyDocumentFolder(newClient.id, company || contact);
 
       // 2. If converting an existing lead, mark status=accepted and link client ID
       if (convertModalLead) {

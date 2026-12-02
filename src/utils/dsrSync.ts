@@ -8,6 +8,7 @@ export interface DSREntry {
   created_by?: string;
   department_id?: string;
   service: string;
+  service_id?: string;
   company_name: string;
   client_id?: string;
   cr_number: string;
@@ -33,6 +34,7 @@ export interface DSREntry {
   reconciled_at?: string;
   bank_reference?: string;
   bank_name?: string;
+  pending_sync?: boolean;
   created_at?: string;
 }
 
@@ -400,6 +402,7 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
               (row.employee_id ? profileDeptMap.get(row.employee_id) : undefined) ||
               matchedLocal?.department_id,
             service: parsedService,
+            service_id: row.service_id || matchedLocal?.service_id,
             company_name: parsedCompany,
             client_id: row.client_id || matchedLocal?.client_id,
             cr_number: row.cr_number ?? matchedLocal?.cr_number ?? '',
@@ -424,27 +427,50 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             reconciled: Boolean(matchedLocal?.reconciled),
             bank_reference: matchedLocal?.bank_reference || '',
             bank_name: matchedLocal?.bank_name || '',
+            pending_sync: false,
             created_at: row.created_at,
           };
         });
 
-      // Merge only genuine unsynced pending local entries that are not already in cloudEntries
+      // Preserve genuine unsynced local entries (including UUID drafts with pending_sync)
       const cloudIds = new Set(cloudEntries.map(e => e.id));
       const cloudReceiptIds = new Set(
         data.map((r: any) => r.receipt_id).filter(Boolean).map((rid: string) => `dsr-${rid}`)
       );
+      const cloudRawServiceIds = new Set(
+        data.map((r: any) => r.service_id).filter(Boolean)
+      );
       const cloudServiceIds = new Set(
-        data.map((r: any) => r.service_id).filter(Boolean).map((sid: string) => `dsr-task-${sid}`)
+        Array.from(cloudRawServiceIds).map((sid: string) => `dsr-task-${sid}`)
       );
 
       const nonCloudLocal = local.filter(e =>
         !cloudIds.has(e.id) &&
         !cloudReceiptIds.has(e.id) &&
         !cloudServiceIds.has(e.id) &&
+        !(e.service_id && cloudRawServiceIds.has(e.service_id)) &&
         !deletedIds.has(e.id) &&
         !isDummyDSREntry(e) &&
-        e.id.startsWith('dsr-')
+        (Boolean(e.pending_sync) || e.id.startsWith('dsr-'))
       );
+
+      // Retry syncing any pending local entries that have not yet landed in Supabase
+      const pendingRetries = nonCloudLocal.filter(e => e.pending_sync);
+      if (pendingRetries.length > 0) {
+        pendingRetries.forEach(pendingItem => {
+          syncDSRToCloud(pendingItem)
+            .then(({ dsrId, error: retryErr }) => {
+              if (!retryErr && dsrId) {
+                const latest = getDSREntries();
+                const updatedLocal = latest.map(item =>
+                  item.id === pendingItem.id ? { ...item, id: dsrId, pending_sync: false } : item
+                );
+                saveDSREntries(updatedLocal);
+              }
+            })
+            .catch(() => {});
+        });
+      }
 
       const merged = [...cloudEntries, ...nonCloudLocal];
       saveDSREntries(merged);
@@ -486,6 +512,7 @@ export function addDSREntry(
     created_by: entry.created_by || entry.employee_id,
     department_id: entry.department_id,
     service: entry.service || 'General Service',
+    service_id: entry.service_id,
     company_name: entry.company_name || 'Valued Client',
     client_id: entry.client_id,
     cr_number: entry.cr_number || '',
@@ -507,6 +534,7 @@ export function addDSREntry(
     receipt_number: entry.receipt_number,
     payment_reference: entry.payment_reference,
     verified_by_accountant: entry.verified_by_accountant || false,
+    pending_sync: entry.pending_sync ?? !options?.skipCloudSync,
     created_at: new Date().toISOString(),
   };
 
@@ -537,10 +565,12 @@ export function addDSREntry(
   // Sync to Supabase in the background unless caller handles explicit awaited sync
   if (!options?.skipCloudSync) {
     syncDSRToCloud(newEntry)
-      .then(({ dsrId }) => {
-        if (dsrId && dsrId !== newEntry.id) {
+      .then(({ dsrId, error: syncErr }) => {
+        if (!syncErr) {
           const latest = getDSREntries();
-          const replaced = latest.map(item => (item.id === newEntry.id ? { ...item, id: dsrId } : item));
+          const replaced = latest.map(item =>
+            item.id === newEntry.id ? { ...item, id: dsrId || item.id, pending_sync: false } : item
+          );
           saveDSREntries(replaced);
         }
       })
@@ -634,13 +664,14 @@ export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry |
 }
 
 /**
- * Auto-create a DSR entry when a task or service is assigned
+ * Auto-create a DSR entry when a task or service is assigned and await cloud persistence
  */
-export function autoCreateDSREntryFromTask(params: {
+export async function autoCreateDSREntryFromTask(params: {
   serviceTitle: string;
   companyName: string;
   crNumber?: string;
   clientId?: string;
+  serviceId?: string;
   employeeName: string;
   employeeId?: string;
   departmentId?: string;
@@ -648,7 +679,7 @@ export function autoCreateDSREntryFromTask(params: {
   govFee?: number;
   date?: string;
   paymentMethod?: DSREntry['payment_method'];
-}): DSREntry {
+}): Promise<DSREntry & { cloudError?: string }> {
   const dateStr = params.date || getLocalTodayDate();
   const amt = Number(params.amount || 0);
   const gov = Number(params.govFee || 0);
@@ -661,30 +692,71 @@ export function autoCreateDSREntryFromTask(params: {
     'Auto-created from task assignment'
   );
 
-  return addDSREntry({
-    date: dateStr,
-    employee_name: resolvedStaff,
-    employee_id: params.employeeId,
-    department_id: params.departmentId,
-    service: params.serviceTitle || 'Professional Accounting Service',
-    company_name: params.companyName || 'Valued Corporate Client',
-    client_id: params.clientId,
-    cr_number: params.crNumber || '',
-    amount: amt,
-    gov_fee: gov,
-    profit: amt - gov,
-    status: amt > 0 ? 'Paid' : 'Unpaid',
-    work_status: 'In Progress',
-    payment_terms: 'Full Upfront',
-    total_agreed_amount: amt,
-    paid_amount: amt,
-    remaining_balance: 0,
-    payment_date: amt > 0 ? dateStr : '',
-    payment_method: params.paymentMethod || '',
-    accountant_note: 'Auto-created from task assignment',
-    invoice_issued: false,
-    verified_by_accountant: false,
-  });
+  const localEntry = addDSREntry(
+    {
+      date: dateStr,
+      employee_name: resolvedStaff,
+      employee_id: params.employeeId,
+      department_id: params.departmentId,
+      service: params.serviceTitle || 'Professional Accounting Service',
+      service_id: params.serviceId,
+      company_name: params.companyName || 'Valued Corporate Client',
+      client_id: params.clientId,
+      cr_number: params.crNumber || '',
+      amount: amt,
+      gov_fee: gov,
+      profit: amt - gov,
+      status: amt > 0 ? 'Paid' : 'Unpaid',
+      work_status: 'In Progress',
+      payment_terms: 'Full Upfront',
+      total_agreed_amount: amt,
+      paid_amount: amt,
+      remaining_balance: 0,
+      payment_date: amt > 0 ? dateStr : '',
+      payment_method: params.paymentMethod || '',
+      accountant_note: 'Auto-created from task assignment',
+      invoice_issued: false,
+      verified_by_accountant: false,
+      pending_sync: true,
+    },
+    { skipCloudSync: true }
+  );
+
+  const syncRes = await syncDSRToCloud(localEntry, params.clientId);
+  if (!syncRes.error) {
+    const latest = getDSREntries();
+    const updatedList = latest.map(item =>
+      item.id === localEntry.id
+        ? { ...item, id: syncRes.dsrId || item.id, pending_sync: false }
+        : item
+    );
+    saveDSREntries(updatedList);
+    return {
+      ...localEntry,
+      id: syncRes.dsrId || localEntry.id,
+      pending_sync: false,
+    };
+  }
+
+  console.warn('Auto-create DSR cloud sync error (kept locally for retry):', syncRes.error);
+  return {
+    ...localEntry,
+    pending_sync: true,
+    cloudError: syncRes.error,
+  };
+}
+
+/**
+ * Helper: Extracts an unknown column name from Supabase/PostgREST errors so
+ * missing optional columns never abort DSR persistence.
+ */
+function extractMissingColumnName(message?: string | null): string | null {
+  if (!message) return null;
+  const pgrstMatch = message.match(/Could not find the ['"]([^'"]+)['"] column/i);
+  if (pgrstMatch) return pgrstMatch[1];
+  const pgMatch = message.match(/column\s+["']?([a-zA-Z0-9_]+)["']?\s+(?:of relation\s+["']?dsr_entries["']?\s+)?does not exist/i);
+  if (pgMatch) return pgMatch[1];
+  return null;
 }
 
 /**
@@ -732,9 +804,9 @@ export async function syncDSRToCloud(
             .join(' | ');
 
     const targetClientId = clientId || entry.client_id;
-    const extractedServiceId = entry.id.startsWith('dsr-task-')
-      ? entry.id.replace('dsr-task-', '')
-      : undefined;
+    const extractedServiceId =
+      entry.service_id ||
+      (entry.id.startsWith('dsr-task-') ? entry.id.replace('dsr-task-', '') : undefined);
 
     const fullPayload: Record<string, any> = {
       date: entry.date || getLocalTodayDate(),
@@ -762,8 +834,9 @@ export async function syncDSRToCloud(
     if (isUUID(targetClientId)) fullPayload.client_id = targetClientId;
     if (isUUID(entry.employee_id)) fullPayload.employee_id = entry.employee_id;
     if (isUUID(extractedServiceId)) fullPayload.service_id = extractedServiceId;
+    if (entry.department_id) fullPayload.department_id = entry.department_id;
 
-    // If linked to a service_id (from Transactions.tsx task start -> payment update), update existing row if found
+    // If linked to a service_id (from task creation -> payment update), update existing row if found
     let dsrData: { id: string } | null = null;
     let dsrErr: any = null;
 
@@ -775,42 +848,65 @@ export async function syncDSRToCloud(
         .limit(1);
 
       if (existingRows && existingRows.length > 0) {
-        const { data: updatedRow, error: updErr } = await supabase
-          .from('dsr_entries')
-          .update(fullPayload)
-          .eq('id', existingRows[0].id)
-          .select('id')
-          .single();
-        dsrData = updatedRow;
-        dsrErr = updErr;
+        const updatePayload = { ...fullPayload };
+        delete updatePayload.id;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const { data: updatedRow, error: updErr } = await supabase
+            .from('dsr_entries')
+            .update(updatePayload)
+            .eq('id', existingRows[0].id)
+            .select('id')
+            .single();
+          dsrData = updatedRow;
+          dsrErr = updErr;
+          const badCol = extractMissingColumnName(updErr?.message);
+          if (updErr && badCol && badCol in updatePayload) {
+            delete updatePayload[badCol];
+            continue;
+          }
+          break;
+        }
       }
     }
 
     if (!dsrData && !dsrErr) {
-      const insertRes = await supabase
-        .from('dsr_entries')
-        .insert([fullPayload])
-        .select('id')
-        .single();
-      dsrData = insertRes.data;
-      dsrErr = insertRes.error;
-
-      // Retry without optional columns if an older Supabase table schema lacks invoice_issued
-      if (dsrErr && dsrErr.message && dsrErr.message.includes('invoice_issued')) {
-        const retryPayload = { ...fullPayload };
-        delete retryPayload.invoice_issued;
-        const retryRes = await supabase
+      const insertPayload = { ...fullPayload };
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const insertRes = await supabase
           .from('dsr_entries')
-          .insert([retryPayload])
+          .insert([insertPayload])
           .select('id')
           .single();
-        dsrData = retryRes.data;
-        dsrErr = retryRes.error;
+        dsrData = insertRes.data;
+        dsrErr = insertRes.error;
+
+        const badCol = extractMissingColumnName(dsrErr?.message);
+        if (dsrErr && badCol && badCol in insertPayload) {
+          delete insertPayload[badCol];
+          continue;
+        }
+        // If explicit ID collided or FK check failed on optional IDs, retry safely
+        if (dsrErr && dsrErr.code === '23505' && 'id' in insertPayload) {
+          delete insertPayload.id;
+          continue;
+        }
+        break;
       }
     }
 
     if (dsrErr) {
       console.warn('DSR cloud sync message:', dsrErr.message);
+    } else if (dsrData?.id) {
+      // Clear pending_sync flag locally upon confirmed cloud persistence
+      const currentLocal = getDSREntries();
+      if (currentLocal.some(item => item.id === entry.id || item.id === dsrData!.id)) {
+        const syncedLocal = currentLocal.map(item =>
+          item.id === entry.id || item.id === dsrData!.id
+            ? { ...item, id: dsrData!.id, pending_sync: false }
+            : item
+        );
+        saveDSREntries(syncedLocal);
+      }
     }
 
     let createdInvoiceId: string | undefined;

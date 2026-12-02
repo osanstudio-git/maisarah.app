@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { getHierarchyMode, subscribeHierarchyMode, type HierarchyMode } from '../../utils/workflowConfig';
-import { getDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { getDSREntries, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
 import { useAuth } from '../../hooks/useAuth';
 
 const TASKS_STORAGE_KEY = 'maisarah_manager_tasks_v1';
@@ -75,12 +75,16 @@ export default function ManagerDashboard() {
     setIsAddingTask(false);
   };
 
-  // Real DSR Entries from local store & Supabase
+  // Real DSR Entries from Supabase & local cache fallback
   const [dsrList, setDsrList] = useState<DSREntry[]>([]);
 
-  const loadOperationalData = useCallback(() => {
-    const data = getDSREntries();
-    setDsrList(data);
+  const loadOperationalData = useCallback(async () => {
+    try {
+      const cloudData = await fetchCloudDSREntries();
+      setDsrList(cloudData);
+    } catch {
+      setDsrList(getDSREntries());
+    }
   }, []);
 
   useEffect(() => {
@@ -89,11 +93,19 @@ export default function ManagerDashboard() {
     window.addEventListener('maisarah_dsr_updated', handleSync);
     window.addEventListener('storage', handleSync);
 
+    const channel = supabase
+      .channel('manager-dashboard-dsr-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => {
+        loadOperationalData();
+      })
+      .subscribe();
+
     const unsubHierarchy = subscribeHierarchyMode((mode) => setHierarchyModeState(mode));
 
     return () => {
       window.removeEventListener('maisarah_dsr_updated', handleSync);
       window.removeEventListener('storage', handleSync);
+      supabase.removeChannel(channel);
       unsubHierarchy();
     };
   }, [loadOperationalData]);
@@ -125,7 +137,7 @@ export default function ManagerDashboard() {
       setOpsMetrics(prev => ({ ...prev, isSyncing: true }));
     }
     try {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = getLocalTodayDate();
       const now = new Date();
       const currentDay = now.getDay();
       const startOfWeek = new Date(now);
@@ -172,8 +184,13 @@ export default function ManagerDashboard() {
       const pendingHrReqs = (hrReqs || []).filter(r => (r.status || 'pending').toLowerCase() === 'pending');
       const pendingApprovalsCount = pendingLeaves.length + pendingQuotes.length + pendingContracts.length + pendingHrReqs.length;
 
-      // 3. Number of services done today
-      const currentDsrs = getDSREntries();
+      // 3. Number of services done today (live from Supabase DSR)
+      let currentDsrs: DSREntry[] = [];
+      try {
+        currentDsrs = await fetchCloudDSREntries();
+      } catch {
+        currentDsrs = getDSREntries();
+      }
       const servicesDoneTodayCount = currentDsrs.filter(d => {
         return d.date === todayStr && (d.status === 'Paid' || d.verified_by_accountant);
       }).length;

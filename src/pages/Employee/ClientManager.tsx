@@ -58,6 +58,7 @@ import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../comp
 import ClientDepartmentChecklist from '../../components/employee/ClientDepartmentChecklist';
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
+import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1752,11 +1753,13 @@ const ClientManager = () => {
         if (clientError) throw clientError;
 
         const finalId = insertedClient?.id || finalClientId;
+        await ensureCompanyDocumentFolder(finalId, formData.company_name.trim() || formData.full_name.trim());
 
         // Optionally create initial deliverable task in services table with separate custom charges & duration
         if (createInitialTask) {
           const taskName = initialTaskTitle.trim() || `${currentDeptConfig?.name || 'Operational'} Engagement`;
           const taskCharge = parseFloat(initialTaskCharge) || 0;
+          let createdServiceId: string | undefined;
           try {
             const svcPayload: any = {
               client_id: finalId,
@@ -1775,35 +1778,46 @@ const ClientManager = () => {
             };
             if (user?.id) svcPayload.employee_id = user.id;
 
-            let { error: svcErr } = await supabase.from('services').insert([svcPayload]);
-            if (svcErr && (svcErr.message?.includes('charge_amount') || svcErr.message?.includes('duration_type') || svcErr.message?.includes('quarterly_status') || svcErr.message?.includes('foreign key'))) {
+            const { data: svcData, error: svcErr } = await supabase
+              .from('services')
+              .insert([svcPayload])
+              .select('id')
+              .maybeSingle();
+            if (!svcErr && svcData?.id) {
+              createdServiceId = svcData.id;
+            } else if (svcErr && (svcErr.message?.includes('charge_amount') || svcErr.message?.includes('duration_type') || svcErr.message?.includes('quarterly_status') || svcErr.message?.includes('foreign key'))) {
               delete svcPayload.charge_amount;
               delete svcPayload.duration_type;
               delete svcPayload.quarterly_status;
               delete svcPayload.payment_status;
               delete svcPayload.employee_id;
-              await supabase.from('services').insert([svcPayload]);
+              const { data: retrySvc } = await supabase
+                .from('services')
+                .insert([svcPayload])
+                .select('id')
+                .maybeSingle();
+              if (retrySvc?.id) createdServiceId = retrySvc.id;
             }
           } catch (svcErr) {
             console.warn('Initial deliverable service notice:', svcErr);
           }
 
-          // Also register initial task in DSR so it appears in the employee's DSR workspace
+          // Also register initial task in DSR and await cloud persistence so hard refresh preserves it
           try {
             const cleanEmpName = user?.user_metadata?.full_name ||
               (user?.email ? user.email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : '') ||
-              'Ajan';
+              'Staff Member';
 
-            autoCreateDSREntryFromTask({
+            await autoCreateDSREntryFromTask({
               serviceTitle: taskName,
               companyName: formData.company_name.trim(),
               crNumber: formData.cr_number?.trim() || '',
               clientId: finalId,
+              serviceId: createdServiceId,
               employeeName: cleanEmpName,
               employeeId: user?.id,
               departmentId: initialTaskDept || effectiveDeptId || 'audit',
               amount: taskCharge,
-              date: new Date().toISOString().split('T')[0]
             });
           } catch (dsrErr) {
             console.warn('Auto DSR entry notice:', dsrErr);

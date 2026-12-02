@@ -38,7 +38,7 @@ import {
   Award
 } from 'lucide-react';
 import { getAllDepartments } from '../../config/departments';
-import { autoCreateDSREntryFromTask } from '../../utils/dsrSync';
+import { autoCreateDSREntryFromTask, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
 
 const DEPARTMENT_CODES: Record<string, string> = {
   audit: 'AUD',
@@ -99,14 +99,17 @@ const OperationsCenter = () => {
   const isAr = i18n.language === 'ar';
 
   const [services, setServices] = useState<ServiceRecord[]>([]);
+  const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [deptFilter, setDeptFilter] = useState<string>('all');
+  const [employeeFilter, setEmployeeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
+  const [selectedEmployeeOverviewId, setSelectedEmployeeOverviewId] = useState<string | null>(null);
 
   // Modals & Menu State
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
@@ -135,7 +138,8 @@ const OperationsCenter = () => {
       const [
         { data: sData, error: sErr },
         { data: pData, error: pErr },
-        { data: cData, error: cErr }
+        { data: cData, error: cErr },
+        cloudDsrs
       ] = await Promise.all([
         supabase
           .from('services')
@@ -162,7 +166,8 @@ const OperationsCenter = () => {
           `)
           .order('created_at', { ascending: false }),
         supabase.from('profiles').select('id, full_name, role, department_id').order('full_name'),
-        supabase.from('clients').select('id, company_name, email, phone').order('company_name')
+        supabase.from('clients').select('id, company_name, email, phone').order('company_name'),
+        fetchCloudDSREntries()
       ]);
 
       if (sErr) console.error('Error fetching services:', sErr);
@@ -172,6 +177,7 @@ const OperationsCenter = () => {
       if (sData) setServices(sData as any[]);
       if (pData) setEmployees(pData);
       if (cData) setClients(cData);
+      if (cloudDsrs) setDsrEntries(cloudDsrs);
     } catch (err) {
       console.error('Fetch services error:', err);
     } finally {
@@ -186,6 +192,7 @@ const OperationsCenter = () => {
     const channel = supabase
       .channel('manager-operations-live-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchServices(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => fetchServices(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => fetchServices(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchServices(true))
       .subscribe();
@@ -378,7 +385,7 @@ const OperationsCenter = () => {
         setToastMessage(isAr ? '✓ تم تحديث بيانات العملية بنجاح' : '✓ Operation updated successfully');
       } else {
         // Create new
-        const { error } = await supabase
+        const { data: createdSvc, error } = await supabase
           .from('services')
           .insert([{
             title: formData.title,
@@ -387,20 +394,24 @@ const OperationsCenter = () => {
             due_date: formData.due_date || null,
             description: formData.description || null,
             status: formData.status
-          }]);
+          }])
+          .select('id')
+          .maybeSingle();
 
         if (error) throw error;
 
-        // Auto-create DSR Draft for assigned employee so they never forget to log
-        autoCreateDSREntryFromTask({
+        // Auto-create DSR Draft for assigned employee and await cloud persistence
+        await autoCreateDSREntryFromTask({
           serviceTitle: formData.title,
           companyName: selectedClientObj?.company_name || 'Valued Corporate Client',
           crNumber: selectedClientObj?.cr_number || '',
           clientId: selectedClientId || undefined,
+          serviceId: createdSvc?.id,
           employeeName: selectedEmployeeObj?.full_name || 'Staff Member',
           employeeId: selectedEmployeeId || undefined,
+          departmentId: selectedEmployeeObj?.department_id || undefined,
           amount: 0,
-          date: new Date().toISOString().split('T')[0]
+          date: getLocalTodayDate()
         });
 
         // Send instant notification to assigned staff member
@@ -469,8 +480,9 @@ const OperationsCenter = () => {
     const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
     const mappedDept = getDepartmentForService(s.title);
     const matchesDept = deptFilter === 'all' || mappedDept.id === deptFilter;
+    const matchesEmployee = employeeFilter === 'all' || s.employee_id === employeeFilter;
 
-    return matchesSearch && matchesStatus && matchesDept;
+    return matchesSearch && matchesStatus && matchesDept && matchesEmployee;
   });
 
   const statusCounts = useMemo(() => {
@@ -832,6 +844,36 @@ const OperationsCenter = () => {
               className={`absolute ${isAr ? 'left-2.5' : 'right-2.5'} top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5`}
             >
               <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {/* Employee Filter Dropdown & DSR Drilldown */}
+        <div className="flex items-center gap-2">
+          <select
+            value={employeeFilter}
+            onChange={(e) => setEmployeeFilter(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-red-900 cursor-pointer max-w-[220px]"
+          >
+            <option value="all">{isAr ? 'جميع الموظفين' : 'All Employees'}</option>
+            {employees.map(emp => {
+              const w = employeeWorkload[emp.id];
+              return (
+                <option key={emp.id} value={emp.id}>
+                  {emp.full_name || 'Staff'} ({w ? `${w.total} ${isAr ? 'مهام' : 'Tasks'}` : '0'})
+                </option>
+              );
+            })}
+          </select>
+
+          {employeeFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSelectedEmployeeOverviewId(employeeFilter)}
+              className="px-3 py-2 bg-red-900 hover:bg-red-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <UserCheck size={14} />
+              <span>{isAr ? 'سجل الأعمال و DSR' : 'Works & DSR'}</span>
             </button>
           )}
         </div>
@@ -1452,6 +1494,167 @@ const OperationsCenter = () => {
           </div>
         </div>
       )}
+
+      {/* ── Employee Portfolio, Tasks & DSR Drilldown Modal ───────────────── */}
+      {selectedEmployeeOverviewId && (() => {
+        const emp = employees.find((e: any) => e.id === selectedEmployeeOverviewId);
+        const empServices = services.filter((s: any) => s.employee_id === selectedEmployeeOverviewId);
+        const empClientMap = new Map<string, { id: string; name: string; cr?: string }>();
+        clients.forEach((c: any) => {
+          if (c.assigned_employee_id === selectedEmployeeOverviewId) {
+            empClientMap.set(c.id, { id: c.id, name: c.company_name || c.full_name || 'Client', cr: c.cr_number });
+          }
+        });
+        empServices.forEach((s: any) => {
+          const cid = s.client_id || s.clients?.id || s.clients?.company_name;
+          if (cid && !empClientMap.has(cid)) {
+            empClientMap.set(cid, {
+              id: cid,
+              name: s.clients?.company_name || s.clients?.full_name || 'Client',
+              cr: s.clients?.cr_number,
+            });
+          }
+        });
+        const empDsrs = dsrEntries.filter((d: DSREntry) => {
+          if (d.employee_id && emp?.id && d.employee_id === emp.id) return true;
+          const empName = (emp?.full_name || '').trim().toLowerCase();
+          return Boolean(empName && (d.employee_name || '').trim().toLowerCase() === empName);
+        });
+        empDsrs.forEach((d: DSREntry) => {
+          const key = d.client_id || d.company_name;
+          if (key && !empClientMap.has(key)) {
+            empClientMap.set(key, { id: key, name: d.company_name || 'Client', cr: d.cr_number });
+          }
+        });
+        const empClients = Array.from(empClientMap.values());
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[88vh] shadow-2xl overflow-hidden flex flex-col border border-rose-100/80 text-start">
+              <div className="px-6 py-4 bg-gradient-to-r from-[#800000] to-[#5a0b11] text-white flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-base">
+                    {(emp?.full_name || '?').charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black">{emp?.full_name || (isAr ? 'الموظف' : 'Employee')}</h3>
+                    <p className="text-[11px] text-rose-100/85 font-bold uppercase tracking-wider">
+                      {emp?.role || 'Staff'} • {empClients.length} {isAr ? 'عملاء' : 'Clients'} • {empServices.length} {isAr ? 'مهام' : 'Tasks'} • {empDsrs.length} {isAr ? 'سجلات DSR' : 'DSR Logs'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedEmployeeOverviewId(null)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-6 custom-scrollbar">
+                {/* Assigned & Active Clients */}
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
+                    {isAr ? `العملاء المرتبطون (${empClients.length})` : `Clients Handled (${empClients.length})`}
+                  </h4>
+                  {empClients.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic bg-slate-50 rounded-xl p-3 border border-slate-100">
+                      {isAr ? 'لا يوجد عملاء مرتبطون حالياً.' : 'No linked clients found yet.'}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {empClients.map(cl => (
+                        <span key={cl.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800">
+                          <span>{cl.name}</span>
+                          {cl.cr && <span className="text-[10px] text-slate-400 font-mono">CR:{cl.cr}</span>}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Assigned Tasks / Deliverables */}
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
+                    {isAr ? `المهام والخدمات المسندة (${empServices.length})` : `Assigned Works & Deliverables (${empServices.length})`}
+                  </h4>
+                  {empServices.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic bg-slate-50 rounded-xl p-3 border border-slate-100">
+                      {isAr ? 'لا توجد مهام مسندة.' : 'No service tasks assigned.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {empServices.map((srv: any) => (
+                        <div key={srv.id} className="p-3 rounded-2xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-slate-900 truncate">{srv.title}</p>
+                            <p className="text-[11px] font-semibold text-slate-500 truncate">
+                              {srv.clients?.company_name || srv.clients?.full_name || '—'}
+                              {srv.deadline ? ` • Due ${srv.deadline}` : ''}
+                            </p>
+                          </div>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                            srv.status === 'completed'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : srv.status === 'in_progress'
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}>
+                            {(srv.status || 'pending').replace('_', ' ')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Live DSR Submissions */}
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
+                    {isAr ? `سجلات العمل اليومية DSR (${empDsrs.length})` : `Daily Service Register (DSR) Logs (${empDsrs.length})`}
+                  </h4>
+                  {empDsrs.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic bg-slate-50 rounded-xl p-3 border border-slate-100">
+                      {isAr ? 'لا توجد سجلات DSR مسجلة.' : 'No DSR logs recorded yet.'}
+                    </p>
+                  ) : (
+                    <div className="border border-slate-100 rounded-2xl overflow-hidden">
+                      <table className="w-full text-start text-xs">
+                        <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-500 border-b border-slate-100">
+                          <tr>
+                            <th className="px-3 py-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                            <th className="px-3 py-2 text-start">{isAr ? 'العميل' : 'Client'}</th>
+                            <th className="px-3 py-2 text-start">{isAr ? 'الخدمة' : 'Service'}</th>
+                            <th className="px-3 py-2 text-start">{isAr ? 'حالة العمل' : 'Work Status'}</th>
+                            <th className="px-3 py-2 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {empDsrs.slice(0, 25).map((dsr: DSREntry) => (
+                            <tr key={dsr.id} className="hover:bg-slate-50/60">
+                              <td className="px-3 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">{dsr.service_date || '—'}</td>
+                              <td className="px-3 py-2 font-bold text-slate-800">{dsr.company_name || '—'}</td>
+                              <td className="px-3 py-2 text-slate-700">{dsr.service_type || '—'}</td>
+                              <td className="px-3 py-2">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-700">
+                                  {dsr.work_status || '—'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-end font-mono font-bold text-slate-900">
+                                {Number(dsr.amount || 0).toFixed(3)} OMR
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

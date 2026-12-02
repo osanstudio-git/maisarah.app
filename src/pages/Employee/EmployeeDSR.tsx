@@ -19,6 +19,7 @@ import {
 } from '../../utils/departmentScoping';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
+import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
 const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string }>> = {
@@ -137,6 +138,10 @@ export default function EmployeeDSR() {
   const [editingEntry, setEditingEntry] = useState<DSREntry | null>(null);
   const [deletingDsr, setDeletingDsr] = useState<DSREntry | null>(null);
   const [isDeletingDsr, setIsDeletingDsr] = useState(false);
+  const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
+  const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>({});
 
   // Local YYYY-MM-DD (Oman local timezone rather than UTC)
   const todayStr = getLocalTodayDate();
@@ -402,150 +407,234 @@ export default function EmployeeDSR() {
     }));
   };
 
+  // Focus first invalid field inside a modal form
+  const focusFirstErrorField = (formEl: HTMLFormElement, errors: Record<string, string>) => {
+    const firstKey = Object.keys(errors)[0];
+    if (!firstKey) return;
+    const el = formEl.querySelector<HTMLElement>(`[data-field="${firstKey}"]`);
+    if (el) el.focus();
+  };
+
   // Submit New DSR Entry
-  const handleAddSubmit = async (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmittingAdd) return;
+
+    const errors: Record<string, string> = {};
+    if (!newForm.date) {
+      errors.date = isAr ? 'يرجى تحديد تاريخ الخدمة' : 'Service date is required';
+    }
     if (!newForm.company_name.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم العميل / الشركة' : 'Please enter client or company name');
+      errors.company_name = isAr ? 'يرجى إدخال اسم العميل / الشركة' : 'Client / Company name is required';
+    }
+    if (newForm.isCustomService) {
+      if (!newForm.customServiceName.trim()) {
+        errors.customServiceName = isAr ? 'يرجى كتابة اسم الخدمة المخصصة' : 'Please enter the custom service name';
+      }
+    } else if (!newForm.service || newForm.service === '__custom__') {
+      errors.service = isAr ? 'يرجى اختيار نوع الخدمة' : 'Please select a service deliverable';
+    }
+
+    const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
+    if (newForm.cr_number.trim() && rawCrDigits.length !== 7) {
+      errors.cr_number = isAr ? 'السجل التجاري يجب أن يكون 7 أرقام بالضبط' : 'CR Number must be exactly 7 digits';
+    }
+
+    const amtNum = Number(newForm.amount);
+    if (isNaN(amtNum) || amtNum < 0) {
+      errors.amount = isAr ? 'يرجى إدخال مبلغ صحيح' : 'Please enter a valid non-negative amount';
+    } else if ((newForm.status === 'Paid' || newForm.status === 'Partial') && amtNum <= 0) {
+      errors.amount = isAr ? 'يرجى إدخال المبلغ المحصل (أكبر من 0)' : 'Please enter collected amount (> 0 OMR) for Paid / Partial status';
+    }
+
+    if (newForm.payment_terms !== 'Full Upfront' && newForm.status === 'Partial' && Number(newForm.total_agreed_amount) <= 0) {
+      errors.total_agreed_amount = isAr ? 'يرجى إدخال إجمالي قيمة العقد' : 'Please enter total contract value';
+    }
+
+    if ((newForm.status === 'Paid' || newForm.status === 'Partial') && !newForm.payment_date) {
+      errors.payment_date = isAr ? 'يرجى تحديد تاريخ الدفع' : 'Payment date is required when Paid or Partial';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setAddFormErrors(errors);
+      focusFirstErrorField(e.currentTarget, errors);
       return;
     }
 
-    const finalServiceName = newForm.isCustomService
-      ? (newForm.customServiceName.trim() || (isAr ? 'خدمة مخصصة' : 'Custom Operational Service'))
-      : newForm.service;
+    setAddFormErrors({});
+    setIsSubmittingAdd(true);
 
-    // Format CR number to 7 digits if provided
-    let cleanCR = newForm.cr_number.trim().replace(/\D/g, '');
-    if (cleanCR.length > 7) cleanCR = cleanCR.slice(0, 7);
-
-    // Look up client ID if available
-    const matchedClient = clientsList.find(c =>
-      c.company_name.toLowerCase() === newForm.company_name.trim().toLowerCase() ||
-      (cleanCR && c.cr_number?.includes(cleanCR))
-    );
-
-    const totalContract = Number(newForm.total_agreed_amount || newForm.amount);
-    const paidNow = newForm.status === 'Paid' ? Number(newForm.amount) : (newForm.status === 'Partial' ? Number(newForm.amount) : 0);
-    const remaining = newForm.payment_terms === 'Full Upfront' && newForm.status === 'Paid'
-      ? 0
-      : Math.max(0, Number((totalContract - paidNow).toFixed(3)));
-
-    const added = addDSREntry(
-      {
-        date: newForm.date,
-        employee_name: employeeName,
-        employee_id: user?.id,
-        created_by: user?.id,
-        department_id: effectiveDeptId,
-        service: finalServiceName,
-        company_name: newForm.company_name,
-        client_id: matchedClient?.id,
-        cr_number: cleanCR,
-        amount: Number(newForm.amount),
-        gov_fee: Number(newForm.gov_fee),
-        status: newForm.status,
-        work_status: newForm.work_status,
-        payment_terms: newForm.payment_terms,
-        total_agreed_amount: totalContract,
-        paid_amount: paidNow,
-        remaining_balance: remaining,
-        installment_number: newForm.installment_number,
-        payment_date: newForm.status === 'Paid' || newForm.status === 'Partial' ? (newForm.payment_date || newForm.date) : '',
-        payment_method: newForm.status === 'Paid' || newForm.status === 'Partial' ? newForm.payment_method : '',
-        payment_reference: newForm.payment_reference,
-        accountant_note: newForm.accountant_note,
-        invoice_issued: false,
-      },
-      { skipCloudSync: true }
-    );
-
-    // Cloud sync with Supabase dsr_entries & invoices (single awaited sync)
-    const syncRes = await syncDSRToCloud(added, matchedClient?.id);
-    if (syncRes.error) {
-      console.error('DSR cloud sync failed:', syncRes.error);
-      alert(
-        isAr
-          ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
-          : `Saved locally, but cloud sync to Accounts failed: ${syncRes.error}`
-      );
-    }
-
-    // Notify Accounts Portal via Supabase Realtime
     try {
-      await supabase.from('notifications').insert([{
-        sender_id: user?.id || null,
-        recipient_role: 'accountant',
-        title: isAr ? 'قيد خدمة جديد في سجل DSR' : 'New DSR Entry Logged',
-        message: isAr
-          ? `قام ${employeeName} بتسجيل خدمة "${finalServiceName}" لشركة ${newForm.company_name} بمبلغ ${newForm.amount} ر.ع (${newForm.status === 'Paid' ? 'مدفوع' : 'معلق'}).`
-          : `${employeeName} logged "${finalServiceName}" for ${newForm.company_name} (OMR ${newForm.amount}) - [${newForm.status}].`,
-        type: 'payment_logged'
-      }]);
-    } catch (notifErr) {
-      console.warn('Accounts notification notice:', notifErr);
-    }
+      const finalServiceName = newForm.isCustomService
+        ? newForm.customServiceName.trim()
+        : newForm.service;
 
-    setIsAddModalOpen(false);
-    setNewForm({
-      date: getLocalTodayDate(),
-      service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',
-      isCustomService: false,
-      customServiceName: '',
-      company_name: '',
-      cr_number: '',
-      total_agreed_amount: 0,
-      amount: 0,
-      gov_fee: 0,
-      status: 'Paid',
-      work_status: 'In Progress',
-      payment_terms: 'Full Upfront',
-      remaining_balance: 0,
-      installment_number: '',
-      payment_date: getLocalTodayDate(),
-      payment_method: 'Mobile Payment',
-      payment_reference: '',
-      accountant_note: '',
-    });
-    loadData();
+      const cleanCR = rawCrDigits.slice(0, 7);
+
+      // Look up client ID if available
+      const matchedClient = clientsList.find(c =>
+        c.company_name.toLowerCase() === newForm.company_name.trim().toLowerCase() ||
+        (cleanCR && c.cr_number?.includes(cleanCR))
+      );
+
+      const totalContract = Number(newForm.total_agreed_amount || newForm.amount);
+      const paidNow = newForm.status === 'Paid' ? Number(newForm.amount) : (newForm.status === 'Partial' ? Number(newForm.amount) : 0);
+      const remaining = newForm.payment_terms === 'Full Upfront' && newForm.status === 'Paid'
+        ? 0
+        : Math.max(0, Number((totalContract - paidNow).toFixed(3)));
+
+      const added = addDSREntry(
+        {
+          date: newForm.date,
+          employee_name: employeeName,
+          employee_id: user?.id,
+          created_by: user?.id,
+          department_id: effectiveDeptId,
+          service: finalServiceName,
+          company_name: newForm.company_name,
+          client_id: matchedClient?.id,
+          cr_number: cleanCR,
+          amount: Number(newForm.amount),
+          gov_fee: Number(newForm.gov_fee),
+          status: newForm.status,
+          work_status: newForm.work_status,
+          payment_terms: newForm.payment_terms,
+          total_agreed_amount: totalContract,
+          paid_amount: paidNow,
+          remaining_balance: remaining,
+          installment_number: newForm.installment_number,
+          payment_date: newForm.status === 'Paid' || newForm.status === 'Partial' ? (newForm.payment_date || newForm.date) : '',
+          payment_method: newForm.status === 'Paid' || newForm.status === 'Partial' ? newForm.payment_method : '',
+          payment_reference: newForm.payment_reference,
+          accountant_note: newForm.accountant_note,
+          invoice_issued: false,
+        },
+        { skipCloudSync: true }
+      );
+
+      // Cloud sync with Supabase dsr_entries & invoices (single awaited sync)
+      const syncRes = await syncDSRToCloud(added, matchedClient?.id);
+      if (syncRes.error) {
+        console.error('DSR cloud sync failed:', syncRes.error);
+        alert(
+          isAr
+            ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
+            : `Saved locally, but cloud sync to Accounts failed: ${syncRes.error}`
+        );
+      }
+
+      // Notify Accounts Portal via Supabase Realtime
+      try {
+        await supabase.from('notifications').insert([{
+          sender_id: user?.id || null,
+          recipient_role: 'accountant',
+          title: isAr ? 'قيد خدمة جديد في سجل DSR' : 'New DSR Entry Logged',
+          message: isAr
+            ? `قام ${employeeName} بتسجيل خدمة "${finalServiceName}" لشركة ${newForm.company_name} بمبلغ ${newForm.amount} ر.ع (${newForm.status === 'Paid' ? 'مدفوع' : 'معلق'}).`
+            : `${employeeName} logged "${finalServiceName}" for ${newForm.company_name} (OMR ${newForm.amount}) - [${newForm.status}].`,
+          type: 'payment_logged'
+        }]);
+      } catch (notifErr) {
+        console.warn('Accounts notification notice:', notifErr);
+      }
+
+      setIsAddModalOpen(false);
+      setNewForm({
+        date: getLocalTodayDate(),
+        service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',
+        isCustomService: false,
+        customServiceName: '',
+        company_name: '',
+        cr_number: '',
+        total_agreed_amount: 0,
+        amount: 0,
+        gov_fee: 0,
+        status: 'Paid',
+        work_status: 'In Progress',
+        payment_terms: 'Full Upfront',
+        remaining_balance: 0,
+        installment_number: '',
+        payment_date: getLocalTodayDate(),
+        payment_method: 'Mobile Payment',
+        payment_reference: '',
+        accountant_note: '',
+      });
+      loadData();
+    } finally {
+      setIsSubmittingAdd(false);
+    }
   };
 
   // Save Edit Modal
-  const handleSaveEdit = async (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!editingEntry) return;
+    if (!editingEntry || isSubmittingEdit) return;
 
-    let cleanCR = (editingEntry.cr_number || '').trim().replace(/\D/g, '');
-    if (cleanCR.length > 7) cleanCR = cleanCR.slice(0, 7);
-
-    updateDSREntry(editingEntry.id, {
-      ...editingEntry,
-      cr_number: cleanCR,
-      amount: Number(editingEntry.amount),
-      gov_fee: Number(editingEntry.gov_fee),
-    });
-
-    if (editingEntry.id && !editingEntry.id.startsWith('dsr-')) {
-      try {
-        await supabase
-          .from('dsr_entries')
-          .update({
-            ...(editingEntry.verified_by_accountant ? {} : { date: editingEntry.date }),
-            gov_fee: Number(editingEntry.gov_fee),
-            profit: Number(editingEntry.amount) - Number(editingEntry.gov_fee),
-            accountant_note: editingEntry.accountant_note,
-            payment_reference: editingEntry.payment_reference,
-            status: editingEntry.status,
-            payment_method: editingEntry.payment_method,
-            payment_date: editingEntry.payment_date,
-          })
-          .eq('id', editingEntry.id);
-      } catch (err) {
-        console.warn('Cloud DSR update error:', err);
-      }
+    const errors: Record<string, string> = {};
+    if (!editingEntry.date) {
+      errors.date = isAr ? 'تاريخ الخدمة مطلوب' : 'Service date is required';
+    }
+    if (!editingEntry.service?.trim()) {
+      errors.service = isAr ? 'اسم الخدمة مطلوب' : 'Service deliverable name is required';
+    }
+    const rawCrDigits = (editingEntry.cr_number || '').trim().replace(/\D/g, '');
+    if ((editingEntry.cr_number || '').trim() && rawCrDigits.length !== 7) {
+      errors.cr_number = isAr ? 'السجل التجاري يجب أن يكون 7 أرقام' : 'CR Number must be 7 digits';
+    }
+    const editAmt = Number(editingEntry.amount);
+    if (isNaN(editAmt) || editAmt < 0) {
+      errors.amount = isAr ? 'يرجى إدخال مبلغ صحيح' : 'Please enter a valid amount';
+    } else if ((editingEntry.status === 'Paid' || editingEntry.status === 'Partial') && editAmt <= 0) {
+      errors.amount = isAr ? 'يرجى إدخال المبلغ المحصل (> 0)' : 'Collected amount must be > 0 OMR for Paid / Partial status';
+    }
+    if ((editingEntry.status === 'Paid' || editingEntry.status === 'Partial') && !editingEntry.payment_date) {
+      errors.payment_date = isAr ? 'تاريخ الدفع مطلوب' : 'Payment date is required when Paid or Partial';
     }
 
-    setEditingEntry(null);
-    loadData();
+    if (Object.keys(errors).length > 0) {
+      setEditFormErrors(errors);
+      focusFirstErrorField(e.currentTarget, errors);
+      return;
+    }
+
+    setEditFormErrors({});
+    setIsSubmittingEdit(true);
+
+    try {
+      const cleanCR = rawCrDigits.slice(0, 7);
+
+      updateDSREntry(editingEntry.id, {
+        ...editingEntry,
+        cr_number: cleanCR,
+        amount: Number(editingEntry.amount),
+        gov_fee: Number(editingEntry.gov_fee),
+      });
+
+      if (editingEntry.id && !editingEntry.id.startsWith('dsr-')) {
+        try {
+          await supabase
+            .from('dsr_entries')
+            .update({
+              ...(editingEntry.verified_by_accountant ? {} : { date: editingEntry.date }),
+              gov_fee: Number(editingEntry.gov_fee),
+              profit: Number(editingEntry.amount) - Number(editingEntry.gov_fee),
+              accountant_note: editingEntry.accountant_note,
+              payment_reference: editingEntry.payment_reference,
+              status: editingEntry.status,
+              payment_method: editingEntry.payment_method,
+              payment_date: editingEntry.payment_date,
+            })
+            .eq('id', editingEntry.id);
+        } catch (err) {
+          console.warn('Cloud DSR update error:', err);
+        }
+      }
+
+      setEditingEntry(null);
+      loadData();
+    } finally {
+      setIsSubmittingEdit(false);
+    }
   };
 
   // Delete DSR Entry Handler (Instantly removes from Employee & Accounts portals)
@@ -1116,25 +1205,28 @@ export default function EmployeeDSR() {
               </button>
             </div>
 
-            <form onSubmit={handleAddSubmit} className="p-6 space-y-4">
+            <form noValidate onSubmit={handleAddSubmit} onKeyDown={handleFormEnterKeyDown} className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'تاريخ الخدمة' : 'Service Date'}</label>
                   <input
                     type="date"
+                    data-field="date"
                     max={todayStr}
                     value={newForm.date}
                     onChange={e => {
                       const d = e.target.value;
+                      setAddFormErrors(prev => ({ ...prev, date: '' }));
                       setNewForm(prev => ({
                         ...prev,
                         date: d,
                         payment_date: prev.payment_date === prev.date ? d : prev.payment_date
                       }));
                     }}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${addFormErrors.date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {addFormErrors.date && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.date}</p>}
                   {newForm.date && newForm.date < todayStr && (
                     <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
                       {isAr ? 'تسجيل بتاريخ سابق (متأخر)' : 'Backdated service date'}
@@ -1160,13 +1252,18 @@ export default function EmployeeDSR() {
                   <div className="space-y-1.5">
                     <input
                       type="text"
+                      data-field="company_name"
                       list="clients-datalist"
                       value={newForm.company_name}
-                      onChange={e => handleClientSelect(e.target.value)}
+                      onChange={e => {
+                        setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                        handleClientSelect(e.target.value);
+                      }}
                       placeholder={isAr ? 'مثال: شركة جبل الحديد / ALDAWAHI...' : 'e.g. Jabal Al Hadeed / ALDAWAHI...'}
-                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold"
+                      className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold ${addFormErrors.company_name ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                       required
                     />
+                    {addFormErrors.company_name && <p className="text-[11px] font-bold text-red-600">{addFormErrors.company_name}</p>}
                     <datalist id="clients-datalist">
                       {clientsList.map(c => (
                         <option key={c.id} value={c.company_name}>
@@ -1185,11 +1282,14 @@ export default function EmployeeDSR() {
                     </label>
                     <button
                       type="button"
-                      onClick={() => setNewForm(prev => ({ 
-                        ...prev, 
-                        isCustomService: !prev.isCustomService,
-                        service: !prev.isCustomService ? '__custom__' : (activeServiceCatalog[0]?.title || '')
-                      }))}
+                      onClick={() => {
+                        setAddFormErrors(prev => ({ ...prev, service: '', customServiceName: '' }));
+                        setNewForm(prev => ({ 
+                          ...prev, 
+                          isCustomService: !prev.isCustomService,
+                          service: !prev.isCustomService ? '__custom__' : (activeServiceCatalog[0]?.title || '')
+                        }));
+                      }}
                       className="text-[11px] font-bold text-brand-dark hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       {newForm.isCustomService 
@@ -1199,31 +1299,43 @@ export default function EmployeeDSR() {
                   </div>
 
                   {!newForm.isCustomService ? (
-                    <select
-                      value={newForm.service}
-                      onChange={e => handleServiceSelect(e.target.value)}
-                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium cursor-pointer"
-                    >
-                      {activeServiceCatalog.map(s => (
-                        <option key={s.title} value={s.title}>
-                          {isAr ? s.titleAr : s.title}
+                    <>
+                      <select
+                        data-field="service"
+                        value={newForm.service}
+                        onChange={e => {
+                          setAddFormErrors(prev => ({ ...prev, service: '' }));
+                          handleServiceSelect(e.target.value);
+                        }}
+                        className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium cursor-pointer ${addFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
+                      >
+                        {activeServiceCatalog.map(s => (
+                          <option key={s.title} value={s.title}>
+                            {isAr ? s.titleAr : s.title}
+                          </option>
+                        ))}
+                        <option value="__custom__">
+                          {isAr ? '✨ + خدمة مخصصة أخرى (كتابة الاسم يدويًا)' : '✨ + Other Custom Service (Type manually)'}
                         </option>
-                      ))}
-                      <option value="__custom__">
-                        {isAr ? '✨ + خدمة مخصصة أخرى (كتابة الاسم يدويًا)' : '✨ + Other Custom Service (Type manually)'}
-                      </option>
-                    </select>
+                      </select>
+                      {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
+                    </>
                   ) : (
                     <div className="space-y-1">
                       <input
                         type="text"
+                        data-field="customServiceName"
                         value={newForm.customServiceName}
-                        onChange={e => setNewForm({ ...newForm, customServiceName: e.target.value })}
+                        onChange={e => {
+                          setAddFormErrors(prev => ({ ...prev, customServiceName: '' }));
+                          setNewForm({ ...newForm, customServiceName: e.target.value });
+                        }}
                         placeholder={isAr ? 'أدخل اسم الخدمة المخصصة (مثال: دراسة جدوى استثمارية خاصة، تصفية عاجلة...)' : 'Type custom service title (e.g. Special Feasibility Study, Urgent Appeal...)'}
-                        className="w-full p-2.5 bg-amber-50/60 border-2 border-brand-dark/40 rounded-xl outline-none focus:border-brand-dark font-bold text-gray-900"
+                        className={`w-full p-2.5 bg-amber-50/60 border-2 rounded-xl outline-none focus:border-brand-dark font-bold text-gray-900 ${addFormErrors.customServiceName ? 'border-red-500 ring-1 ring-red-400' : 'border-brand-dark/40'}`}
                         required={newForm.isCustomService}
                         autoFocus
                       />
+                      {addFormErrors.customServiceName && <p className="text-[11px] font-bold text-red-600">{addFormErrors.customServiceName}</p>}
                     </div>
                   )}
                 </div>
@@ -1287,10 +1399,12 @@ export default function EmployeeDSR() {
                         {isAr ? 'إجمالي قيمة العقد (ر.ع)' : 'Contract Value (OMR)'}
                       </label>
                       <NumericInput
+                        data-field="total_agreed_amount"
                         step="0.001"
                         min="0"
                         value={newForm.total_agreed_amount}
                         onValueChange={val => {
+                          setAddFormErrors(prev => ({ ...prev, total_agreed_amount: '' }));
                           setNewForm(prev => ({
                             ...prev,
                             total_agreed_amount: val,
@@ -1298,8 +1412,9 @@ export default function EmployeeDSR() {
                           }));
                         }}
                         placeholder="0.000"
-                        className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-900"
+                        className={`w-full p-2 bg-white border rounded-lg text-xs font-bold text-gray-900 ${addFormErrors.total_agreed_amount ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                       />
+                      {addFormErrors.total_agreed_amount && <p className="text-[10px] font-bold text-red-600 mt-0.5">{addFormErrors.total_agreed_amount}</p>}
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-gray-600 block mb-0.5">
@@ -1310,6 +1425,7 @@ export default function EmployeeDSR() {
                         min="0"
                         value={newForm.amount}
                         onValueChange={val => {
+                          setAddFormErrors(prev => ({ ...prev, amount: '' }));
                           setNewForm(prev => ({
                             ...prev,
                             amount: val,
@@ -1338,16 +1454,24 @@ export default function EmployeeDSR() {
                   </label>
                   <input
                     type="text"
+                    data-field="cr_number"
                     pattern="[0-9]{7}"
                     maxLength={7}
                     value={newForm.cr_number}
-                    onChange={e => setNewForm({ ...newForm, cr_number: e.target.value.replace(/\D/g, '') })}
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, cr_number: '' }));
+                      setNewForm({ ...newForm, cr_number: e.target.value.replace(/\D/g, '') });
+                    }}
                     placeholder="1454255"
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-mono font-bold tracking-widest"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-mono font-bold tracking-widest ${addFormErrors.cr_number ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
-                  <span className="text-[10px] text-gray-400 mt-0.5 block">
-                    {isAr ? 'أدخل 7 أرقام (مثال: 1475532)' : '7 numeric digits (e.g. 1475532)'}
-                  </span>
+                  {addFormErrors.cr_number ? (
+                    <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.cr_number}</p>
+                  ) : (
+                    <span className="text-[10px] text-gray-400 mt-0.5 block">
+                      {isAr ? 'أدخل 7 أرقام (مثال: 1475532)' : '7 numeric digits (e.g. 1475532)'}
+                    </span>
+                  )}
                 </div>
 
                 {/* Amount */}
@@ -1358,18 +1482,23 @@ export default function EmployeeDSR() {
                       : (isAr ? 'المبلغ المحصل الآن (ر.ع) *' : 'Collected Now (OMR) *')}
                   </label>
                   <NumericInput
+                    data-field="amount"
                     step="0.001"
                     min="0"
                     value={newForm.amount}
-                    onValueChange={val => setNewForm(prev => ({
-                      ...prev,
-                      amount: val,
-                      total_agreed_amount: prev.payment_terms === 'Full Upfront' ? val : prev.total_agreed_amount
-                    }))}
+                    onValueChange={val => {
+                      setAddFormErrors(prev => ({ ...prev, amount: '' }));
+                      setNewForm(prev => ({
+                        ...prev,
+                        amount: val,
+                        total_agreed_amount: prev.payment_terms === 'Full Upfront' ? val : prev.total_agreed_amount
+                      }));
+                    }}
                     placeholder="0.000"
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-blue-700"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold text-blue-700 ${addFormErrors.amount ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {addFormErrors.amount && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.amount}</p>}
                 </div>
 
                 {/* Gov Fee */}
@@ -1429,10 +1558,15 @@ export default function EmployeeDSR() {
                   </label>
                   <input
                     type="date"
+                    data-field="payment_date"
                     value={newForm.payment_date}
-                    onChange={e => setNewForm({ ...newForm, payment_date: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, payment_date: '' }));
+                      setNewForm({ ...newForm, payment_date: e.target.value });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${addFormErrors.payment_date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
+                  {addFormErrors.payment_date && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.payment_date}</p>}
                 </div>
 
                 {/* Payment Reference */}
@@ -1464,20 +1598,32 @@ export default function EmployeeDSR() {
                 </div>
               </div>
 
+              {Object.values(addFormErrors).some(Boolean) && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-700">
+                  {Object.values(addFormErrors).find(Boolean)}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setAddFormErrors({});
+                    setIsAddModalOpen(false);
+                  }}
                   className="px-4 py-2.5 text-gray-600 hover:bg-gray-100 rounded-xl text-xs font-semibold"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2"
+                  disabled={isSubmittingAdd}
+                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2 cursor-pointer"
                 >
                   <Send size={15} />
-                  {isAr ? 'تسجيل وإرسال للمحاسبة' : 'Submit & Sync with Accounts'}
+                  {isSubmittingAdd
+                    ? (isAr ? 'جاري الحفظ...' : 'Saving...')
+                    : (isAr ? 'تسجيل وإرسال للمحاسبة' : 'Submit & Sync with Accounts')}
                 </button>
               </div>
             </form>
@@ -1506,7 +1652,7 @@ export default function EmployeeDSR() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
+            <form noValidate onSubmit={handleSaveEdit} onKeyDown={handleFormEnterKeyDown} className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3 text-xs">
                 {/* Service Date (Editable unless already verified & locked by Accountant) */}
                 <div>
@@ -1515,22 +1661,25 @@ export default function EmployeeDSR() {
                   </label>
                   <input
                     type="date"
+                    data-field="date"
                     max={todayStr}
                     disabled={Boolean(editingEntry.verified_by_accountant)}
                     value={editingEntry.date}
                     onChange={e => {
                       const d = e.target.value;
+                      setEditFormErrors(prev => ({ ...prev, date: '' }));
                       setEditingEntry(prev => prev ? ({
                         ...prev,
                         date: d,
                         payment_date: prev.payment_date === prev.date ? d : prev.payment_date
                       }) : prev);
                     }}
-                    className={`w-full p-2.5 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium ${
-                      editingEntry.verified_by_accountant ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : 'bg-gray-50'
+                    className={`w-full p-2.5 border rounded-xl outline-none focus:border-red-700 font-medium ${
+                      editingEntry.verified_by_accountant ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-200' : (editFormErrors.date ? 'bg-gray-50 border-red-500 ring-1 ring-red-400' : 'bg-gray-50 border-gray-200')
                     }`}
                     required
                   />
+                  {editFormErrors.date && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.date}</p>}
                   {editingEntry.verified_by_accountant && (
                     <span className="text-[10px] font-semibold text-emerald-700 mt-1 block">
                       {isAr ? 'مقفل بعد اعتماد المحاسب' : 'Locked after Accountant verification'}
@@ -1545,11 +1694,16 @@ export default function EmployeeDSR() {
                   </label>
                   <input
                     type="text"
+                    data-field="service"
                     value={editingEntry.service}
-                    onChange={e => setEditingEntry({ ...editingEntry, service: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-gray-900"
+                    onChange={e => {
+                      setEditFormErrors(prev => ({ ...prev, service: '' }));
+                      setEditingEntry({ ...editingEntry, service: e.target.value });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold text-gray-900 ${editFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {editFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.service}</p>}
                 </div>
 
                 {/* Work Execution Status */}
@@ -1623,11 +1777,16 @@ export default function EmployeeDSR() {
                   </label>
                   <input
                     type="text"
+                    data-field="cr_number"
                     maxLength={7}
                     value={editingEntry.cr_number}
-                    onChange={e => setEditingEntry({ ...editingEntry, cr_number: e.target.value.replace(/\D/g, '') })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-mono font-bold"
+                    onChange={e => {
+                      setEditFormErrors(prev => ({ ...prev, cr_number: '' }));
+                      setEditingEntry({ ...editingEntry, cr_number: e.target.value.replace(/\D/g, '') });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-mono font-bold ${editFormErrors.cr_number ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
+                  {editFormErrors.cr_number && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.cr_number}</p>}
                 </div>
 
                 <div>
@@ -1635,14 +1794,19 @@ export default function EmployeeDSR() {
                     {isAr ? 'المبلغ المحصل الآن (ر.ع)' : 'Collected Now (OMR)'}
                   </label>
                   <NumericInput
+                    data-field="amount"
                     step="0.001"
                     min="0"
                     value={editingEntry.amount}
-                    onValueChange={val => setEditingEntry({ ...editingEntry, amount: val })}
+                    onValueChange={val => {
+                      setEditFormErrors(prev => ({ ...prev, amount: '' }));
+                      setEditingEntry({ ...editingEntry, amount: val });
+                    }}
                     placeholder="0.000"
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold text-blue-700"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold text-blue-700 ${editFormErrors.amount ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {editFormErrors.amount && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.amount}</p>}
                 </div>
 
                 <div>
@@ -1698,10 +1862,15 @@ export default function EmployeeDSR() {
                   </label>
                   <input
                     type="date"
+                    data-field="payment_date"
                     value={editingEntry.payment_date || ''}
-                    onChange={e => setEditingEntry({ ...editingEntry, payment_date: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
+                    onChange={e => {
+                      setEditFormErrors(prev => ({ ...prev, payment_date: '' }));
+                      setEditingEntry({ ...editingEntry, payment_date: e.target.value });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${editFormErrors.payment_date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
+                  {editFormErrors.payment_date && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.payment_date}</p>}
                 </div>
 
                 {/* Payment Reference */}
@@ -1729,19 +1898,31 @@ export default function EmployeeDSR() {
                 </div>
               </div>
 
+              {Object.values(editFormErrors).some(Boolean) && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-700">
+                  {Object.values(editFormErrors).find(Boolean)}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setEditingEntry(null)}
+                  onClick={() => {
+                    setEditFormErrors({});
+                    setEditingEntry(null);
+                  }}
                   className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-xs font-semibold"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 text-white font-bold text-xs rounded-xl shadow-lg transition"
+                  disabled={isSubmittingEdit}
+                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition cursor-pointer"
                 >
-                  {isAr ? 'حفظ التعديلات' : 'Save Changes'}
+                  {isSubmittingEdit
+                    ? (isAr ? 'جاري الحفظ...' : 'Saving...')
+                    : (isAr ? 'حفظ التعديلات' : 'Save Changes')}
                 </button>
               </div>
             </form>

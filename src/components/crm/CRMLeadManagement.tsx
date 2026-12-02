@@ -16,6 +16,7 @@ import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAc
 import EngagementLetterModal from './EngagementLetterModal';
 import ModernCRMDashboard from './ModernCRMDashboard';
 import NumericInput from '../common/NumericInput';
+import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import {
   type SalesStage,
   PIPELINE_COLUMNS,
@@ -595,6 +596,7 @@ export default function CRMLeadManagement() {
 
           if (clientErr) throw clientErr;
           clientId = newClient.id;
+          await ensureCompanyDocumentFolder(clientId, companyOrContactName);
         }
 
         await supabase

@@ -51,11 +51,13 @@ import {
 } from 'lucide-react';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
-import { autoCreateDSREntryFromTask } from '../../utils/dsrSync';
+import { autoCreateDSREntryFromTask, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import { getAllDepartments } from '../../config/departments';
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
+import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 
 export interface Client {
   id: string;
@@ -74,6 +76,8 @@ export interface Client {
   industry?: string;
   tier?: string;
   status: string;
+  is_archived?: boolean;
+  department_id?: string | null;
   assigned_employee_id: string;
   created_at: string;
   address?: string;
@@ -86,6 +90,7 @@ export interface Client {
     id?: string;
     full_name: string;
     role?: string;
+    department_id?: string | null;
   };
 }
 
@@ -164,8 +169,12 @@ const ClientManagement = () => {
   const [employees, setEmployees] = useState<any[]>([]);
   const [allInvoices, setAllInvoices] = useState<any[]>([]);
   const [allServices, setAllServices] = useState<any[]>([]);
+  const [allDsrs, setAllDsrs] = useState<DSREntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [employeeFilter, setEmployeeFilter] = useState<string>('all');
+  const [deptFilter, setDeptFilter] = useState<string>('all');
+  const [showArchived, setShowArchived] = useState<boolean>(false);
   
   // Primary Segmentation Tab: B2B vs Individual vs All
   const [clientCategoryTab, setClientCategoryTab] = useState<'b2b' | 'individual' | 'all'>('b2b');
@@ -178,6 +187,7 @@ const ClientManagement = () => {
   const [drawerTab, setDrawerTab] = useState<'operations' | 'documents' | 'overview' | 'finance'>('operations');
   const [clientServices, setClientServices] = useState<ServiceJob[]>([]);
   const [clientInvoices, setClientInvoices] = useState<any[]>([]);
+  const [clientDsrs, setClientDsrs] = useState<DSREntry[]>([]);
   const [clientFinance, setClientFinance] = useState<ClientFinance>({ total_billed: 0, paid: 0, outstanding: 0 });
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [newJobActivityInput, setNewJobActivityInput] = useState<{ [jobId: string]: string }>({});
@@ -256,12 +266,12 @@ const ClientManagement = () => {
         { data: clientData, error: clientErr },
         { data: invoiceData },
         { data: serviceData },
-        { data: profileData }
+        { data: profileData },
+        dsrData
       ] = await Promise.all([
         supabase
           .from('clients')
-          .select('*, assigned_employee:profiles!assigned_employee_id(id, full_name, role)')
-          .eq('is_archived', false)
+          .select('*, assigned_employee:profiles!assigned_employee_id(id, full_name, role, department_id)')
           .order('created_at', { ascending: false }),
         supabase
           .from('invoices')
@@ -273,7 +283,8 @@ const ClientManagement = () => {
         supabase
           .from('profiles')
           .select('id, full_name, role, department_id')
-          .order('full_name')
+          .order('full_name'),
+        fetchCloudDSREntries()
       ]);
 
       if (clientErr) throw clientErr;
@@ -285,6 +296,7 @@ const ClientManagement = () => {
       setAllInvoices(invoiceData || []);
       setAllServices((serviceData as any[]) || []);
       setEmployees(profileData || []);
+      setAllDsrs(dsrData || []);
     } catch (err) {
       console.error('Fetch clients error:', err);
     } finally {
@@ -301,6 +313,7 @@ const ClientManagement = () => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchClientsAndStats(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchClientsAndStats(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchClientsAndStats(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => fetchClientsAndStats(true))
       .subscribe();
 
     return () => {
@@ -315,7 +328,7 @@ const ClientManagement = () => {
     setDetailsLoading(true);
     
     try {
-      const [servicesRes, invoicesRes] = await Promise.all([
+      const [servicesRes, invoicesRes, cloudDsrs] = await Promise.all([
         supabase
           .from('services')
           .select('*, profiles:profiles!employee_id(full_name, role)')
@@ -325,14 +338,22 @@ const ClientManagement = () => {
           .from('invoices')
           .select('*')
           .eq('client_id', client.id)
-          .order('created_at', { ascending: false })
+          .order('created_at', { ascending: false }),
+        fetchCloudDSREntries()
       ]);
 
       const svcs: ServiceJob[] = (servicesRes.data as any[]) || [];
       const invs = invoicesRes.data || [];
+      const companyKey = (client.company_name || client.full_name || '').trim().toLowerCase();
+      const matchedDsrs = (cloudDsrs || []).filter((d) => {
+        if (d.client_id && d.client_id === client.id) return true;
+        if (client.cr_number && d.cr_number && d.cr_number.trim() === client.cr_number.trim()) return true;
+        return Boolean(companyKey && (d.company_name || '').trim().toLowerCase() === companyKey);
+      });
 
       setClientServices(svcs);
       setClientInvoices(invs);
+      setClientDsrs(matchedDsrs);
 
       // Real calculation: from invoices if existing, or from real job charges
       const totalInvBilled = invs.reduce((sum, inv) => sum + (Number(inv.amount) || Number(inv.total) || 0), 0);
@@ -414,6 +435,9 @@ const ClientManagement = () => {
       if (error) throw error;
 
       const createdRow = data?.[0];
+      if (createdRow?.id) {
+        await ensureCompanyDocumentFolder(createdRow.id, finalCompanyName);
+      }
       if (newClientForm.send_portal_access && (repEmail || newClientForm.email.trim())) {
         setPortalTarget({
           id: createdRow?.id || 'new-client',
@@ -517,18 +541,18 @@ const ClientManagement = () => {
 
       if (error) throw error;
 
-      // Auto-create DSR draft for assigned employee
+      // Auto-create DSR draft for assigned employee and await cloud persistence
       const assignedEmp = employees.find(e => e.id === (quickOpForm.employee_id || employees[0]?.id));
-      autoCreateDSREntryFromTask({
+      await autoCreateDSREntryFromTask({
         serviceTitle: finalTitle,
         companyName: selectedClient.company_name || selectedClient.full_name || 'Valued Client',
         crNumber: selectedClient.cr_number || selectedClient.civil_id || '',
         clientId: selectedClient.id,
+        serviceId: data?.[0]?.id,
         employeeName: assignedEmp?.full_name || 'Staff Member',
         employeeId: quickOpForm.employee_id || employees[0]?.id || undefined,
         departmentId: quickOpForm.department_id,
         amount: charge,
-        date: new Date().toISOString().split('T')[0]
       });
 
       setShowQuickOpModal(false);
@@ -710,14 +734,23 @@ const ClientManagement = () => {
   };
 
   // ── Category Breakdown Counts ─────────────────────────────────────────────
-  const b2bClientsList = useMemo(() => clients.filter(c => isB2BClient(c)), [clients]);
-  const individualClientsList = useMemo(() => clients.filter(c => !isB2BClient(c)), [clients]);
+  const visibleClients = useMemo(
+    () => (showArchived ? clients : clients.filter(c => !c.is_archived)),
+    [clients, showArchived]
+  );
+  const b2bClientsList = useMemo(() => visibleClients.filter(c => isB2BClient(c)), [visibleClients]);
+  const individualClientsList = useMemo(() => visibleClients.filter(c => !isB2BClient(c)), [visibleClients]);
 
   // ── Filtered Client List ──────────────────────────────────────────────────
   const filtered = useMemo(() => {
-    let baseList = clients;
+    let baseList = visibleClients;
     if (clientCategoryTab === 'b2b') baseList = b2bClientsList;
     if (clientCategoryTab === 'individual') baseList = individualClientsList;
+
+    const selectedEmpObj = employeeFilter !== 'all'
+      ? employees.find(e => e.id === employeeFilter)
+      : null;
+    const selectedEmpName = (selectedEmpObj?.full_name || '').trim().toLowerCase();
 
     return baseList.filter(c => {
       const matchesSearch = 
@@ -729,7 +762,38 @@ const ClientManagement = () => {
 
       if (!matchesSearch) return false;
 
-      const clientActiveServices = allServices.filter(s => s.client_id === c.id && s.status !== 'completed');
+      const clientAllSvcs = allServices.filter(s => s.client_id === c.id);
+      const clientActiveServices = clientAllSvcs.filter(s => s.status !== 'completed');
+      const clientNameKey = (c.company_name || c.full_name || '').trim().toLowerCase();
+      const clientMatchingDsrs = allDsrs.filter(d => {
+        if (d.client_id && d.client_id === c.id) return true;
+        if (c.cr_number && d.cr_number && d.cr_number.trim() === c.cr_number.trim()) return true;
+        return Boolean(clientNameKey && (d.company_name || '').trim().toLowerCase() === clientNameKey);
+      });
+
+      if (employeeFilter !== 'all') {
+        const isAssignedOwner = c.assigned_employee_id === employeeFilter;
+        const worksViaServices = clientAllSvcs.some(s => s.employee_id === employeeFilter);
+        const worksViaDsr = clientMatchingDsrs.some(d =>
+          (d.employee_id && d.employee_id === employeeFilter) ||
+          Boolean(selectedEmpName && (d.employee_name || '').trim().toLowerCase() === selectedEmpName)
+        );
+        if (!isAssignedOwner && !worksViaServices && !worksViaDsr) return false;
+      }
+
+      if (deptFilter !== 'all') {
+        const targetDept = normalizeDepartmentId(deptFilter);
+        const clientDept = normalizeDepartmentId(c.department_id || c.assigned_employee?.department_id);
+        const hasDeptService = clientAllSvcs.some(s => {
+          const svcDept = normalizeDepartmentId(s.department_id || s.category);
+          if (svcDept === targetDept) return true;
+          const emp = employees.find(e => e.id === s.employee_id);
+          return normalizeDepartmentId(emp?.department_id) === targetDept;
+        });
+        const hasDeptDsr = clientMatchingDsrs.some(d => normalizeDepartmentId(d.department) === targetDept);
+        if (clientDept !== targetDept && !hasDeptService && !hasDeptDsr) return false;
+      }
+
       const clientInvs = allInvoices.filter(i => i.client_id === c.id);
       const isOverdue = clientInvs.some(i => (i.status || '').toLowerCase() === 'overdue' || (i.due_date && new Date(i.due_date) < new Date() && (i.status || '').toLowerCase() !== 'paid'));
 
@@ -738,18 +802,18 @@ const ClientManagement = () => {
       if (statusFilter === 'retainer') return c.tier?.toLowerCase().includes('tier') || c.tier?.toLowerCase().includes('retainer') || c.tier?.toLowerCase().includes('vip');
       return true;
     });
-  }, [clients, b2bClientsList, individualClientsList, clientCategoryTab, searchTerm, statusFilter, allServices, allInvoices]);
+  }, [visibleClients, b2bClientsList, individualClientsList, clientCategoryTab, searchTerm, employeeFilter, deptFilter, statusFilter, employees, allServices, allDsrs, allInvoices]);
 
   // ── Derived High-Fidelity Pulse Metrics ────────────────────────────────────
   const pulseMetrics = useMemo(() => {
-    const totalCount = Math.max(clients.length, 1);
-    const activeEngagementsCount = allServices.filter(s => s.status !== 'completed').length || 4;
+    const totalCount = visibleClients.length;
+    const activeEngagementsCount = allServices.filter(s => s.status !== 'completed' && s.status !== 'cancelled').length;
     
     const totalBilled = allInvoices.reduce((sum, i) => sum + (Number(i.amount) || Number(i.total) || 0), 0);
-    const ltv = totalBilled > 0 ? Math.round(totalBilled / totalCount) : 4850;
+    const ltv = totalBilled > 0 && totalCount > 0 ? Math.round(totalBilled / totalCount) : 0;
 
     const now = new Date();
-    const overdueClients = clients.filter(c => {
+    const overdueClients = visibleClients.filter(c => {
       const clientInvs = allInvoices.filter(i => i.client_id === c.id);
       return clientInvs.some(i => (i.status || '').toLowerCase() === 'overdue' || (i.due_date && new Date(i.due_date) < now && (i.status || '').toLowerCase() !== 'paid'));
     });
@@ -762,7 +826,7 @@ const ClientManagement = () => {
       avgLtv: ltv,
       riskCount: overdueClients.length
     };
-  }, [clients, b2bClientsList, individualClientsList, allServices, allInvoices]);
+  }, [visibleClients, b2bClientsList, individualClientsList, allServices, allInvoices]);
 
   if (loading) {
     return (
@@ -1010,9 +1074,9 @@ const ClientManagement = () => {
           </div>
         </div>
 
-        {/* Search Bar */}
-        <div className="p-4 border-b border-gray-100 flex items-center bg-white">
-          <div className="relative w-full max-w-lg">
+        {/* Search & Employee / Department Filters */}
+        <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-white">
+          <div className="relative w-full max-w-md flex-1 min-w-[240px]">
             <Search className={`absolute ${isAr ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 text-gray-400`} size={16} />
             <input
               type="text"
@@ -1027,6 +1091,48 @@ const ClientManagement = () => {
               onChange={(e) => setSearchTerm(e.target.value)}
               className={`w-full ${isAr ? 'pr-11 pl-4' : 'pl-11 pr-4'} py-3 bg-gray-50 border border-gray-200 rounded-2xl outline-none focus:border-brand-dark text-xs font-bold transition-all shadow-xs`}
             />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={employeeFilter}
+              onChange={(e) => setEmployeeFilter(e.target.value)}
+              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
+            >
+              <option value="all">{isAr ? 'جميع الموظفين' : 'All Employees'}</option>
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.full_name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
+              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
+            >
+              <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
+              {getAllDepartments().map(dept => (
+                <option key={dept.id} value={dept.id}>
+                  {isAr ? (dept.name_ar || dept.nameAr || dept.name) : dept.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowArchived(prev => !prev)}
+              className={`px-3.5 py-2.5 rounded-xl text-xs font-black border transition-colors cursor-pointer ${
+                showArchived
+                  ? 'bg-brand-dark text-white border-brand-dark'
+                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              {showArchived
+                ? (isAr ? 'إظهار المؤرشف ✓' : 'Archived Included ✓')
+                : (isAr ? 'إظهار المؤرشف' : 'Show Archived')}
+            </button>
           </div>
         </div>
 
@@ -1071,6 +1177,18 @@ const ClientManagement = () => {
                   const isB2B = isB2BClient(client);
                   const clientInvs = allInvoices.filter(i => i.client_id === client.id);
                   const clientSvcs = allServices.filter(s => s.client_id === client.id);
+                  const clientNameKey = (client.company_name || client.full_name || '').trim().toLowerCase();
+                  const clientRowDsrs = allDsrs.filter(d => {
+                    if (d.client_id && d.client_id === client.id) return true;
+                    if (client.cr_number && d.cr_number && d.cr_number.trim() === client.cr_number.trim()) return true;
+                    return Boolean(clientNameKey && (d.company_name || '').trim().toLowerCase() === clientNameKey);
+                  });
+                  const assignedStaffName =
+                    client.assigned_employee?.full_name ||
+                    employees.find(e => e.id === client.assigned_employee_id)?.full_name ||
+                    clientSvcs.find(s => s.profiles?.full_name)?.profiles?.full_name ||
+                    clientRowDsrs.find(d => d.employee_name)?.employee_name ||
+                    '';
                   const clientActiveServices = clientSvcs.filter(s => s.status !== 'completed' && s.status !== 'cancelled');
                   const clientCompletedServices = clientSvcs.filter(s => s.status === 'completed');
 
@@ -1150,12 +1268,15 @@ const ClientManagement = () => {
                         </div>
                       </td>
 
-                      {/* Works & Tasks Count */}
+                      {/* Works, DSR Logs & Assigned Lead */}
                       <td className="px-6 py-5">
                         <div className="space-y-1.5">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-gray-100 text-gray-700 border border-gray-200">
                               {clientSvcs.length} {isAr ? 'أعمال' : 'Works'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-brand-dark border border-rose-100">
+                              {clientRowDsrs.length} {isAr ? 'سجل DSR' : 'DSRs'}
                             </span>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                               clientActiveServices.length > 0 
@@ -1169,8 +1290,19 @@ const ClientManagement = () => {
                                 {clientCompletedServices.length} {isAr ? 'مكتمل' : 'Done'}
                               </span>
                             )}
+                            {client.is_archived && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">
+                                {isAr ? 'مؤرشف' : 'Archived'}
+                              </span>
+                            )}
                           </div>
-                          {clientActiveServices.length > 0 && (
+                          {assignedStaffName && (
+                            <p className="text-[10px] font-bold text-gray-500 truncate max-w-[220px]">
+                              {isAr ? 'المسؤول:' : 'Lead:'} <span className="text-gray-800">{assignedStaffName}</span>
+                              {clientActiveServices.length > 0 ? ` • ${clientActiveServices[0]?.title}` : ''}
+                            </p>
+                          )}
+                          {!assignedStaffName && clientActiveServices.length > 0 && (
                             <p className="text-[10px] font-bold text-gray-500 truncate max-w-[200px]">
                               {clientActiveServices[0]?.title}
                             </p>
@@ -1592,6 +1724,59 @@ const ClientManagement = () => {
                           })}
                         </div>
                       )}
+
+                      {/* Live Daily Service Register (DSR) Logs for Client */}
+                      <div className="pt-4 border-t border-gray-100 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-black uppercase tracking-wider text-gray-800 flex items-center gap-2">
+                            <FileText size={14} className="text-brand-dark" />
+                            {isAr ? 'سجلات العمل اليومية للموظفين (DSR)' : 'Employee Daily Service Logs (DSR)'}
+                          </h4>
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-brand-dark border border-rose-100">
+                            {clientDsrs.length} {isAr ? 'سجل' : 'Logs'}
+                          </span>
+                        </div>
+
+                        {clientDsrs.length === 0 ? (
+                          <p className="text-xs text-gray-400 italic bg-gray-50 rounded-2xl p-4 border border-gray-100">
+                            {isAr ? 'لا توجد سجلات DSR مسجلة لهذا العميل بعد.' : 'No employee DSR entries recorded for this client yet.'}
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {clientDsrs.map((dsr) => (
+                              <div key={dsr.id} className="p-3.5 rounded-2xl bg-gray-50/80 border border-gray-100 flex flex-wrap items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-black text-gray-900 truncate">{dsr.service_type || 'Service'}</p>
+                                  <p className="text-[11px] font-bold text-gray-500 mt-0.5">
+                                    {dsr.employee_name || (isAr ? 'موظف' : 'Staff')} • {dsr.service_date || '—'}
+                                    {dsr.department ? ` • ${dsr.department}` : ''}
+                                  </p>
+                                  {dsr.note && (
+                                    <p className="text-[10px] text-gray-500 mt-1 line-clamp-1">{dsr.note}</p>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-white border border-gray-200 text-gray-700">
+                                    {dsr.work_status || '—'}
+                                  </span>
+                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                                    dsr.payment_status === 'Paid'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : dsr.payment_status === 'Partially Paid'
+                                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}>
+                                    {dsr.payment_status || 'Unpaid'}
+                                  </span>
+                                  <span className="text-xs font-mono font-black text-gray-900">
+                                    {Number(dsr.amount || 0).toFixed(3)} OMR
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -1694,11 +1879,11 @@ const ClientManagement = () => {
                       <div className="bg-brand-dark/5 border border-brand-dark/10 rounded-3xl p-5 flex items-center justify-between">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-2xl bg-brand-dark text-white flex items-center justify-center font-black text-sm">
-                            {(selectedClient.assigned_employee?.full_name || employees[0]?.full_name || 'B').charAt(0)}
+                            {(selectedClient.assigned_employee?.full_name || 'U').charAt(0)}
                           </div>
                           <div>
                             <span className="text-[10px] font-black uppercase text-brand-dark tracking-wider">{isAr ? 'المسؤول المباشر عن الحساب' : 'Assigned Account Lead'}</span>
-                            <p className="text-sm font-black text-gray-900">{selectedClient.assigned_employee?.full_name || employees[0]?.full_name || (isAr ? 'غير محدد' : 'Unassigned')}</p>
+                            <p className="text-sm font-black text-gray-900">{selectedClient.assigned_employee?.full_name || (isAr ? 'غير محدد' : 'Unassigned')}</p>
                           </div>
                         </div>
                         <span className="px-3 py-1 bg-white rounded-xl text-[10px] font-black text-gray-700 border border-gray-200">

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById } from '../../config/departments';
 import { isDirectEmployeeMode } from '../../utils/workflowConfig';
-import { autoCreateDSREntryFromTask } from '../../utils/dsrSync';
+import { autoCreateDSREntryFromTask, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
+import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import {
   Layers,
   ChevronDown,
@@ -51,6 +52,8 @@ interface EmployeeWorkload {
   tasksActive: number;
   tasksCompleted: number;
   delays: number;
+  dsrCount: number;
+  dsrRevenue: number;
   completionRate: number;
   status: 'optimal' | 'busy' | 'available';
 }
@@ -66,77 +69,22 @@ interface DelayIncident {
 
 const STATIC_DEPARTMENTS = getAllDepartments();
 
-const DEPARTMENT_BENCHMARKS: Record<string, {
-  revenueMultiplier: number;
-  baseClients: string[];
-  serviceBreakdown: { nameEn: string; nameAr: string; share: number; avgFee: number }[];
-}> = {
-  tax_vat: {
-    revenueMultiplier: 1.35,
-    baseClients: ['Al Barakah Contracting LLC', 'Khimji Logistics', 'Muscat Global Trading', 'Al Rawabi Foods'],
-    serviceBreakdown: [
-      { nameEn: 'VAT Return Filing & Compliance', nameAr: 'إقرارات ضريبة القيمة المضافة', share: 45, avgFee: 450 },
-      { nameEn: 'Corporate Income Tax Assessment', nameAr: 'إقرار ضريبة الدخل السنوية', share: 30, avgFee: 1200 },
-      { nameEn: 'Tax Dispute & OTA Representation', nameAr: 'المنازعات والاعتراضات الضريبية', share: 15, avgFee: 1800 },
-      { nameEn: 'Withholding Tax Advisory', nameAr: 'استشارات ضريبة الاستقطاع', share: 10, avgFee: 350 }
-    ]
-  },
-  audit: {
-    revenueMultiplier: 1.28,
-    baseClients: ['OSBIC Holding', 'Al Maha Logistics LLC', 'Apex Medical Center', 'Sohar Industrial Group'],
-    serviceBreakdown: [
-      { nameEn: 'Annual Financial Audit', nameAr: 'تدقيق الحسابات السنوي', share: 50, avgFee: 2200 },
-      { nameEn: 'Internal Audit & Risk Assessment', nameAr: 'التدقيق الداخلي وإدارة المخاطر', share: 25, avgFee: 1600 },
-      { nameEn: 'Financial Statements Review', nameAr: 'مراجعة القوائم والتقارير المالية', share: 15, avgFee: 950 },
-      { nameEn: 'Agreed-Upon Procedures (AUP)', nameAr: 'إجراءات التدقيق المتفق عليها', share: 10, avgFee: 750 }
-    ]
-  },
-  bookkeeping: {
-    revenueMultiplier: 0.95,
-    baseClients: ['Al Harthy Pharmacy', 'National Star Trading', 'Modern Gulf Engineering', 'Muscat Bakehouse'],
-    serviceBreakdown: [
-      { nameEn: 'Monthly Accounting & Retainer', nameAr: 'المسك المحاسبي الشهري المنتظم', share: 55, avgFee: 350 },
-      { nameEn: 'Bank & Ledger Reconciliation', nameAr: 'مطابقة الحسابات والقيود المحاسبية', share: 25, avgFee: 200 },
-      { nameEn: 'Payroll & WPS File Processing', nameAr: 'إعداد الرواتب ونظام حماية الأجور', share: 20, avgFee: 150 }
-    ]
-  },
-  business_advisory: {
-    revenueMultiplier: 1.15,
-    baseClients: ['Gulf Energy Innovations', 'Al Noor Tourism Complex', 'Future Tech Hub'],
-    serviceBreakdown: [
-      { nameEn: 'Feasibility Studies & Business Plans', nameAr: 'دراسات الجدوى الاقتصادية', share: 50, avgFee: 2800 },
-      { nameEn: 'Company Valuation & Restructuring', nameAr: 'التقييم المالي وإعادة الهيكلة', share: 30, avgFee: 3500 },
-      { nameEn: 'Mergers & Acquisitions Due Diligence', nameAr: 'الفحص المالي النافي للجهالة', share: 20, avgFee: 4200 }
-    ]
-  },
-  client_success: {
-    revenueMultiplier: 0.75,
-    baseClients: ['Valued Corporate Clients', 'New Onboarding Entities'],
-    serviceBreakdown: [
-      { nameEn: 'Client Onboarding & Compliance Setup', nameAr: 'تهيئة وربط العملاء الجدد', share: 60, avgFee: 250 },
-      { nameEn: 'Account Management & SLA Follow-up', nameAr: 'متابعة مستوى جودة الخدمات', share: 40, avgFee: 200 }
-    ]
-  },
-  innovation_dev: {
-    revenueMultiplier: 0.85,
-    baseClients: ['Internal Enterprise Systems', 'Maisarah Portal Upgrades'],
-    serviceBreakdown: [
-      { nameEn: 'Cloud ERP & Digital Accounting Sync', nameAr: 'الربط الرقمي والأنظمة السحابية', share: 60, avgFee: 800 },
-      { nameEn: 'Automated Tax Reporting Modules', nameAr: 'أتمتة تقارير الضرائب والفوترة', share: 40, avgFee: 650 }
-    ]
-  }
-};
-
 const DepartmentPerformance = () => {
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
   const [selectedDeptId, setSelectedDeptId] = useState<string>('audit');
   const [activeTab, setActiveTab] = useState<'financial' | 'staff' | 'deliverables' | 'leadership'>('financial');
-  
+
   const [hodProfile, setHodProfile] = useState<any | null>(null);
   const [employees, setEmployees] = useState<EmployeeWorkload[]>([]);
   const [deptServices, setDeptServices] = useState<any[]>([]);
+  const [deptDsrs, setDeptDsrs] = useState<DSREntry[]>([]);
+  const [deptClients, setDeptClients] = useState<any[]>([]);
+  const [allServicesRaw, setAllServicesRaw] = useState<any[]>([]);
+  const [allDsrsRaw, setAllDsrsRaw] = useState<DSREntry[]>([]);
+  const [allClientsRaw, setAllClientsRaw] = useState<any[]>([]);
+  const [selectedEmployeeDetail, setSelectedEmployeeDetail] = useState<EmployeeWorkload | null>(null);
   const [delayIncidents, setDelayIncidents] = useState<DelayIncident[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -171,110 +119,98 @@ const DepartmentPerformance = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedDept = useMemo(() => {
-    return getDepartmentById(selectedDeptId) || STATIC_DEPARTMENTS[0];
-  }, [selectedDeptId]);
+    return departmentsList.find(d => d.id === selectedDeptId) || getDepartmentById(selectedDeptId) || STATIC_DEPARTMENTS[0];
+  }, [departmentsList, selectedDeptId]);
 
-  const benchmark = useMemo(() => {
-    return DEPARTMENT_BENCHMARKS[selectedDeptId] || DEPARTMENT_BENCHMARKS.tax_vat;
-  }, [selectedDeptId]);
-
-  // ── Fetch Department Multi-Source Data ──────────────────────────────────────
+  // ── Fetch Department Multi-Source Live Data (Zero Dummy Fallbacks) ──────────
   const fetchDepartmentData = useCallback(async (deptId: string, isSilent = false) => {
     if (!isSilent) setLoading(true);
     else setRefreshing(true);
 
     try {
       const currentDeptObj = getDepartmentById(deptId) || STATIC_DEPARTMENTS[0];
-      const deptBench = DEPARTMENT_BENCHMARKS[deptId] || DEPARTMENT_BENCHMARKS.tax_vat;
+      const canonicalDept = normalizeDepartmentId(deptId);
 
-      // Safe defensive queries
-      const [pRes, sRes, aRes] = await Promise.all([
+      const [pRes, sRes, cRes, aRes, cloudDsrs] = await Promise.all([
         supabase.from('profiles').select('id, full_name, role, department_id, email, phone').order('full_name'),
-        supabase.from('services').select('id, title, description, status, due_date, created_at, employee_id, client_id, clients(id, company_name), profiles:profiles!employee_id(id, full_name, email, role)').order('created_at', { ascending: false }),
-        supabase.from('activity_log').select('*').order('created_at', { ascending: false }).limit(10)
+        supabase.from('services').select('id, title, description, status, due_date, created_at, employee_id, client_id, department_id, charge_amount, budget, clients(id, company_name, cr_number), profiles:profiles!employee_id(id, full_name, email, role, department_id)').order('created_at', { ascending: false }),
+        supabase.from('clients').select('id, company_name, full_name, cr_number, tier, assigned_employee_id').eq('is_archived', false),
+        supabase.from('activity_log').select('*').order('created_at', { ascending: false }).limit(10),
+        fetchCloudDSREntries()
       ]);
 
       const allProfiles = pRes.data || [];
       const servicesData = sRes.data || [];
+      const clientsData = cRes.data || [];
       const actLogs = aRes.data || [];
       const now = new Date();
 
-      // 1. Filter Profiles for this Department
-      const deptProfiles = allProfiles.filter(p => {
-        const d = (p.department_id || '').toLowerCase().trim();
-        if (deptId === 'audit' && (d.includes('audit') || p.full_name?.toLowerCase().includes('shafnas'))) return true;
-        if (deptId === 'tax_vat' && (d.includes('tax') || d.includes('vat'))) return true;
-        if (deptId === 'bookkeeping' && (d.includes('book') || d.includes('account'))) return true;
-        if (deptId === 'business_advisory' && (d.includes('advisor') || d.includes('consult'))) return true;
-        if (deptId === 'client_success' && (d.includes('client') || d.includes('success'))) return true;
-        return d === deptId;
-      });
+      setAllServicesRaw(servicesData);
+      setAllDsrsRaw(cloudDsrs);
+      setAllClientsRaw(clientsData);
 
-      // HOD
-      const hod = deptProfiles.find(p => p.role === 'department_head') ||
-                  allProfiles.find(p => p.role === 'department_head') ||
-                  null;
+      // 1. Filter Profiles belonging to this Department
+      const deptProfiles = allProfiles.filter(p => normalizeDepartmentId(p.department_id) === canonicalDept);
+      const deptProfileIds = new Set(deptProfiles.map(p => p.id));
+      const deptProfileNames = new Set(deptProfiles.map(p => (p.full_name || '').trim().toLowerCase()).filter(Boolean));
+
+      const hod = deptProfiles.find(p => p.role === 'department_head') || null;
       setHodProfile(hod);
 
-      // 2. Filter Deliverables matching this Department
-      const matchedServices = servicesData.filter(s => {
-        return currentDeptObj.services.some(svcName => 
+      // 2. Match Real Deliverables (by department_id, employee's dept, or department service catalog)
+      const matchedServices = servicesData.filter((s: any) => {
+        if (s.department_id && normalizeDepartmentId(s.department_id) === canonicalDept) return true;
+        if (s.employee_id && deptProfileIds.has(s.employee_id)) return true;
+        return currentDeptObj.services.some(svcName =>
           (s.title || '').toLowerCase().includes(svcName.toLowerCase())
         );
       });
+      setDeptServices(matchedServices);
 
-      // Supplement with structured baseline deliverables if low
-      let enrichedServices: any[] = matchedServices;
-      if (enrichedServices.length < 3) {
-        const sampleServicesList = currentDeptObj.services.slice(0, 4).map((svcTitle, idx) => ({
-          id: `sample-${deptId}-${idx}`,
-          title: svcTitle,
-          description: `${svcTitle} for ${deptBench.baseClients[idx % deptBench.baseClients.length]}`,
-          status: idx === 0 ? 'ongoing' : idx === 1 ? 'under_review' : 'completed',
-          due_date: new Date(Date.now() + (idx * 3 + 2) * 86400000).toISOString(),
-          created_at: new Date(Date.now() - (idx * 5) * 86400000).toISOString(),
-          employee_id: allProfiles[0]?.id || 'emp-1',
-          client_id: `cl-${idx}`,
-          profiles: {
-            id: allProfiles[0]?.id || 'emp-1',
-            full_name: allProfiles[idx % (allProfiles.length || 1)]?.full_name || 'Shafnas (Audit Head)',
-            email: 'operations@maisarah.one',
-            role: 'Lead Specialist'
-          },
-          clients: {
-            id: `cl-${idx}`,
-            company_name: deptBench.baseClients[idx % deptBench.baseClients.length],
-            cr_number: `152704${idx + 1}`
-          }
-        }));
-        enrichedServices = [...matchedServices, ...sampleServicesList];
-      }
-      setDeptServices(enrichedServices);
+      // 3. Match Real DSR Records for this Department
+      const matchedDsrs = cloudDsrs.filter(d => {
+        if (d.department_id && normalizeDepartmentId(d.department_id) === canonicalDept) return true;
+        if (d.employee_id && deptProfileIds.has(d.employee_id)) return true;
+        if (d.employee_name && deptProfileNames.has(d.employee_name.trim().toLowerCase())) return true;
+        return false;
+      });
+      setDeptDsrs(matchedDsrs);
 
-      // 3. Workload per Staff
-      const effectiveTeam = deptProfiles.length > 0
-        ? deptProfiles
-        : (allProfiles.filter(p => p.role === 'employee' || p.role === 'department_head' || p.role === 'manager').slice(0, 3));
+      // 4. Aggregate Real Department Clients
+      const clientIdsInDept = new Set<string>([
+        ...matchedServices.map((s: any) => s.client_id).filter(Boolean),
+        ...matchedDsrs.map(d => d.client_id).filter((id): id is string => Boolean(id)),
+        ...clientsData.filter((c: any) => deptProfileIds.has(c.assigned_employee_id)).map((c: any) => c.id),
+      ]);
+      const matchedClients = clientsData.filter((c: any) => clientIdsInDept.has(c.id));
+      setDeptClients(matchedClients);
 
-      const employeeWorkloads: EmployeeWorkload[] = effectiveTeam.map(emp => {
-        const empSvcs = enrichedServices.filter(s => s.employee_id === emp.id);
-        const empTotal = empSvcs.length || 3;
-        const empCompleted = empSvcs.filter(s => s.status === 'completed').length || 1;
-        const empActive = empSvcs.filter(s => s.status === 'ongoing' || s.status === 'under_review').length || 2;
-        const empDelayed = empSvcs.filter(s => {
-          if (s.status === 'completed') return false;
+      // 5. Real Workload per Staff (0 when 0 — no inflated defaults)
+      const employeeWorkloads: EmployeeWorkload[] = deptProfiles.map(emp => {
+        const empSvcs = servicesData.filter((s: any) => s.employee_id === emp.id);
+        const empTotal = empSvcs.length;
+        const empCompleted = empSvcs.filter((s: any) => s.status === 'completed').length;
+        const empActive = empSvcs.filter((s: any) => s.status === 'ongoing' || s.status === 'under_review').length;
+        const empDelayed = empSvcs.filter((s: any) => {
+          if (s.status === 'completed' || s.status === 'cancelled') return false;
           if (s.status === 'delayed') return true;
           return s.due_date && new Date(s.due_date) < now;
         }).length;
 
-        const rate = empTotal > 0 ? Math.round((empCompleted / empTotal) * 100) : 85;
-        let status: 'optimal' | 'busy' | 'available' = 'optimal';
+        const empNameLow = (emp.full_name || '').trim().toLowerCase();
+        const empDsrList = cloudDsrs.filter(
+          d => d.employee_id === emp.id || (empNameLow && (d.employee_name || '').trim().toLowerCase() === empNameLow)
+        );
+        const empDsrRev = empDsrList.reduce((acc, d) => acc + Number(d.amount || 0), 0);
+
+        const rate = empTotal > 0 ? Math.round((empCompleted / empTotal) * 100) : 0;
+        let status: 'optimal' | 'busy' | 'available' = 'available';
         if (empActive >= 4 || empDelayed > 0) status = 'busy';
-        else if (empActive <= 1) status = 'available';
+        else if (empActive > 0) status = 'optimal';
 
         return {
           id: emp.id,
-          name: emp.full_name || 'Staff Member',
+          name: emp.full_name || emp.email?.split('@')[0] || 'Staff Member',
           email: emp.email || '',
           phone: emp.phone || '',
           role: emp.role || 'Specialist',
@@ -282,6 +218,8 @@ const DepartmentPerformance = () => {
           tasksActive: empActive,
           tasksCompleted: empCompleted,
           delays: empDelayed,
+          dsrCount: empDsrList.length,
+          dsrRevenue: empDsrRev,
           completionRate: rate,
           status
         };
@@ -303,6 +241,7 @@ const DepartmentPerformance = () => {
     const channel = supabase
       .channel(`dept_perf_sub_${selectedDeptId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchDepartmentData(selectedDeptId, true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => fetchDepartmentData(selectedDeptId, true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_log' }, () => fetchDepartmentData(selectedDeptId, true))
       .subscribe();
 
@@ -311,19 +250,54 @@ const DepartmentPerformance = () => {
     };
   }, [selectedDeptId, fetchDepartmentData]);
 
-  // ── Calculated Department Performance Metrics ──────────────────────────────
+  // ── Real Calculated Department Performance Metrics ─────────────────────────
   const deptMetrics = useMemo(() => {
     const totalOps = deptServices.length;
     const activeOps = deptServices.filter(s => s.status === 'ongoing' || s.status === 'under_review').length;
     const completedOps = deptServices.filter(s => s.status === 'completed').length;
-    const delayedOps = deptServices.filter(s => s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed')).length;
-    const successRate = totalOps > 0 ? Math.round((completedOps / totalOps) * 100) : 92;
+    const delayedOps = deptServices.filter(s => s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed' && s.status !== 'cancelled')).length;
+    const successRate = totalOps > 0 ? Math.round((completedOps / totalOps) * 100) : 0;
 
-    const baseRev = 7800 * (benchmark.revenueMultiplier || 1.0);
-    const calculatedRevenue = Math.round(baseRev);
-    const collectedRevenue = Math.round(calculatedRevenue * 0.85);
-    const pendingRevenue = calculatedRevenue - collectedRevenue;
-    const avgFee = totalOps > 0 ? Math.round(calculatedRevenue / totalOps) : 650;
+    const dsrRevenue = deptDsrs.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+    const dsrCollected = deptDsrs.filter(d => d.status === 'Paid' || d.status === 'Partial').reduce((sum, d) => sum + Number(d.paid_amount ?? d.amount ?? 0), 0);
+    const serviceBudgetSum = deptServices.reduce((sum, s) => sum + (Number(s.charge_amount) || Number(s.budget) || 0), 0);
+
+    const calculatedRevenue = dsrRevenue > 0 ? dsrRevenue : serviceBudgetSum;
+    const collectedRevenue = dsrCollected;
+    const txCount = deptDsrs.length || totalOps;
+    const avgFee = txCount > 0 ? Math.round(calculatedRevenue / txCount) : 0;
+
+    // Live Service Breakdown aggregated from real DSR + Services
+    const svcAgg = new Map<string, { name: string; revenue: number; count: number }>();
+    deptDsrs.forEach(d => {
+      const key = d.service || 'General Service';
+      const cur = svcAgg.get(key) || { name: key, revenue: 0, count: 0 };
+      cur.revenue += Number(d.amount || 0);
+      cur.count += 1;
+      svcAgg.set(key, cur);
+    });
+    if (svcAgg.size === 0) {
+      deptServices.forEach(s => {
+        const key = s.title || 'Deliverable';
+        const cur = svcAgg.get(key) || { name: key, revenue: 0, count: 0 };
+        cur.revenue += Number(s.charge_amount || s.budget || 0);
+        cur.count += 1;
+        svcAgg.set(key, cur);
+      });
+    }
+    const totalBreakRev = Array.from(svcAgg.values()).reduce((sum, v) => sum + v.revenue, 0);
+    const totalBreakCount = Array.from(svcAgg.values()).reduce((sum, v) => sum + v.count, 0);
+    const liveServiceBreakdown = Array.from(svcAgg.values())
+      .sort((a, b) => b.revenue - a.revenue || b.count - a.count)
+      .slice(0, 6)
+      .map(v => ({
+        name: v.name,
+        revenue: v.revenue,
+        count: v.count,
+        share: totalBreakRev > 0
+          ? Math.round((v.revenue / totalBreakRev) * 100)
+          : (totalBreakCount > 0 ? Math.round((v.count / totalBreakCount) * 100) : 0)
+      }));
 
     return {
       totalOps,
@@ -333,11 +307,11 @@ const DepartmentPerformance = () => {
       successRate,
       calculatedRevenue,
       collectedRevenue,
-      pendingRevenue,
       avgFee,
-      teamSize: Math.max(employees.length, 1)
+      teamSize: employees.length,
+      liveServiceBreakdown,
     };
-  }, [deptServices, employees, benchmark]);
+  }, [deptServices, deptDsrs, employees]);
 
   // ── Create New Deliverable under this Department ───────────────────────────
   const handleAssignSubmit = async (e: React.FormEvent) => {
@@ -346,27 +320,32 @@ const DepartmentPerformance = () => {
 
     setIsSubmitting(true);
     try {
-      const { error } = await supabase
+      const { data: createdSvc, error } = await supabase
         .from('services')
         .insert([{
           title: assignForm.title.trim(),
+          department_id: normalizeDepartmentId(selectedDeptId),
           employee_id: assignForm.employee_id || employees[0]?.id || null,
           due_date: assignForm.due_date || null,
           description: assignForm.description || null,
           status: assignForm.status
-        }]);
+        }])
+        .select('id')
+        .maybeSingle();
 
       if (error) throw error;
 
-      // Auto-create DSR draft for assigned employee
+      // Auto-create DSR draft for assigned employee and await cloud sync
       const assignedEmp = employees.find(e => e.id === (assignForm.employee_id || employees[0]?.id));
-      autoCreateDSREntryFromTask({
+      await autoCreateDSREntryFromTask({
         serviceTitle: assignForm.title.trim(),
         companyName: assignForm.client_name || `${selectedDept.name} Corporate Client`,
-        employeeName: assignedEmp?.name || 'Staff Member',
+        serviceId: createdSvc?.id,
+        employeeName: assignedEmp?.full_name || assignedEmp?.name || 'Staff Member',
         employeeId: assignForm.employee_id || employees[0]?.id || undefined,
+        departmentId: normalizeDepartmentId(selectedDeptId),
         amount: 0,
-        date: new Date().toISOString().split('T')[0]
+        date: getLocalTodayDate()
       });
 
       setShowAssignModal(false);
@@ -758,52 +737,68 @@ const DepartmentPerformance = () => {
                   </div>
 
                   <div className="space-y-3">
-                    {benchmark.serviceBreakdown.map((srv, idx) => (
-                      <div key={idx} className="p-4 rounded-2xl bg-gray-50 border border-gray-100 hover:bg-red-50/20 transition-all space-y-2">
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="font-black text-gray-900">{isAr ? srv.nameAr : srv.nameEn}</span>
-                          <span className="font-black text-brand-dark">{srv.avgFee.toLocaleString()} OMR <span className="text-[10px] text-gray-400 font-normal">/ eng</span></span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <div className="flex-1 bg-gray-200 rounded-full h-2 overflow-hidden">
-                            <div 
-                              className="bg-brand-dark h-full rounded-full transition-all duration-700" 
-                              style={{ width: `${srv.share}%` }} 
-                            />
-                          </div>
-                          <span className="text-[10px] font-bold text-gray-500 w-8">{srv.share}%</span>
-                        </div>
+                    {deptMetrics.liveServiceBreakdown.length === 0 ? (
+                      <div className="p-8 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center text-xs font-bold text-gray-400">
+                        {isAr ? 'لا توجد خدمات أو قيود DSR مسجلة لهذا القسم حتى الآن' : 'No live services or DSR records logged for this department yet'}
                       </div>
-                    ))}
+                    ) : (
+                      deptMetrics.liveServiceBreakdown.map((srv, idx) => (
+                        <div key={idx} className="p-4 rounded-2xl bg-gray-50 border border-gray-100 hover:bg-red-50/20 transition-all space-y-2">
+                          <div className="flex justify-between items-center text-xs gap-2">
+                            <span className="font-black text-gray-900 truncate">{srv.name}</span>
+                            <span className="font-black text-brand-dark shrink-0">
+                              {srv.revenue > 0 ? `OMR ${srv.revenue.toFixed(3)}` : `${srv.count} ${isAr ? 'مهام' : 'Tasks'}`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="flex-1 bg-gray-200 rounded-full h-2 overflow-hidden">
+                              <div
+                                className="bg-brand-dark h-full rounded-full transition-all duration-700"
+                                style={{ width: `${srv.share}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-bold text-gray-500 w-8">{srv.share}%</span>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
 
-                {/* Right: Key Clients & Billing Summary */}
+                {/* Right: Real Retained Clients Serviced by Department */}
                 <div className="lg:col-span-6 space-y-4">
                   <div className="flex justify-between items-center pb-2 border-b border-gray-100">
                     <div>
-                      <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">{isAr ? 'أهم العملاء المتعاقدين مع القسم' : 'Retained Corporate Clients'}</h3>
-                      <p className="text-[10px] text-gray-400">{isAr ? 'المؤسسات والشركات المعتمدة تحت إشراف القسم' : 'Corporate entities actively serviced by this practice'}</p>
+                      <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">{isAr ? 'العملاء المخدومين في القسم' : 'Live Department Clients'}</h3>
+                      <p className="text-[10px] text-gray-400">{isAr ? 'العملاء المسجلين فعلياً في عمليات وDSR القسم' : 'Active clients linked via operations or DSR in this practice'}</p>
                     </div>
                   </div>
 
-                  <div className="space-y-2.5">
-                    {benchmark.baseClients.map((clientName, idx) => (
-                      <div key={idx} className="p-3.5 bg-white border border-gray-200 rounded-2xl flex justify-between items-center shadow-xs">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-xl bg-brand-dark/10 text-brand-dark flex items-center justify-center font-black text-xs">
-                            <Building2 size={16} />
-                          </div>
-                          <div>
-                            <p className="text-xs font-black text-gray-900">{clientName}</p>
-                            <p className="text-[10px] text-gray-400 font-mono">CR: 152704{idx + 1} • Verified Retainer</p>
-                          </div>
-                        </div>
-                        <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-xl text-[10px] font-black">
-                          {isAr ? 'عقد سنوي نشط' : 'Active Retainer'}
-                        </span>
+                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                    {deptClients.length === 0 ? (
+                      <div className="p-8 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center text-xs font-bold text-gray-400">
+                        {isAr ? 'لا يوجد عملاء مرتبطون بهذا القسم حالياً' : 'No clients linked to this department yet'}
                       </div>
-                    ))}
+                    ) : (
+                      deptClients.map((cl: any) => (
+                        <div key={cl.id} className="p-3.5 bg-white border border-gray-200 rounded-2xl flex justify-between items-center shadow-xs">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-brand-dark/10 text-brand-dark flex items-center justify-center font-black text-xs shrink-0">
+                              <Building2 size={16} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-gray-900 truncate">{cl.company_name || cl.full_name}</p>
+                              <p className="text-[10px] text-gray-400 font-mono">
+                                {cl.cr_number ? `CR: ${cl.cr_number}` : (isAr ? 'عميل نشط' : 'Active Client')}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-xl text-[10px] font-black shrink-0">
+                            {cl.tier || (isAr ? 'نشط' : 'Active')}
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
@@ -828,13 +823,25 @@ const DepartmentPerformance = () => {
                       <th className="px-6 py-4 text-center text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'المهام النشطة' : 'Active Tasks'}</th>
                       <th className="px-6 py-4 text-center text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'المكتملة' : 'Completed'}</th>
                       <th className="px-6 py-4 text-center text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'المتأخرة' : 'Delayed'}</th>
+                      <th className="px-6 py-4 text-center text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'سجلات DSR' : 'DSR Logs'}</th>
                       <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'نسبة الإنجاز' : 'Progress'}</th>
-                      <th className="px-6 py-4 text-end text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الحالة' : 'Capacity'}</th>
+                      <th className="px-6 py-4 text-end text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الحالة والتفاصيل' : 'Capacity & Works'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 font-medium">
-                    {employees.map((emp) => (
-                      <tr key={emp.id} className="hover:bg-gray-50/80 transition-colors">
+                    {employees.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-10 text-center text-xs font-bold text-gray-400">
+                          {isAr ? 'لا يوجد موظفون مسجلون في هذا القسم حالياً' : 'No staff members currently assigned to this department'}
+                        </td>
+                      </tr>
+                    ) : (
+                      employees.map((emp) => (
+                      <tr
+                        key={emp.id}
+                        onClick={() => setSelectedEmployeeDetail(emp)}
+                        className="hover:bg-gray-50/80 transition-colors cursor-pointer"
+                      >
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-xl bg-brand-dark/10 text-brand-dark flex items-center justify-center font-black text-xs">
@@ -842,7 +849,7 @@ const DepartmentPerformance = () => {
                             </div>
                             <div>
                               <p className="font-black text-gray-900 text-xs">{emp.name}</p>
-                              <p className="text-[10px] text-gray-400">{emp.email || 'staff@maisarah.one'}</p>
+                              <p className="text-[10px] text-gray-400">{emp.email || '—'}</p>
                             </div>
                           </div>
                         </td>
@@ -867,6 +874,12 @@ const DepartmentPerformance = () => {
                           </span>
                         </td>
 
+                        <td className="px-6 py-4 text-center">
+                          <span className="px-2.5 py-1 bg-purple-50 text-purple-700 rounded-lg text-xs font-black">
+                            {emp.dsrCount} • OMR {emp.dsrRevenue.toFixed(0)}
+                          </span>
+                        </td>
+
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3 min-w-[120px]">
                             <div className="flex-1 bg-gray-100 rounded-full h-1.5 overflow-hidden">
@@ -883,15 +896,20 @@ const DepartmentPerformance = () => {
                         </td>
 
                         <td className="px-6 py-4 text-end">
-                          <span className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider ${
-                            emp.status === 'optimal' ? 'bg-emerald-50 text-emerald-700' :
-                            emp.status === 'busy' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-700'
-                          }`}>
-                            {emp.status}
-                          </span>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider ${
+                              emp.status === 'optimal' ? 'bg-emerald-50 text-emerald-700' :
+                              emp.status === 'busy' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-700'
+                            }`}>
+                              {emp.status}
+                            </span>
+                            <span className="text-[10px] font-bold text-brand-dark hover:underline">
+                              {isAr ? 'عرض الأعمال' : 'View Works →'}
+                            </span>
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                    )))}
                   </tbody>
                 </table>
               </div>
@@ -1081,6 +1099,130 @@ const DepartmentPerformance = () => {
         onClose={() => setShowStudioModal(false)}
         onDepartmentUpdated={reloadDepartments}
       />
+
+      {/* ── Modal: Employee Clients, Tasks & DSR Drilldown ──────────────── */}
+      {selectedEmployeeDetail && (() => {
+        const empNameLow = (selectedEmployeeDetail.name || '').trim().toLowerCase();
+        const empTasks = allServicesRaw.filter((s: any) => s.employee_id === selectedEmployeeDetail.id);
+        const empDsrLogs = allDsrsRaw.filter(
+          d => d.employee_id === selectedEmployeeDetail.id || (empNameLow && (d.employee_name || '').trim().toLowerCase() === empNameLow)
+        );
+        const empClientIds = new Set<string>([
+          ...empTasks.map((s: any) => s.client_id).filter(Boolean),
+          ...empDsrLogs.map(d => d.client_id).filter((id): id is string => Boolean(id)),
+          ...allClientsRaw.filter((c: any) => c.assigned_employee_id === selectedEmployeeDetail.id).map((c: any) => c.id),
+        ]);
+        const empClients = allClientsRaw.filter((c: any) => empClientIds.has(c.id));
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[88vh] shadow-2xl overflow-hidden flex flex-col border border-gray-200">
+              <div className="p-6 bg-gray-950 text-white flex justify-between items-center">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-rose-300">
+                    {isAr ? 'ملف أعمال الموظف والعملاء' : 'Employee Portfolio & Works Overview'}
+                  </span>
+                  <h3 className="text-xl font-black mt-0.5">{selectedEmployeeDetail.name}</h3>
+                  <p className="text-xs text-gray-300 mt-0.5">
+                    {empClients.length} {isAr ? 'عملاء' : 'Clients'} · {empTasks.length} {isAr ? 'مهام' : 'Tasks'} · {empDsrLogs.length} {isAr ? 'سجلات DSR' : 'DSR Entries'}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedEmployeeDetail(null)}
+                  className="p-2 text-gray-300 hover:text-white hover:bg-white/10 rounded-xl cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-6">
+                {/* Assigned Clients */}
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 mb-2">
+                    {isAr ? 'العملاء المسندون / المخدومون' : 'Clients Handled'} ({empClients.length})
+                  </h4>
+                  {empClients.length === 0 ? (
+                    <p className="text-xs text-gray-400 italic">{isAr ? 'لا يوجد عملاء مسجلون' : 'No clients linked yet'}</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {empClients.map((c: any) => (
+                        <span key={c.id} className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800">
+                          {c.company_name || c.full_name} {c.cr_number ? `(${c.cr_number})` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Operations Tasks */}
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 mb-2">
+                    {isAr ? 'المهام والعمليات المسندة' : 'Operations Tasks'} ({empTasks.length})
+                  </h4>
+                  {empTasks.length === 0 ? (
+                    <p className="text-xs text-gray-400 italic">{isAr ? 'لا توجد مهام عمليات' : 'No assigned tasks'}</p>
+                  ) : (
+                    <div className="divide-y divide-gray-100 border border-gray-200 rounded-2xl overflow-hidden">
+                      {empTasks.map((tItem: any) => (
+                        <div key={tItem.id} className="p-3 bg-white flex items-center justify-between gap-3 text-xs">
+                          <div>
+                            <p className="font-bold text-gray-900">{tItem.title}</p>
+                            <p className="text-[11px] text-gray-500">{tItem.clients?.company_name || '—'}</p>
+                          </div>
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700 uppercase">
+                            {tItem.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Daily DSR Records */}
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 mb-2">
+                    {isAr ? 'سجلات العمل اليومي (DSR)' : 'Daily DSR Activity Logs'} ({empDsrLogs.length})
+                  </h4>
+                  {empDsrLogs.length === 0 ? (
+                    <p className="text-xs text-gray-400 italic">{isAr ? 'لا توجد سجلات DSR' : 'No DSR entries logged'}</p>
+                  ) : (
+                    <div className="overflow-x-auto border border-gray-200 rounded-2xl">
+                      <table className="w-full text-start text-xs">
+                        <thead className="bg-gray-50 border-b border-gray-200 text-gray-600 font-bold">
+                          <tr>
+                            <th className="px-3 py-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                            <th className="px-3 py-2 text-start">{isAr ? 'الخدمة' : 'Service'}</th>
+                            <th className="px-3 py-2 text-start">{isAr ? 'العميل' : 'Client'}</th>
+                            <th className="px-3 py-2 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
+                            <th className="px-3 py-2 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {empDsrLogs.map(d => (
+                            <tr key={d.id}>
+                              <td className="px-3 py-2 font-mono text-gray-600">{d.date}</td>
+                              <td className="px-3 py-2 font-bold text-gray-900">{d.service}</td>
+                              <td className="px-3 py-2 text-gray-700">{d.company_name}</td>
+                              <td className="px-3 py-2 text-end font-bold text-gray-900">OMR {Number(d.amount || 0).toFixed(3)}</td>
+                              <td className="px-3 py-2 text-center">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  d.status === 'Paid' ? 'bg-emerald-100 text-emerald-800' : d.status === 'Unpaid' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  {d.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

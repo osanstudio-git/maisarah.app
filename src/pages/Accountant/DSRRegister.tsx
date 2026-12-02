@@ -18,6 +18,7 @@ import {
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import NumericInput from '../../components/common/NumericInput';
+import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
@@ -55,6 +56,8 @@ export default function DSRRegister() {
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
+  const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
   const [isInvoiceGeneratorOpen, setIsInvoiceGeneratorOpen] = useState(false);
   const [selectedEntryForInvoice, setSelectedEntryForInvoice] = useState<DSREntry | null>(null);
 
@@ -271,8 +274,7 @@ export default function DSRRegister() {
     datePreset,
     customStartDate,
     customEndDate,
-    dateFieldTarget,
-    getDateRangeForPreset
+    dateFieldTarget
   ]);
 
   // Financial KPIs
@@ -433,53 +435,97 @@ export default function DSRRegister() {
   };
 
   // Submit New Entry Form
-  const handleAddSubmit = async (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmittingAdd) return;
+
+    const errors: Record<string, string> = {};
+    if (!newForm.date) {
+      errors.date = isAr ? 'يرجى تحديد تاريخ الخدمة' : 'Service date is required';
+    }
+    if (!newForm.employee_name.trim()) {
+      errors.employee_name = isAr ? 'يرجى اختيار الموظف المنفذ' : 'Please select an employee';
+    }
     if (!newForm.company_name.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم الشركة / العميل' : 'Please enter company name');
+      errors.company_name = isAr ? 'يرجى إدخال اسم الشركة / العميل' : 'Company / Customer name is required';
+    }
+    if (!newForm.service.trim()) {
+      errors.service = isAr ? 'يرجى إدخال نوع الخدمة' : 'Service description is required';
+    }
+
+    const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
+    if (newForm.cr_number.trim() && rawCrDigits.length !== 7) {
+      errors.cr_number = isAr ? 'السجل التجاري يجب أن يكون 7 أرقام بالضبط' : 'CR Number must be 7 numeric digits';
+    }
+
+    const amtNum = Number(newForm.amount);
+    if (isNaN(amtNum) || amtNum < 0) {
+      errors.amount = isAr ? 'يرجى إدخال مبلغ صحيح' : 'Please enter a valid non-negative amount';
+    } else if ((newForm.status === 'Paid' || newForm.status === 'Partial') && amtNum <= 0) {
+      errors.amount = isAr ? 'يرجى إدخال المبلغ (أكبر من 0 ر.ع)' : 'Amount must be greater than 0 OMR for Paid / Partial status';
+    }
+
+    if ((newForm.status === 'Paid' || newForm.status === 'Partial') && !newForm.payment_date) {
+      errors.payment_date = isAr ? 'يرجى تحديد تاريخ الدفع' : 'Payment date is required when Paid or Partial';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setAddFormErrors(errors);
+      const firstKey = Object.keys(errors)[0];
+      const firstEl = e.currentTarget.querySelector<HTMLElement>(`[data-field="${firstKey}"]`);
+      if (firstEl) firstEl.focus();
       return;
     }
 
-    const added = addDSREntry(
-      {
-        date: newForm.date,
-        employee_name: newForm.employee_name,
-        service: newForm.service,
-        company_name: newForm.company_name,
-        cr_number: newForm.cr_number,
-        amount: Number(newForm.amount),
-        gov_fee: Number(newForm.gov_fee),
-        status: newForm.status,
-        payment_date: newForm.payment_date || newForm.date,
-        payment_method: newForm.payment_method,
-        payment_reference: newForm.payment_reference,
-        accountant_note: newForm.accountant_note,
-        invoice_issued: false,
-      },
-      { skipCloudSync: true }
-    );
+    setAddFormErrors({});
+    setIsSubmittingAdd(true);
 
-    const syncRes = await syncDSRToCloud(added);
-    if (syncRes.error) {
-      console.warn('Accountant DSR cloud sync warning:', syncRes.error);
+    try {
+      const cleanCR = rawCrDigits ? rawCrDigits.slice(0, 7) : '';
+
+      const added = addDSREntry(
+        {
+          date: newForm.date,
+          employee_name: newForm.employee_name,
+          service: newForm.service.trim(),
+          company_name: newForm.company_name.trim(),
+          cr_number: cleanCR,
+          amount: Number(newForm.amount),
+          gov_fee: Number(newForm.gov_fee),
+          status: newForm.status,
+          payment_date: newForm.status === 'Paid' || newForm.status === 'Partial' ? (newForm.payment_date || newForm.date) : '',
+          payment_method: newForm.payment_method,
+          payment_reference: newForm.payment_reference,
+          accountant_note: newForm.accountant_note,
+          invoice_issued: false,
+        },
+        { skipCloudSync: true }
+      );
+
+      const syncRes = await syncDSRToCloud(added);
+      if (syncRes.error) {
+        console.warn('Accountant DSR cloud sync warning:', syncRes.error);
+      }
+
+      setIsAddModalOpen(false);
+      setNewForm({
+        date: getLocalTodayDate(),
+        employee_name: '',
+        service: '',
+        company_name: '',
+        cr_number: '',
+        amount: 0,
+        gov_fee: 0,
+        status: 'Paid',
+        payment_date: getLocalTodayDate(),
+        payment_method: 'Bank transfer',
+        payment_reference: '',
+        accountant_note: '',
+      });
+      await loadData();
+    } finally {
+      setIsSubmittingAdd(false);
     }
-
-    setIsAddModalOpen(false);
-    setNewForm({
-      date: getLocalTodayDate(),
-      employee_name: '',
-      service: '',
-      company_name: '',
-      cr_number: '',
-      amount: 0,
-      gov_fee: 0,
-      status: 'Paid',
-      payment_date: getLocalTodayDate(),
-      payment_method: 'Bank transfer',
-      payment_reference: '',
-      accountant_note: '',
-    });
-    await loadData();
   };
 
   // ── BASELINE 2026 MATRICES (Directly from User Attached Reference Models) ──
@@ -1808,25 +1854,28 @@ export default function DSRRegister() {
               </button>
             </div>
 
-            <form onSubmit={handleAddSubmit} className="p-6 space-y-4">
+            <form noValidate onSubmit={handleAddSubmit} onKeyDown={handleFormEnterKeyDown} className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'التاريخ' : 'Date'}</label>
                   <input
                     type="date"
+                    data-field="date"
                     max={todayStr}
                     value={newForm.date}
                     onChange={e => {
                       const d = e.target.value;
+                      setAddFormErrors(prev => ({ ...prev, date: '' }));
                       setNewForm(prev => ({
                         ...prev,
                         date: d,
                         payment_date: prev.payment_date === prev.date ? d : prev.payment_date
                       }));
                     }}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {addFormErrors.date && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.date}</p>}
                   {newForm.date && newForm.date < todayStr && (
                     <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
                       {isAr ? 'تسجيل بتاريخ سابق (متأخر)' : 'Backdated service date'}
@@ -1837,10 +1886,15 @@ export default function DSRRegister() {
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الموظف' : 'Employee'}</label>
                   <select
+                    data-field="employee_name"
                     value={newForm.employee_name}
-                    onChange={e => setNewForm({ ...newForm, employee_name: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, employee_name: '' }));
+                      setNewForm({ ...newForm, employee_name: e.target.value });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.employee_name ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   >
+                    <option value="">{isAr ? '-- اختر الموظف --' : '-- Select Employee --'}</option>
                     <option value="Shafnas">Shafnas</option>
                     <option value="Hamid">Hamid</option>
                     <option value="Yousuf">Yousuf</option>
@@ -1848,6 +1902,7 @@ export default function DSRRegister() {
                     <option value="Azhaar">Azhaar</option>
                     <option value="Fatma Al-Harthy">Fatma Al-Harthy</option>
                   </select>
+                  {addFormErrors.employee_name && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.employee_name}</p>}
                 </div>
 
                 <div className="col-span-2">
@@ -1856,47 +1911,68 @@ export default function DSRRegister() {
                   </label>
                   <input
                     type="text"
+                    data-field="company_name"
                     value={newForm.company_name}
-                    onChange={e => setNewForm({ ...newForm, company_name: e.target.value })}
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                      setNewForm({ ...newForm, company_name: e.target.value });
+                    }}
                     placeholder="e.g. ALDAWAHI / OSBIC"
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold ${addFormErrors.company_name ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {addFormErrors.company_name && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.company_name}</p>}
                 </div>
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الخدمة' : 'Service'}</label>
                   <input
                     type="text"
+                    data-field="service"
                     value={newForm.service}
-                    onChange={e => setNewForm({ ...newForm, service: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, service: '' }));
+                      setNewForm({ ...newForm, service: e.target.value });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
                 </div>
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'السجل التجاري' : 'CR Number'}</label>
                   <input
                     type="text"
+                    data-field="cr_number"
+                    maxLength={7}
                     value={newForm.cr_number}
-                    onChange={e => setNewForm({ ...newForm, cr_number: e.target.value })}
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, cr_number: '' }));
+                      setNewForm({ ...newForm, cr_number: e.target.value.replace(/\D/g, '') });
+                    }}
                     placeholder="e.g. 1454255"
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-mono"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-mono ${addFormErrors.cr_number ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
+                  {addFormErrors.cr_number && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.cr_number}</p>}
                 </div>
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'المبلغ (OMR)' : 'Amount (OMR)'}</label>
                   <NumericInput
+                    data-field="amount"
                     step="0.001"
                     min="0"
                     value={newForm.amount}
-                    onValueChange={val => setNewForm({ ...newForm, amount: val })}
+                    onValueChange={val => {
+                      setAddFormErrors(prev => ({ ...prev, amount: '' }));
+                      setNewForm({ ...newForm, amount: val });
+                    }}
                     placeholder="0.000"
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-bold"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold ${addFormErrors.amount ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
+                  {addFormErrors.amount && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.amount}</p>}
                 </div>
 
                 <div>
@@ -1917,11 +1993,12 @@ export default function DSRRegister() {
                     value={newForm.status}
                     onChange={e => {
                       const nextStatus = e.target.value as any;
+                      setAddFormErrors(prev => ({ ...prev, amount: '', payment_date: '' }));
                       setNewForm(prev => ({
                         ...prev,
                         status: nextStatus,
                         payment_date: (nextStatus === 'Paid' || nextStatus === 'Partial') && !prev.payment_date
-                          ? (prev.date || new Date().toISOString().split('T')[0])
+                          ? (prev.date || getLocalTodayDate())
                           : prev.payment_date
                       }));
                     }}
@@ -1953,10 +2030,15 @@ export default function DSRRegister() {
                   </label>
                   <input
                     type="date"
+                    data-field="payment_date"
                     value={newForm.payment_date}
-                    onChange={e => setNewForm({ ...newForm, payment_date: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, payment_date: '' }));
+                      setNewForm({ ...newForm, payment_date: e.target.value });
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${addFormErrors.payment_date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
+                  {addFormErrors.payment_date && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.payment_date}</p>}
                 </div>
 
                 <div>
@@ -1986,20 +2068,32 @@ export default function DSRRegister() {
                 </div>
               </div>
 
+              {Object.values(addFormErrors).some(Boolean) && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-700">
+                  {Object.values(addFormErrors).find(Boolean)}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-3">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setAddFormErrors({});
+                    setIsAddModalOpen(false);
+                  }}
                   className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-xs font-semibold"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2"
+                  disabled={isSubmittingAdd}
+                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2 cursor-pointer"
                 >
                   <Plus size={16} />
-                  {isAr ? 'حفظ وإضافة' : 'Save Record'}
+                  {isSubmittingAdd
+                    ? (isAr ? 'جاري الحفظ...' : 'Saving...')
+                    : (isAr ? 'حفظ وإضافة' : 'Save Record')}
                 </button>
               </div>
             </form>
