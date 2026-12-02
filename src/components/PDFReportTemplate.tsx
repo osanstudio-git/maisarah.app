@@ -2,10 +2,14 @@ import React, { forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface PDFData {
-  type: 'invoice' | 'report';
+  type: 'invoice' | 'report' | 'quotation';
   number: string;
   date: string;
   dueDate?: string;
+  validUntil?: string;
+  titleOverride?: string;
+  notes?: string;
+  terms?: string;
   client: {
     name: string;
     cr: string;
@@ -46,7 +50,12 @@ export const PDFReportTemplate = forwardRef<HTMLDivElement, { data: PDFData }>((
         </div>
         <div className="text-end">
           <h2 className="text-2xl font-black text-brand-dark uppercase tracking-tighter">
-            {data.type === 'invoice' ? (isAr ? 'فاتورة ضريبية' : 'Tax Invoice') : (isAr ? 'تقرير مالي' : 'Financial Report')}
+            {data.titleOverride ||
+              (data.type === 'invoice'
+                ? isAr ? 'فاتورة ضريبية' : 'Tax Invoice'
+                : data.type === 'quotation'
+                ? isAr ? 'عرض أسعار رسمي' : 'Official Quotation'
+                : isAr ? 'تقرير مالي' : 'Financial Report')}
           </h2>
           <p className="text-sm font-bold text-gray-500 mt-1">#{data.number}</p>
           <p className="text-xs text-gray-400 mt-0.5">{data.date}</p>
@@ -69,13 +78,19 @@ export const PDFReportTemplate = forwardRef<HTMLDivElement, { data: PDFData }>((
         
         <div className="space-y-4 text-end">
           <h3 className="text-xs font-black text-brand-dark uppercase tracking-widest border-b border-red-100 pb-1 inline-block ms-auto">
-            {isAr ? 'تفاصيل الدفع' : 'Payment Details'}
+            {data.type === 'quotation'
+              ? isAr ? 'صلاحية العرض' : 'Quotation Details'
+              : isAr ? 'تفاصيل الدفع' : 'Payment Details'}
           </h3>
           <div className="space-y-1">
-            <p className="text-xs font-bold text-gray-500">{isAr ? 'تاريخ الاستحقاق:' : 'Due Date:'}</p>
-            <p className="text-sm font-black text-gray-900">{data.dueDate || '-'}</p>
-            <p className="text-xs font-bold text-gray-500 mt-2">{isAr ? 'طريقة الدفع:' : 'Payment Method:'}</p>
-            <p className="text-sm font-bold text-gray-700">{isAr ? 'تحويل بنكي' : 'Bank Transfer'}</p>
+            <p className="text-xs font-bold text-gray-500">
+              {data.type === 'quotation'
+                ? isAr ? 'يسري العرض حتى:' : 'Valid Until:'
+                : isAr ? 'تاريخ الاستحقاق:' : 'Due Date:'}
+            </p>
+            <p className="text-sm font-black text-gray-900">{data.validUntil || data.dueDate || '-'}</p>
+            <p className="text-xs font-bold text-gray-500 mt-2">{isAr ? 'العملة المعتمدة:' : 'Currency / Payment:'}</p>
+            <p className="text-sm font-bold text-gray-700">{isAr ? 'ريال عماني (OMR) · تحويل بنكي' : 'OMR · Bank Transfer'}</p>
           </div>
         </div>
       </div>
@@ -123,13 +138,23 @@ export const PDFReportTemplate = forwardRef<HTMLDivElement, { data: PDFData }>((
       </div>
 
       {/* Signature & Terms */}
+      {data.notes && (
+        <div className="mb-8 p-4 bg-gray-50 border border-gray-100 rounded-xl">
+          <h4 className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">
+            {isAr ? 'نطاق العمل والتفاصيل' : 'Scope of Work & Deliverables'}
+          </h4>
+          <p className="text-xs text-gray-700 whitespace-pre-line leading-relaxed">{data.notes}</p>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-20 pt-10 border-t border-gray-100">
         <div>
           <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">{isAr ? 'الشروط والأحكام' : 'Terms & Conditions'}</h4>
-          <p className="text-[9px] text-gray-400 leading-relaxed max-w-xs">
-            {isAr 
-              ? 'يرجى دفع الفاتورة في غضون 14 يوماً من تاريخ الإصدار. تخضع جميع الخدمات للشروط المتفق عليها مسبقاً.' 
-              : 'Please pay the invoice within 14 days of issue. All services are subject to previously agreed terms.'}
+          <p className="text-[9px] text-gray-500 leading-relaxed whitespace-pre-line max-w-xs">
+            {data.terms ||
+              (isAr
+                ? 'يرجى دفع الفاتورة في غضون 14 يوماً من تاريخ الإصدار. تخضع جميع الخدمات للشروط المتفق عليها مسبقاً.'
+                : 'Please pay the invoice within 14 days of issue. All services are subject to previously agreed terms.')}
           </p>
         </div>
         <div className="text-center space-y-12">

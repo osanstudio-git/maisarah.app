@@ -77,7 +77,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
           { title: t('employee.dashboardTitle'), icon: Home, path: '/employee' },
           { title: isAr ? 'سجل العمليات اليومي (DSR)' : 'My DSR Register', icon: FileSpreadsheet, path: '/employee/dsr' },
           { title: t('employee.clientManager'), icon: Users, path: '/employee/clients' },
-          { title: t('employee.invoiceCreator'), icon: FileText, path: '/employee/invoices' },
+          { title: isAr ? 'العروض وخطابات الارتباط' : 'Quotes & Engagement', icon: FileText, path: '/employee/invoices' },
           { title: t('employee.tasksView'), icon: Briefcase, path: '/employee/tasks' },
           { title: isAr ? 'إدارة الخدمات' : 'Services', icon: Receipt, path: '/employee/services' },
           { title: isAr ? 'الحضور والإجازات' : 'Attendance & Leave', icon: Clock, path: '/employee/hr' },

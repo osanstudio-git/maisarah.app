@@ -462,7 +462,7 @@ const EmployeeDashboard = () => {
       {/* ── Quick Action Bar ──────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-4">
         {[
-          { label: isAr ? 'فاتورة جديدة' : 'New Invoice',    icon: <FileText size={20} />,  path: '/employee/invoices', color: 'bg-brand-dark text-white hover:bg-red-800' },
+          { label: isAr ? 'العروض والارتباطات' : 'Quotes & Letters', icon: <FileText size={20} />, path: '/employee/invoices', color: 'bg-brand-dark text-white hover:bg-red-800' },
           { label: isAr ? 'إدارة العملاء' : 'Clients',       icon: <Users size={20} />,     path: '/employee/clients',  color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
           { label: isAr ? 'المهام' : 'My Tasks',              icon: <Briefcase size={20} />, path: '/employee/tasks',    color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
           { label: isAr ? 'سجل الدوام والتايم شيت' : 'My Timesheet', icon: <Calendar size={20} />, path: '/employee/hr?tab=timesheet', color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },

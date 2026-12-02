@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Printer, FileText, RotateCcw, Plus, Trash2, Check, Edit3 } from 'lucide-react';
 import NumericInput from '../common/NumericInput';
+import { getDepartmentDocBlueprint } from '../../config/departmentDocuments';
+import { normalizeDepartmentId } from '../../utils/departmentScoping';
 
 export interface EngagementLetterClientData {
   clientName?: string;
@@ -8,12 +10,15 @@ export interface EngagementLetterClientData {
   crNumber?: string;
   email?: string;
   phone?: string;
+  departmentId?: string;
   serviceType?: string;
   totalAmount?: number;
   subtotal?: number;
   vatAmount?: number;
   quoteNumber?: string;
   yearsCovered?: string;
+  docTitle?: string;
+  docSubtitle?: string;
 }
 
 interface EngagementLetterModalProps {
@@ -89,12 +94,12 @@ export default function EngagementLetterModal({
   ]);
 
   // ── Section 6: Professional Fees ──
-  const [totalFeeOMR, setTotalFeeOMR] = useState<number>(clientData?.totalAmount || 450);
+  const [totalFeeOMR, setTotalFeeOMR] = useState<number>(clientData?.totalAmount ?? 0);
   const [feeHeadingCustom, setFeeHeadingCustom] = useState('');
-  const [feeInWords, setFeeInWords] = useState('Four Hundred and fifty Omani Rials Only');
+  const [feeInWords, setFeeInWords] = useState('Zero Omani Rials Only');
   const [paymentTerms, setPaymentTerms] = useState<string[]>([
     '50% upon signing this engagement letter.',
-    '50% upon issuance of the final audit report.'
+    '50% upon issuance of the final deliverable / report.'
   ]);
 
   // ── Section 7: Confidentiality ──
@@ -152,18 +157,35 @@ export default function EngagementLetterModal({
     setFeeInWords(convertNumberToWords(val));
   };
 
-  // Sync clientData prop changes when opened
+  const isAuditDept = !clientData?.departmentId || normalizeDepartmentId(clientData.departmentId) === 'audit';
+
+  // Sync clientData prop changes & department blueprint when opened
   useEffect(() => {
     if (clientData) {
-      const name = clientData.companyName || clientData.clientName || 'Arif for Construction and Projects LLC';
+      const name = clientData.companyName || clientData.clientName || 'Valued Corporate Client';
+      const period = clientData.yearsCovered || defaultYears;
       setClientName(name);
       if (clientData.crNumber) setClientCr(clientData.crNumber);
-      if (clientData.totalAmount) {
-        setTotalFeeOMR(clientData.totalAmount);
-        setFeeInWords(convertNumberToWords(clientData.totalAmount));
-      }
-      if (clientData.yearsCovered) {
-        setYearsCovered(clientData.yearsCovered);
+      if (clientData.yearsCovered) setYearsCovered(clientData.yearsCovered);
+
+      const amt = Number(clientData.totalAmount ?? 0);
+      setTotalFeeOMR(amt);
+      setFeeInWords(convertNumberToWords(amt));
+
+      if (clientData.departmentId || clientData.serviceType || clientData.docTitle) {
+        const bp = getDepartmentDocBlueprint(clientData.departmentId, clientData.serviceType);
+        setDocTitle(clientData.docTitle || bp.docTitle);
+        setDocSubtitle(clientData.docSubtitle || (clientData.serviceType ? `${clientData.serviceType} Engagement` : bp.docSubtitle));
+        setSec1Intro(bp.buildIntro(name, period, clientData.serviceType));
+        setSec2ScopeP1(bp.scopeP1);
+        setSec2ScopeP2(bp.scopeP2);
+        setManagementBullets(bp.clientResponsibilities);
+        setSec4AuditorP1(bp.firmDutyP1(period));
+        setSec4AuditorP2(bp.firmDutyP2);
+        setSec5ReportingP1(bp.deliverablesIntro);
+        setReportingBullets(bp.deliverables);
+        setPaymentTerms(bp.paymentTerms);
+        setSec8AcceptanceP2(`We look forward to working with ${name} and delivering trusted professional services.`);
       }
     }
   }, [clientData]);
@@ -256,13 +278,15 @@ export default function EngagementLetterModal({
             </div>
             <div>
               <h3 className="font-black text-white text-base tracking-wide flex items-center gap-2">
-                Audit Engagement Letter Studio
+                {isAuditDept ? 'Audit Engagement Letter Studio' : 'Client Engagement Letter Studio'}
                 <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-full bg-red-950 text-red-300 border border-red-800">
                   Exact 2-Page Model
                 </span>
               </h3>
               <p className="text-[11px] text-slate-400">
-                Live editable contract replica of official Maisarah Statutory Audit Engagement Letter
+                {clientData?.serviceType
+                  ? `Tailored template for ${clientData.serviceType}`
+                  : 'Live editable contract replica of official Maisarah Engagement Letter'}
               </p>
             </div>
           </div>
@@ -849,7 +873,7 @@ export default function EngagementLetterModal({
                     {/* 2. OBJECTIVE AND SCOPE OF THE AUDIT */}
                     <div className="space-y-2">
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
-                        2. OBJECTIVE AND SCOPE OF THE AUDIT
+                        {isAuditDept ? '2. OBJECTIVE AND SCOPE OF THE AUDIT' : '2. OBJECTIVE AND SCOPE OF ENGAGEMENT'}
                       </h3>
                       <p className="text-justify">{sec2ScopeP1}</p>
                       <p className="text-justify">{sec2ScopeP2}</p>
@@ -858,7 +882,7 @@ export default function EngagementLetterModal({
                     {/* 3. MANAGEMENT'S RESPONSIBILITIES */}
                     <div className="space-y-2">
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
-                        3. MANAGEMENT'S RESPONSIBILITIES
+                        {isAuditDept ? "3. MANAGEMENT'S RESPONSIBILITIES" : "3. CLIENT RESPONSIBILITIES"}
                       </h3>
                       <ul className="space-y-1.5 pl-2">
                         {managementBullets.map((b, idx) => (
@@ -870,10 +894,10 @@ export default function EngagementLetterModal({
                       </ul>
                     </div>
 
-                    {/* 4. AUDITOR'S RESPONSIBILITIES */}
+                    {/* 4. AUDITOR'S / FIRM RESPONSIBILITIES */}
                     <div className="space-y-2">
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
-                        4. AUDITOR'S RESPONSIBILITIES
+                        {isAuditDept ? "4. AUDITOR'S RESPONSIBILITIES" : "4. FIRM RESPONSIBILITIES"}
                       </h3>
                       <p className="text-justify">{sec4AuditorP1}</p>
                       <p className="text-justify">{sec4AuditorP2}</p>
