@@ -4,17 +4,15 @@ import {
   FileSpreadsheet, Plus, Search, Filter, Download, CheckCircle2,
   AlertCircle, Clock, Edit2, Trash2, Check, X, ShieldCheck, Printer,
   Building2, DollarSign, Wallet, ArrowUpRight, TrendingUp, RefreshCw,
-  FileText, Receipt, CheckSquare, Eye, CreditCard, Sparkles, Send
+  CheckSquare, Eye, CreditCard, Sparkles, Send, Calendar
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
-  getLocalTodayDate, getLocalDateFromTimestamp, type DSREntry
+  getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
-import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
-import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import {
   isClientRelevantToDepartment,
   getDepartmentClientIdsFromDSR
@@ -119,8 +117,17 @@ export default function EmployeeDSR() {
   const [entries, setEntries] = useState<DSREntry[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [invoiceFilter, setInvoiceFilter] = useState('all');
+  const [workStatusFilter, setWorkStatusFilter] = useState('all');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState('all');
+  const [verificationFilter, setVerificationFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
+
+  // Monthly & Date Range Filters
+  const [datePreset, setDatePreset] = useState<'all' | 'today' | 'yesterday' | 'this_week' | 'this_month' | 'last_month' | 'specific_month' | 'this_quarter' | 'this_year' | 'custom'>('all');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getLocalTodayDate().slice(0, 7));
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+  const [dateFieldTarget, setDateFieldTarget] = useState<'date' | 'payment_date'>('date');
 
   // Client database from CRM for 1-click autocomplete
   const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string }>>([]);
@@ -130,11 +137,6 @@ export default function EmployeeDSR() {
   const [editingEntry, setEditingEntry] = useState<DSREntry | null>(null);
   const [deletingDsr, setDeletingDsr] = useState<DSREntry | null>(null);
   const [isDeletingDsr, setIsDeletingDsr] = useState(false);
-
-  // Official Document Viewer Modals
-  const [showTaxInvoiceModal, setShowTaxInvoiceModal] = useState(false);
-  const [showReceiptModal, setShowReceiptModal] = useState(false);
-  const [modalClientData, setModalClientData] = useState<any>(null);
 
   // Local YYYY-MM-DD (Oman local timezone rather than UTC)
   const todayStr = getLocalTodayDate();
@@ -273,23 +275,64 @@ export default function EmployeeDSR() {
 
   // Filtered entries
   const filteredEntries = useMemo(() => {
+    let start = '';
+    let end = '';
+
+    if (datePreset === 'custom') {
+      start = customStartDate;
+      end = customEndDate;
+    } else if (datePreset !== 'all') {
+      const range = getDSRDateRange(datePreset, selectedMonth);
+      start = range.start;
+      end = range.end;
+    }
+
     return entries.filter(e => {
+      const q = searchTerm.toLowerCase();
       const matchSearch =
-        e.company_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.cr_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.service.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (e.accountant_note && e.accountant_note.toLowerCase().includes(searchTerm.toLowerCase()));
+        !q ||
+        e.company_name.toLowerCase().includes(q) ||
+        e.cr_number.toLowerCase().includes(q) ||
+        e.service.toLowerCase().includes(q) ||
+        (e.accountant_note && e.accountant_note.toLowerCase().includes(q));
 
       const matchStatus = statusFilter === 'all' || e.status === statusFilter;
-      const matchInvoice =
-        invoiceFilter === 'all' ||
-        (invoiceFilter === 'true' && e.invoice_issued) ||
-        (invoiceFilter === 'false' && !e.invoice_issued);
+      const effectiveWorkStatus = e.work_status || 'In Progress';
+      const matchWorkStatus = workStatusFilter === 'all' || effectiveWorkStatus === workStatusFilter;
+      const matchMethod = paymentMethodFilter === 'all' || (e.payment_method || '') === paymentMethodFilter;
+      const matchVerification =
+        verificationFilter === 'all' ||
+        (verificationFilter === 'verified' && Boolean(e.verified_by_accountant)) ||
+        (verificationFilter === 'pending' && !e.verified_by_accountant);
       const matchSvc = serviceFilter === 'all' || e.service === serviceFilter;
 
-      return matchSearch && matchStatus && matchInvoice && matchSvc;
+      let matchDate = true;
+      if (datePreset !== 'all') {
+        const targetDate = dateFieldTarget === 'payment_date' ? (e.payment_date || '') : (e.date || '');
+        if (!targetDate) {
+          matchDate = false;
+        } else {
+          if (start && targetDate < start) matchDate = false;
+          if (end && targetDate > end) matchDate = false;
+        }
+      }
+
+      return matchSearch && matchStatus && matchWorkStatus && matchMethod && matchVerification && matchSvc && matchDate;
     });
-  }, [entries, searchTerm, statusFilter, invoiceFilter, serviceFilter]);
+  }, [
+    entries,
+    searchTerm,
+    statusFilter,
+    workStatusFilter,
+    paymentMethodFilter,
+    verificationFilter,
+    serviceFilter,
+    datePreset,
+    selectedMonth,
+    customStartDate,
+    customEndDate,
+    dateFieldTarget,
+  ]);
 
   // Tasks auto-assigned awaiting employee payment logging
   const pendingPaymentTasks = useMemo(() => {
@@ -304,7 +347,7 @@ export default function EmployeeDSR() {
     let totalPaidAmt = 0;
     let totalReceivables = 0;
     let unpaidCount = 0;
-    let totalInvoicesIssued = 0;
+    let verifiedCount = 0;
 
     filteredEntries.forEach(e => {
       const contractAmt = e.total_agreed_amount || e.amount || 0;
@@ -316,7 +359,7 @@ export default function EmployeeDSR() {
       const bal = e.remaining_balance !== undefined ? e.remaining_balance : (e.status === 'Paid' ? 0 : e.amount);
       totalReceivables += bal;
       if (e.status === 'Unpaid' || (e.remaining_balance && e.remaining_balance > 0)) unpaidCount += 1;
-      if (e.invoice_issued) totalInvoicesIssued += 1;
+      if (e.verified_by_accountant) verifiedCount += 1;
     });
 
     return {
@@ -327,7 +370,7 @@ export default function EmployeeDSR() {
       totalPaidAmt,
       totalReceivables,
       unpaidCount,
-      totalInvoicesIssued,
+      verifiedCount,
     };
   }, [filteredEntries]);
 
@@ -466,64 +509,6 @@ export default function EmployeeDSR() {
     loadData();
   };
 
-  // Issue Official Tax Invoice Directly
-  const handleIssueInvoiceDirect = async (entry: DSREntry) => {
-    try {
-      const invNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const recNumber = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      let targetClientId = entry.client_id;
-      if (!targetClientId) {
-        const matched = clientsList.find(c =>
-          c.company_name.toLowerCase() === entry.company_name.toLowerCase() ||
-          (entry.cr_number && c.cr_number?.includes(entry.cr_number))
-        );
-        targetClientId = matched?.id;
-      }
-
-      if (targetClientId) {
-        const tax = Number((entry.amount * 0.05).toFixed(3));
-        const total = Number((entry.amount + tax).toFixed(3));
-        await supabase.from('invoices').insert([{
-          invoice_number: invNumber,
-          client_id: targetClientId,
-          amount: entry.amount,
-          tax_amount: tax,
-          total_amount: total,
-          status: entry.status === 'Paid' ? 'paid' : 'unpaid',
-          issued_date: entry.date || new Date().toISOString().split('T')[0],
-          due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
-          invoice_type: 'tax_invoice',
-          notes: `Tax invoice for ${entry.service} - ${entry.company_name}`
-        }]);
-      }
-
-      updateDSREntry(entry.id, {
-        invoice_issued: true,
-        invoice_number: invNumber,
-        receipt_number: recNumber,
-      });
-
-      try {
-        await supabase.from('notifications').insert([{
-          sender_id: user?.id || null,
-          recipient_role: 'accountant',
-          title: isAr ? 'تم إصدار فاتورة ضريبية رسمية' : 'Tax Invoice Issued',
-          message: isAr
-            ? `أصدر ${employeeName} الفاتورة (${invNumber}) لخدمة "${entry.service}" لشركة ${entry.company_name}.`
-            : `${employeeName} issued invoice (${invNumber}) for ${entry.company_name} - ${entry.service}.`,
-          type: 'invoice_generated'
-        }]);
-      } catch (err) {
-        // silent
-      }
-
-      loadData();
-    } catch (err) {
-      console.error('Failed to issue invoice:', err);
-    }
-  };
-
   // Save Edit Modal
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -587,33 +572,6 @@ export default function EmployeeDSR() {
     }
   };
 
-  // View Tax Invoice Modal
-  const handleViewInvoice = (entry: DSREntry) => {
-    setModalClientData({
-      clientName: entry.company_name,
-      companyName: entry.company_name,
-      registrationNumber: entry.cr_number,
-      totalAmount: entry.amount,
-      subtotal: entry.amount,
-      quoteNumber: entry.invoice_number || `INV-2026-8801`,
-      serviceName: entry.service,
-    });
-    setShowTaxInvoiceModal(true);
-  };
-
-  const handleViewReceipt = (entry: DSREntry) => {
-    setModalClientData({
-      clientName: entry.company_name,
-      companyName: entry.company_name,
-      registrationNumber: entry.cr_number,
-      totalAmount: entry.amount,
-      subtotal: entry.amount,
-      quoteNumber: entry.receipt_number || `REC-2026-8801`,
-      serviceName: entry.service,
-    });
-    setShowReceiptModal(true);
-  };
-
   // Export to Excel
   const exportToExcel = () => {
     const dataToExport = filteredEntries.map(e => ({
@@ -622,6 +580,7 @@ export default function EmployeeDSR() {
       'Service': e.service,
       'Company (Customer)': e.company_name,
       'CR (7-Digits)': e.cr_number,
+      'Work Status': e.work_status || 'In Progress',
       'Amount (OMR)': e.amount.toFixed(3),
       'Gov (OMR)': e.gov_fee.toFixed(3),
       'Net Profit (OMR)': e.profit.toFixed(3),
@@ -629,15 +588,13 @@ export default function EmployeeDSR() {
       'Payment Date': e.payment_date,
       'Payment Method': e.payment_method,
       'Accountant Note': e.accountant_note,
-      'Invoice Issued': e.invoice_issued ? 'TRUE' : 'FALSE',
-      'Invoice Number': e.invoice_number || '',
-      'Receipt Number': e.receipt_number || '',
+      'Accountant Audit': e.verified_by_accountant ? 'Verified' : 'Pending',
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'My_DSR_Register');
-    XLSX.writeFile(workbook, `My_DSR_Register_${employeeName}_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(workbook, `My_DSR_Register_${employeeName}_${getLocalTodayDate()}.xlsx`);
   };
 
   return (
@@ -654,8 +611,8 @@ export default function EmployeeDSR() {
           </h1>
           <p className="text-rose-100 text-sm max-w-2xl font-light">
             {isAr
-              ? 'وثق الخدمات المنجزة، والمدفوعات المحصلة برقم السجل التجاري المكون من 7 أرقام لمطابقتها مع قسم المحاسبة وإصدار الفواتير الرسمية تلقائياً.'
-              : 'Log your daily service deliverables and customer payments with 7-digit CR numbers to sync automatically with Accounts and generate VAT invoices.'}
+              ? 'وثق الخدمات المنجزة، والمدفوعات المحصلة برقم السجل التجاري المكون من 7 أرقام لمطابقتها مباشرة مع قسم المحاسبة.'
+              : 'Log your daily service deliverables and customer payments with 7-digit CR numbers to sync directly with Accounts.'}
           </p>
         </div>
 
@@ -716,18 +673,20 @@ export default function EmployeeDSR() {
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'الفواتير الصادرة' : 'Invoices Issued'}</p>
-          <p className="text-xl font-bold text-red-700 mt-1">{kpis.totalInvoicesIssued} / {kpis.count}</p>
-          <span className="text-[10px] text-red-500">
-            {kpis.unpaidCount > 0 ? `${kpis.unpaidCount} ${isAr ? 'غير مدفوعة/معلقة' : 'unpaid/due'}` : isAr ? 'الكل معتمد' : 'All cleared'}
+          <p className="text-xs text-gray-500 font-medium">{isAr ? 'الاعتماد المحاسبي' : 'Accountant Audit'}</p>
+          <p className="text-xl font-bold text-red-700 mt-1">{kpis.verifiedCount} / {kpis.count}</p>
+          <span className="text-[10px] text-gray-500">
+            {kpis.count - kpis.verifiedCount > 0
+              ? `${kpis.count - kpis.verifiedCount} ${isAr ? 'بانتظار المراجعة' : 'awaiting audit'}`
+              : isAr ? 'الكل معتمد ومقفل' : 'All verified'}
           </span>
         </div>
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap items-center gap-3">
+      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap items-center gap-2.5">
         {/* Search */}
-        <div className="flex-1 min-w-[240px] relative">
+        <div className="flex-1 min-w-[220px] relative">
           <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
           <input
             type="text"
@@ -738,11 +697,87 @@ export default function EmployeeDSR() {
           />
         </div>
 
+        {/* Monthly & Date Period Filter */}
+        <div className="flex items-center gap-1.5 bg-gray-50 hover:bg-gray-100/70 border border-gray-200 rounded-xl px-3 py-2 text-sm transition-all">
+          <Calendar size={15} className="text-red-800 shrink-0" />
+          <select
+            value={datePreset}
+            onChange={e => setDatePreset(e.target.value as any)}
+            className="bg-transparent text-sm font-semibold text-gray-700 outline-none cursor-pointer"
+          >
+            <option value="all">{isAr ? 'كافة التواريخ' : 'All Dates'}</option>
+            <option value="today">{isAr ? 'اليوم (Today)' : 'Today'}</option>
+            <option value="yesterday">{isAr ? 'أمس (Yesterday)' : 'Yesterday'}</option>
+            <option value="this_week">{isAr ? 'هذا الأسبوع (7 أيام)' : 'This Week'}</option>
+            <option value="this_month">{isAr ? 'هذا الشهر (This Month)' : 'This Month'}</option>
+            <option value="last_month">{isAr ? 'الشهر السابق (Last Month)' : 'Last Month'}</option>
+            <option value="specific_month">{isAr ? 'اختر شهراً محدداً...' : 'Select Month...'}</option>
+            <option value="this_quarter">{isAr ? 'الربع الحالي (VAT)' : 'This Quarter (VAT)'}</option>
+            <option value="this_year">{isAr ? 'العام الحالي (This Year)' : 'This Year'}</option>
+            <option value="custom">{isAr ? 'نطاق مخصص...' : 'Custom Range...'}</option>
+          </select>
+        </div>
+
+        {/* Specific Month Picker */}
+        {datePreset === 'specific_month' && (
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={e => setSelectedMonth(e.target.value)}
+            className="px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 outline-none focus:border-red-700"
+          />
+        )}
+
+        {/* Custom Date Range Pickers */}
+        {datePreset === 'custom' && (
+          <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs">
+            <span className="text-[11px] font-bold text-gray-500">{isAr ? 'من:' : 'From:'}</span>
+            <input
+              type="date"
+              value={customStartDate}
+              onChange={e => setCustomStartDate(e.target.value)}
+              className="bg-white border border-gray-200 rounded-lg px-2 py-1 text-xs font-semibold outline-none focus:border-red-700"
+            />
+            <span className="text-gray-400 text-xs font-bold">→</span>
+            <span className="text-[11px] font-bold text-gray-500">{isAr ? 'إلى:' : 'To:'}</span>
+            <input
+              type="date"
+              value={customEndDate}
+              onChange={e => setCustomEndDate(e.target.value)}
+              className="bg-white border border-gray-200 rounded-lg px-2 py-1 text-xs font-semibold outline-none focus:border-red-700"
+            />
+          </div>
+        )}
+
+        {/* Date Field Target Toggle (Service Date vs Payment Date) */}
+        {datePreset !== 'all' && (
+          <div className="flex items-center bg-gray-100 rounded-xl p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setDateFieldTarget('date')}
+              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                dateFieldTarget === 'date' ? 'bg-white text-red-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'
+              }`}
+            >
+              {isAr ? 'تاريخ الخدمة' : 'Service Date'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateFieldTarget('payment_date')}
+              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                dateFieldTarget === 'payment_date' ? 'bg-white text-red-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'
+              }`}
+            >
+              {isAr ? 'تاريخ السداد' : 'Payment Date'}
+            </button>
+          </div>
+        )}
+
         {/* Service Filter */}
         <select
           value={serviceFilter}
           onChange={e => setServiceFilter(e.target.value)}
-          className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
+          className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer max-w-[200px]"
         >
           <option value="all">{isAr ? 'جميع الخدمات' : 'All Services'}</option>
           {uniqueServices.map(svc => (
@@ -756,29 +791,60 @@ export default function EmployeeDSR() {
           onChange={e => setStatusFilter(e.target.value)}
           className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
         >
-          <option value="all">{isAr ? 'جميع الحالات' : 'All Status'}</option>
+          <option value="all">{isAr ? 'حالة الدفع: الكل' : 'All Payment Status'}</option>
           <option value="Paid">{isAr ? 'مدفوع (Paid)' : 'Paid'}</option>
           <option value="Unpaid">{isAr ? 'غير مدفوع (Unpaid)' : 'Unpaid'}</option>
           <option value="Partial">{isAr ? 'جزئي (Partial)' : 'Partial'}</option>
         </select>
 
-        {/* Invoice Issued Filter */}
+        {/* Work Execution Status Filter */}
         <select
-          value={invoiceFilter}
-          onChange={e => setInvoiceFilter(e.target.value)}
+          value={workStatusFilter}
+          onChange={e => setWorkStatusFilter(e.target.value)}
           className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
         >
-          <option value="all">{isAr ? 'حالة الفاتورة: الكل' : 'Invoice: All'}</option>
-          <option value="true">{isAr ? 'تم إصدار الفاتورة (TRUE)' : 'Invoice Issued (TRUE)'}</option>
-          <option value="false">{isAr ? 'بانتظار الفاتورة (FALSE)' : 'Pending Invoice (FALSE)'}</option>
+          <option value="all">{isAr ? 'حالة العمل: الكل' : 'All Work Status'}</option>
+          <option value="Pending">{isAr ? 'معلق (Pending)' : 'Pending'}</option>
+          <option value="In Progress">{isAr ? 'قيد التنفيذ (In Progress)' : 'In Progress'}</option>
+          <option value="Completed">{isAr ? 'مكتمل (Delivered)' : 'Completed / Delivered'}</option>
+        </select>
+
+        {/* Payment Method Filter */}
+        <select
+          value={paymentMethodFilter}
+          onChange={e => setPaymentMethodFilter(e.target.value)}
+          className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
+        >
+          <option value="all">{isAr ? 'طريقة الدفع: الكل' : 'All Methods'}</option>
+          <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
+          <option value="POS">{isAr ? 'نقاط البيع (POS)' : 'POS'}</option>
+          <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
+          <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
+        </select>
+
+        {/* Accountant Audit Status Filter */}
+        <select
+          value={verificationFilter}
+          onChange={e => setVerificationFilter(e.target.value)}
+          className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
+        >
+          <option value="all">{isAr ? 'الاعتماد: الكل' : 'Audit: All'}</option>
+          <option value="verified">{isAr ? 'معتمد من المحاسب' : 'Verified by Accounts'}</option>
+          <option value="pending">{isAr ? 'بانتظار الاعتماد' : 'Pending Audit'}</option>
         </select>
 
         <button
           onClick={() => {
             setSearchTerm('');
             setStatusFilter('all');
-            setInvoiceFilter('all');
+            setWorkStatusFilter('all');
+            setPaymentMethodFilter('all');
+            setVerificationFilter('all');
             setServiceFilter('all');
+            setDatePreset('all');
+            setCustomStartDate('');
+            setCustomEndDate('');
+            setDateFieldTarget('date');
           }}
           className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-xl transition cursor-pointer"
           title={isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
@@ -787,52 +853,63 @@ export default function EmployeeDSR() {
         </button>
       </div>
 
-      {/* ── Auto-Assigned Tasks Awaiting Payment Settlement ──────────────── */}
+      {/* ── Auto-Assigned Tasks Awaiting Payment Settlement (Classic Executive Design) ── */}
       {pendingPaymentTasks.length > 0 && (
-        <div className="bg-gradient-to-r from-brand-dark/10 via-brand-dark/5 to-transparent border-2 border-brand-dark/20 rounded-3xl p-5 shadow-sm space-y-3">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <Sparkles size={18} className="text-brand-dark" />
-              <h3 className="text-sm font-black text-gray-900">
-                {isAr ? 'مهام ومشاريع بانتظار تسجيل التحصيل المالي' : 'Auto-Assigned Tasks Awaiting Payment Entry'}
+        <div className="bg-white border border-gray-200 border-s-4 border-s-red-800 rounded-xl shadow-xs overflow-hidden">
+          <div className="px-5 py-3.5 bg-gray-50/80 border-b border-gray-200 flex flex-wrap justify-between items-center gap-2">
+            <div className="flex items-center gap-2.5">
+              <Wallet size={16} className="text-red-800 shrink-0" />
+              <h3 className="text-sm font-bold text-gray-900 tracking-tight">
+                {isAr ? 'مهام ومشاريع بانتظار تسجيل التحصيل المالي' : 'Pending Tasks Awaiting Payment Entry'}
               </h3>
-              <span className="px-2.5 py-0.5 bg-brand-dark text-white rounded-full text-[10px] font-black">
-                {pendingPaymentTasks.length} {isAr ? 'مهام' : 'Tasks'}
+              <span className="px-2 py-0.5 bg-white border border-gray-200 text-gray-700 rounded text-[11px] font-semibold">
+                {pendingPaymentTasks.length} {isAr ? 'قيد' : pendingPaymentTasks.length === 1 ? 'Item' : 'Items'}
               </span>
             </div>
-            <p className="text-[10px] text-gray-400 font-bold hidden sm:block">
-              {isAr ? 'تم سحب المهام تلقائياً من إدارة العمليات - فقط أدخل المبلغ وطريقة الدفع' : 'Auto-populated from Manager Operations - just confirm amount & payment'}
+            <p className="text-[11px] text-gray-500">
+              {isAr
+                ? 'مهام مسندة أو قيود غير مسددة — انقر «تسجيل السداد» لإدخال المبلغ وطريقة الدفع مباشرة دون إعادة كتابة البيانات'
+                : 'Assigned operations or unpaid DSR items — record amount & payment details directly without re-entering client info'}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 p-4 bg-white">
             {pendingPaymentTasks.slice(0, 6).map(task => (
-              <div key={task.id} className="bg-white border border-brand-dark/20 rounded-2xl p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3">
-                <div>
-                  <div className="flex justify-between items-start mb-1">
-                    <span className="text-[9px] font-black uppercase text-brand-dark bg-brand-dark/10 px-2 py-0.5 rounded font-mono">
-                      CR: {task.cr_number || '1527047'}
+              <div
+                key={task.id}
+                className="bg-white border border-gray-200 hover:border-gray-300 rounded-lg p-3.5 transition-colors flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 text-[11px] text-gray-500 font-mono">
+                    <span className="bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded border border-gray-200 font-semibold">
+                      CR {task.cr_number || '—'}
                     </span>
-                    <span className="text-[9px] font-bold text-gray-400">{task.date}</span>
+                    <span>•</span>
+                    <span>{task.date}</span>
                   </div>
-                  <p className="font-black text-xs text-gray-900 line-clamp-1">{task.service}</p>
-                  <p className="text-[11px] font-bold text-gray-600 truncate">{task.company_name}</p>
+                  <p className="font-semibold text-xs text-gray-900 truncate" title={task.service}>
+                    {task.service}
+                  </p>
+                  <p className="text-[11px] text-gray-500 truncate" title={task.company_name}>
+                    {task.company_name}
+                  </p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => {
                     setEditingEntry({
                       ...task,
-                      amount: task.amount || 30,
+                      amount: task.amount || 0,
                       status: 'Paid',
                       payment_date: getLocalTodayDate(),
-                      payment_method: 'Mobile Payment'
+                      payment_method: task.payment_method || 'Mobile Payment'
                     });
                   }}
-                  className="w-full py-2 bg-brand-dark hover:bg-brand text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                  className="shrink-0 px-3 py-1.5 bg-white border border-red-800/30 text-red-800 hover:bg-red-800 hover:text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <DollarSign size={14} />
-                  <span>{isAr ? 'تسجيل السداد والتحصيل' : 'Enter Payment (OMR)'}</span>
+                  <DollarSign size={13} />
+                  <span>{isAr ? 'تسجيل السداد' : 'Record Payment'}</span>
                 </button>
               </div>
             ))}
@@ -858,7 +935,7 @@ export default function EmployeeDSR() {
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'تاريخ السداد' : 'Payment Date'}</th>
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'ملاحظة' : 'Note'}</th>
-                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الفاتورة الرسمية' : 'Tax Invoice'}</th>
+                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الاعتماد المحاسبي' : 'Audit Status'}</th>
                 <th className="px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
               </tr>
             </thead>
@@ -978,65 +1055,37 @@ export default function EmployeeDSR() {
                     </span>
                   </td>
 
-                  {/* Invoice Issued (TRUE/FALSE) */}
+                  {/* Accountant Audit Status (Read-only visibility from Accounts) */}
                   <td className="px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
-                    {e.invoice_issued ? (
-                      <span className="font-mono font-black text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded text-[11px] inline-flex items-center gap-1">
-                        <CheckCircle2 size={12} /> {isAr ? 'تمت الفوترة (TRUE)' : 'INVOICED'}
+                    {e.verified_by_accountant ? (
+                      <span className="font-mono font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded text-[11px] inline-flex items-center gap-1">
+                        <ShieldCheck size={12} /> {isAr ? 'معتمد ومقفل' : 'Verified'}
                       </span>
                     ) : (
                       <span className="font-mono font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px] inline-flex items-center gap-1">
-                        <Clock size={11} /> {isAr ? 'بانتظار المحاسب' : 'PENDING'}
+                        <Clock size={11} /> {isAr ? 'بانتظار المحاسب' : 'Pending Audit'}
                       </span>
                     )}
                   </td>
 
-                  {/* Actions */}
+                  {/* Actions (Edit & Delete only) */}
                   <td className="px-3 py-2.5 text-center whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1.5">
                       <button
                         onClick={() => setEditingEntry({ ...e })}
-                        className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                        className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer"
                         title={isAr ? 'تعديل وتخصيص البيانات' : 'Edit DSR Details'}
                       >
-                        <Edit2 size={13} />
+                        <Edit2 size={14} />
                       </button>
 
                       <button
                         onClick={() => setDeletingDsr(e)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
                         title={isAr ? 'حذف هذا السجل نهائياً من سجلات DSR وبوابة المحاسبة' : 'Delete DSR Record (Sync with Accounts)'}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={14} />
                       </button>
-
-                      {!e.invoice_issued ? (
-                        <button
-                          onClick={() => handleIssueInvoiceDirect(e)}
-                          className="px-2 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition shadow-xs"
-                          title={isAr ? 'إصدار الفاتورة الضريبية وتوثيقها' : 'Generate & Issue Tax Invoice'}
-                        >
-                          <FileText size={11} />
-                          <span>{isAr ? 'إصدار فاتورة' : 'Issue Inv'}</span>
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => handleViewInvoice(e)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                            title={isAr ? 'عرض الفاتورة الضريبية' : 'View Tax Invoice'}
-                          >
-                            <FileText size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleViewReceipt(e)}
-                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
-                            title={isAr ? 'عرض سند القبض' : 'View Receipt'}
-                          >
-                            <Receipt size={14} />
-                          </button>
-                        </>
-                      )}
                     </div>
                   </td>
                 </tr>
@@ -1765,23 +1814,6 @@ export default function EmployeeDSR() {
         </div>
       )}
 
-      {/* Tax Invoice Modal */}
-      {showTaxInvoiceModal && modalClientData && (
-        <TaxInvoiceModal
-          isOpen={showTaxInvoiceModal}
-          onClose={() => setShowTaxInvoiceModal(false)}
-          clientData={modalClientData}
-        />
-      )}
-
-      {/* Payment Receipt Modal */}
-      {showReceiptModal && modalClientData && (
-        <PaymentReceiptModal
-          isOpen={showReceiptModal}
-          onClose={() => setShowReceiptModal(false)}
-          clientData={modalClientData}
-        />
-      )}
     </div>
   );
 }

@@ -60,6 +60,61 @@ export function getLocalDateFromTimestamp(ts?: string | null): string {
   return getLocalTodayDate(parsed);
 }
 
+/**
+ * Computes inclusive local YYYY-MM-DD start/end bounds for standard DSR date presets
+ * or a specific YYYY-MM month selection.
+ */
+export function getDSRDateRange(
+  preset: string,
+  monthStr?: string
+): { start: string; end: string } {
+  const now = new Date();
+
+  if (preset === 'today') {
+    const t = getLocalTodayDate(now);
+    return { start: t, end: t };
+  }
+  if (preset === 'yesterday') {
+    const y = new Date(now);
+    y.setDate(y.getDate() - 1);
+    const yStr = getLocalTodayDate(y);
+    return { start: yStr, end: yStr };
+  }
+  if (preset === 'this_week') {
+    const start = new Date(now);
+    start.setDate(now.getDate() - 6);
+    return { start: getLocalTodayDate(start), end: getLocalTodayDate(now) };
+  }
+  if (preset === 'this_month') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return { start: getLocalTodayDate(start), end: getLocalTodayDate(end) };
+  }
+  if (preset === 'last_month') {
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0);
+    return { start: getLocalTodayDate(start), end: getLocalTodayDate(end) };
+  }
+  if (preset === 'specific_month' && monthStr && /^\d{4}-\d{2}$/.test(monthStr)) {
+    const [yr, mo] = monthStr.split('-').map(Number);
+    const start = new Date(yr, mo - 1, 1);
+    const end = new Date(yr, mo, 0);
+    return { start: getLocalTodayDate(start), end: getLocalTodayDate(end) };
+  }
+  if (preset === 'this_quarter') {
+    const currentQuarter = Math.floor(now.getMonth() / 3);
+    const start = new Date(now.getFullYear(), currentQuarter * 3, 1);
+    const end = new Date(now.getFullYear(), (currentQuarter + 1) * 3, 0);
+    return { start: getLocalTodayDate(start), end: getLocalTodayDate(end) };
+  }
+  if (preset === 'this_year') {
+    const start = new Date(now.getFullYear(), 0, 1);
+    const end = new Date(now.getFullYear(), 11, 31);
+    return { start: getLocalTodayDate(start), end: getLocalTodayDate(end) };
+  }
+  return { start: '', end: '' };
+}
+
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 export function isUUID(val?: string | null): val is string {

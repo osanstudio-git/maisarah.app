@@ -13,7 +13,7 @@ import {
 import * as XLSX from 'xlsx';
 import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
-  getLocalTodayDate, getLocalDateFromTimestamp, type DSREntry
+  getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
@@ -210,51 +210,6 @@ export default function DSRRegister() {
     return Array.from(set);
   }, [entries]);
 
-  // Date calculation helper for presets
-  const getDateRangeForPreset = useCallback((preset: string) => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const toYMD = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-    if (preset === 'today') {
-      const todayStr = toYMD(now);
-      return { start: todayStr, end: todayStr };
-    }
-    if (preset === 'yesterday') {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      const yStr = toYMD(y);
-      return { start: yStr, end: yStr };
-    }
-    if (preset === 'this_week') {
-      const start = new Date(now);
-      start.setDate(now.getDate() - 6);
-      return { start: toYMD(start), end: toYMD(now) };
-    }
-    if (preset === 'this_month') {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      return { start: toYMD(start), end: toYMD(end) };
-    }
-    if (preset === 'last_month') {
-      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const end = new Date(now.getFullYear(), now.getMonth(), 0);
-      return { start: toYMD(start), end: toYMD(end) };
-    }
-    if (preset === 'this_quarter') {
-      const currentQuarter = Math.floor(now.getMonth() / 3);
-      const start = new Date(now.getFullYear(), currentQuarter * 3, 1);
-      const end = new Date(now.getFullYear(), (currentQuarter + 1) * 3, 0);
-      return { start: toYMD(start), end: toYMD(end) };
-    }
-    if (preset === 'this_year') {
-      const start = new Date(now.getFullYear(), 0, 1);
-      const end = new Date(now.getFullYear(), 11, 31);
-      return { start: toYMD(start), end: toYMD(end) };
-    }
-    return { start: '', end: '' };
-  }, []);
-
   // Filtered entries
   const filteredEntries = useMemo(() => {
     let start = '';
@@ -264,7 +219,7 @@ export default function DSRRegister() {
       start = customStartDate;
       end = customEndDate;
     } else if (datePreset !== 'all') {
-      const range = getDateRangeForPreset(datePreset);
+      const range = getDSRDateRange(datePreset);
       start = range.start;
       end = range.end;
     }
