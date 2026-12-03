@@ -33,11 +33,9 @@ export default function TaxInvoiceModal({ isOpen, onClose, clientData }: TaxInvo
   const [buyerCountry, setBuyerCountry] = useState('Sultanate of Oman');
   const [serviceParticulars, setServiceParticulars] = useState(clientData?.serviceType || clientData?.serviceName || 'Feasibility Study / Accounting Retainer');
   const [lineAmount, setLineAmount] = useState<number>(clientData?.subtotal || clientData?.totalAmount || 30.0);
-  const [includeVat, setIncludeVat] = useState(true);
 
   const subtotalAmt = lineAmount;
-  const vatAmt = includeVat ? +(subtotalAmt * 0.05).toFixed(3) : 0;
-  const grandTotal = +(subtotalAmt + vatAmt).toFixed(3);
+  const grandTotal = +subtotalAmt.toFixed(3);
 
   const convertNumberToWords = (num: number): string => {
     if (!num || num <= 0) return 'Zero Omani Rials Only';
@@ -95,10 +93,10 @@ export default function TaxInvoiceModal({ isOpen, onClose, clientData }: TaxInvo
             </div>
             <div>
               <h3 className="font-black text-white text-base tracking-wide flex items-center gap-2">
-                Official Oman Tax Invoice Generator (فاتورة ضريبية)
+                Official Invoice Generator (فاتورة رسمية)
               </h3>
               <p className="text-[11px] text-slate-400">
-                Official Tax Invoice with CR No. 1475532, Bank Muscat Details & 5% Oman VAT
+                Official Invoice with CR No. 1475532 & Bank Muscat Details
               </p>
             </div>
           </div>
@@ -192,16 +190,6 @@ export default function TaxInvoiceModal({ isOpen, onClose, clientData }: TaxInvo
               />
             </div>
 
-            <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-200">
-              <input
-                type="checkbox"
-                checked={includeVat}
-                onChange={e => setIncludeVat(e.target.checked)}
-                className="accent-[#A11212] rounded w-4 h-4"
-              />
-              <span>Include 5% Oman VAT</span>
-            </label>
-
           </div>
 
           {/* Right Live Document Preview Studio (A4 Sheet Format) */}
@@ -284,12 +272,6 @@ export default function TaxInvoiceModal({ isOpen, onClose, clientData }: TaxInvo
                       <td className="p-2 border-r border-slate-400 text-end font-medium">{subtotalAmt.toFixed(3)}</td>
                       <td className="p-2 text-end font-black text-slate-900">{subtotalAmt.toFixed(3)}</td>
                     </tr>
-                    {includeVat && (
-                      <tr className="border-t border-slate-300 font-bold bg-slate-50">
-                        <td colSpan={4} className="p-2 text-end border-r border-slate-400">5% Oman VAT</td>
-                        <td className="p-2 text-end text-slate-900">{vatAmt.toFixed(3)}</td>
-                      </tr>
-                    )}
                     <tr className="border-t-2 border-slate-400 font-black bg-slate-100 text-sm">
                       <td colSpan={4} className="p-2 text-end border-r border-slate-400 uppercase">Total</td>
                       <td className="p-2 text-end text-red-900">OMR {grandTotal.toFixed(3)}</td>

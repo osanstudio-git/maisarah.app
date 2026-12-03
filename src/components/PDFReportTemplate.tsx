@@ -52,7 +52,7 @@ export const PDFReportTemplate = forwardRef<HTMLDivElement, { data: PDFData }>((
           <h2 className="text-2xl font-black text-brand-dark uppercase tracking-tighter">
             {data.titleOverride ||
               (data.type === 'invoice'
-                ? isAr ? 'فاتورة ضريبية' : 'Tax Invoice'
+                ? isAr ? 'فاتورة رسمية' : 'Official Invoice'
                 : data.type === 'quotation'
                 ? isAr ? 'عرض أسعار رسمي' : 'Official Quotation'
                 : isAr ? 'تقرير مالي' : 'Financial Report')}
@@ -126,10 +126,12 @@ export const PDFReportTemplate = forwardRef<HTMLDivElement, { data: PDFData }>((
             <span>{isAr ? 'الإجمالي الفرعي' : 'Subtotal'}</span>
             <span>{data.totalAmount.toFixed(3)} OMR</span>
           </div>
-          <div className="flex justify-between items-center text-xs font-bold text-gray-500">
-            <span>{isAr ? 'ضريبة القيمة المضافة (5%)' : 'VAT (5%)'}</span>
-            <span>{data.vatAmount.toFixed(3)} OMR</span>
-          </div>
+          {data.vatAmount > 0 && (
+            <div className="flex justify-between items-center text-xs font-bold text-gray-500">
+              <span>{isAr ? 'ضريبة القيمة المضافة (5%)' : 'VAT (5%)'}</span>
+              <span>{data.vatAmount.toFixed(3)} OMR</span>
+            </div>
+          )}
           <div className="flex justify-between items-center pt-3 border-t-2 border-brand-dark">
             <span className="text-sm font-black text-gray-900 uppercase tracking-tight">{isAr ? 'الإجمالي النهائي' : 'Grand Total'}</span>
             <span className="text-lg font-black text-brand-dark">{data.grandTotal.toFixed(3)} OMR</span>

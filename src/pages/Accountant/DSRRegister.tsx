@@ -368,8 +368,8 @@ export default function DSRRegister() {
     const invNum = selectedEntryForInvoice.invoice_number || `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const recNum = selectedEntryForInvoice.receipt_number || `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const invAmount = Number(selectedEntryForInvoice.amount) || 0;
-    const vatAmt = Number((invAmount * 0.05).toFixed(3));
-    const totalAmt = Number((invAmount + vatAmt).toFixed(3));
+    const vatAmt = 0;
+    const totalAmt = Number(invAmount.toFixed(3));
 
     updateDSREntry(selectedEntryForInvoice.id, {
       invoice_issued: true,
@@ -394,10 +394,10 @@ export default function DSRRegister() {
 
       await supabase.from('notifications').insert([{
         recipient_role: 'manager',
-        title: isAr ? 'تم إصدار فاتورة وسند قبض لقيد DSR' : 'Tax Invoice & Receipt Generated from DSR',
+        title: isAr ? 'تم إصدار فاتورة وسند قبض لقيد DSR' : 'Invoice & Receipt Generated from DSR',
         message: isAr
           ? `أصدر المحاسب الفاتورة (${invNum}) للعميل "${selectedEntryForInvoice.company_name}" بقيمة OMR ${totalAmt} بناءً على سجل DSR للموظف (${selectedEntryForInvoice.employee_name}).`
-          : `Accountant issued Tax Invoice (${invNum}) for "${selectedEntryForInvoice.company_name}" (OMR ${totalAmt}) synced from ${selectedEntryForInvoice.employee_name}'s DSR.`,
+          : `Accountant issued Invoice (${invNum}) for "${selectedEntryForInvoice.company_name}" (OMR ${totalAmt}) synced from ${selectedEntryForInvoice.employee_name}'s DSR.`,
         type: 'invoice_created'
       }]);
     } catch (err: any) {
@@ -1689,7 +1689,7 @@ export default function DSRRegister() {
                   {isAr ? 'الفوترة التلقائية' : '1-Click Autofill Invoicing'}
                 </span>
                 <h3 className="text-lg font-bold mt-0.5">
-                  {isAr ? 'إصدار الفاتورة الضريبية وسند القبض' : 'Issue Tax Invoice & Payment Receipt'}
+                  {isAr ? 'إصدار الفاتورة وسند القبض' : 'Issue Invoice & Payment Receipt'}
                 </h3>
               </div>
               <button
@@ -1709,8 +1709,8 @@ export default function DSRRegister() {
                   </p>
                   <p>
                     {isAr
-                      ? 'يرجى التحقق من عملية الدفع المصرفية / جهاز نقاط البيع لتوليد الفاتورة الضريبية والسند الرسمي.'
-                      : 'Please verify the bank settlement / POS transaction to issue the official VAT Invoice and Receipt.'}
+                      ? 'يرجى التحقق من عملية الدفع المصرفية / جهاز نقاط البيع لتوليد الفاتورة والسند الرسمي.'
+                      : 'Please verify the bank settlement / POS transaction to issue the official Invoice and Receipt.'}
                   </p>
                 </div>
               </div>
@@ -1734,15 +1734,9 @@ export default function DSRRegister() {
                   <span className="text-gray-400 block">{isAr ? 'الموظف المسؤول' : 'Assigned Staff'}</span>
                   <span className="font-semibold text-gray-800">{selectedEntryForInvoice.employee_name}</span>
                 </div>
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <span className="text-gray-400 block">{isAr ? 'المبلغ الأساسي' : 'Base Amount'}</span>
-                  <span className="font-bold text-gray-900">OMR {selectedEntryForInvoice.amount.toFixed(3)}</span>
-                </div>
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <span className="text-gray-400 block">{isAr ? 'ضريبة القيمة المضافة (5%)' : 'VAT 5%'}</span>
-                  <span className="font-bold text-emerald-600">
-                    OMR {(selectedEntryForInvoice.amount * 0.05).toFixed(3)}
-                  </span>
+                <div className="col-span-2 p-3 bg-gray-50 rounded-xl flex items-center justify-between">
+                  <span className="text-gray-400">{isAr ? 'المبلغ' : 'Amount'}</span>
+                  <span className="font-bold text-gray-900 text-sm">OMR {selectedEntryForInvoice.amount.toFixed(3)}</span>
                 </div>
               </div>
 
@@ -1750,7 +1744,7 @@ export default function DSRRegister() {
                 <div className="flex justify-between items-center text-sm font-bold text-gray-900">
                   <span>{isAr ? 'المبلغ الإجمالي للدفع' : 'Total Payable'}</span>
                   <span className="text-base text-red-800">
-                    OMR {(selectedEntryForInvoice.amount * 1.05).toFixed(3)}
+                    OMR {selectedEntryForInvoice.amount.toFixed(3)}
                   </span>
                 </div>
 

@@ -960,8 +960,8 @@ export async function syncDSRToCloud(
       try {
         const invNumber = entry.invoice_number || `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
         const grossContract = entry.total_agreed_amount || entry.amount;
-        const taxAmt = Number((grossContract * 0.05).toFixed(3));
-        const totalAmt = Number((grossContract + taxAmt).toFixed(3));
+        const taxAmt = 0;
+        const totalAmt = Number(grossContract.toFixed(3));
         const paidSoFar = entry.paid_amount !== undefined ? entry.paid_amount : (entry.status === 'Paid' ? entry.amount : 0);
 
         const invStatus =

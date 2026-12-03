@@ -112,7 +112,7 @@ export default function InvoiceManagement() {
     clientId: '',
     serviceName: '',
     amount: '',
-    vatIncluded: true,
+    vatIncluded: false,
     billingType: 'one_time',
     dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
     notes: ''
@@ -362,8 +362,8 @@ export default function InvoiceManagement() {
 
     try {
       const baseAmt = parseFloat(newInvForm.amount) || 0;
-      const vatAmt = newInvForm.vatIncluded ? +(baseAmt * 0.05).toFixed(3) : 0;
-      const totalAmt = +(baseAmt + vatAmt).toFixed(3);
+      const vatAmt = 0;
+      const totalAmt = +baseAmt.toFixed(3);
       const invNum = `INV-${Date.now().toString().slice(-6)}`;
 
       const { error } = await supabase.from('invoices').insert([{

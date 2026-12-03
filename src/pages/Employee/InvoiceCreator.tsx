@@ -179,7 +179,7 @@ const InvoiceCreator = () => {
   const [quoteClientCr, setQuoteClientCr] = useState('');
   const [quoteService, setQuoteService] = useState(deptServices[0] || '');
   const [quoteShowQty, setQuoteShowQty] = useState(false);
-  const [quoteIncludeVat, setQuoteIncludeVat] = useState(true);
+  const [quoteIncludeVat, setQuoteIncludeVat] = useState(false);
   const [quoteValidUntil, setQuoteValidUntil] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
@@ -352,11 +352,8 @@ const InvoiceCreator = () => {
     () => quoteLineItems.reduce((sum, item) => sum + Number(item.qty || 1) * Number(item.rate || 0), 0),
     [quoteLineItems]
   );
-  const quoteVat = useMemo(
-    () => (quoteIncludeVat ? Number((quoteSubtotal * 0.05).toFixed(3)) : 0),
-    [quoteSubtotal, quoteIncludeVat]
-  );
-  const quoteTotal = useMemo(() => Number((quoteSubtotal + quoteVat).toFixed(3)), [quoteSubtotal, quoteVat]);
+  const quoteVat = 0;
+  const quoteTotal = useMemo(() => Number(quoteSubtotal.toFixed(3)), [quoteSubtotal]);
 
   const handleSaveQuotation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -735,18 +732,9 @@ const InvoiceCreator = () => {
                     ))}
                   </div>
 
-                  {/* VAT & Totals Bar */}
+                  {/* Totals Bar */}
                   <div className="pt-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={quoteIncludeVat}
-                          onChange={e => setQuoteIncludeVat(e.target.checked)}
-                          className="accent-red-800 rounded w-4 h-4"
-                        />
-                        <span>{isAr ? 'إضافة ضريبة القيمة المضافة 5%' : 'Add 5% Oman VAT'}</span>
-                      </label>
                       <div className="flex items-center gap-1.5 text-xs">
                         <span className="text-gray-500">{isAr ? 'ساري حتى:' : 'Valid Until:'}</span>
                         <input
