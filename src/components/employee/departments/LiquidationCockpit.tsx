@@ -93,37 +93,7 @@ export const LiquidationCockpit: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 5 Government Clearance Stages Banner */}
-      <div className="bg-gradient-to-r from-rose-600 to-pink-700 text-white rounded-3xl p-5 shadow-lg shadow-rose-600/20">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center font-bold">
-            <Building2 size={20} className="text-white" />
-          </div>
-          <div>
-            <h3 className="font-black text-sm">
-              {isAr ? 'مسار إجراءات تصفية الشركات وشطب السجلات التجارية' : 'Corporate Liquidation & CR Cancellation Pipeline'}
-            </h3>
-            <p className="text-xs text-rose-100 font-medium">
-              {isAr ? 'تسلسل براءات الذمة الحكومية: الضرائب ➔ التأمينات ➔ التجارة والصناعة ➔ الشطب النهائي' : 'Govt clearances sequential workflow: Tax ➔ GOSI ➔ Ministry of Commerce ➔ Final Cancellation'}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-white/20">
-          {LIQUIDATION_STAGES.map((s) => (
-            <div key={s.step} className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs text-center">
-              <span className="text-[10px] font-black uppercase text-rose-200 block">
-                Stage {s.step} • {s.time}
-              </span>
-              <span className="font-bold text-white text-[11px] block mt-0.5">
-                {isAr ? s.name_ar : s.name_en}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
+    <div className="space-y-4 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Blocked Cases Alert Radar */}
       {cases.some(c => c.is_blocked) && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between flex-wrap gap-3">

@@ -58,6 +58,7 @@ import { getAllDepartments } from '../../config/departments';
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
+import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 
 export interface Client {
   id: string;
@@ -2129,12 +2130,11 @@ const ClientManagement = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[10px] font-bold text-gray-500 mb-1">{isAr ? 'رقم هاتف / واتساب الممثل' : 'Mobile / WhatsApp'}</label>
-                        <input
-                          type="tel"
+                        <PhoneInputWithCode
                           value={newClientForm.representative_phone}
-                          onChange={(e) => setNewClientForm({ ...newClientForm, representative_phone: e.target.value, phone: e.target.value })}
-                          placeholder="+968 9123 4567"
-                          className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono font-bold outline-none focus:border-brand-dark"
+                          onChange={(val) => setNewClientForm({ ...newClientForm, representative_phone: val, phone: val })}
+                          selectClassName="px-2 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark shrink-0 cursor-pointer"
+                          inputClassName="flex-1 min-w-0 p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono font-bold outline-none focus:border-brand-dark"
                         />
                       </div>
                       <div>
@@ -2177,12 +2177,11 @@ const ClientManagement = () => {
                     </div>
                     <div>
                       <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider mb-1">{isAr ? 'رقم الهاتف' : 'Phone'}</label>
-                      <input
-                        type="tel"
+                      <PhoneInputWithCode
                         value={newClientForm.phone}
-                        onChange={(e) => setNewClientForm({ ...newClientForm, phone: e.target.value })}
-                        placeholder="+968 9988 7766"
-                        className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-bold outline-none focus:border-brand-dark"
+                        onChange={(val) => setNewClientForm({ ...newClientForm, phone: val })}
+                        selectClassName="px-2 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark shrink-0 cursor-pointer"
+                        inputClassName="flex-1 min-w-0 p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-bold outline-none focus:border-brand-dark"
                       />
                     </div>
                   </div>

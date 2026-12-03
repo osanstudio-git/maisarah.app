@@ -38,7 +38,6 @@ import EmployeeDashboard from './pages/Employee/EmployeeDashboard';
 import ClientManager from './pages/Employee/ClientManager';
 import InvoiceCreator from './pages/Employee/InvoiceCreator';
 import Transactions from './pages/Employee/Transactions';
-import ServicesManager from './pages/Employee/ServicesManager';
 import EmployeeHR from './pages/Employee/EmployeeHR';
 import EmployeeDSR from './pages/Employee/EmployeeDSR';
 
@@ -125,7 +124,7 @@ function App() {
               <Route path="/employee/clients" element={<ClientManager />} />
               <Route path="/employee/invoices" element={<InvoiceCreator />} />
               <Route path="/employee/tasks" element={<Transactions />} />
-              <Route path="/employee/services" element={<ServicesManager />} />
+              <Route path="/employee/services" element={<Navigate to="/employee/tasks" replace />} />
               <Route path="/employee/hr" element={<EmployeeHR />} />
               <Route path="/employee/messages" element={<Messaging />} />
               <Route path="/employee/documents" element={<DocumentVault />} />

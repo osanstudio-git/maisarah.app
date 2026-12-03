@@ -83,37 +83,7 @@ export const ConsultancyCockpit: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 5 Project Stages Banner */}
-      <div className="bg-gradient-to-r from-amber-500 to-yellow-600 text-white rounded-3xl p-5 shadow-lg shadow-amber-500/20">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center font-bold">
-            <Lightbulb size={20} className="text-white" />
-          </div>
-          <div>
-            <h3 className="font-black text-sm">
-              {isAr ? 'مراحل المشروعات الاستشارية ودراسات الجدوى (5 Stages)' : 'Consultancy Project Stages & Milestones'}
-            </h3>
-            <p className="text-xs text-amber-100 font-medium">
-              {isAr ? 'إدارة مشروعات خطط العمل، النمذجة المالية، وبرامج جاهز' : 'Business plans, feasibility studies, and SME advisory lifecycle'}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-white/20">
-          {CONSULTANCY_STAGES.map((s) => (
-            <div key={s.step} className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs text-center">
-              <span className="text-[10px] font-black uppercase text-amber-200 block">
-                Stage {s.step} • {s.time}
-              </span>
-              <span className="font-bold text-white text-[11px] block mt-0.5">
-                {isAr ? s.name_ar : s.name_en}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
+    <div className="space-y-4 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Projects Cards Grid */}
       <div className="space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-3">

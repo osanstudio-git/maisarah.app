@@ -27,11 +27,16 @@ import {
   Check,
   Kanban,
   LayoutList,
-  List
+  List,
+  Edit,
+  Trash2,
+  Plus
 } from 'lucide-react';
-import { addDSREntry } from '../../utils/dsrSync';
-import { normalizeDepartmentId, isServiceMatchingDepartment } from '../../utils/departmentScoping';
+import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate } from '../../utils/dsrSync';
+import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { getAllDepartments } from '../../config/departments';
+import NumericInput from '../../components/common/NumericInput';
+import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -117,11 +122,34 @@ export default function Transactions() {
   }, [departmentId, user?.user_metadata?.department_id]);
 
   const [tasks, setTasks] = useState<ServiceTask[]>([]);
+  const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+
+  // Create / Edit Task & Service Modal State
+  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<ServiceTask | null>(null);
+  const [isSavingTask, setIsSavingTask] = useState(false);
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    useCustomTitle: false,
+    period: '',
+    client_id: '',
+    department_id: effectiveDeptId || 'bookkeeping',
+    charge_amount: 0,
+    duration_type: 'one_time' as 'one_time' | 'quarterly' | 'monthly' | 'annual',
+    priority: 'medium' as 'low' | 'medium' | 'high' | 'urgent',
+    due_date: '',
+    description: '',
+  });
+
+  const formatDueDate = (raw?: string | null): string => {
+    if (!raw) return '';
+    return String(raw).split('T')[0];
+  };
 
   // Modal States
   const [selectedTaskForPayment, setSelectedTaskForPayment] = useState<ServiceTask | null>(null);
@@ -133,7 +161,7 @@ export default function Transactions() {
     gov_fee: '',
     payment_method: 'Bank transfer' as 'Mobile Payment' | 'POS' | 'Bank transfer' | 'Cash' | 'Cheque' | 'Online',
     payment_reference: '',
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: getLocalTodayDate(),
     notes: ''
   });
 
@@ -158,8 +186,8 @@ export default function Transactions() {
   const fetchTasks = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Fetch services & invoices in parallel without broken foreign-key embedded join
-      const [servicesRes, invoicesRes] = await Promise.all([
+      // 1. Fetch services, invoices, and active clients in parallel
+      const [servicesRes, invoicesRes, clientsRes] = await Promise.all([
         supabase
           .from('services')
           .select(`
@@ -174,8 +202,17 @@ export default function Transactions() {
           .order('created_at', { ascending: false }),
         supabase
           .from('invoices')
-          .select('id, invoice_number, status, amount, service_id, client_id')
+          .select('id, invoice_number, status, amount, service_id, client_id'),
+        supabase
+          .from('clients')
+          .select('id, company_name, cr_number')
+          .eq('is_archived', false)
+          .order('company_name')
       ]);
+
+      if (clientsRes.data) {
+        setClientsList(clientsRes.data as any[]);
+      }
 
       if (servicesRes.error) {
         console.warn('Error fetching employee tasks:', servicesRes.error.message);
@@ -372,7 +409,12 @@ export default function Transactions() {
         payload.completed_at = new Date().toISOString();
       }
 
-      const { error } = await supabase.from('services').update(payload).eq('id', taskId);
+      let { error } = await supabase.from('services').update(payload).eq('id', taskId);
+      if (error && error.message?.includes('completed_at')) {
+        delete payload.completed_at;
+        const retry = await supabase.from('services').update(payload).eq('id', taskId);
+        error = retry.error;
+      }
       if (error) throw error;
 
       setNotification({
@@ -389,6 +431,180 @@ export default function Transactions() {
         type: 'error'
       });
       fetchTasks();
+    }
+  };
+
+  // ── Create / Edit / Delete Unified Task & Service ─────────────────────────
+  const openAddTaskModal = () => {
+    const defaultDept = effectiveDeptId || 'bookkeeping';
+    const firstCatalogSvc = getDepartmentServicesList(defaultDept)[0] || '';
+    setEditingTask(null);
+    setTaskForm({
+      title: firstCatalogSvc,
+      useCustomTitle: !firstCatalogSvc,
+      period: '',
+      client_id: clientsList[0]?.id || '',
+      department_id: defaultDept,
+      charge_amount: 0,
+      duration_type: 'one_time',
+      priority: 'medium',
+      due_date: '',
+      description: '',
+    });
+    setIsTaskModalOpen(true);
+  };
+
+  const openEditTaskModal = (task: ServiceTask) => {
+    const dept = normalizeDepartmentId(task.department_id) || effectiveDeptId || 'bookkeeping';
+    const deptCatalog = getDepartmentServicesList(dept);
+    const inCatalog = deptCatalog.includes(task.title);
+    setEditingTask(task);
+    setTaskForm({
+      title: task.title,
+      useCustomTitle: !inCatalog,
+      period: '',
+      client_id: task.client_id || '',
+      department_id: dept,
+      charge_amount: Number(task.charge_amount) || Number(task.budget) || 0,
+      duration_type: (task.duration_type as any) || 'one_time',
+      priority: task.priority || 'medium',
+      due_date: formatDueDate(task.due_date),
+      description: task.description || '',
+    });
+    setIsTaskModalOpen(true);
+  };
+
+  const handleSaveTaskService = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!taskForm.title.trim() || isSavingTask) return;
+
+    setIsSavingTask(true);
+    try {
+      const baseTitle = taskForm.title.trim();
+      const finalTitle = taskForm.period ? `${baseTitle} (${taskForm.period})` : baseTitle;
+      const chargeVal = Number(taskForm.charge_amount) || 0;
+      const basePayload: Record<string, any> = {
+        title: finalTitle,
+        client_id: taskForm.client_id || null,
+        department_id: normalizeDepartmentId(taskForm.department_id),
+        charge_amount: chargeVal,
+        budget: chargeVal,
+        duration_type: taskForm.duration_type,
+        priority: taskForm.priority,
+        due_date: taskForm.due_date || null,
+        description: taskForm.description.trim() || null,
+      };
+
+      if (taskForm.duration_type === 'quarterly' && !editingTask?.quarterly_status) {
+        basePayload.quarterly_status = { q1: 'ongoing', q2: 'pending', q3: 'pending', q4: 'pending' };
+      }
+
+      if (editingTask) {
+        let { error } = await supabase.from('services').update(basePayload).eq('id', editingTask.id);
+        if (error && error.message?.includes('column')) {
+          delete basePayload.charge_amount;
+          delete basePayload.duration_type;
+          delete basePayload.quarterly_status;
+          const retry = await supabase.from('services').update(basePayload).eq('id', editingTask.id);
+          error = retry.error;
+        }
+        if (error) throw error;
+
+        setNotification({
+          show: true,
+          title: isAr ? 'تم التحديث' : 'Updated',
+          message: isAr ? 'تم تحديث بيانات المهمة والخدمة بنجاح.' : 'Task & service updated successfully.',
+          type: 'success',
+        });
+      } else {
+        basePayload.status = 'pending';
+        if (user?.id) basePayload.employee_id = user.id;
+
+        let { data: insertedSvc, error } = await supabase.from('services').insert([basePayload]).select('id').maybeSingle();
+        if (error && error.message?.includes('column')) {
+          delete basePayload.charge_amount;
+          delete basePayload.duration_type;
+          delete basePayload.quarterly_status;
+          const retry = await supabase.from('services').insert([basePayload]).select('id').maybeSingle();
+          insertedSvc = retry.data;
+          error = retry.error;
+        }
+        if (error) throw error;
+
+        const matchedClient = clientsList.find(c => c.id === taskForm.client_id);
+        const empName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member';
+        await autoCreateDSREntryFromTask({
+          serviceTitle: finalTitle,
+          companyName: matchedClient?.company_name || 'General Client',
+          crNumber: matchedClient?.cr_number || '',
+          clientId: matchedClient?.id,
+          serviceId: insertedSvc?.id,
+          employeeName: empName,
+          employeeId: user?.id,
+          departmentId: normalizeDepartmentId(taskForm.department_id),
+          amount: chargeVal,
+          paymentStatus: 'Unpaid',
+        });
+
+        setNotification({
+          show: true,
+          title: isAr ? 'تمت الإضافة' : 'Task & Service Added',
+          message: isAr ? 'تمت إضافة الخدمة ومزامنتها في مسودة DSR.' : 'Service added and synced as an Unpaid DSR draft.',
+          type: 'success',
+        });
+      }
+
+      setIsTaskModalOpen(false);
+      setEditingTask(null);
+      await fetchTasks();
+    } catch (err: any) {
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ' : 'Error',
+        message: err?.message || 'Failed to save task/service',
+        type: 'error',
+      });
+    } finally {
+      setIsSavingTask(false);
+    }
+  };
+
+  const handleDeleteTaskService = async (task: ServiceTask) => {
+    if (!window.confirm(isAr ? `هل أنت متأكد من حذف "${task.title}"؟` : `Are you sure you want to delete "${task.title}"?`)) {
+      return;
+    }
+    try {
+      const { error } = await supabase.from('services').delete().eq('id', task.id);
+      if (error) throw error;
+      await deleteDSRsByTask(task.id, task.title, task.clients?.company_name);
+      setTasks(prev => prev.filter(t => t.id !== task.id));
+      setNotification({
+        show: true,
+        title: isAr ? 'تم الحذف' : 'Deleted',
+        message: isAr ? 'تم حذف المهمة بنجاح.' : 'Task/service removed successfully.',
+        type: 'success',
+      });
+    } catch (err: any) {
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ' : 'Error',
+        message: err?.message || 'Failed to delete task/service',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleCycleQuarter = async (task: ServiceTask, quarter: 'q1' | 'q2' | 'q3' | 'q4') => {
+    const base = task.quarterly_status || { q1: 'pending', q2: 'pending', q3: 'pending', q4: 'pending' };
+    const curVal = (base as any)[quarter] || 'pending';
+    const nextVal = curVal === 'pending' ? 'ongoing' : curVal === 'ongoing' ? 'completed' : 'pending';
+    const updated = { ...base, [quarter]: nextVal };
+
+    setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, quarterly_status: updated } : t)));
+    try {
+      await supabase.from('services').update({ quarterly_status: updated }).eq('id', task.id);
+    } catch (err) {
+      console.warn('Quarterly status update notice:', err);
     }
   };
 
@@ -548,19 +764,27 @@ export default function Transactions() {
               </span>
             </div>
             <h1 className="text-2xl lg:text-3xl font-black text-gray-900 tracking-tight">
-              {isAr ? 'المهام ومتابعة التسليم' : 'My Assigned Tasks & Deliverables'}
+              {isAr ? 'المهام والخدمات والتسليم' : 'Tasks & Services Workspace'}
             </h1>
             <p className="text-sm font-medium text-gray-500 mt-1 max-w-2xl">
               {isAr
-                ? 'استلم المهام الموجهة إليك مباشرة، وابدأ العمل لإنجاز المعاملة وسجل DSR والفواتير.'
-                : 'Execute assignments from CRM and management, auto-generate draft invoices upon start, and log client payments.'}
+                ? 'إدارة المهام والخدمات المسندة، متابعة الدورات الربعية، وتسجيل الدفعات و DSR من مكان واحد.'
+                : 'Manage all assigned tasks & services, track quarterly cycles, and log payments & DSR from one unified workspace.'}
             </p>
           </div>
 
           <div className="flex items-center gap-3 self-start md:self-auto">
             <button
+              type="button"
+              onClick={openAddTaskModal}
+              className="flex items-center gap-2 px-5 py-3 bg-[#A11212] hover:bg-[#800e0e] text-white rounded-2xl text-xs font-black shadow-lg shadow-red-900/15 transition-colors cursor-pointer"
+            >
+              <Plus size={16} />
+              <span>{isAr ? 'إضافة خدمة / مهمة' : 'Add Task / Service'}</span>
+            </button>
+            <button
               onClick={fetchTasks}
-              className="p-3 bg-white hover:bg-gray-50 text-gray-700 rounded-2xl border border-gray-200 shadow-xs transition-colors"
+              className="p-3 bg-white hover:bg-gray-50 text-gray-700 rounded-2xl border border-gray-200 shadow-xs transition-colors cursor-pointer"
               title={isAr ? 'تحديث' : 'Refresh'}
             >
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
@@ -690,12 +914,35 @@ export default function Transactions() {
 
                     return (
                       <tr key={task.id} className="hover:bg-gray-50/70 transition-colors group">
-                        {/* Title & Desc */}
+                        {/* Title, Duration, Q1-Q4 & Desc */}
                         <td className="py-4 px-5">
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             <p className="font-black text-sm text-gray-900 group-hover:text-[#A11212] transition-colors">
                               {task.title}
                             </p>
+                            {task.duration_type === 'quarterly' && (
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {(['q1', 'q2', 'q3', 'q4'] as const).map(q => {
+                                  const qVal = (task.quarterly_status as any)?.[q] || 'pending';
+                                  const cls = qVal === 'completed'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : qVal === 'ongoing'
+                                      ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                      : 'bg-gray-50 text-gray-500 border-gray-200';
+                                  return (
+                                    <button
+                                      key={q}
+                                      type="button"
+                                      onClick={() => handleCycleQuarter(task, q)}
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border cursor-pointer ${cls}`}
+                                      title={isAr ? 'انقر لتبديل حالة الربع' : 'Click to cycle quarter status'}
+                                    >
+                                      {q.toUpperCase()}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                             {task.description && (
                               <p className="text-[11px] text-gray-500 font-medium line-clamp-1 max-w-xs">
                                 {task.description}
@@ -742,7 +989,7 @@ export default function Transactions() {
                           {task.due_date ? (
                             <span className={`flex items-center gap-1 font-mono font-bold ${isOverdue ? 'text-red-600 font-black' : 'text-gray-600'}`}>
                               <Calendar size={13} className="shrink-0" />
-                              {task.due_date}
+                              {formatDueDate(task.due_date)}
                             </span>
                           ) : (
                             <span className="text-gray-400 font-mono">—</span>
@@ -805,6 +1052,23 @@ export default function Transactions() {
                                 {isAr ? 'مكتملة' : 'Completed'}
                               </span>
                             )}
+
+                            <button
+                              type="button"
+                              onClick={() => openEditTaskModal(task)}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                              title={isAr ? 'تعديل' : 'Edit'}
+                            >
+                              <Edit size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTaskService(task)}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              title={isAr ? 'حذف' : 'Delete'}
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -902,7 +1166,7 @@ export default function Transactions() {
                             {task.due_date && (
                               <span className={`flex items-center gap-1 font-bold ${isOverdue ? 'text-red-600 font-black' : ''}`}>
                                 <Calendar size={12} />
-                                {task.due_date}
+                                {formatDueDate(task.due_date)}
                               </span>
                             )}
                           </div>
@@ -1002,12 +1266,12 @@ export default function Transactions() {
                   <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
                     {isAr ? 'المبلغ المحصل (ر.ع) *' : 'Amount Paid (OMR) *'}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.001"
+                    min="0"
                     required
-                    value={paymentData.amount}
-                    onChange={e => setPaymentData({ ...paymentData, amount: e.target.value })}
+                    value={parseFloat(paymentData.amount) || 0}
+                    onValueChange={val => setPaymentData({ ...paymentData, amount: val > 0 ? String(val) : '' })}
                     placeholder="0.000"
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
                   />
@@ -1017,11 +1281,11 @@ export default function Transactions() {
                   <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
                     {isAr ? 'الرسوم الحكومية (إن وجدت)' : 'Government Fees (OMR)'}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.001"
-                    value={paymentData.gov_fee}
-                    onChange={e => setPaymentData({ ...paymentData, gov_fee: e.target.value })}
+                    min="0"
+                    value={parseFloat(paymentData.gov_fee) || 0}
+                    onValueChange={val => setPaymentData({ ...paymentData, gov_fee: val > 0 ? String(val) : '' })}
                     placeholder="0.000"
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
                   />
@@ -1100,6 +1364,268 @@ export default function Transactions() {
                   className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black text-xs uppercase transition-all shadow-md shadow-emerald-600/20 disabled:opacity-50"
                 >
                   {isProcessingAction === selectedTaskForPayment.id ? (isAr ? 'جاري التسجيل...' : 'Logging...') : (isAr ? 'تسجيل كـ مسودة إيصال' : 'Log Draft Receipt')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: ADD / EDIT UNIFIED TASK & SERVICE ─────────────────────── */}
+      {isTaskModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-red-50 text-[#A11212] flex items-center justify-center">
+                  <Briefcase size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-gray-900">
+                    {editingTask
+                      ? (isAr ? 'تعديل المهمة / الخدمة' : 'Edit Task & Service')
+                      : (isAr ? 'إضافة مهمة أو خدمة جديدة' : 'Add New Task / Service')}
+                  </h3>
+                  <p className="text-xs text-gray-500 font-medium">
+                    {isAr ? 'تسجيل خدمة جديدة للعميل ومزامنتها في سجل المهام و DSR' : 'Create a client service task and sync with DSR'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsTaskModalOpen(false);
+                  setEditingTask(null);
+                }}
+                className="p-2 hover:bg-gray-200 rounded-full transition-colors text-gray-400 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTaskService} onKeyDown={handleFormEnterKeyDown} autoComplete="off" className="p-6 space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-black text-gray-600 uppercase">
+                    {isAr ? 'عنوان المهمة / الخدمة *' : 'Task / Service Title *'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTaskForm(prev => {
+                        const nextCustom = !prev.useCustomTitle;
+                        const firstSvc = getDepartmentServicesList(prev.department_id)[0] || '';
+                        return {
+                          ...prev,
+                          useCustomTitle: nextCustom,
+                          title: nextCustom ? '' : firstSvc,
+                        };
+                      });
+                    }}
+                    className="text-[11px] font-bold text-[#A11212] hover:underline cursor-pointer"
+                  >
+                    {taskForm.useCustomTitle
+                      ? (isAr ? '← اختيار من القائمة' : '← Choose from Catalog')
+                      : (isAr ? '+ خدمة مخصصة' : '+ Custom Service')}
+                  </button>
+                </div>
+
+                {!taskForm.useCustomTitle ? (
+                  <select
+                    required
+                    value={taskForm.title}
+                    onChange={e => {
+                      if (e.target.value === '__custom__') {
+                        setTaskForm({ ...taskForm, useCustomTitle: true, title: '' });
+                      } else {
+                        setTaskForm({ ...taskForm, title: e.target.value });
+                      }
+                    }}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212] cursor-pointer"
+                  >
+                    {getDepartmentServicesList(taskForm.department_id).map(svcName => (
+                      <option key={svcName} value={svcName}>
+                        {svcName}
+                      </option>
+                    ))}
+                    <option value="__custom__">
+                      {isAr ? '+ كتابة خدمة مخصصة...' : '+ Custom Service Title...'}
+                    </option>
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    autoComplete="off"
+                    value={taskForm.title}
+                    onChange={e => setTaskForm({ ...taskForm, title: e.target.value })}
+                    placeholder={isAr ? 'اكتب اسم الخدمة المطلوبة بدون سنة تلقائية...' : 'Type service title...'}
+                    className="w-full bg-gray-50 border border-[#A11212]/40 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  />
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'الشركة / العميل' : 'Client Company'}
+                  </label>
+                  <select
+                    value={taskForm.client_id}
+                    onChange={e => setTaskForm({ ...taskForm, client_id: e.target.value })}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  >
+                    <option value="">{isAr ? '-- عميل عام --' : '-- General Client --'}</option>
+                    {clientsList.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.company_name}{c.cr_number ? ` (CR: ${c.cr_number})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'القسم' : 'Department'}
+                  </label>
+                  <select
+                    value={taskForm.department_id}
+                    onChange={e => {
+                      const nextDept = e.target.value;
+                      const firstSvc = getDepartmentServicesList(nextDept)[0] || '';
+                      setTaskForm(prev => ({
+                        ...prev,
+                        department_id: nextDept,
+                        title: prev.useCustomTitle ? prev.title : firstSvc,
+                      }));
+                    }}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  >
+                    {getAllDepartments().map(d => (
+                      <option key={d.id} value={d.id}>
+                        {isAr ? d.name_ar : d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'السنة / الفترة (اختياري)' : 'Period / Year (Opt.)'}
+                  </label>
+                  <select
+                    value={taskForm.period}
+                    onChange={e => setTaskForm({ ...taskForm, period: e.target.value })}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  >
+                    <option value="">{isAr ? 'بدون سنة / فترة' : 'None (No Year)'}</option>
+                    <option value="2025">2025</option>
+                    <option value="2026">2026</option>
+                    <option value="2027">2027</option>
+                    <option value="Q1">Q1</option>
+                    <option value="Q2">Q2</option>
+                    <option value="Q3">Q3</option>
+                    <option value="Q4">Q4</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'الأتعاب (ر.ع)' : 'Fee (OMR)'}
+                  </label>
+                  <NumericInput
+                    step="0.001"
+                    min="0"
+                    value={taskForm.charge_amount}
+                    onValueChange={val => setTaskForm({ ...taskForm, charge_amount: val })}
+                    placeholder="0.000"
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'الدورة / التكرار' : 'Duration'}
+                  </label>
+                  <select
+                    value={taskForm.duration_type}
+                    onChange={e => setTaskForm({ ...taskForm, duration_type: e.target.value as any })}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  >
+                    <option value="one_time">{isAr ? 'مرة واحدة' : '1-Time'}</option>
+                    <option value="quarterly">{isAr ? 'ربع سنوي (Q1-Q4)' : 'Quarterly'}</option>
+                    <option value="monthly">{isAr ? 'شهري' : 'Monthly'}</option>
+                    <option value="annual">{isAr ? 'سنوي' : 'Annual'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'تاريخ التسليم' : 'Due Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={taskForm.due_date}
+                    onChange={e => setTaskForm({ ...taskForm, due_date: e.target.value })}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'الأولوية' : 'Priority'}
+                  </label>
+                  <select
+                    value={taskForm.priority}
+                    onChange={e => setTaskForm({ ...taskForm, priority: e.target.value as any })}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  >
+                    <option value="low">{isAr ? 'منخفضة' : 'Low'}</option>
+                    <option value="medium">{isAr ? 'متوسطة' : 'Medium'}</option>
+                    <option value="high">{isAr ? 'عالية' : 'High'}</option>
+                    <option value="urgent">{isAr ? 'عاجلة' : 'Urgent'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'ملاحظات / تفاصيل' : 'Description'}
+                  </label>
+                  <input
+                    type="text"
+                    value={taskForm.description}
+                    onChange={e => setTaskForm({ ...taskForm, description: e.target.value })}
+                    placeholder={isAr ? 'تفاصيل مختصرة للعمل...' : 'Scope / remarks...'}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTaskModalOpen(false);
+                    setEditingTask(null);
+                  }}
+                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 py-3 rounded-xl font-black text-xs uppercase cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTask}
+                  className="flex-1 bg-[#A11212] hover:bg-[#800e0e] text-white py-3 rounded-xl font-black text-xs uppercase transition-all shadow-md disabled:opacity-50 cursor-pointer"
+                >
+                  {isSavingTask
+                    ? (isAr ? 'جاري الحفظ...' : 'Saving...')
+                    : editingTask
+                      ? (isAr ? 'حفظ التعديلات' : 'Save Changes')
+                      : (isAr ? 'إضافة المهمة والخدمة' : 'Add Task & Service')}
                 </button>
               </div>
             </form>

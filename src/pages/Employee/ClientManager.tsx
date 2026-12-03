@@ -53,12 +53,14 @@ import {
   isServiceMatchingDepartment
 } from '../../utils/departmentScoping';
 import { DEPARTMENT_CONFIGS, getAllDepartments } from '../../config/departments';
-import { autoCreateDSREntryFromTask, deleteDSRsByClientId } from '../../utils/dsrSync';
+import { autoCreateDSREntryFromTask, deleteDSRsByClientId, getLocalTodayDate } from '../../utils/dsrSync';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import ClientDepartmentChecklist from '../../components/employee/ClientDepartmentChecklist';
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
+import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
+import NumericInput from '../../components/common/NumericInput';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1136,9 +1138,11 @@ const ClientManager = () => {
     representative_email: '',
   });
 
-  const [createInitialTask, setCreateInitialTask] = useState(true);
+  const [createInitialTask, setCreateInitialTask] = useState(false);
   const [initialTaskTitle, setInitialTaskTitle] = useState('');
-  const [initialTaskCharge, setInitialTaskCharge] = useState('300');
+  const [initialTaskUseCustom, setInitialTaskUseCustom] = useState(false);
+  const [initialTaskPeriod, setInitialTaskPeriod] = useState('');
+  const [initialTaskCharge, setInitialTaskCharge] = useState('');
   const [initialTaskDuration, setInitialTaskDuration] = useState<'one_time' | 'quarterly' | 'annual' | 'monthly'>('quarterly');
   const [initialTaskDept, setInitialTaskDept] = useState(effectiveDeptId || 'audit');
 
@@ -1147,6 +1151,7 @@ const ClientManager = () => {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
+    setFormMsg(null);
     if (name === 'cr_number') {
       // Oman Commercial Registration (CR) is strictly 7 digits
       const sanitized = value.replace(/\D/g, '').slice(0, 7);
@@ -1462,9 +1467,11 @@ const ClientManager = () => {
     setCreatePortalAccount(false);
     setShowPassword(false);
     setFormMsg(null);
-    setCreateInitialTask(true);
+    setCreateInitialTask(false);
     setInitialTaskTitle('');
-    setInitialTaskCharge('300');
+    setInitialTaskUseCustom(false);
+    setInitialTaskPeriod('');
+    setInitialTaskCharge('');
     setInitialTaskDuration('quarterly');
     setInitialTaskDept(effectiveDeptId || 'audit');
     setFormData({
@@ -1532,7 +1539,7 @@ const ClientManager = () => {
     setCreatePortalAccount(false);
     setShowPassword(false);
     setFormMsg(null);
-    setCreateInitialTask(true);
+    setCreateInitialTask(false);
     setInitialTaskTitle('');
     setInitialTaskCharge('300');
     setInitialTaskDuration('quarterly');
@@ -1617,6 +1624,14 @@ const ClientManager = () => {
         text: isAr ? `رقم السجل التجاري مسجل مسبقاً (${crValidation.existingClientName || ''})` : `CR Number is already registered (${crValidation.existingClientName || ''})`
       });
       setRegistrationStep(1);
+      return;
+    }
+
+    if (!editingClient && registrationStep === 2 && createInitialTask && !initialTaskTitle.trim()) {
+      setFormMsg({
+        type: 'err',
+        text: isAr ? 'يرجى إدخال عنوان العمل / الخدمة عند تفعيل إنشاء المهمة الأولى' : 'Please enter a Job / Service Title when initiating the first task'
+      });
       return;
     }
 
@@ -1755,10 +1770,12 @@ const ClientManager = () => {
         const finalId = insertedClient?.id || finalClientId;
         await ensureCompanyDocumentFolder(finalId, formData.company_name.trim() || formData.full_name.trim());
 
-        // Optionally create initial deliverable task in services table with separate custom charges & duration
-        if (createInitialTask) {
-          const taskName = initialTaskTitle.trim() || `${currentDeptConfig?.name || 'Operational'} Engagement`;
+        // Only initiate first task & pending Unpaid DSR draft when user reached Step 2 and checked the option
+        if (registrationStep === 2 && createInitialTask) {
+          const baseTaskName = initialTaskTitle.trim();
+          const taskName = initialTaskPeriod ? `${baseTaskName} (${initialTaskPeriod})` : baseTaskName;
           const taskCharge = parseFloat(initialTaskCharge) || 0;
+          const localDueDate = getLocalTodayDate(new Date(Date.now() + 14 * 86400000));
           let createdServiceId: string | undefined;
           try {
             const svcPayload: any = {
@@ -1768,7 +1785,7 @@ const ClientManager = () => {
               description: `Deliverable initiated upon client registration by ${user?.user_metadata?.full_name || 'Staff Member'}`,
               status: 'ongoing',
               priority: 'Medium',
-              due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
+              due_date: localDueDate,
               is_approved: true,
               charge_amount: taskCharge,
               budget: taskCharge,
@@ -1802,7 +1819,7 @@ const ClientManager = () => {
             console.warn('Initial deliverable service notice:', svcErr);
           }
 
-          // Also register initial task in DSR and await cloud persistence so hard refresh preserves it
+          // Register initial task as an Unpaid DSR draft (never Paid / no auto-invoice until payment collected)
           try {
             const cleanEmpName = user?.user_metadata?.full_name ||
               (user?.email ? user.email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : '') ||
@@ -1818,6 +1835,7 @@ const ClientManager = () => {
               employeeId: user?.id,
               departmentId: initialTaskDept || effectiveDeptId || 'audit',
               amount: taskCharge,
+              paymentStatus: 'Unpaid',
             });
           } catch (dsrErr) {
             console.warn('Auto DSR entry notice:', dsrErr);
@@ -2672,15 +2690,24 @@ const ClientManager = () => {
                         hint={isAr ? 'مجال عمل الشركة' : 'Business sector'}
                       />
 
-                      <FormField
-                        label={isAr ? 'هاتف الشركة الرئيسي' : 'Company General Phone'}
-                        name="phone"
-                        required
-                        value={formData.phone}
-                        onChange={handleInputChange}
-                        placeholder="+968 9000 0000"
-                        hint={isAr ? 'هاتف الاستقبال أو المكتب' : 'Company office line'}
-                      />
+                      <div>
+                        <div className="flex justify-between items-baseline mb-1">
+                          <label className="text-xs font-bold text-gray-700">
+                            {isAr ? 'هاتف الشركة الرئيسي' : 'Company General Phone'} <span className="text-red-500">*</span>
+                          </label>
+                          <span className="text-[11px] font-medium text-gray-400">
+                            {isAr ? 'هاتف الاستقبال أو المكتب' : 'Company office line'}
+                          </span>
+                        </div>
+                        <PhoneInputWithCode
+                          required
+                          value={formData.phone}
+                          onChange={(val) => {
+                            setFormMsg(null);
+                            setFormData(prev => ({ ...prev, phone: val }));
+                          }}
+                        />
+                      </div>
                     </div>
 
                     {/* Company Representative / Person Representing Company */}
@@ -2708,18 +2735,26 @@ const ClientManager = () => {
                           hint={isAr ? 'اسم المسؤول' : 'Full legal name'}
                         />
 
-                        <FormField
-                          label={isAr ? 'هاتف / واتساب المفوض' : 'Representative Phone / WhatsApp'}
-                          name="representative_phone"
-                          value={formData.representative_phone || formData.phone}
-                          onChange={(e) => {
-                            handleInputChange(e);
-                            setFormData(prev => ({ ...prev, representative_phone: e.target.value }));
-                          }}
-                          required
-                          placeholder="+968 9000 0000"
-                          hint={isAr ? 'للتواصل السريع المباشر' : 'Direct mobile / WhatsApp'}
-                        />
+                        <div>
+                          <div className="flex justify-between items-baseline mb-1">
+                            <label className="text-xs font-bold text-gray-700">
+                              {isAr ? 'هاتف / واتساب المفوض' : 'Representative Phone / WhatsApp'} <span className="text-red-500">*</span>
+                            </label>
+                            <span className="text-[11px] font-medium text-gray-400">
+                              {isAr ? 'للتواصل السريع المباشر' : 'Direct mobile / WhatsApp'}
+                            </span>
+                          </div>
+                          <PhoneInputWithCode
+                            required
+                            value={formData.representative_phone || formData.phone}
+                            onChange={(val) => {
+                              setFormMsg(null);
+                              setFormData(prev => ({ ...prev, representative_phone: val }));
+                            }}
+                            selectClassName="px-2.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 outline-none focus:border-brand-dark cursor-pointer shrink-0"
+                            inputClassName="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl outline-none focus:border-brand-dark text-sm font-bold text-gray-900"
+                          />
+                        </div>
                       </div>
 
                       <FormField
@@ -2906,7 +2941,14 @@ const ClientManager = () => {
                           <input
                             type="checkbox"
                             checked={createInitialTask}
-                            onChange={e => setCreateInitialTask(e.target.checked)}
+                            onChange={e => {
+                              const checked = e.target.checked;
+                              setCreateInitialTask(checked);
+                              if (checked && !initialTaskTitle && !initialTaskUseCustom) {
+                                const firstSvc = getAllDepartments().find(d => d.id === initialTaskDept)?.services?.[0] || '';
+                                setInitialTaskTitle(firstSvc);
+                              }
+                            }}
                             className="rounded text-brand-dark focus:ring-brand-dark h-4 w-4 cursor-pointer"
                           />
                           <span className="text-xs font-black text-gray-900">
@@ -2917,16 +2959,74 @@ const ClientManager = () => {
                           <div className="pt-2 space-y-3">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                               <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'عنوان العمل / الخدمة' : 'Job / Service Title'}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={initialTaskTitle}
-                                  onChange={e => setInitialTaskTitle(e.target.value)}
-                                  placeholder={isAr ? `مثال: التدقيق والمراجعة ربع السنوية 2026` : `e.g. Q1 Audit & Financial Review`}
-                                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
-                                />
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="block text-xs font-bold text-gray-700">
+                                    {isAr ? 'عنوان العمل / الخدمة *' : 'Job / Service Title *'}
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFormMsg(null);
+                                      setInitialTaskUseCustom(prev => {
+                                        const next = !prev;
+                                        if (!next) {
+                                          const firstSvc = getAllDepartments().find(d => d.id === initialTaskDept)?.services?.[0] || '';
+                                          setInitialTaskTitle(firstSvc);
+                                        } else {
+                                          setInitialTaskTitle('');
+                                        }
+                                        return next;
+                                      });
+                                    }}
+                                    className="text-[11px] font-bold text-brand-dark hover:underline cursor-pointer"
+                                  >
+                                    {initialTaskUseCustom
+                                      ? (isAr ? '← اختيار من القائمة' : '← Choose from Catalog')
+                                      : (isAr ? '+ خدمة مخصصة' : '+ Custom Service')}
+                                  </button>
+                                </div>
+                                {!initialTaskUseCustom ? (
+                                  <select
+                                    required={createInitialTask}
+                                    value={initialTaskTitle}
+                                    onChange={e => {
+                                      setFormMsg(null);
+                                      if (e.target.value === '__custom__') {
+                                        setInitialTaskUseCustom(true);
+                                        setInitialTaskTitle('');
+                                      } else {
+                                        setInitialTaskTitle(e.target.value);
+                                      }
+                                    }}
+                                    className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium cursor-pointer"
+                                  >
+                                    {(getAllDepartments().find(d => d.id === initialTaskDept)?.services || []).map(svc => {
+                                      const deptObj = getAllDepartments().find(d => d.id === initialTaskDept);
+                                      const label = isAr ? (deptObj?.services_ar?.[svc] || svc) : svc;
+                                      return (
+                                        <option key={svc} value={svc}>
+                                          {label}
+                                        </option>
+                                      );
+                                    })}
+                                    <option value="__custom__">
+                                      {isAr ? '+ كتابة خدمة مخصصة...' : '+ Custom Service Title...'}
+                                    </option>
+                                  </select>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    required={createInitialTask}
+                                    autoComplete="off"
+                                    value={initialTaskTitle}
+                                    onChange={e => {
+                                      setFormMsg(null);
+                                      setInitialTaskTitle(e.target.value);
+                                    }}
+                                    placeholder={isAr ? 'اكتب اسم الخدمة المطلوبة بدون سنة تلقائية...' : 'Type service title...'}
+                                    className="w-full p-2.5 border border-brand-dark/40 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
+                                  />
+                                )}
                               </div>
 
                               <div>
@@ -2935,7 +3035,14 @@ const ClientManager = () => {
                                 </label>
                                 <select
                                   value={initialTaskDept}
-                                  onChange={e => setInitialTaskDept(e.target.value)}
+                                  onChange={e => {
+                                    const nextDept = e.target.value;
+                                    setInitialTaskDept(nextDept);
+                                    if (!initialTaskUseCustom) {
+                                      const firstSvc = getAllDepartments().find(d => d.id === nextDept)?.services?.[0] || '';
+                                      setInitialTaskTitle(firstSvc);
+                                    }
+                                  }}
                                   className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
                                 >
                                   {getAllDepartments().map(d => (
@@ -2947,18 +3054,36 @@ const ClientManager = () => {
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                               <div>
                                 <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'أتعاب / تكلفة هذا العمل (ريال عماني)' : 'Job Charge / Fee (OMR - Separate)'}
+                                  {isAr ? 'السنة / الفترة (اختياري)' : 'Period / Year (Optional)'}
+                                </label>
+                                <select
+                                  value={initialTaskPeriod}
+                                  onChange={e => setInitialTaskPeriod(e.target.value)}
+                                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
+                                >
+                                  <option value="">{isAr ? 'بدون سنة / فترة' : 'None (No Year)'}</option>
+                                  <option value="2025">2025</option>
+                                  <option value="2026">2026</option>
+                                  <option value="2027">2027</option>
+                                  <option value="Q1">Q1</option>
+                                  <option value="Q2">Q2</option>
+                                  <option value="Q3">Q3</option>
+                                  <option value="Q4">Q4</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-xs font-bold text-gray-700 mb-1">
+                                  {isAr ? 'أتعاب / تكلفة هذا العمل (ريال عماني)' : 'Job Charge / Fee (OMR - Custom per Client)'}
                                 </label>
                                 <div className="relative">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min="0"
                                     step="0.001"
-                                    value={initialTaskCharge}
-                                    onChange={e => setInitialTaskCharge(e.target.value)}
+                                    value={parseFloat(initialTaskCharge) || 0}
+                                    onValueChange={(val) => setInitialTaskCharge(val > 0 ? String(val) : '')}
                                     placeholder="0.000"
                                     className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-black text-gray-900 focus:border-brand-dark outline-none"
                                   />
@@ -2967,7 +3092,7 @@ const ClientManager = () => {
                                   </span>
                                 </div>
                                 <p className="text-[10px] text-gray-500 mt-1">
-                                  {isAr ? 'أتعاب منفصلة خاصة بهذا العمل بدون رسوم ثابتة' : 'Custom charges for this job without fixed defaults'}
+                                  {isAr ? 'يُسجل كمسودة DSR غير مدفوعة حتى تحصيل الدفعة' : 'Logged as an Unpaid DSR draft with no auto-invoice until payment'}
                                 </p>
                               </div>
 
@@ -3297,13 +3422,12 @@ const ClientManager = () => {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     {isAr ? 'رقم الهاتف / الواتساب' : 'Phone / WhatsApp'} <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="tel"
+                  <PhoneInputWithCode
                     required
-                    placeholder="+968 9000 0000"
                     value={newPartnerForm.phone}
-                    onChange={e => setNewPartnerForm({ ...newPartnerForm, phone: e.target.value })}
-                    className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-600"
+                    onChange={val => setNewPartnerForm({ ...newPartnerForm, phone: val })}
+                    selectClassName="px-2 py-2.5 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-indigo-600 shrink-0 cursor-pointer bg-white"
+                    inputClassName="flex-1 min-w-0 px-3.5 py-2.5 border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>

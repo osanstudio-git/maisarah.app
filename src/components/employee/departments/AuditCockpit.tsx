@@ -324,51 +324,8 @@ export const AuditCockpit: React.FC = () => {
   const completedCount = useMemo(() => audits.filter((a) => a.status === 'completed').length, [audits]);
 
   return (
-    <div className="space-y-6 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 6-Stage Overview Pipeline Header */}
-      <div className="bg-gradient-to-r from-orange-500 to-amber-600 text-white rounded-3xl p-5 shadow-lg shadow-orange-500/20">
-        <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center font-bold">
-              <FileCheck size={20} className="text-white" />
-            </div>
-            <div>
-              <h3 className="font-black text-sm">
-                {isAr ? 'مسار مراحل عمليات التدقيق (Audit 6-Stage Pipeline)' : 'Audit Engagement 6-Stage Pipeline'}
-              </h3>
-              <p className="text-xs text-orange-100 font-medium">
-                {isAr ? 'تتبع مباشر لمراحل التعاقد وفحص المستندات والاعتماد النهائي للتقارير' : 'Live delivery pipeline synced in real time from Supabase'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => fetchAudits(true)}
-            disabled={refreshing}
-            className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-            <span>{isAr ? 'تحديث مباشر' : 'Live Sync'}</span>
-          </button>
-        </div>
-
-        {/* 6 Stages Stepper */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2 border-t border-white/20">
-          {AUDIT_STAGES.map((s) => (
-            <div key={s.step} className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs text-center">
-              <span className="text-[10px] font-black uppercase text-orange-200 block">
-                Stage {s.step} • {s.tag}
-              </span>
-              <span className="font-bold text-white text-[11px] block mt-0.5">
-                {isAr ? s.name_ar : s.name_en}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Audit Engagements Cards / Pipeline */}
+    <div className="space-y-4 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Audit Engagements Cards */}
       <div className="space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
@@ -417,6 +374,16 @@ export const AuditCockpit: React.FC = () => {
                 className={`py-2 ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-orange-500`}
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => fetchAudits(true)}
+              disabled={refreshing}
+              className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
+              title={isAr ? 'تحديث مباشر' : 'Refresh'}
+            >
+              <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            </button>
           </div>
         </div>
 

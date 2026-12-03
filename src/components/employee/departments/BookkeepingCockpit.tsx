@@ -96,50 +96,7 @@ export const BookkeepingCockpit: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 5-Step Milestone Roadmap Banner */}
-      <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-3xl p-5 shadow-lg shadow-emerald-600/20">
-        <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center font-bold">
-              <BookOpen size={20} className="text-white" />
-            </div>
-            <div>
-              <h3 className="font-black text-sm">
-                {isAr ? 'خارطة دورة الإغلاق المالي الشهري (5 إلى 25 من كل شهر)' : 'Monthly Financial Closure Cycle (5th to 25th)'}
-              </h3>
-              <p className="text-xs text-emerald-100 font-medium">
-                {isAr ? 'متابعة الخطوات الخمس الإلزامية لكل عميل لضمان جاهزية الدفاتر' : 'Strict 5-step milestone cadence ensuring client financial readiness'}
-              </p>
-            </div>
-          </div>
-
-          <span className="px-3 py-1 rounded-xl bg-white text-emerald-800 text-xs font-black shadow-sm">
-            {selectedMonth}
-          </span>
-        </div>
-
-        {/* 5 Steps Indicator */}
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2 border-t border-white/20 text-center">
-          {[
-            { step: '1', date: isAr ? 'بحلول 5' : 'By 5th', title: isAr ? 'كشوفات البنوك' : 'Bank Statements' },
-            { step: '2', date: isAr ? 'بحلول 10' : 'By 10th', title: isAr ? 'تسجيل العمليات' : 'Transactions Recorded' },
-            { step: '3', date: isAr ? 'بحلول 15' : 'By 15th', title: isAr ? 'التسوية البنكية' : 'Reconciliation Done' },
-            { step: '4', date: isAr ? 'بحلول 20' : 'By 20th', title: isAr ? 'استخراج التقرير' : 'Report Generated' },
-            { step: '5', date: isAr ? 'بحلول 25' : 'By 25th', title: isAr ? 'تسليم العميل' : 'Client Delivery' }
-          ].map((s, idx) => (
-            <div key={idx} className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs text-xs">
-              <span className="font-mono text-[10px] font-black uppercase text-emerald-200 block">
-                {s.date}
-              </span>
-              <span className="font-bold text-white text-[11px] block mt-0.5">
-                {s.title}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
+    <div className="space-y-4 animate-fade-in" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Main Checklist Matrix */}
       <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
         {/* Controls */}

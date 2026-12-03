@@ -420,11 +420,16 @@ const ServicesManager = () => {
     // If job marked complete → notify Accountant & create auto-draft invoice
     if (newStatus === 'completed' && svc) {
       try {
-        // 1. Update client_jobs status if exists
+        // 1. Update client_jobs status if exists (fallback if completed_at column missing)
         if (svc.client_id) {
-          await supabase.from('client_jobs')
+          const { error: cjErr } = await supabase.from('client_jobs')
             .update({ status: 'completed', completed_at: new Date().toISOString() })
             .eq('client_id', svc.client_id);
+          if (cjErr && cjErr.message?.includes('completed_at')) {
+            await supabase.from('client_jobs')
+              .update({ status: 'completed' })
+              .eq('client_id', svc.client_id);
+          }
         }
 
         // 2. Notify Accountant

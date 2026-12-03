@@ -26,6 +26,7 @@ import { addDSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import NumericInput from '../../components/common/NumericInput';
+import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 
 // --- Types & Interfaces ---
 interface Lead {
@@ -3632,13 +3633,12 @@ export default function CRMPortal() {
                     <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1">
                       {isAr ? 'رقم الهاتف الجوال (WhatsApp) *' : 'Mobile Number (WhatsApp) *'}
                     </label>
-                    <input
-                      type="text"
+                    <PhoneInputWithCode
                       required
-                      placeholder="+968 9..."
                       value={onboardForm.phone}
-                      onChange={(e) => setOnboardForm({ ...onboardForm, phone: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
+                      onChange={(val) => setOnboardForm({ ...onboardForm, phone: val })}
+                      selectClassName="px-2.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-[#A11212] shrink-0 cursor-pointer"
+                      inputClassName="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
                     />
                   </div>
 
@@ -4879,12 +4879,11 @@ export default function CRMPortal() {
 
                     <div>
                       <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Phone Number</label>
-                      <input
-                        type="text"
+                      <PhoneInputWithCode
                         value={quoteForm.phone}
-                        onChange={e => setQuoteForm(p => ({ ...p, phone: e.target.value }))}
-                        className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs outline-none focus:border-red-500"
-                        placeholder="+968 9..."
+                        onChange={val => setQuoteForm(p => ({ ...p, phone: val }))}
+                        selectClassName="px-2 py-2 bg-slate-900 border border-slate-700 text-white rounded-xl text-xs font-bold outline-none focus:border-red-500 shrink-0 cursor-pointer"
+                        inputClassName="flex-1 min-w-0 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs outline-none focus:border-red-500"
                       />
                     </div>
 
@@ -5470,13 +5469,12 @@ export default function CRMPortal() {
                       <label className="block font-bold text-gray-700 mb-1">
                         {isAr ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp *'}
                       </label>
-                      <input
-                        type="text"
+                      <PhoneInputWithCode
                         required
                         value={clientForm.phone}
-                        onChange={e => setClientForm(p => ({ ...p, phone: e.target.value }))}
-                        placeholder="+968 9000 0000"
-                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                        onChange={val => setClientForm(p => ({ ...p, phone: val }))}
+                        selectClassName="px-2 py-2.5 border border-gray-200 rounded-xl bg-gray-50 text-xs font-bold outline-none focus:border-[#800000] shrink-0 cursor-pointer"
+                        inputClassName="flex-1 min-w-0 p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
                       />
                     </div>
                     <div>
@@ -5544,13 +5542,12 @@ export default function CRMPortal() {
                       <label className="block font-bold text-gray-700 mb-1">
                         {isAr ? 'رقم الهاتف *' : 'Phone Number *'}
                       </label>
-                      <input
-                        type="text"
+                      <PhoneInputWithCode
                         required
                         value={clientForm.phone}
-                        onChange={e => setClientForm(p => ({ ...p, phone: e.target.value }))}
-                        placeholder="+968 9000 0000"
-                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
+                        onChange={val => setClientForm(p => ({ ...p, phone: val }))}
+                        selectClassName="px-2 py-2.5 border border-gray-200 rounded-xl bg-gray-50 text-xs font-bold outline-none focus:border-[#800000] shrink-0 cursor-pointer"
+                        inputClassName="flex-1 min-w-0 p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
                       />
                     </div>
                   </div>

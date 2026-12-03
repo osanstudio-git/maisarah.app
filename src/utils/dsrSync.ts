@@ -664,7 +664,8 @@ export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry |
 }
 
 /**
- * Auto-create a DSR entry when a task or service is assigned and await cloud persistence
+ * Auto-create a pending/Unpaid DSR draft when a task or service is assigned
+ * and await cloud persistence (never marks as Paid or auto-issues an invoice).
  */
 export async function autoCreateDSREntryFromTask(params: {
   serviceTitle: string;
@@ -679,10 +680,13 @@ export async function autoCreateDSREntryFromTask(params: {
   govFee?: number;
   date?: string;
   paymentMethod?: DSREntry['payment_method'];
+  paymentStatus?: DSREntry['status'];
 }): Promise<DSREntry & { cloudError?: string }> {
   const dateStr = params.date || getLocalTodayDate();
   const amt = Number(params.amount || 0);
   const gov = Number(params.govFee || 0);
+  const targetStatus: DSREntry['status'] = params.paymentStatus || 'Unpaid';
+  const paidAmt = targetStatus === 'Paid' ? amt : 0;
 
   const resolvedStaff = resolveStaffName(
     params.employeeName,
@@ -706,14 +710,14 @@ export async function autoCreateDSREntryFromTask(params: {
       amount: amt,
       gov_fee: gov,
       profit: amt - gov,
-      status: amt > 0 ? 'Paid' : 'Unpaid',
+      status: targetStatus,
       work_status: 'In Progress',
       payment_terms: 'Full Upfront',
       total_agreed_amount: amt,
-      paid_amount: amt,
-      remaining_balance: 0,
-      payment_date: amt > 0 ? dateStr : '',
-      payment_method: params.paymentMethod || '',
+      paid_amount: paidAmt,
+      remaining_balance: Math.max(0, Number((amt - paidAmt).toFixed(3))),
+      payment_date: targetStatus === 'Paid' ? dateStr : '',
+      payment_method: targetStatus === 'Paid' ? (params.paymentMethod || '') : '',
       accountant_note: 'Auto-created from task assignment',
       invoice_issued: false,
       verified_by_accountant: false,

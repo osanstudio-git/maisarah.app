@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
+import PhoneInputWithCode from '../common/PhoneInputWithCode';
 
 interface ClubInboundRegisterModalProps {
   isOpen: boolean;
@@ -352,19 +353,13 @@ export const ClubInboundRegisterModal: React.FC<ClubInboundRegisterModalProps> =
                   <label className="block text-[10px] font-black uppercase text-gray-500 mb-1">
                     {isAr ? 'رقم الهاتف / الواتساب *' : 'Phone / WhatsApp *'}
                   </label>
-                  <div className="relative">
-                    <Phone size={15} className={`absolute top-3.5 text-gray-400 ${isAr ? 'right-3' : 'left-3'}`} />
-                    <input
-                      required
-                      type="tel"
-                      placeholder="+968 9123 4567"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className={`w-full py-2.5 min-h-[42px] bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-bold outline-none focus:border-brand-dark focus:bg-white transition-all ${
-                        isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'
-                      }`}
-                    />
-                  </div>
+                  <PhoneInputWithCode
+                    required
+                    value={phone}
+                    onChange={(val) => setPhone(val)}
+                    selectClassName="px-2 py-2.5 min-h-[42px] bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark focus:bg-white shrink-0 cursor-pointer"
+                    inputClassName="flex-1 min-w-0 py-2.5 px-3 min-h-[42px] bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono font-bold outline-none focus:border-brand-dark focus:bg-white transition-all"
+                  />
                 </div>
 
                 <div>

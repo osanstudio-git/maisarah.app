@@ -13,6 +13,7 @@ import {
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { parseLeadNotes, encodeLeadNotes } from '../../utils/salesCrmSync';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
+import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 
 interface SalesLead {
   id: string;
@@ -1310,18 +1311,13 @@ export default function FieldSalesPortal() {
                   <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider mb-1">
                     {isAr ? 'رقم الهاتف / الواتساب *' : 'Phone / WhatsApp *'}
                   </label>
-                  <div className="relative">
-                    <Phone size={14} className={`absolute top-3.5 text-gray-400 ${isAr ? 'right-3' : 'left-3'}`} />
-                    <input
-                      required
-                      type="tel"
-                      placeholder="+968 9123 4567"
-                      value={leadForm.phone}
-                      onChange={(e) => setLeadForm(prev => ({ ...prev, phone: e.target.value }))}
-                      className={`w-full p-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-mono font-bold outline-none focus:border-brand-dark focus:bg-white transition-all ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'
-                        }`}
-                    />
-                  </div>
+                  <PhoneInputWithCode
+                    required
+                    value={leadForm.phone}
+                    onChange={(val) => setLeadForm(prev => ({ ...prev, phone: val }))}
+                    selectClassName="px-2.5 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold outline-none focus:border-brand-dark focus:bg-white shrink-0 cursor-pointer"
+                    inputClassName="flex-1 min-w-0 p-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-mono font-bold outline-none focus:border-brand-dark focus:bg-white transition-all"
+                  />
                 </div>
 
                 <div>
@@ -1820,12 +1816,11 @@ export default function FieldSalesPortal() {
                     <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider mb-1">
                       {isAr ? 'رقم الهاتف / الواتساب' : 'Phone / WhatsApp'}
                     </label>
-                    <input
-                      type="tel"
-                      placeholder="+968 9123 4567"
+                    <PhoneInputWithCode
                       value={convertForm.phone}
-                      onChange={(e) => setConvertForm(prev => ({ ...prev, phone: e.target.value }))}
-                      className="w-full p-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-mono font-bold outline-none focus:border-brand-dark focus:bg-white"
+                      onChange={(val) => setConvertForm(prev => ({ ...prev, phone: val }))}
+                      selectClassName="px-2 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-bold outline-none focus:border-brand-dark focus:bg-white shrink-0 cursor-pointer"
+                      inputClassName="flex-1 min-w-0 p-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-mono font-bold outline-none focus:border-brand-dark focus:bg-white"
                     />
                   </div>
 

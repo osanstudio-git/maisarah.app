@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import {
   Building2,
   Users,
@@ -1102,13 +1103,12 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
                   <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'رقم الهاتف / الواتساب *' : 'Phone / WhatsApp *'}
                   </label>
-                  <input
-                    type="text"
+                  <PhoneInputWithCode
                     required
-                    placeholder="+968 9..."
                     value={partnerForm.phone}
-                    onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
+                    onChange={(val) => setPartnerForm({ ...partnerForm, phone: val })}
+                    selectClassName="px-2.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-[#A11212] shrink-0 cursor-pointer"
+                    inputClassName="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
                   />
                 </div>
               </div>

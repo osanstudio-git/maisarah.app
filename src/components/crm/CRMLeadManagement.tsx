@@ -17,6 +17,7 @@ import EngagementLetterModal from './EngagementLetterModal';
 import ModernCRMDashboard from './ModernCRMDashboard';
 import NumericInput from '../common/NumericInput';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
+import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import {
   type SalesStage,
   PIPELINE_COLUMNS,
@@ -5714,12 +5715,11 @@ export default function CRMLeadManagement() {
                     <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
                       {isAr ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp *'}
                     </label>
-                    <input
-                      type="text"
+                    <PhoneInputWithCode
                       value={leadForm.phone}
-                      onChange={e => setLeadForm({ ...leadForm, phone: e.target.value })}
-                      placeholder="+968 9123 4567"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                      onChange={val => setLeadForm({ ...leadForm, phone: val })}
+                      selectClassName="px-2 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:outline-none focus:border-[#A11212] shrink-0 cursor-pointer"
+                      inputClassName="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
                     />
                   </div>
 
