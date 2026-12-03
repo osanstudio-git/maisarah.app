@@ -64,6 +64,7 @@ import StrategicAnalytics from './pages/Manager/StrategicAnalytics';
 import ExecutiveApprovals from './pages/Manager/ExecutiveApprovals';
 import ExecutiveReports from './pages/Manager/ExecutiveReports';
 import ManagerBusinessClub from './pages/Manager/ManagerBusinessClub';
+import EmployeeWorks from './pages/Manager/EmployeeWorks';
 
 // Department Head Views
 import DepartmentHeadWorkspace from './pages/DepartmentHead/DepartmentHeadWorkspace';
@@ -90,6 +91,7 @@ import ClientVault from './pages/Client/DocumentVault';
 // PWA & Network Components
 import { InstallPrompt } from './components/InstallPrompt';
 import { NetworkStatus } from './components/NetworkStatus';
+import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 
 
 // Public Pages
@@ -103,6 +105,7 @@ function App() {
     <AuthProvider>
       <NetworkStatus />
       <InstallPrompt />
+      <AppUpdatePrompt />
       <Router>
         <Routes>
           {/* Public Routes */}
@@ -149,6 +152,7 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={['manager']} />}>
               <Route path="/manager" element={<ManagerDashboard />} />
               <Route path="/manager/operations" element={<ManagerServiceTracker />} />
+              <Route path="/manager/employee-works" element={<EmployeeWorks />} />
               <Route path="/manager/finance" element={<FinancialControl />} />
               <Route path="/manager/clients" element={<ClientManagement />} />
               <Route path="/manager/club" element={<ManagerBusinessClub />} />

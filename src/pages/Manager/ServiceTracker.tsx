@@ -156,7 +156,8 @@ const OperationsCenter = () => {
               id,
               company_name,
               email,
-              phone
+              phone,
+              is_archived
             ),
             profiles:profiles!employee_id (
               id,
@@ -166,7 +167,7 @@ const OperationsCenter = () => {
           `)
           .order('created_at', { ascending: false }),
         supabase.from('profiles').select('id, full_name, role, department_id').order('full_name'),
-        supabase.from('clients').select('id, company_name, email, phone').order('company_name'),
+        supabase.from('clients').select('id, company_name, email, phone').eq('is_archived', false).order('company_name'),
         fetchCloudDSREntries()
       ]);
 
@@ -174,7 +175,10 @@ const OperationsCenter = () => {
       if (pErr) console.error('Error fetching profiles:', pErr);
       if (cErr) console.error('Error fetching clients:', cErr);
 
-      if (sData) setServices(sData as any[]);
+      if (sData) {
+        const activeOnly = (sData as any[]).filter(s => s.status !== 'cancelled' && !s.clients?.is_archived);
+        setServices(activeOnly);
+      }
       if (pData) setEmployees(pData);
       if (cData) setClients(cData);
       if (cloudDsrs) setDsrEntries(cloudDsrs);

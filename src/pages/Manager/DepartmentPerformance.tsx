@@ -140,8 +140,11 @@ const DepartmentPerformance = () => {
       ]);
 
       const allProfiles = pRes.data || [];
-      const servicesData = sRes.data || [];
       const clientsData = cRes.data || [];
+      const activeClientIds = new Set(clientsData.map((c: any) => c.id));
+      const servicesData = (sRes.data || []).filter((s: any) =>
+        s.status !== 'cancelled' && (!s.client_id || activeClientIds.has(s.client_id))
+      );
       const actLogs = aRes.data || [];
       const now = new Date();
 

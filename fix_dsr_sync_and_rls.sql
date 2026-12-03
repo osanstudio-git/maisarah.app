@@ -106,3 +106,6 @@ USING (
       )
   )
 );
+
+-- Clean up any legacy client-side seed rows if they were previously inserted
+DELETE FROM public.dsr_entries WHERE id::text LIKE 'dsr-%';

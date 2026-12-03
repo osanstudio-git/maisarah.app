@@ -196,7 +196,8 @@ export default function Transactions() {
               id,
               company_name,
               email,
-              phone
+              phone,
+              is_archived
             )
           `)
           .order('created_at', { ascending: false }),
@@ -233,6 +234,8 @@ export default function Transactions() {
 
       const formattedTasks: ServiceTask[] = (rawServices as any[])
         .filter((task: any) => {
+          const clientObj = Array.isArray(task.clients) ? task.clients[0] : task.clients;
+          if (task.status === 'cancelled' || clientObj?.is_archived) return false;
           if (role === 'manager' || role === 'admin') return true;
           if (task.employee_id && user?.id && task.employee_id === user.id) return true;
           if (!task.employee_id) return true; // Available for staff in this department to claim/start

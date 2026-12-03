@@ -51,7 +51,7 @@ import {
 } from 'lucide-react';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
-import { autoCreateDSREntryFromTask, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { autoCreateDSREntryFromTask, deleteDSRsByClientId, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import { getAllDepartments } from '../../config/departments';
@@ -669,22 +669,114 @@ const ClientManagement = () => {
 
 
 
-  // ── Archive Client ────────────────────────────────────────────────────────
+  // ── Archive Client (cancels open tasks & preserves completed/paid records) ─
   const handleArchive = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm(isAr ? 'هل أنت متأكد من أرشفة هذا العميل؟' : 'Are you sure you want to archive this client?')) return;
-    
+    const targetClient = clients.find(c => c.id === id);
+    const openCount = allServices.filter(
+      s => s.client_id === id && ['pending', 'started', 'ongoing', 'under_review', 'delayed'].includes(s.status)
+    ).length;
+
+    const confirmMsg = isAr
+      ? `هل أنت متأكد من أرشفة "${targetClient?.company_name || targetClient?.full_name || 'العميل'}"؟${openCount > 0 ? ` سيتم إلغاء ${openCount} مهام مفتوحة مع حفظ الأعمال المكتملة والفواتير.` : ''}`
+      : `Archive "${targetClient?.company_name || targetClient?.full_name || 'this client'}"?${openCount > 0 ? ` ${openCount} open task(s) will be cancelled, while completed jobs and invoices stay preserved.` : ''}`;
+
+    if (!window.confirm(confirmMsg)) return;
+
     try {
+      // 1. Cancel open/incomplete works while keeping completed jobs & financial history intact
+      await supabase
+        .from('services')
+        .update({ status: 'cancelled' })
+        .eq('client_id', id)
+        .in('status', ['pending', 'started', 'ongoing', 'under_review', 'delayed']);
+
+      // 2. Clean up only Unpaid/unverified draft DSRs
+      await deleteDSRsByClientId(id, targetClient?.company_name || targetClient?.full_name, { unpaidOnly: true });
+
+      // 3. Archive client
       const { error } = await supabase
         .from('clients')
         .update({ is_archived: true })
         .eq('id', id);
 
       if (error) throw error;
-      setClients(prev => prev.filter(c => c.id !== id));
+
+      setClients(prev => prev.map(c => (c.id === id ? { ...c, is_archived: true } : c)));
+      setAllServices(prev =>
+        prev.map(s =>
+          s.client_id === id && ['pending', 'started', 'ongoing', 'under_review', 'delayed'].includes(s.status)
+            ? { ...s, status: 'cancelled' }
+            : s
+        )
+      );
       if (selectedClient?.id === id) setSelectedClient(null);
     } catch (err) {
       alert('Error archiving client');
+    }
+  };
+
+  // ── Restore Archived Client ───────────────────────────────────────────────
+  const handleRestore = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const { error } = await supabase
+        .from('clients')
+        .update({ is_archived: false })
+        .eq('id', id);
+
+      if (error) throw error;
+      setClients(prev => prev.map(c => (c.id === id ? { ...c, is_archived: false } : c)));
+      if (selectedClient?.id === id) {
+        setSelectedClient(prev => (prev ? { ...prev, is_archived: false } : null));
+      }
+    } catch (err) {
+      alert('Error restoring client');
+    }
+  };
+
+  // ── Strict Permanent Delete (Only when zero financial/completed records) ──
+  const handlePermanentDelete = async (client: Client, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const hasInvoices = allInvoices.some(i => i.client_id === client.id);
+    const hasCompletedWorks = allServices.some(s => s.client_id === client.id && s.status === 'completed');
+    const hasPaidOrVerifiedDsr = allDsrs.some(d => {
+      const sameClient =
+        (d.client_id && d.client_id === client.id) ||
+        (client.company_name && (d.company_name || '').trim().toLowerCase() === client.company_name.trim().toLowerCase());
+      return sameClient && (d.status === 'Paid' || d.status === 'Partial' || Boolean(d.verified_by_accountant));
+    });
+
+    if (hasInvoices || hasCompletedWorks || hasPaidOrVerifiedDsr) {
+      alert(
+        isAr
+          ? 'لا يمكن الحذف النهائي لوجود فواتير أو أعمال مكتملة أو مدفوعات معتمدة. يُسمح بالأرشفة فقط للحفاظ على سجل التدقيق.'
+          : 'Permanent delete is blocked because this client has invoices, completed works, or paid/verified DSR records. Keep archived to preserve the audit trail.'
+      );
+      return;
+    }
+
+    if (
+      !window.confirm(
+        isAr
+          ? `حذف نهائي للعميل "${client.company_name || client.full_name}"؟ لا يمكن التراجع عن هذا الإجراء.`
+          : `Permanently delete "${client.company_name || client.full_name}"? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await deleteDSRsByClientId(client.id, client.company_name || client.full_name, { unpaidOnly: true });
+      await supabase.from('services').delete().eq('client_id', client.id);
+      const { error } = await supabase.from('clients').delete().eq('id', client.id);
+      if (error) throw error;
+
+      setClients(prev => prev.filter(c => c.id !== client.id));
+      setAllServices(prev => prev.filter(s => s.client_id !== client.id));
+      if (selectedClient?.id === client.id) setSelectedClient(null);
+    } catch (err: any) {
+      alert(err?.message || 'Error deleting client');
     }
   };
 
@@ -1965,14 +2057,38 @@ const ClientManagement = () => {
             </div>
 
             {/* Drawer Bottom Actions */}
-            <div className="p-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between">
-              <button
-                onClick={(e) => handleArchive(selectedClient.id, e)}
-                className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Archive size={14} />
-                <span>{isAr ? 'أرشفة العميل' : 'Archive Client'}</span>
-              </button>
+            <div className="p-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                {selectedClient.is_archived ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => handleRestore(selectedClient.id, e)}
+                      className="px-4 py-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Check size={14} />
+                      <span>{isAr ? 'استعادة العميل' : 'Restore Client'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handlePermanentDelete(selectedClient, e)}
+                      className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                      <span>{isAr ? 'حذف نهائي' : 'Delete Permanently'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => handleArchive(selectedClient.id, e)}
+                    className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Archive size={14} />
+                    <span>{isAr ? 'أرشفة العميل' : 'Archive Client'}</span>
+                  </button>
+                )}
+              </div>
 
               <button
                 onClick={() => setSelectedClient(null)}

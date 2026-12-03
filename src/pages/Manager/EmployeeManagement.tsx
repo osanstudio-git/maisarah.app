@@ -476,13 +476,24 @@ const EmployeeManagement = () => {
   const fetchEmployees = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const [{ data: profiles, error: profErr }, { data: hrEmployees, error: hrErr }] = await Promise.all([
+      const [
+        { data: profiles, error: profErr },
+        { data: hrEmployees, error: hrErr },
+        { data: liveServices }
+      ] = await Promise.all([
         supabase.from('profiles').select('*'),
-        supabase.from('hr_employees').select('*')
+        supabase.from('hr_employees').select('*'),
+        supabase.from('services').select('id, employee_id, status, due_date, clients(is_archived)')
       ]);
 
       if (profErr) throw profErr;
       if (hrErr) throw hrErr;
+
+      const activeServicesList = ((liveServices as any[]) || []).filter(s => {
+        const cli = Array.isArray(s.clients) ? s.clients[0] : s.clients;
+        return s.status !== 'cancelled' && !cli?.is_archived;
+      });
+      const nowDate = new Date();
 
       // Helper for robust department normalization
       const getNormalizedDepartmentId = (rawDept: any, role: string = '', jobTitle: string = ''): string => {
@@ -522,9 +533,14 @@ const EmployeeManagement = () => {
       const mapped: Employee[] = (profiles || []).map(p => {
         const hrEmp = (hrEmployees || []).find(h => h.id === p.id || (h.email && p.email && h.email.toLowerCase() === p.email.toLowerCase()));
 
-        // Mock stats for completion rate if not present
-        const total = Math.floor(Math.random() * 40 + 10);
-        const done = Math.floor(total * (0.5 + Math.random() * 0.5));
+        const empServices = activeServicesList.filter(s => s.employee_id === p.id);
+        const total = empServices.length;
+        const done = empServices.filter(s => s.status === 'completed').length;
+        const activeCount = empServices.filter(s => s.status !== 'completed').length;
+        const delayedCount = empServices.filter(s => {
+          if (s.status === 'completed') return false;
+          return s.status === 'delayed' || Boolean(s.due_date && new Date(s.due_date) < nowDate);
+        }).length;
 
         // Normalize department
         let rawDept = p.department_id || p.department || hrEmp?.department_id || hrEmp?.dept || '';
@@ -556,9 +572,9 @@ const EmployeeManagement = () => {
           secondaryRoles: secRoles,
           status: hrEmp?.status || 'active',
           tasksCompleted: done,
-          activeJobs: total - done,
-          delays: Math.floor(Math.random() * 3),
-          completionRate: Math.round((done / total) * 100),
+          activeJobs: activeCount,
+          delays: delayedCount,
+          completionRate: total > 0 ? Math.round((done / total) * 100) : 0,
           joinedAt: hrEmp?.joined_date || (p.created_at ? new Date(p.created_at).toISOString().split('T')[0] : '2024-01-01'),
           department_id: normalizedDept,
 

@@ -1901,17 +1901,24 @@ const ClientManager = () => {
     }
   };
 
-  // ── Delete ────────────────────────────────────────────────────────────────
+  // ── Archive Client (cancels open tasks & preserves completed/paid history) ─
   const handleDelete = async () => {
     if (!clientToDelete) return;
     setIsSubmitting(true);
     try {
-      // 1. If confirmed by user, remove all associated DSR entries from local storage, memory, and database
+      // 1. Cancel open/incomplete works while keeping completed jobs intact for audit history
+      await supabase
+        .from('services')
+        .update({ status: 'cancelled' })
+        .eq('client_id', clientToDelete.id)
+        .in('status', ['pending', 'started', 'ongoing', 'under_review', 'delayed']);
+
+      // 2. If requested, remove only Unpaid/unverified draft DSRs (Paid & verified records stay protected)
       if (deleteClientDSRAlso) {
-        await deleteDSRsByClientId(clientToDelete.id, clientToDelete.company_name);
+        await deleteDSRsByClientId(clientToDelete.id, clientToDelete.company_name, { unpaidOnly: true });
       }
 
-      // 2. Archive client in database
+      // 3. Archive client in database
       const { error } = await supabase
         .from('clients')
         .update({ is_archived: true })
@@ -3278,10 +3285,10 @@ const ClientManager = () => {
 
             <div className="text-center space-y-1">
               <h3 className="text-xl font-black text-gray-900">
-                {isAr ? 'تأكيد إزالة العميل' : 'Delete Client'}
+                {isAr ? 'تأكيد أرشفة العميل' : 'Archive Client'}
               </h3>
               <p className="text-xs text-gray-500 font-medium">
-                {isAr ? 'هل أنت متأكد من حذف العميل' : 'Are you sure you want to delete'}{' '}
+                {isAr ? 'هل أنت متأكد من أرشفة العميل' : 'Are you sure you want to archive'}{' '}
                 <span className="font-bold text-gray-900">{clientToDelete.company_name}</span>?
               </p>
             </div>
@@ -3297,12 +3304,12 @@ const ClientManager = () => {
                 />
                 <div className="text-xs">
                   <p className="font-bold text-gray-900">
-                    {isAr ? 'حذف كافة سجلات (DSR) والعمليات المالية المرتبطة بهذا العميل أيضاً؟' : 'Also remove all associated DSR entries for this client?'}
+                    {isAr ? 'إزالة مسودات (DSR) غير المدفوعة أيضاً؟ (سيتم إلغاء المهام المفتوحة)' : 'Also remove Unpaid draft DSR entries? (Open tasks will be cancelled)'}
                   </p>
                   <p className="text-[10px] text-gray-500 mt-0.5 leading-relaxed">
                     {isAr
-                      ? 'عند التفعيل، سيتم إزالة كافة قيود تقرير الإيراد اليومي (DSR) التابعة للعميل فوراً من بوابة الموظف وبوابة المحاسبة وقاعدة البيانات.'
-                      : 'If enabled, all daily sales reports (DSR) and linked records for this client will be immediately removed from both the Employee and Accounts portals.'}
+                      ? 'سيتم إلغاء المهام الجارية المفتوحة تلقائياً، وحذف مسودات DSR غير المدفوعة فقط؛ بينما تبقى الأعمال المكتملة والمدفوعات والفواتير المعتمدة محفوظة لأغراض التدقيق.'
+                      : 'Pending/open tasks are cancelled automatically. Only Unpaid/unverified draft DSRs are removed; completed jobs, paid DSRs, and invoices remain preserved for audit history.'}
                   </p>
                 </div>
               </label>

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
+  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
@@ -147,9 +147,13 @@ export default function DSRRegister() {
   const handleQuickVerify = async (entry: DSREntry) => {
     setVerifyingId(entry.id);
     try {
-      updateDSREntry(entry.id, {
+      const { error: verifyErr } = await updateDSREntryAsync(entry.id, {
         verified_by_accountant: true,
       });
+      if (verifyErr) {
+        alert(isAr ? `تعذر اعتماد القيد في السحابة: ${verifyErr}` : `Failed to verify DSR in cloud: ${verifyErr}`);
+        return;
+      }
 
       // Notify Manager of Verified DSR Record
       await supabase.from('notifications').insert([{
@@ -169,10 +173,13 @@ export default function DSRRegister() {
   };
 
   // Quick Unverify / Re-open Handler
-  const handleQuickUnverify = (entry: DSREntry) => {
-    updateDSREntry(entry.id, {
+  const handleQuickUnverify = async (entry: DSREntry) => {
+    const { error: unverifyErr } = await updateDSREntryAsync(entry.id, {
       verified_by_accountant: false,
     });
+    if (unverifyErr) {
+      alert(isAr ? `تعذر إلغاء الاعتماد في السحابة: ${unverifyErr}` : `Failed to unverify DSR in cloud: ${unverifyErr}`);
+    }
     loadData();
   };
 
@@ -183,9 +190,17 @@ export default function DSRRegister() {
       return;
     }
 
-    pendingItems.forEach(item => {
-      updateDSREntry(item.id, { verified_by_accountant: true });
-    });
+    const results = await Promise.all(
+      pendingItems.map(item => updateDSREntryAsync(item.id, { verified_by_accountant: true }))
+    );
+    const failed = results.filter(r => r.error);
+    if (failed.length > 0) {
+      alert(
+        isAr
+          ? `تعذر اعتماد ${failed.length} سجل في السحابة: ${failed[0].error}`
+          : `Failed to verify ${failed.length} record(s) in cloud: ${failed[0].error}`
+      );
+    }
 
     try {
       await supabase.from('notifications').insert([{
@@ -504,7 +519,12 @@ export default function DSRRegister() {
 
       const syncRes = await syncDSRToCloud(added);
       if (syncRes.error) {
-        console.warn('Accountant DSR cloud sync warning:', syncRes.error);
+        console.error('Accountant DSR cloud sync failed:', syncRes.error);
+        alert(
+          isAr
+            ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
+            : `Saved locally, but cloud sync failed: ${syncRes.error}`
+        );
       }
 
       setIsAddModalOpen(false);
@@ -528,37 +548,6 @@ export default function DSRRegister() {
     }
   };
 
-  // ── BASELINE 2026 MATRICES (Directly from User Attached Reference Models) ──
-  const BASELINE_EMP_2026: Record<string, Record<string, number>> = {
-    'JAN': { 'Azhar': 1226.000, 'Riyas': 138.650, 'Shahad': 454.100, 'Shafnas': 395.000, 'Yusuf': 305.440, 'Afra': 0, 'Insiya': 0 },
-    'FEB': { 'Azhar': 345.000,  'Riyas': 597.000, 'Shahad': 727.000, 'Shafnas': 243.010, 'Yusuf': 305.000, 'Afra': 0, 'Insiya': 0 },
-    'MAR': { 'Azhar': 505.000,  'Riyas': 755.000, 'Shahad': 720.000, 'Shafnas': 335.000, 'Yusuf': 490.000, 'Afra': 0, 'Insiya': 0 },
-    'APR': { 'Azhar': 782.500,  'Riyas': 685.000, 'Shahad': 650.000, 'Shafnas': 767.000, 'Yusuf': 637.500, 'Afra': 0, 'Insiya': 365.000 },
-    'MAY': { 'Azhar': 450.000,  'Riyas': 0,       'Shahad': 590.000, 'Shafnas': 361.000, 'Yusuf': 908.000, 'Afra': 125.000, 'Insiya': 458.000 },
-    'JUN': { 'Azhar': 615.000,  'Riyas': 0,       'Shahad': 535.000, 'Shafnas': 395.000, 'Yusuf': 560.000, 'Afra': 230.000, 'Insiya': 300.000 },
-    'JUL': { 'Azhar': 667.000,  'Riyas': 0,       'Shahad': 889.000, 'Shafnas': 784.619, 'Yusuf': 405.000, 'Afra': 655.000, 'Insiya': 620.000 },
-    'AUG': { 'Azhar': 389.000,  'Riyas': 0,       'Shahad': 423.500, 'Shafnas': 505.000, 'Yusuf': 130.000, 'Afra': 220.000, 'Insiya': 300.000 },
-    'SEP': { 'Azhar': 655.000,  'Riyas': 0,       'Shahad': 1227.000, 'Shafnas': 475.000, 'Yusuf': 0,       'Afra': 285.000, 'Insiya': 356.000 },
-    'OCT': { 'Azhar': 100.000,  'Riyas': 0,       'Shahad': 1192.200, 'Shafnas': 1019.130, 'Yusuf': 0,      'Afra': 805.000, 'Insiya': 799.000 },
-    'NOV': { 'Azhar': 0,        'Riyas': 0,       'Shahad': 0,        'Shafnas': 0,        'Yusuf': 0,      'Afra': 0,       'Insiya': 0 },
-    'DEC': { 'Azhar': 0,        'Riyas': 0,       'Shahad': 0,        'Shafnas': 0,        'Yusuf': 0,      'Afra': 0,       'Insiya': 0 },
-  };
-
-  const BASELINE_SVC_2026: Record<string, Record<string, number>> = {
-    'JAN': { tax_gen: 495.440, tax_vat: 183.650, audit_stat: 290.000, audit_ksa: 990.000, liq_bl: 120.000, liq_cc: 0, feas_min: 865.000, feas_bank: 0, book_std: 530.000, book_adv: 0 },
-    'FEB': { tax_gen: 218.030, tax_vat: 150.000, audit_stat: 60.000,  audit_ksa: 585.000, liq_bl: 620.000, liq_cc: 0, feas_min: 545.000, feas_bank: 0, book_std: 620.000, book_adv: 0 },
-    'MAR': { tax_gen: 805.000, tax_vat: 450.000, audit_stat: 510.000, audit_ksa: 270.000, liq_bl: 0,       liq_cc: 0, feas_min: 1245.000, feas_bank: 0, book_std: 505.000, book_adv: 0 },
-    'APR': { tax_gen: 775.000, tax_vat: 715.000, audit_stat: 1530.000, audit_ksa: 525.000, liq_bl: 220.000, liq_cc: 0, feas_min: 750.000, feas_bank: 0, book_std: 625.000, book_adv: 0 },
-    'MAY': { tax_gen: 435.000, tax_vat: 405.000, audit_stat: 1035.000, audit_ksa: 330.000, liq_bl: 660.000, liq_cc: 0, feas_min: 840.000, feas_bank: 0, book_std: 325.000, book_adv: 0 },
-    'JUN': { tax_gen: 304.000, tax_vat: 190.000, audit_stat: 770.000, audit_ksa: 585.000, liq_bl: 375.000, liq_cc: 0, feas_min: 1365.000, feas_bank: 0, book_std: 430.000, book_adv: 0 },
-    'JUL': { tax_gen: 590.000, tax_vat: 919.613, audit_stat: 830.000, audit_ksa: 850.000, liq_bl: 275.000, liq_cc: 0, feas_min: 890.000, feas_bank: 0, book_std: 355.000, book_adv: 180.000 },
-    'AUG': { tax_gen: 350.000, tax_vat: 265.000, audit_stat: 300.000, audit_ksa: 800.000, liq_bl: 120.000, liq_cc: 0, feas_min: 490.000, feas_bank: 0, book_std: 355.000, book_adv: 0 },
-    'SEP': { tax_gen: 450.000, tax_vat: 90.000,  audit_stat: 300.000, audit_ksa: 1027.000, liq_bl: 280.000, liq_cc: 0, feas_min: 1330.000, feas_bank: 0, book_std: 620.000, book_adv: 0 },
-    'OCT': { tax_gen: 510.130, tax_vat: 1050.600, audit_stat: 380.000, audit_ksa: 1505.000, liq_bl: 410.000, liq_cc: 0, feas_min: 755.000, feas_bank: 0, book_std: 555.000, book_adv: 0 },
-    'NOV': { tax_gen: 0,       tax_vat: 0,        audit_stat: 0,       audit_ksa: 0,        liq_bl: 0,       liq_cc: 0, feas_min: 0,       feas_bank: 0, book_std: 0,       book_adv: 0 },
-    'DEC': { tax_gen: 0,       tax_vat: 0,        audit_stat: 0,       audit_ksa: 0,        liq_bl: 0,       liq_cc: 0, feas_min: 0,       feas_bank: 0, book_std: 0,       book_adv: 0 },
-  };
-
   const MONTHS_KEYS = useMemo(() => ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], []);
   const matrixEmployees = useMemo(() => ['azhar', 'riyas', 'shahad', 'shafnas', 'yusuf', 'afra', 'insiya'], []);
 
@@ -568,10 +557,8 @@ export default function DSRRegister() {
       const monthPrefix = `${matrixYear}-${String(monthIdx + 1).padStart(2, '0')}`;
       const empAmounts: Record<string, number> = {};
 
-      // Seed baseline for 2026
       matrixEmployees.forEach(empKey => {
-        const titleCase = empKey.charAt(0).toUpperCase() + empKey.slice(1);
-        empAmounts[empKey] = (matrixYear === 2026 && BASELINE_EMP_2026[monthKey]) ? (BASELINE_EMP_2026[monthKey][titleCase] || 0) : 0;
+        empAmounts[empKey] = 0;
       });
 
       // Add dynamic DSR entries matching this month and year
@@ -616,11 +603,6 @@ export default function DSRRegister() {
         feas_min: 0, feas_bank: 0,
         book_std: 0, book_adv: 0
       };
-
-      // Seed baseline for 2026
-      if (matrixYear === 2026 && BASELINE_SVC_2026[monthKey]) {
-        Object.assign(subAmounts, BASELINE_SVC_2026[monthKey]);
-      }
 
       // Add dynamic entries
       entries.forEach(e => {

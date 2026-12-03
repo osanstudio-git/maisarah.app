@@ -101,6 +101,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
         return [
           { title: isAr ? 'لوحة القيادة التنفيذية' : 'Executive Dashboard', icon: BarChart2, path: '/manager' },
           { title: isAr ? 'مركز العمليات' : 'Operations Center', icon: Activity, path: '/manager/operations' },
+          { title: isAr ? 'أعمال الموظفين' : 'Employee Works', icon: Briefcase, path: '/manager/employee-works' },
           { 
             key: 'finance',
             title: isAr ? 'المالية والحسابات' : 'Finance & Accounts', 

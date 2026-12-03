@@ -534,7 +534,7 @@ export function addDSREntry(
     receipt_number: entry.receipt_number,
     payment_reference: entry.payment_reference,
     verified_by_accountant: entry.verified_by_accountant || false,
-    pending_sync: entry.pending_sync ?? !options?.skipCloudSync,
+    pending_sync: entry.pending_sync ?? true,
     created_at: new Date().toISOString(),
   };
 
@@ -582,10 +582,10 @@ export function addDSREntry(
   return newEntry;
 }
 
-/**
- * Update an existing DSR entry locally and sync all updated fields to Supabase
- */
-export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry | null {
+function applyLocalDSRUpdate(
+  id: string,
+  patch: Partial<DSREntry>
+): { updatedEntry: DSREntry; cloudUpdate: Record<string, any> } | null {
   const current = getDSREntries();
   const idx = current.findIndex(e => e.id === id);
   if (idx === -1) return null;
@@ -626,32 +626,41 @@ export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry |
   next[idx] = updatedEntry;
   saveDSREntries(next);
 
-  // Sync update to Supabase if this entry has a valid cloud UUID
-  if (isUUID(id)) {
-    const cloudUpdate: Record<string, any> = {
-      profit: updatedProfit,
-    };
-    if (patch.date !== undefined) cloudUpdate.date = patch.date;
-    if (patch.amount !== undefined) cloudUpdate.amount = updatedAmount;
-    if (patch.gov_fee !== undefined) cloudUpdate.gov_fee = updatedGovFee;
-    if (patch.status !== undefined) cloudUpdate.status = patch.status;
-    if (patch.payment_method !== undefined) cloudUpdate.payment_method = patch.payment_method || null;
-    if (patch.payment_date !== undefined) cloudUpdate.payment_date = patch.payment_date || null;
-    if (patch.payment_reference !== undefined) cloudUpdate.payment_reference = patch.payment_reference || null;
-    if (patch.accountant_note !== undefined) cloudUpdate.accountant_note = patch.accountant_note;
-    if (patch.verified_by_accountant !== undefined) cloudUpdate.verified_by_accountant = Boolean(patch.verified_by_accountant);
-    if (patch.invoice_issued !== undefined) cloudUpdate.invoice_issued = Boolean(patch.invoice_issued);
-    if (patch.invoice_number !== undefined) cloudUpdate.invoice_number = patch.invoice_number || null;
-    if (patch.receipt_number !== undefined) cloudUpdate.receipt_number = patch.receipt_number || null;
-    if (patch.cr_number !== undefined) cloudUpdate.cr_number = patch.cr_number || null;
-    if (patch.company_name !== undefined) cloudUpdate.company_name = patch.company_name;
-    if (patch.service !== undefined) cloudUpdate.service_name = patch.service;
-    if (patch.employee_name !== undefined) cloudUpdate.employee_name = patch.employee_name;
+  const cloudUpdate: Record<string, any> = {
+    profit: updatedProfit,
+  };
+  if (patch.date !== undefined) cloudUpdate.date = patch.date;
+  if (patch.amount !== undefined) cloudUpdate.amount = updatedAmount;
+  if (patch.gov_fee !== undefined) cloudUpdate.gov_fee = updatedGovFee;
+  if (patch.status !== undefined) cloudUpdate.status = patch.status;
+  if (patch.payment_method !== undefined) cloudUpdate.payment_method = patch.payment_method || null;
+  if (patch.payment_date !== undefined) cloudUpdate.payment_date = patch.payment_date || null;
+  if (patch.payment_reference !== undefined) cloudUpdate.payment_reference = patch.payment_reference || null;
+  if (patch.accountant_note !== undefined) cloudUpdate.accountant_note = patch.accountant_note;
+  if (patch.verified_by_accountant !== undefined) cloudUpdate.verified_by_accountant = Boolean(patch.verified_by_accountant);
+  if (patch.invoice_issued !== undefined) cloudUpdate.invoice_issued = Boolean(patch.invoice_issued);
+  if (patch.invoice_number !== undefined) cloudUpdate.invoice_number = patch.invoice_number || null;
+  if (patch.receipt_number !== undefined) cloudUpdate.receipt_number = patch.receipt_number || null;
+  if (patch.cr_number !== undefined) cloudUpdate.cr_number = patch.cr_number || null;
+  if (patch.company_name !== undefined) cloudUpdate.company_name = patch.company_name;
+  if (patch.service !== undefined) cloudUpdate.service_name = patch.service;
+  if (patch.employee_name !== undefined) cloudUpdate.employee_name = patch.employee_name;
 
+  return { updatedEntry, cloudUpdate };
+}
+
+/**
+ * Update an existing DSR entry locally and sync all updated fields to Supabase
+ */
+export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry | null {
+  const result = applyLocalDSRUpdate(id, patch);
+  if (!result) return null;
+
+  if (isUUID(id)) {
     Promise.resolve(
       supabase
         .from('dsr_entries')
-        .update(cloudUpdate)
+        .update(result.cloudUpdate)
         .eq('id', id)
     )
       .then(({ error }) => {
@@ -660,7 +669,38 @@ export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry |
       .catch(() => {});
   }
 
-  return updatedEntry;
+  return result.updatedEntry;
+}
+
+/**
+ * Update an existing DSR entry locally and await Supabase persistence
+ */
+export async function updateDSREntryAsync(
+  id: string,
+  patch: Partial<DSREntry>
+): Promise<{ entry: DSREntry | null; error?: string }> {
+  const result = applyLocalDSRUpdate(id, patch);
+  if (!result) return { entry: null, error: 'DSR entry not found locally' };
+
+  if (isUUID(id)) {
+    try {
+      const { error } = await supabase
+        .from('dsr_entries')
+        .update(result.cloudUpdate)
+        .eq('id', id);
+
+      if (error) {
+        console.warn('Supabase DSR update error:', error.message);
+        return { entry: result.updatedEntry, error: error.message };
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Unknown cloud update error';
+      console.warn('Supabase DSR update exception:', msg);
+      return { entry: result.updatedEntry, error: msg };
+    }
+  }
+
+  return { entry: result.updatedEntry };
 }
 
 /**
@@ -1023,18 +1063,29 @@ export async function deleteDSREntry(id: string): Promise<boolean> {
 }
 
 /**
- * Delete all DSR entries associated with a client (for when removing/archiving a client)
+ * Delete DSR entries associated with a client.
+ * When `unpaidOnly` is true (default for archiving), Paid/Partial/Verified financial records are preserved.
  */
-export async function deleteDSRsByClientId(clientId: string, clientCompanyName?: string): Promise<number> {
+export async function deleteDSRsByClientId(
+  clientId: string,
+  clientCompanyName?: string,
+  options?: { unpaidOnly?: boolean }
+): Promise<number> {
   if (!clientId && !clientCompanyName) return 0;
 
+  const unpaidOnly = options?.unpaidOnly ?? false;
   const current = getDSREntries();
   const cNameLower = (clientCompanyName || '').trim().toLowerCase();
 
   const toRemove = current.filter(e => {
-    if (clientId && e.client_id === clientId) return true;
-    if (cNameLower && e.company_name.toLowerCase() === cNameLower) return true;
-    return false;
+    const matchesClient =
+      (clientId && e.client_id === clientId) ||
+      (cNameLower && e.company_name.toLowerCase() === cNameLower);
+    if (!matchesClient) return false;
+    if (unpaidOnly) {
+      return e.status === 'Unpaid' && !e.verified_by_accountant;
+    }
+    return true;
   });
 
   if (toRemove.length > 0) {
@@ -1048,10 +1099,18 @@ export async function deleteDSRsByClientId(clientId: string, clientCompanyName?:
   // Delete from Supabase dsr_entries directly
   try {
     if (isUUID(clientId)) {
-      await supabase.from('dsr_entries').delete().eq('client_id', clientId);
+      let q = supabase.from('dsr_entries').delete().eq('client_id', clientId);
+      if (unpaidOnly) {
+        q = q.eq('status', 'Unpaid').eq('verified_by_accountant', false);
+      }
+      await q;
     }
     if (cNameLower && clientCompanyName) {
-      await supabase.from('dsr_entries').delete().eq('company_name', clientCompanyName);
+      let q = supabase.from('dsr_entries').delete().eq('company_name', clientCompanyName);
+      if (unpaidOnly) {
+        q = q.eq('status', 'Unpaid').eq('verified_by_accountant', false);
+      }
+      await q;
     }
   } catch (err) {
     console.warn('deleteDSRsByClientId Supabase notice:', err);

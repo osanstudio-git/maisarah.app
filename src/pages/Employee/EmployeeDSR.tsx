@@ -10,7 +10,7 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
+  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
 import {
@@ -210,32 +210,20 @@ export default function EmployeeDSR() {
     fetchClients();
   }, [role, user?.id, effectiveDeptId]);
 
-  // Helper to scope entries to department
+  // Helper to scope entries strictly to this employee's own DSRs (Managers see all)
   const scopeEntries = useCallback((all: DSREntry[]) => {
     if (role === 'manager') {
       return all;
     }
-    const deptServicesSet = new Set(activeServiceCatalog.map(s => s.title.toLowerCase()));
+    const normalizedEmpName = (employeeName || '').trim().toLowerCase();
     return all.filter(e => {
-      // Logged by this employee or same department
       if (user?.id && (e.created_by === user.id || e.employee_id === user.id)) return true;
-      if (e.employee_name && employeeName && e.employee_name.toLowerCase() === employeeName.toLowerCase()) return true;
-      if (e.department_id && e.department_id.toLowerCase().trim() === effectiveDeptId) return true;
-      // Service belongs to this department's catalog
-      if (e.service && deptServicesSet.has(e.service.toLowerCase())) return true;
-      // Keyword heuristic for legacy department data
-      const svc = (e.service || '').toLowerCase();
-      if (effectiveDeptId === 'bookkeeping' && (svc.includes('book') || svc.includes('reconcil') || svc.includes('statement') || svc.includes('ledger') || svc.includes('report'))) return true;
-      if (effectiveDeptId === 'tax_vat' && (svc.includes('vat') || svc.includes('tax cert') || svc.includes('exemption') || svc.includes('objection'))) return true;
-      if (effectiveDeptId === 'audit' && svc.includes('audit')) return true;
-      if (effectiveDeptId === 'income_tax' && (svc.includes('income tax') || svc.includes('corporate tax') || svc.includes('tax card') || svc.includes('0 filing') || svc.includes('zero filing'))) return true;
-      if (effectiveDeptId === 'consultancy' && (svc.includes('feasibility') || svc.includes('business plan') || svc.includes('consult') || svc.includes('model') || svc.includes('jaheez'))) return true;
-      if (effectiveDeptId === 'liquidation' && (svc.includes('liquidation') || svc.includes('cr cancel') || svc.includes('clearance') || svc.includes('ministry'))) return true;
+      if (normalizedEmpName && e.employee_name && e.employee_name.trim().toLowerCase() === normalizedEmpName) return true;
       return false;
     });
-  }, [role, activeServiceCatalog, user?.id, employeeName, effectiveDeptId]);
+  }, [role, user?.id, employeeName]);
 
-  // Load DSR entries strictly scoped to this employee's department and assigned work
+  // Load DSR entries scoped to the current employee (or all for Manager)
   const loadData = useCallback(async () => {
     const allLocal = getDSREntries();
     setEntries(scopeEntries(allLocal));
@@ -602,32 +590,23 @@ export default function EmployeeDSR() {
 
     try {
       const cleanCR = rawCrDigits.slice(0, 7);
-
-      updateDSREntry(editingEntry.id, {
-        ...editingEntry,
+      const { date: editedDate, ...editableRest } = editingEntry;
+      const patch: Partial<DSREntry> = {
+        ...editableRest,
+        ...(editingEntry.verified_by_accountant ? {} : { date: editedDate }),
         cr_number: cleanCR,
         amount: Number(editingEntry.amount),
         gov_fee: Number(editingEntry.gov_fee),
-      });
+      };
 
-      if (editingEntry.id && !editingEntry.id.startsWith('dsr-')) {
-        try {
-          await supabase
-            .from('dsr_entries')
-            .update({
-              ...(editingEntry.verified_by_accountant ? {} : { date: editingEntry.date }),
-              gov_fee: Number(editingEntry.gov_fee),
-              profit: Number(editingEntry.amount) - Number(editingEntry.gov_fee),
-              accountant_note: editingEntry.accountant_note,
-              payment_reference: editingEntry.payment_reference,
-              status: editingEntry.status,
-              payment_method: editingEntry.payment_method,
-              payment_date: editingEntry.payment_date,
-            })
-            .eq('id', editingEntry.id);
-        } catch (err) {
-          console.warn('Cloud DSR update error:', err);
-        }
+      const { error: syncErr } = await updateDSREntryAsync(editingEntry.id, patch);
+      if (syncErr) {
+        console.error('DSR edit cloud sync failed:', syncErr);
+        alert(
+          isAr
+            ? `تم التحديث محلياً، لكن تعذرت المزامنة مع السحابة: ${syncErr}`
+            : `Updated locally, but cloud sync failed: ${syncErr}`
+        );
       }
 
       setEditingEntry(null);
