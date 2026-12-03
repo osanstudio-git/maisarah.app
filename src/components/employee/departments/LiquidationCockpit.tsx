@@ -28,45 +28,7 @@ const LIQUIDATION_STAGES = [
   { step: 5, name_en: 'CR Cancellation Confirmed', name_ar: 'شطب السجل التجاري نهائياً', time: 'Final' }
 ];
 
-const INITIAL_CASES: LiquidationCase[] = [
-  {
-    id: 'l1',
-    company_name: 'Al Shamal Contracting LLC',
-    cr_number: 'CR-1049281',
-    current_stage: 2,
-    liquidator_name: 'Corporate Officer (Salim)',
-    days_in_process: 24,
-    is_blocked: true,
-    blocked_reason: 'بانتظار تدقيق فحص الضرائب لعام 2024 / Awaiting Tax Audit Clearance',
-    tax_cleared: false,
-    gosi_cleared: true,
-    moc_approved: false
-  },
-  {
-    id: 'l2',
-    company_name: 'Nizwa Gulf Import & Export',
-    cr_number: 'CR-1082739',
-    current_stage: 3,
-    liquidator_name: 'Service Head',
-    days_in_process: 42,
-    is_blocked: false,
-    tax_cleared: true,
-    gosi_cleared: false,
-    moc_approved: false
-  },
-  {
-    id: 'l3',
-    company_name: 'Al Safa Restaurant Management',
-    cr_number: 'CR-1029384',
-    current_stage: 4,
-    liquidator_name: 'PRO Specialist (Hamad)',
-    days_in_process: 65,
-    is_blocked: false,
-    tax_cleared: true,
-    gosi_cleared: true,
-    moc_approved: false
-  }
-];
+const INITIAL_CASES: LiquidationCase[] = [];
 
 export const LiquidationCockpit: React.FC = () => {
   const { i18n } = useTranslation();

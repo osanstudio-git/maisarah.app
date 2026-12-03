@@ -52,6 +52,7 @@ export interface ServiceTask {
   duration_type?: string | null;
   quarterly_status?: { q1: string; q2: string; q3: string; q4: string } | null;
   payment_status?: string | null;
+  invoice_issued?: boolean | null;
   activities?: { id: string; title: string; completed: boolean }[] | null;
   due_date: string | null;
   started_at: string | null;
@@ -736,6 +737,17 @@ export default function Transactions() {
     return matchesSearch && matchesPriority && matchesStatus;
   });
 
+  const handleToggleTallyInvoice = async (task: ServiceTask) => {
+    const nextVal = !task.invoice_issued;
+    setTasks(prev => prev.map(t => t.id === task.id ? { ...t, invoice_issued: nextVal } : t));
+    try {
+      const { error } = await supabase.from('services').update({ invoice_issued: nextVal }).eq('id', task.id);
+      if (error) console.warn('Tally invoice status update notice:', error.message);
+    } catch (err) {
+      console.warn('Tally invoice status update error:', err);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Toast Notification */}
@@ -763,7 +775,7 @@ export default function Transactions() {
               </span>
               <span className="flex items-center gap-1 text-[11px] font-bold text-gray-400">
                 <ShieldCheck size={14} className="text-blue-500" />
-                {isAr ? 'مزامنة مباشرة مع الحسابات' : 'Auto-Invoicing Enabled'}
+                {isAr ? 'مزامنة مباشرة مع DSR' : 'DSR & Tally Tracking'}
               </span>
             </div>
             <h1 className="text-2xl lg:text-3xl font-black text-gray-900 tracking-tight">
@@ -901,7 +913,8 @@ export default function Transactions() {
                     <th className="py-3.5 px-5 text-start">{isAr ? 'المرحلة الحالية' : 'Stage / Status'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'الأولوية' : 'Priority'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'تاريخ التسليم' : 'Due Date'}</th>
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'الميزانية / الفاتورة' : 'Fee (OMR)'}</th>
+                    <th className="py-3.5 px-5 text-start">{isAr ? 'الرسوم (ر.ع)' : 'Fee (OMR)'}</th>
+                    <th className="py-3.5 px-5 text-center">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
                     <th className="py-3.5 px-5 text-end">{isAr ? 'إجراءات الإنجاز' : 'Actions'}</th>
                   </tr>
                 </thead>
@@ -1004,6 +1017,24 @@ export default function Transactions() {
                           <span className="font-mono font-black text-gray-900 text-xs">
                             {(task.budget || 0).toFixed(3)}
                           </span>
+                        </td>
+
+                        {/* Tally Invoice Status */}
+                        <td className="py-4 px-5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTallyInvoice(task)}
+                            title={isAr ? 'انقر لتحديث حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              task.invoice_issued
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
+                            }`}
+                          >
+                            {task.invoice_issued
+                              ? (isAr ? '✓ تم الإنشاء' : '✓ Created')
+                              : (isAr ? 'لم تُنشأ' : 'Not Created')}
+                          </button>
                         </td>
 
                         {/* Actions */}
@@ -1165,6 +1196,20 @@ export default function Transactions() {
                                    task.duration_type === 'one_time' ? (isAr ? 'مرة واحدة' : '1-Time') : (isAr ? 'شهري' : 'Monthly')}
                                 </span>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => handleToggleTallyInvoice(task)}
+                                title={isAr ? 'انقر لتحديث حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
+                                className={`font-bold px-1.5 py-0.5 rounded text-[10px] border transition cursor-pointer ${
+                                  task.invoice_issued
+                                    ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                                    : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
+                                }`}
+                              >
+                                {task.invoice_issued
+                                  ? (isAr ? 'Tally: تم' : 'Tally: Created')
+                                  : (isAr ? 'Tally: لم تُنشأ' : 'Tally: Not Created')}
+                              </button>
                             </div>
                             {task.due_date && (
                               <span className={`flex items-center gap-1 font-bold ${isOverdue ? 'text-red-600 font-black' : ''}`}>
@@ -1184,7 +1229,7 @@ export default function Transactions() {
                                 className="w-full flex items-center justify-center gap-2 bg-[#A11212] hover:bg-[#800e0e] text-white py-2 rounded-xl text-xs font-black transition-all shadow-xs disabled:opacity-50"
                               >
                                 <PlayCircle size={14} />
-                                <span>{isStarting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل (إنشاء فاتورة)' : 'Start Work (Auto-Invoice)')}</span>
+                                <span>{isStarting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start Work')}</span>
                               </button>
                             )}
 

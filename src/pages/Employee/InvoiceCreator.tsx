@@ -83,7 +83,7 @@ interface QuoteLineItem {
   rate: number;
 }
 
-type HubTab = 'quotation' | 'engagement' | 'checklist' | 'invoice';
+type HubTab = 'quotation' | 'engagement' | 'checklist';
 
 const generateInvoiceNumber = () => {
   const now = new Date();
@@ -535,7 +535,6 @@ const InvoiceCreator = () => {
             { id: 'quotation' as HubTab, labelEn: 'Quotation', labelAr: 'عرض أسعار', icon: FileText },
             { id: 'engagement' as HubTab, labelEn: 'Engagement Letter', labelAr: 'خطاب ارتباط', icon: FileSignature },
             { id: 'checklist' as HubTab, labelEn: 'Doc Checklist', labelAr: 'قائمة مستندات', icon: ClipboardCheck },
-            { id: 'invoice' as HubTab, labelEn: 'Invoice Request', labelAr: 'طلب فاتورة', icon: FilePlus },
           ].map(tab => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1056,140 +1055,6 @@ const InvoiceCreator = () => {
                   </button>
                 </div>
               </div>
-            </div>
-          )}
-
-          {/* TAB 4: INVOICE REQUEST (Preserved cleanly) */}
-          {activeTab === 'invoice' && (
-            <div className="bg-white rounded-2xl shadow-xs border border-gray-200 overflow-hidden">
-              <div className="px-6 py-4 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <FilePlus size={20} className="text-red-800" />
-                  <div>
-                    <h3 className="font-bold text-base text-gray-900">{t('employee.createNewInvoice')}</h3>
-                    <p className="text-gray-500 text-xs font-mono">{formData.invoice_number}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFormData(p => ({ ...p, invoice_number: generateInvoiceNumber() }))}
-                  title={isAr ? 'توليد رقم جديد' : 'Regenerate number'}
-                  className="p-2 text-gray-500 hover:text-red-800 rounded-lg border border-transparent hover:border-gray-200 transition cursor-pointer"
-                >
-                  <RefreshCw size={15} />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateInvoice} className="p-6 space-y-4">
-                <FormField label={`${t('employee.selectClient')} *`} icon={<Building2 size={14} />}>
-                  <div className="relative">
-                    <select
-                      required
-                      value={formData.client_id}
-                      onChange={e => setFormData(p => ({ ...p, client_id: e.target.value }))}
-                      className={`${inputCls} appearance-none pe-9`}
-                    >
-                      <option value="" disabled>
-                        {loadingClients ? t('employee.loading') : t('employee.chooseClient')}
-                      </option>
-                      {clients.map(c => (
-                        <option key={c.id} value={c.id}>{c.company_name}</option>
-                      ))}
-                    </select>
-                    <ChevronDown size={15} className="absolute end-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                  </div>
-                </FormField>
-
-                <FormField label={t('employee.invoiceNumber')} icon={<Hash size={14} />}>
-                  <input
-                    required
-                    type="text"
-                    value={formData.invoice_number}
-                    onChange={e => setFormData(p => ({ ...p, invoice_number: e.target.value }))}
-                    className={inputCls}
-                  />
-                </FormField>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <FormField label={`${t('employee.amount')} (OMR)`} icon={<DollarSign size={14} />}>
-                    <NumericInput
-                      required
-                      step="0.001"
-                      min="0"
-                      placeholder="0.000"
-                      value={formData.amount}
-                      onValueChange={val => setFormData(p => ({ ...p, amount: val > 0 ? String(val) : '' }))}
-                      className={inputCls}
-                    />
-                  </FormField>
-
-                  <FormField label={isAr ? 'الحالة' : 'Status'}>
-                    <select
-                      value={formData.status}
-                      onChange={e => setFormData(p => ({ ...p, status: e.target.value }))}
-                      className={inputCls}
-                    >
-                      <option value="unpaid">{isAr ? 'غير مدفوعة' : 'Unpaid'}</option>
-                      <option value="paid">{isAr ? 'مدفوعة' : 'Paid'}</option>
-                      <option value="overdue">{isAr ? 'متأخرة' : 'Overdue'}</option>
-                    </select>
-                  </FormField>
-                </div>
-
-                <FormField label={t('employee.dueDate')} icon={<Calendar size={14} />}>
-                  <input
-                    required
-                    type="date"
-                    value={formData.due_date}
-                    onChange={e => setFormData(p => ({ ...p, due_date: e.target.value }))}
-                    className={inputCls}
-                  />
-                </FormField>
-
-                {formData.client_id && formData.amount && (
-                  <button
-                    type="button"
-                    onClick={() => setShowInvPreview(!showInvPreview)}
-                    className="w-full py-2.5 border border-dashed border-gray-300 rounded-xl text-xs text-gray-600 font-bold hover:border-red-700 hover:text-red-800 transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <FileText size={15} />
-                    {showInvPreview ? (isAr ? 'إخفاء المعاينة' : 'Hide Preview') : isAr ? 'معاينة الفاتورة' : 'Preview Invoice'}
-                  </button>
-                )}
-
-                {showInvPreview && (
-                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-2 text-xs">
-                    <div className="flex justify-between items-start">
-                      <p className="font-bold text-gray-900">{selectedInvoiceClient?.company_name}</p>
-                      <StatusBadge status={formData.status} isAr={isAr} />
-                    </div>
-                    <div className="flex justify-between text-gray-600">
-                      <span>{formData.invoice_number}</span>
-                      <span className="font-bold text-red-800">OMR {parseFloat(formData.amount || '0').toFixed(3)}</span>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isSubmittingInv}
-                  className="w-full bg-red-800 hover:bg-red-900 disabled:opacity-60 text-white font-bold uppercase tracking-wider py-3.5 rounded-xl transition flex items-center justify-center gap-2 text-xs shadow-sm cursor-pointer"
-                >
-                  {isSubmittingInv ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <FilePlus size={16} />
-                      {t('employee.submitInvoice')}
-                    </>
-                  )}
-                </button>
-
-                <div className="flex items-center justify-center gap-1.5 text-[10px] text-gray-400 font-bold uppercase">
-                  <Zap size={13} className="text-red-800" />
-                  {t('employee.autoSyncNotice')}
-                </div>
-              </form>
             </div>
           )}
         </div>

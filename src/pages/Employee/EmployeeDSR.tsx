@@ -4,7 +4,7 @@ import {
   FileSpreadsheet, Plus, Search, Filter, Download, CheckCircle2,
   AlertCircle, Clock, Edit2, Trash2, Check, X, ShieldCheck, Printer,
   Building2, DollarSign, Wallet, ArrowUpRight, TrendingUp, RefreshCw,
-  CheckSquare, Eye, CreditCard, Sparkles, Send, Calendar
+  CheckSquare, Eye, CreditCard, Sparkles, Send, Calendar, Upload
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
@@ -13,6 +13,7 @@ import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
+import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import {
   isClientRelevantToDepartment,
   getDepartmentClientIdsFromDSR
@@ -110,12 +111,31 @@ export default function EmployeeDSR() {
     return clean;
   }, [departmentId, user?.user_metadata?.department_id]);
 
-  // Catalog strictly tailored to this employee's department
+  // Custom services saved by user per department (persisted in localStorage)
+  const customServicesStorageKey = `maisarah_custom_dsr_services_${effectiveDeptId}`;
+  const [customCatalogServices, setCustomCatalogServices] = useState<Array<{ title: string; titleAr: string }>>([]);
+  const [saveCustomToCatalog, setSaveCustomToCatalog] = useState(true);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(customServicesStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setCustomCatalogServices(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setCustomCatalogServices([]);
+    }
+  }, [customServicesStorageKey]);
+
+  // Catalog strictly tailored to this employee's department + saved custom services
   const activeServiceCatalog = useMemo(() => {
-    return DEPARTMENT_SERVICE_MAP[effectiveDeptId] || DEPARTMENT_SERVICE_MAP.bookkeeping;
-  }, [effectiveDeptId]);
+    const base = DEPARTMENT_SERVICE_MAP[effectiveDeptId] || DEPARTMENT_SERVICE_MAP.bookkeeping;
+    const seen = new Set(base.map(s => s.title.toLowerCase()));
+    const extras = customCatalogServices.filter(s => s.title && !seen.has(s.title.toLowerCase()));
+    return [...base, ...extras];
+  }, [effectiveDeptId, customCatalogServices]);
 
   const [entries, setEntries] = useState<DSREntry[]>([]);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [workStatusFilter, setWorkStatusFilter] = useState('all');
@@ -166,6 +186,7 @@ export default function EmployeeDSR() {
     payment_method: 'Mobile Payment' as DSREntry['payment_method'],
     payment_reference: '',
     accountant_note: '',
+    invoice_issued: false,
   });
 
   // Keep newForm service in sync with department catalog (without auto-filling any price)
@@ -457,6 +478,20 @@ export default function EmployeeDSR() {
         ? newForm.customServiceName.trim()
         : newForm.service;
 
+      // Save custom service to department catalog list for future reuse
+      if (newForm.isCustomService && finalServiceName && saveCustomToCatalog) {
+        const exists = activeServiceCatalog.some(s => s.title.toLowerCase() === finalServiceName.toLowerCase());
+        if (!exists) {
+          const updatedCustom = [...customCatalogServices, { title: finalServiceName, titleAr: finalServiceName }];
+          setCustomCatalogServices(updatedCustom);
+          try {
+            localStorage.setItem(customServicesStorageKey, JSON.stringify(updatedCustom));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+      }
+
       const cleanCR = rawCrDigits.slice(0, 7);
 
       // Look up client ID if available
@@ -495,37 +530,12 @@ export default function EmployeeDSR() {
           payment_method: newForm.status === 'Paid' || newForm.status === 'Partial' ? newForm.payment_method : '',
           payment_reference: newForm.payment_reference,
           accountant_note: newForm.accountant_note,
-          invoice_issued: false,
+          invoice_issued: newForm.invoice_issued,
         },
         { skipCloudSync: true }
       );
 
-      // Cloud sync with Supabase dsr_entries & invoices (single awaited sync)
-      const syncRes = await syncDSRToCloud(added, matchedClient?.id);
-      if (syncRes.error) {
-        console.error('DSR cloud sync failed:', syncRes.error);
-        alert(
-          isAr
-            ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
-            : `Saved locally, but cloud sync to Accounts failed: ${syncRes.error}`
-        );
-      }
-
-      // Notify Accounts Portal via Supabase Realtime
-      try {
-        await supabase.from('notifications').insert([{
-          sender_id: user?.id || null,
-          recipient_role: 'accountant',
-          title: isAr ? 'قيد خدمة جديد في سجل DSR' : 'New DSR Entry Logged',
-          message: isAr
-            ? `قام ${employeeName} بتسجيل خدمة "${finalServiceName}" لشركة ${newForm.company_name} بمبلغ ${newForm.amount} ر.ع (${newForm.status === 'Paid' ? 'مدفوع' : 'معلق'}).`
-            : `${employeeName} logged "${finalServiceName}" for ${newForm.company_name} (OMR ${newForm.amount}) - [${newForm.status}].`,
-          type: 'payment_logged'
-        }]);
-      } catch (notifErr) {
-        console.warn('Accounts notification notice:', notifErr);
-      }
-
+      // Close modal & refresh table immediately so UI never gets stuck waiting on background requests
       setIsAddModalOpen(false);
       setNewForm({
         date: getLocalTodayDate(),
@@ -546,8 +556,37 @@ export default function EmployeeDSR() {
         payment_method: 'Mobile Payment',
         payment_reference: '',
         accountant_note: '',
+        invoice_issued: false,
       });
       loadData();
+
+      // Cloud sync with Supabase dsr_entries
+      const syncRes = await syncDSRToCloud(added, matchedClient?.id);
+      if (syncRes.error) {
+        console.error('DSR cloud sync failed:', syncRes.error);
+        alert(
+          isAr
+            ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
+            : `Saved locally, but cloud sync to Accounts failed: ${syncRes.error}`
+        );
+      } else {
+        loadData();
+      }
+
+      // Notify Accounts Portal via Supabase Realtime (non-blocking)
+      try {
+        await supabase.from('notifications').insert([{
+          sender_id: user?.id || null,
+          recipient_role: 'accountant',
+          title: isAr ? 'قيد خدمة جديد في سجل DSR' : 'New DSR Entry Logged',
+          message: isAr
+            ? `قام ${employeeName} بتسجيل خدمة "${finalServiceName}" لشركة ${added.company_name} بمبلغ ${added.amount} ر.ع (${added.status === 'Paid' ? 'مدفوع' : 'معلق'}).`
+            : `${employeeName} logged "${finalServiceName}" for ${added.company_name} (OMR ${added.amount}) - [${added.status}].`,
+          type: 'payment_logged'
+        }]);
+      } catch (notifErr) {
+        console.warn('Accounts notification notice:', notifErr);
+      }
     } finally {
       setIsSubmittingAdd(false);
     }
@@ -685,6 +724,13 @@ export default function EmployeeDSR() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm cursor-pointer"
+          >
+            <Upload size={16} />
+            {isAr ? 'استيراد إكسل' : 'Import Excel'}
+          </button>
           <button
             onClick={exportToExcel}
             className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm"
@@ -1004,6 +1050,7 @@ export default function EmployeeDSR() {
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'ملاحظة' : 'Note'}</th>
                 <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الاعتماد المحاسبي' : 'Audit Status'}</th>
+                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
                 <th className="px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
               </tr>
             </thead>
@@ -1134,6 +1181,29 @@ export default function EmployeeDSR() {
                         <Clock size={11} /> {isAr ? 'بانتظار المحاسب' : 'Pending Audit'}
                       </span>
                     )}
+                  </td>
+
+                  {/* Tally Invoice Status (Created / Not Created) */}
+                  <td className="px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextVal = !e.invoice_issued;
+                        setEntries(prev => prev.map(item => item.id === e.id ? { ...item, invoice_issued: nextVal } : item));
+                        await updateDSREntryAsync(e.id, { invoice_issued: nextVal });
+                        loadData();
+                      }}
+                      title={isAr ? 'انقر لتحديث حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
+                      className={`font-bold px-2.5 py-1 rounded-lg text-[10px] border transition cursor-pointer ${
+                        e.invoice_issued
+                          ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                          : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
+                      }`}
+                    >
+                      {e.invoice_issued
+                        ? (isAr ? '✓ تم الإنشاء' : '✓ Created')
+                        : (isAr ? 'لم تُنشأ' : 'Not Created')}
+                    </button>
                   </td>
 
                   {/* Actions (Edit & Delete only) */}
@@ -1315,6 +1385,15 @@ export default function EmployeeDSR() {
                         autoFocus
                       />
                       {addFormErrors.customServiceName && <p className="text-[11px] font-bold text-red-600">{addFormErrors.customServiceName}</p>}
+                      <label className="flex items-center gap-2 text-[11px] font-semibold text-gray-700 cursor-pointer select-none pt-0.5">
+                        <input
+                          type="checkbox"
+                          checked={saveCustomToCatalog}
+                          onChange={e => setSaveCustomToCatalog(e.target.checked)}
+                          className="w-3.5 h-3.5 accent-red-800 rounded cursor-pointer"
+                        />
+                        <span>{isAr ? 'حفظ هذه الخدمة في القائمة لاستخدامها لاحقاً' : 'Save this custom service to the list for future use'}</span>
+                      </label>
                     </div>
                   )}
                 </div>
@@ -1574,6 +1653,26 @@ export default function EmployeeDSR() {
                     placeholder={isAr ? 'أي ملاحظات خاصة أو رقم مرجع الإيصال...' : 'Any special notes or transaction ref...'}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
                   />
+                </div>
+
+                {/* Tally Invoice Issued Option */}
+                <div className="col-span-2">
+                  <label className="flex items-center justify-between gap-3 p-3 bg-gray-50 hover:bg-gray-100/70 border border-gray-200 rounded-xl cursor-pointer select-none transition">
+                    <div>
+                      <span className="text-xs font-bold text-gray-900 block">
+                        {isAr ? 'هل تم إصدار فاتورة Tally؟' : 'Tally Invoice Issued?'}
+                      </span>
+                      <span className="text-[10px] text-gray-500">
+                        {isAr ? 'حدد هذا الخيار إذا تم إنشاء الفاتورة في برنامج Tally' : 'Tick if invoice has already been created in Tally'}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={newForm.invoice_issued}
+                      onChange={e => setNewForm({ ...newForm, invoice_issued: e.target.checked })}
+                      className="w-4 h-4 accent-red-800 rounded cursor-pointer"
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -1973,6 +2072,19 @@ export default function EmployeeDSR() {
           </div>
         </div>
       )}
+
+      {/* Excel Import Modal */}
+      <DSRExcelImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImported={loadData}
+        existingEntries={entries}
+        isAr={isAr}
+        defaultEmployeeName={employeeName}
+        defaultEmployeeId={user?.id}
+        defaultDepartmentId={effectiveDeptId}
+        lockEmployeeToCurrent={role !== 'manager'}
+      />
 
     </div>
   );

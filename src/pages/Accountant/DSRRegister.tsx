@@ -8,7 +8,7 @@ import {
   AlertCircle, Clock, Edit2, Trash2, Check, X, ShieldCheck, Printer,
   Building2, DollarSign, Wallet, ArrowUpRight, TrendingUp, RefreshCw,
   FileText, Receipt, CheckSquare, Eye, Sparkles, Calendar, Landmark, Loader2,
-  Users, Layers, BarChart3
+  Users, Layers, BarChart3, Upload
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
+import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import NumericInput from '../../components/common/NumericInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 
@@ -56,6 +57,7 @@ export default function DSRRegister() {
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
   const [isInvoiceGeneratorOpen, setIsInvoiceGeneratorOpen] = useState(false);
@@ -352,6 +354,17 @@ export default function DSRRegister() {
       payment_date: editPayDate,
     });
     setEditingRowId(null);
+    loadData();
+  };
+
+  // Toggle Tally Invoice Status (Created / Not Created)
+  const handleToggleTallyInvoice = async (entry: DSREntry) => {
+    const nextVal = !entry.invoice_issued;
+    setEntries(prev => prev.map(item => item.id === entry.id ? { ...item, invoice_issued: nextVal } : item));
+    const { error } = await updateDSREntryAsync(entry.id, { invoice_issued: nextVal });
+    if (error) {
+      alert(isAr ? `تعذر تحديث حالة فاتورة Tally: ${error}` : `Failed to update Tally invoice status: ${error}`);
+    }
     loadData();
   };
 
@@ -798,6 +811,13 @@ export default function DSRRegister() {
             {isAr ? 'المطابقة البنكية الآلية' : 'Bank Reconciliation'}
           </Link>
           <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm cursor-pointer"
+          >
+            <Upload size={16} />
+            {isAr ? 'استيراد إكسل' : 'Import Excel'}
+          </button>
+          <button
             onClick={exportToExcel}
             className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm"
           >
@@ -1146,7 +1166,7 @@ export default function DSRRegister() {
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'تاريخ الدفع' : 'Payment Date'}</th>
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
                 <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'ملاحظة المحاسب' : 'Accountant Note'}</th>
-                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الفاتورة' : 'Invoice Issued'}</th>
+                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
                 <th className="px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
               </tr>
             </thead>
@@ -1369,17 +1389,22 @@ export default function DSRRegister() {
                       )}
                     </td>
 
-                    {/* Invoice Issued (TRUE/FALSE) */}
+                    {/* Tally Invoice Status (Created / Not Created) */}
                     <td className="px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
-                      {e.invoice_issued ? (
-                        <span className="font-mono font-black text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded text-[11px]">
-                          {isAr ? 'نعم (تم)' : 'TRUE'}
-                        </span>
-                      ) : (
-                        <span className="font-mono font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded text-[11px]">
-                          {isAr ? 'لا (معلق)' : 'FALSE'}
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleTallyInvoice(e)}
+                        title={isAr ? 'انقر لتغيير حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
+                        className={`font-bold px-2.5 py-1 rounded-lg text-[10px] border transition cursor-pointer ${
+                          e.invoice_issued
+                            ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                            : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
+                        }`}
+                      >
+                        {e.invoice_issued
+                          ? (isAr ? '✓ تم الإنشاء' : '✓ Created')
+                          : (isAr ? 'لم تُنشأ' : 'Not Created')}
+                      </button>
                     </td>
 
                     {/* Actions */}
@@ -1403,33 +1428,13 @@ export default function DSRRegister() {
                         </div>
                       ) : (
                         <div className="flex items-center justify-center gap-1">
-                          {!e.invoice_issued ? (
-                            <button
-                              onClick={() => handleOpenInvoiceGen(e)}
-                              className="px-2 py-1 bg-red-700 hover:bg-red-800 text-white font-bold text-[10px] rounded-lg shadow-sm transition flex items-center gap-1"
-                              title="1-Click Create Tax Invoice & Receipt"
-                            >
-                              <FileText size={12} />
-                              {isAr ? 'إصدار الفاتورة' : 'Create Invoice'}
-                            </button>
-                          ) : (
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => handleViewInvoice(e)}
-                                className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                                title="View Tax Invoice"
-                              >
-                                <FileText size={14} />
-                              </button>
-                              <button
-                                onClick={() => handleViewReceipt(e)}
-                                className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                                title="View Receipt"
-                              >
-                                <Receipt size={14} />
-                              </button>
-                            </div>
-                          )}
+                          <button
+                            onClick={() => handleViewReceipt(e)}
+                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
+                            title={isAr ? 'عرض سند القبض' : 'View Receipt'}
+                          >
+                            <Receipt size={14} />
+                          </button>
                           <button
                             onClick={() => startInlineEdit(e)}
                             className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded"
@@ -2094,6 +2099,16 @@ export default function DSRRegister() {
           clientData={modalClientData}
         />
       )}
+
+      {/* Excel Import Modal */}
+      <DSRExcelImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImported={loadData}
+        existingEntries={entries}
+        isAr={isAr}
+        defaultEmployeeId={user?.id}
+      />
     </div>
   );
 }

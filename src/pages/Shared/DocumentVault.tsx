@@ -78,13 +78,13 @@ const DocumentVault: React.FC = () => {
     try {
       let { data, error: queryErr } = await supabase
         .from('clients')
-        .select('id, company_name, full_name, cr_number, civil_id, tax_number, vat_number, common_documents, is_archived, created_at')
+        .select('id, company_name, cr_number, civil_id, tax_number, vat_number, common_documents, is_archived, created_at')
         .order('created_at', { ascending: false });
 
       if (queryErr && queryErr.message?.includes('column')) {
         const fallback = await supabase
           .from('clients')
-          .select('id, company_name, full_name, cr_number, created_at')
+          .select('id, company_name, cr_number, created_at')
           .order('created_at', { ascending: false });
         data = fallback.data as any;
         queryErr = fallback.error;

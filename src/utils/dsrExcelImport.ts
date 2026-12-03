@@ -1,0 +1,245 @@
+import * as XLSX from 'xlsx';
+import type { DSREntry } from './dsrSync';
+
+export interface ParsedDSRImportRow {
+  rowIndex: number; // 1-based Excel row number
+  date: string;
+  employee_name: string;
+  service: string;
+  company_name: string;
+  cr_number: string;
+  amount: number;
+  gov_fee: number;
+  profit: number;
+  status: 'Paid' | 'Unpaid' | 'Partial';
+  payment_date: string;
+  payment_method: DSREntry['payment_method'];
+  accountant_note: string;
+  invoice_issued: boolean;
+  isDuplicate: boolean;
+}
+
+export interface ParsedDSRExcelResult {
+  sheetName: string;
+  rows: ParsedDSRImportRow[];
+  skippedBlankCount: number;
+  duplicateCount: number;
+  error?: string;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * Normalize Excel serial numbers, Date objects, DD/MM/YYYY, or YYYY-MM-DD into YYYY-MM-DD.
+ */
+export function normalizeExcelDate(raw: unknown): string {
+  if (raw === null || raw === undefined || raw === '') return '';
+
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed && parsed.y && parsed.m && parsed.d) {
+      return `${parsed.y}-${pad2(parsed.m)}-${pad2(parsed.d)}`;
+    }
+  }
+
+  if (raw instanceof Date && !isNaN(raw.getTime())) {
+    return `${raw.getFullYear()}-${pad2(raw.getMonth() + 1)}-${pad2(raw.getDate())}`;
+  }
+
+  const str = String(raw).trim();
+  if (!str) return '';
+
+  // Already YYYY-MM-DD
+  const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${pad2(Number(isoMatch[2]))}-${pad2(Number(isoMatch[3]))}`;
+  }
+
+  // DD/MM/YYYY or D-M-YY (standard in Oman / Excel DSR sheets)
+  const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    let year = Number(dmyMatch[3]);
+    if (year < 100) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${pad2(month)}-${pad2(day)}`;
+    }
+  }
+
+  return '';
+}
+
+function parseOMRAmount(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Number(raw.toFixed(3));
+  }
+  const cleaned = String(raw ?? '')
+    .replace(/OMR/gi, '')
+    .replace(/[^\d.-]/g, '');
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) ? Number(num.toFixed(3)) : 0;
+}
+
+function parseBooleanFlag(raw: unknown): boolean {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw === 1;
+  const val = String(raw ?? '').trim().toLowerCase();
+  return val === 'true' || val === 'yes' || val === '1' || val === 'created' || val === 'نعم';
+}
+
+function normalizeStatus(raw: unknown): 'Paid' | 'Unpaid' | 'Partial' {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val.includes('paid') && !val.includes('unpaid')) return 'Paid';
+  if (val.includes('partial')) return 'Partial';
+  return 'Unpaid';
+}
+
+function normalizePaymentMethod(raw: unknown): DSREntry['payment_method'] {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (!val) return '';
+  if (val.includes('bank') || val.includes('transfer')) return 'Bank transfer';
+  if (val.includes('mobile') || val.includes('thawani') || val.includes('benefit')) return 'Mobile Payment';
+  if (val.includes('pos') || val.includes('card')) return 'POS';
+  if (val.includes('cash')) return 'Cash';
+  return String(raw).trim();
+}
+
+function buildDuplicateKey(date: string, company: string, service: string, amount: number): string {
+  return `${date.trim()}|${company.trim().toLowerCase()}|${service.trim().toLowerCase()}|${Number(amount || 0).toFixed(3)}`;
+}
+
+/**
+ * Parse an uploaded Excel (.xlsx / .xls / .csv) DSR sheet, auto-detecting the header row
+ * (even when Row 1 has a title banner like "DSR WEEK 4-10-26 to 8-10-26"), skipping blank
+ * template rows, and flagging duplicates against existing DSR entries.
+ */
+export async function parseDSRExcelFile(
+  file: File,
+  existingEntries: DSREntry[],
+  defaultEmployeeName = 'Staff Member'
+): Promise<ParsedDSRExcelResult> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+  const sheetName = workbook.SheetNames[0];
+
+  if (!sheetName) {
+    return { sheetName: '', rows: [], skippedBlankCount: 0, duplicateCount: 0, error: 'No worksheets found in file.' };
+  }
+
+  const sheet = workbook.Sheets[sheetName];
+  const matrix = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, raw: true, defval: '' });
+
+  // Scan up to first 15 rows to locate the header row
+  let headerRowIdx = -1;
+  let colMap: Record<string, number> = {};
+
+  for (let r = 0; r < Math.min(matrix.length, 15); r++) {
+    const row = matrix[r] || [];
+    const normalizedCells = row.map(c => String(c ?? '').trim().toLowerCase());
+    const hasDate = normalizedCells.some(h => h === 'date' || h.includes('service date') || h === 'التاريخ');
+    const hasService = normalizedCells.some(h => h === 'service' || h.includes('service') || h === 'الخدمة');
+    const hasCompany = normalizedCells.some(h => h.includes('company') || h.includes('customer') || h.includes('client') || h.includes('الشركة'));
+
+    if ((hasDate && hasService) || (hasService && hasCompany) || (hasDate && hasCompany)) {
+      headerRowIdx = r;
+      normalizedCells.forEach((h, idx) => {
+        if (!h) return;
+        if (colMap.date === undefined && (h === 'date' || h === 'service date' || h === 'التاريخ')) colMap.date = idx;
+        else if (colMap.employee === undefined && (h.includes('employee') || h.includes('staff') || h.includes('الموظف'))) colMap.employee = idx;
+        else if (colMap.service === undefined && (h === 'service' || h.includes('service') || h.includes('الخدمة'))) colMap.service = idx;
+        else if (colMap.company === undefined && (h.includes('company') || h.includes('customer') || h.includes('client') || h.includes('الشركة'))) colMap.company = idx;
+        else if (colMap.cr === undefined && (h === 'cr' || h.includes('cr number') || h.includes('السجل'))) colMap.cr = idx;
+        else if (colMap.amount === undefined && (h === 'amount' || h.includes('amount') || h.includes('المبلغ'))) colMap.amount = idx;
+        else if (colMap.gov === undefined && (h === 'gov' || h.includes('gov') || h.includes('الحكومي'))) colMap.gov = idx;
+        else if (colMap.profit === undefined && (h === 'profit' || h.includes('profit') || h.includes('الربح'))) colMap.profit = idx;
+        else if (colMap.status === undefined && (h === 'status' || h.includes('payment status') || h === 'الحالة')) colMap.status = idx;
+        else if (colMap.payment_date === undefined && (h.includes('payment date') || h.includes('تاريخ الدفع'))) colMap.payment_date = idx;
+        else if (colMap.payment_method === undefined && (h.includes('payment method') || h.includes('طريقة الدفع'))) colMap.payment_method = idx;
+        else if (colMap.note === undefined && (h.includes('note') || h.includes('ملاحظ'))) colMap.note = idx;
+        else if (colMap.invoice_issued === undefined && (h.includes('invoice') || h.includes('inovice') || h.includes('tally') || h.includes('فاتورة'))) {
+          colMap.invoice_issued = idx;
+        }
+      });
+      break;
+    }
+  }
+
+  if (headerRowIdx === -1) {
+    return {
+      sheetName,
+      rows: [],
+      skippedBlankCount: 0,
+      duplicateCount: 0,
+      error: 'Could not detect DSR column headers (Date, Service, Company).',
+    };
+  }
+
+  const existingKeys = new Set(
+    existingEntries.map(e => buildDuplicateKey(e.date || '', e.company_name || '', e.service || '', Number(e.amount || 0)))
+  );
+
+  const parsedRows: ParsedDSRImportRow[] = [];
+  let skippedBlankCount = 0;
+  let duplicateCount = 0;
+
+  for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+    const row = matrix[r] || [];
+    const company = String(colMap.company !== undefined ? row[colMap.company] ?? '' : '').trim();
+    const service = String(colMap.service !== undefined ? row[colMap.service] ?? '' : '').trim();
+    const rawDate = colMap.date !== undefined ? row[colMap.date] : '';
+    const amount = colMap.amount !== undefined ? parseOMRAmount(row[colMap.amount]) : 0;
+
+    // Skip blank template rows (like rows 11-15 with OMR 0.000 & FALSE)
+    if (!company && !service && !rawDate && amount === 0) {
+      skippedBlankCount++;
+      continue;
+    }
+    if (!company && !service) {
+      skippedBlankCount++;
+      continue;
+    }
+
+    const normalizedDate = normalizeExcelDate(rawDate) || new Date().toISOString().split('T')[0];
+    const employeeName = String(colMap.employee !== undefined ? row[colMap.employee] ?? '' : '').trim() || defaultEmployeeName;
+    const rawCr = String(colMap.cr !== undefined ? row[colMap.cr] ?? '' : '').replace(/\D/g, '').slice(0, 7);
+    const govFee = colMap.gov !== undefined ? parseOMRAmount(row[colMap.gov]) : 0;
+    const profit = Number((amount - govFee).toFixed(3));
+    const status = colMap.status !== undefined ? normalizeStatus(row[colMap.status]) : (amount > 0 ? 'Paid' : 'Unpaid');
+    const paymentDate = colMap.payment_date !== undefined ? normalizeExcelDate(row[colMap.payment_date]) : '';
+    const paymentMethod = colMap.payment_method !== undefined ? normalizePaymentMethod(row[colMap.payment_method]) : '';
+    const note = String(colMap.note !== undefined ? row[colMap.note] ?? '' : '').trim();
+    const invoiceIssued = colMap.invoice_issued !== undefined ? parseBooleanFlag(row[colMap.invoice_issued]) : false;
+
+    const dupKey = buildDuplicateKey(normalizedDate, company || 'Valued Client', service || 'General Service', amount);
+    const isDuplicate = existingKeys.has(dupKey);
+    if (isDuplicate) duplicateCount++;
+
+    parsedRows.push({
+      rowIndex: r + 1,
+      date: normalizedDate,
+      employee_name: employeeName,
+      service: service || 'General Service',
+      company_name: company || 'Valued Client',
+      cr_number: rawCr,
+      amount,
+      gov_fee: govFee,
+      profit,
+      status,
+      payment_date: paymentDate || (status === 'Paid' ? normalizedDate : ''),
+      payment_method: paymentMethod,
+      accountant_note: note,
+      invoice_issued: invoiceIssued,
+      isDuplicate,
+    });
+  }
+
+  return {
+    sheetName,
+    rows: parsedRows,
+    skippedBlankCount,
+    duplicateCount,
+  };
+}

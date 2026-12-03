@@ -25,38 +25,7 @@ const CONSULTANCY_STAGES = [
   { step: 5, name_en: 'Client Presentation', name_ar: 'العرض التقديمي والتسليم', time: 'Delivery' }
 ];
 
-const INITIAL_PROJECTS: AdvisoryProject[] = [
-  {
-    id: 'p1',
-    project_title: 'EcoPlast Manufacturing Feasibility Study',
-    client_name: 'Oman Green Industries',
-    service_type: 'Bank Feasibility Study (دراسة جدوى بنكية)',
-    current_stage: 3,
-    lead_consultant: 'Senior Consultant (Rashid)',
-    financial_model_reviewed: true,
-    status: 'active'
-  },
-  {
-    id: 'p2',
-    project_title: 'Retail Chain Expansion Business Plan',
-    client_name: 'Al Noor Supermarkets',
-    service_type: 'Business Plan (خطة عمل استراتيجية)',
-    current_stage: 4,
-    lead_consultant: 'Financial Analyst (Ziyad)',
-    financial_model_reviewed: false,
-    status: 'review'
-  },
-  {
-    id: 'p3',
-    project_title: 'Logistics Fleet Valuation & Restructuring',
-    client_name: 'Muscat Fast Freight',
-    service_type: 'Jaheez SME Program (برنامج جاهز)',
-    current_stage: 2,
-    lead_consultant: 'Advisory Head',
-    financial_model_reviewed: false,
-    status: 'active'
-  }
-];
+const INITIAL_PROJECTS: AdvisoryProject[] = [];
 
 export const ConsultancyCockpit: React.FC = () => {
   const { i18n } = useTranslation();

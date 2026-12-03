@@ -22,48 +22,7 @@ interface IncomeTaxClient {
   objection_days_left?: number; // 60-day window
 }
 
-const INITIAL_TAX_CLIENTS: IncomeTaxClient[] = [
-  {
-    id: 'it1',
-    client_name: 'Al Barakah Trading LLC',
-    fy_end_date: '2025-12-31',
-    return_deadline: '2026-04-30',
-    days_remaining: 5,
-    tax_card_expiry: '2026-11-30',
-    tax_card_days_left: 34,
-    pl_prepared: true,
-    is_zero_filing: false,
-    return_status: 'under_review',
-    objection_active: false
-  },
-  {
-    id: 'it2',
-    client_name: 'Gulf Horizons Investment',
-    fy_end_date: '2025-12-31',
-    return_deadline: '2026-04-30',
-    days_remaining: 12,
-    tax_card_expiry: '2026-05-15',
-    tax_card_days_left: 19,
-    pl_prepared: true,
-    is_zero_filing: false,
-    return_status: 'submitted',
-    objection_active: true,
-    objection_days_left: 28
-  },
-  {
-    id: 'it3',
-    client_name: 'Oman Speciality Logistics',
-    fy_end_date: '2026-03-31',
-    return_deadline: '2026-07-31',
-    days_remaining: 95,
-    tax_card_expiry: '2027-01-31',
-    tax_card_days_left: 279,
-    pl_prepared: false,
-    is_zero_filing: true,
-    return_status: 'draft',
-    objection_active: false
-  }
-];
+const INITIAL_TAX_CLIENTS: IncomeTaxClient[] = [];
 
 export const IncomeTaxCockpit: React.FC = () => {
   const { i18n } = useTranslation();
@@ -109,7 +68,7 @@ export const IncomeTaxCockpit: React.FC = () => {
             <CreditCard size={18} className="text-indigo-200" />
           </div>
           <h4 className="text-xl font-black mb-1">
-            {isAr ? '2 بطاقات بحاجة للتجديد' : '2 Cards Due for Renewal'}
+            {clients.filter(c => c.tax_card_days_left <= 30).length} {isAr ? 'بطاقات بحاجة للتجديد' : 'Cards Due for Renewal'}
           </h4>
           <p className="text-xs text-indigo-100 font-medium">
             {isAr ? 'تنبيه استباقي قبل 30 و 15 يوماً من انتهاء صلاحية البطاقة' : 'Proactive alerts at 30 and 15 days before tax card expiration'}
@@ -125,10 +84,10 @@ export const IncomeTaxCockpit: React.FC = () => {
             <Scale size={18} className="text-amber-200" />
           </div>
           <h4 className="text-xl font-black mb-1">
-            {isAr ? 'قضية اعتراض نشطة' : '1 Active Objection'}
+            {clients.filter(c => c.objection_active).length} {isAr ? 'قضايا اعتراض نشطة' : 'Active Objections'}
           </h4>
           <p className="text-xs text-amber-100 font-medium">
-            {isAr ? 'متبقي 28 يوماً لتقديم المذكرات القانونية لجهاز الضرائب' : '28 days remaining to submit formal objection memoranda'}
+            {isAr ? 'متابعة المذكرات القانونية ضمن مهلة الـ 60 يوماً' : 'Track formal objection memoranda within the 60-day statutory window'}
           </p>
         </div>
       </div>

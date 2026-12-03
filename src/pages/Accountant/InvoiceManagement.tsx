@@ -494,13 +494,6 @@ export default function InvoiceManagement() {
             >
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             </button>
-            <button
-              onClick={() => setIsNewModalOpen(true)}
-              className="flex items-center gap-2 bg-[#A11212] hover:bg-[#850e0e] text-white px-5 py-3 rounded-2xl font-black text-xs shadow-md shadow-[#A11212]/20 hover:scale-[1.02] active:scale-[0.98] transition-all"
-            >
-              <Plus size={16} />
-              <span>{isAr ? 'إنشاء فاتورة يدوية' : 'Create Custom Invoice'}</span>
-            </button>
           </div>
         </div>
 

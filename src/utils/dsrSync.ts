@@ -953,58 +953,8 @@ export async function syncDSRToCloud(
       }
     }
 
-    let createdInvoiceId: string | undefined;
-
-    // If invoice is issued or paid with a linked client UUID, sync draft/paid invoice if needed
-    if ((entry.invoice_issued || entry.status === 'Paid' || entry.status === 'Partial') && entry.amount > 0 && isUUID(targetClientId)) {
-      try {
-        const invNumber = entry.invoice_number || `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-        const grossContract = entry.total_agreed_amount || entry.amount;
-        const taxAmt = 0;
-        const totalAmt = Number(grossContract.toFixed(3));
-        const paidSoFar = entry.paid_amount !== undefined ? entry.paid_amount : (entry.status === 'Paid' ? entry.amount : 0);
-
-        const invStatus =
-          (entry.remaining_balance && entry.remaining_balance > 0) || entry.status === 'Partial'
-            ? 'partially_paid'
-            : entry.status === 'Paid'
-            ? 'paid'
-            : 'draft';
-
-        const invPayload: Record<string, any> = {
-          invoice_number: invNumber,
-          client_id: targetClientId,
-          amount: grossContract,
-          tax_amount: taxAmt,
-          vat_amount: taxAmt,
-          total_amount: totalAmt,
-          status: invStatus,
-          due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
-          notes: noteDetails,
-        };
-        if (isUUID(entry.employee_id)) invPayload.created_by = entry.employee_id;
-
-        const { data: invData, error: invErr } = await supabase
-          .from('invoices')
-          .insert([invPayload])
-          .select('id')
-          .single();
-
-        if (!invErr && invData) {
-          createdInvoiceId = invData.id;
-        } else if (invErr && invErr.message?.includes('vat_amount')) {
-          delete invPayload.vat_amount;
-          const retryInv = await supabase.from('invoices').insert([invPayload]).select('id').single();
-          if (!retryInv.error && retryInv.data) createdInvoiceId = retryInv.data.id;
-        }
-      } catch {
-        // Non-blocking invoice sync
-      }
-    }
-
     return {
       dsrId: dsrData?.id,
-      invoiceId: createdInvoiceId,
       error: dsrErr?.message,
     };
   } catch (e: any) {

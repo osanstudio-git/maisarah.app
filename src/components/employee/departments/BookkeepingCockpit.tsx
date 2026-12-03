@@ -20,56 +20,7 @@ interface BookkeepingClient {
   handoff_status?: 'pending' | 'sent' | 'none';
 }
 
-const INITIAL_BOOKKEEPING_CLIENTS: BookkeepingClient[] = [
-  {
-    id: 'b1',
-    client_name: 'Al Barakah Trading LLC',
-    month: 'October 2026',
-    step1_statements: true,
-    step2_transactions: true,
-    step3_reconciliation: true,
-    step4_report: true,
-    step5_delivery: false,
-    reconciliation_rate: 100,
-    handoff_status: 'none'
-  },
-  {
-    id: 'b2',
-    client_name: 'Sohar Logistics Group',
-    month: 'October 2026',
-    step1_statements: true,
-    step2_transactions: true,
-    step3_reconciliation: false,
-    step4_report: false,
-    step5_delivery: false,
-    reconciliation_rate: 74,
-    handoff_status: 'none'
-  },
-  {
-    id: 'b3',
-    client_name: 'Muscat Tech Solutions',
-    month: 'October 2026',
-    step1_statements: true,
-    step2_transactions: true,
-    step3_reconciliation: true,
-    step4_report: true,
-    step5_delivery: true,
-    reconciliation_rate: 100,
-    handoff_status: 'sent'
-  },
-  {
-    id: 'b4',
-    client_name: 'Batinah Industrial Co.',
-    month: 'October 2026',
-    step1_statements: false,
-    step2_transactions: false,
-    step3_reconciliation: false,
-    step4_report: false,
-    step5_delivery: false,
-    reconciliation_rate: 0,
-    handoff_status: 'none'
-  }
-];
+const INITIAL_BOOKKEEPING_CLIENTS: BookkeepingClient[] = [];
 
 export const BookkeepingCockpit: React.FC = () => {
   const { i18n } = useTranslation();
@@ -138,7 +89,13 @@ export const BookkeepingCockpit: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredClients.map(c => {
+              {filteredClients.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 px-4 text-center text-xs font-semibold text-gray-400">
+                    {isAr ? 'لا توجد إغلاقات شهرية مسجلة حالياً.' : 'No monthly closure records yet.'}
+                  </td>
+                </tr>
+              ) : filteredClients.map(c => {
                 const isFullyClosed = c.step1_statements && c.step2_transactions && c.step3_reconciliation && c.step4_report;
                 return (
                   <tr key={c.id} className="hover:bg-gray-50/60 transition-colors">

@@ -22,7 +22,8 @@ import BusinessClubAdmin from '../../components/crm/BusinessClubAdmin';
 import CRMB2BPartners from '../../components/crm/CRMB2BPartners';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
-import { addDSREntry } from '../../utils/dsrSync';
+import { addDSREntry, autoCreateDSREntryFromTask } from '../../utils/dsrSync';
+import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import NumericInput from '../../components/common/NumericInput';
@@ -790,6 +791,12 @@ export default function CRMPortal() {
     services: ['Tax & VAT'] as string[],
     notes: '',
     sendPortalAccess: false,
+    createFolder: true,
+    createTask: false,
+    createDSR: false,
+    dsrAmount: '',
+    dsrPaymentStatus: 'Unpaid' as 'Paid' | 'Partial' | 'Unpaid',
+    dsrPaymentMethod: 'Bank transfer' as 'Bank transfer' | 'Mobile Payment' | 'POS' | 'Cash',
   });
 
   const openNewClientModal = (category: 'normal' | 'b2b' = 'normal', partnerId?: string, partnerName?: string) => {
@@ -804,6 +811,12 @@ export default function CRMPortal() {
       services: ['Tax & VAT'],
       notes: partnerName ? `Referred by B2B Partner: ${partnerName}` : '',
       sendPortalAccess: false,
+      createFolder: true,
+      createTask: false,
+      createDSR: false,
+      dsrAmount: '',
+      dsrPaymentStatus: 'Unpaid',
+      dsrPaymentMethod: 'Bank transfer',
     });
     setShowClientModal(true);
   };
@@ -1190,8 +1203,8 @@ export default function CRMPortal() {
       const selectedPartner = b2bPartnersList.find(p => p.id === clientForm.b2bPartnerId);
       const expiryDate = new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0];
 
-      // 1. Insert into clients table
-      let { data: newClient, error: clientErr } = await supabase.from('clients').insert([{
+      // 1. Insert into clients table with automatic missing-column fallback
+      const clientInsertPayload: Record<string, any> = {
         company_name: company,
         contact_person: contactName,
         cr_number: cleanCr,
@@ -1204,56 +1217,86 @@ export default function CRMPortal() {
         b2b_partner_id: selectedPartner ? selectedPartner.id : null,
         b2b_partner_name: selectedPartner ? selectedPartner.name : null,
         notes: clientForm.notes || null,
-      }]).select().maybeSingle();
+      };
 
-      if (clientErr && clientErr.message?.includes('client_type')) {
-        const retry = await supabase.from('clients').insert([{
-          company_name: company,
-          contact_person: contactName,
-          cr_number: cleanCr,
-          email: cleanEmail,
-          phone: cleanPhone,
-          monthly_billing: 0,
-          contract_expiry_date: expiryDate,
-          source: selectedPartner ? 'b2b' : 'direct',
-          b2b_partner_id: selectedPartner ? selectedPartner.id : null,
-          b2b_partner_name: selectedPartner ? selectedPartner.name : null,
-          notes: clientForm.notes || null,
-        }]).select().maybeSingle();
-        newClient = retry.data;
-        clientErr = retry.error;
+      let newClient: any = null;
+      let clientErr: any = null;
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const res = await supabase.from('clients').insert([clientInsertPayload]).select().maybeSingle();
+        newClient = res.data;
+        clientErr = res.error;
+
+        const missingMatch = clientErr?.message?.match(/Could not find the '([^']+)' column/i)
+          || clientErr?.message?.match(/column ["']?([a-zA-Z0-9_]+)["']? of relation/i);
+        const missingCol = missingMatch?.[1];
+        if (clientErr && missingCol && missingCol in clientInsertPayload) {
+          delete clientInsertPayload[missingCol];
+          continue;
+        }
+        break;
       }
 
       if (clientErr) throw clientErr;
 
-      // 2. Insert into client_jobs
-      if (clientForm.services.length > 0) {
+      // 1b. Create company document folder if requested
+      if (clientForm.createFolder && newClient?.id) {
+        await ensureCompanyDocumentFolder(newClient.id, company);
+      }
+
+      // 2. Create tasks/jobs only if requested
+      let firstServiceId: string | undefined;
+      let firstDeptId = 'bookkeeping';
+      if (clientForm.createTask && clientForm.services.length > 0) {
+        const notesSuffix = clientForm.notes?.trim() ? ` — ${clientForm.notes.trim()}` : '';
         await supabase.from('client_jobs').insert([{
           client_id: newClient ? newClient.id : null,
           service_type: clientForm.services.join(', '),
           billing_type: 'one_time',
           status: 'pending',
-          amount: 0,
+          amount: parseFloat(clientForm.dsrAmount) || 0,
           vat_amount: 0,
-          description: `Onboarding services for ${company}`,
+          description: `Onboarding services for ${company}${notesSuffix}`,
           deadline: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
         }]);
 
         // 3. Insert into services table for immediate tracking
         for (const srv of clientForm.services) {
-          let dept = 'accounting';
+          let dept = 'bookkeeping';
           const srvLower = srv.toLowerCase();
           if (srvLower.includes('audit')) dept = 'audit';
-          else if (srvLower.includes('vat') || srvLower.includes('tax')) dept = 'tax';
-          else if (srvLower.includes('advisory')) dept = 'advisory';
+          else if (srvLower.includes('vat') || srvLower.includes('tax')) dept = 'tax_vat';
+          else if (srvLower.includes('advisory')) dept = 'consultancy';
+          firstDeptId = dept;
 
-          await supabase.from('services').insert([{
+          const { data: svcCreated } = await supabase.from('services').insert([{
             client_id: newClient ? newClient.id : null,
             title: `${srv} - ${company}`,
             department_id: dept,
             status: 'ongoing'
-          }]);
+          }]).select('id').maybeSingle();
+          if (!firstServiceId && svcCreated?.id) {
+            firstServiceId = svcCreated.id;
+          }
         }
+      }
+
+      // 3b. Create initial DSR entry only if requested
+      if (clientForm.createDSR) {
+        const dsrFee = parseFloat(clientForm.dsrAmount) || 0;
+        const primaryService = clientForm.services[0] || 'General Service';
+        await autoCreateDSREntryFromTask({
+          serviceTitle: primaryService,
+          companyName: company,
+          crNumber: cleanCr || '',
+          clientId: newClient?.id,
+          serviceId: firstServiceId,
+          employeeName: 'CRM Onboarding',
+          departmentId: firstDeptId,
+          amount: dsrFee,
+          paymentStatus: clientForm.dsrPaymentStatus,
+          paymentMethod: clientForm.dsrPaymentStatus !== 'Unpaid' ? clientForm.dsrPaymentMethod : undefined,
+        });
       }
 
       // 4. Send notification to HOD
@@ -1293,6 +1336,12 @@ export default function CRMPortal() {
         services: ['Tax & VAT'],
         notes: '',
         sendPortalAccess: false,
+        createFolder: true,
+        createTask: false,
+        createDSR: false,
+        dsrAmount: '',
+        dsrPaymentStatus: 'Unpaid',
+        dsrPaymentMethod: 'Bank transfer',
       });
       await fetchAll();
     } catch (err: any) {
@@ -1605,7 +1654,7 @@ export default function CRMPortal() {
               billing_type: 'monthly',
               status: 'pending',
               amount: rate,
-              vat_amount: +(rate * 0.05).toFixed(3),
+              vat_amount: 0,
               description: `Onboarded Client Work: ${serviceName} for ${clientName}`,
               deadline: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
             }]))
@@ -5621,6 +5670,98 @@ export default function CRMPortal() {
                 />
               </div>
 
+              {/* Setup Options: Folder, Task & DSR */}
+              <div className="p-3.5 bg-red-50/60 rounded-2xl border border-red-200/70 space-y-2.5">
+                <p className="text-[11px] font-black uppercase tracking-wider text-gray-700">
+                  {isAr ? 'خيارات الإنشاء التلقائي' : 'Setup Options'}
+                </p>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clientForm.createFolder}
+                    onChange={(e) => setClientForm(p => ({ ...p, createFolder: e.target.checked }))}
+                    className="w-4 h-4 accent-[#800000] rounded cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-gray-800">
+                    {isAr ? 'إنشاء مجلد مستندات للعميل' : 'Create Company Document Folder'}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clientForm.createTask}
+                    onChange={(e) => setClientForm(p => ({ ...p, createTask: e.target.checked }))}
+                    className="w-4 h-4 accent-[#800000] rounded cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-gray-800">
+                    {isAr ? 'إنشاء مهمة / عمل للخدمات المختارة' : 'Create Initial Task / Work'}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clientForm.createDSR}
+                    onChange={(e) => setClientForm(p => ({ ...p, createDSR: e.target.checked }))}
+                    className="w-4 h-4 accent-[#800000] rounded cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-gray-800">
+                    {isAr ? 'إنشاء قيد DSR أولي' : 'Create Initial DSR Entry'}
+                  </span>
+                </label>
+
+                {clientForm.createDSR && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-red-200/60">
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        {isAr ? 'المبلغ (ر.ع)' : 'Amount (OMR)'}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0"
+                        value={clientForm.dsrAmount}
+                        onChange={e => setClientForm(p => ({ ...p, dsrAmount: e.target.value }))}
+                        placeholder="0.000"
+                        className="w-full p-2 border border-gray-200 rounded-xl bg-white text-xs font-bold outline-none focus:border-[#800000]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        {isAr ? 'حالة الدفع' : 'Payment Status'}
+                      </label>
+                      <select
+                        value={clientForm.dsrPaymentStatus}
+                        onChange={e => setClientForm(p => ({ ...p, dsrPaymentStatus: e.target.value as any }))}
+                        className="w-full p-2 border border-gray-200 rounded-xl bg-white text-xs font-bold outline-none focus:border-[#800000]"
+                      >
+                        <option value="Unpaid">{isAr ? 'غير مدفوع' : 'Unpaid'}</option>
+                        <option value="Partial">{isAr ? 'مدفوع جزئياً' : 'Partial'}</option>
+                        <option value="Paid">{isAr ? 'مدفوع' : 'Paid'}</option>
+                      </select>
+                    </div>
+                    {clientForm.dsrPaymentStatus !== 'Unpaid' && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          {isAr ? 'طريقة الدفع' : 'Method'}
+                        </label>
+                        <select
+                          value={clientForm.dsrPaymentMethod}
+                          onChange={e => setClientForm(p => ({ ...p, dsrPaymentMethod: e.target.value as any }))}
+                          className="w-full p-2 border border-gray-200 rounded-xl bg-white text-xs font-bold outline-none focus:border-[#800000]"
+                        >
+                          <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
+                          <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
+                          <option value="POS">{isAr ? 'نقاط البيع' : 'POS'}</option>
+                          <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Portal Access Toggle */}
               <div className="flex items-center gap-2.5 p-3 bg-emerald-50/70 rounded-2xl border border-emerald-200">
                 <input
@@ -5654,7 +5795,7 @@ export default function CRMPortal() {
                   <span>
                     {isSubmittingClient
                       ? (isAr ? 'جاري حفظ العميل...' : 'Saving Client...')
-                      : (isAr ? 'إضافة العميل وإرسال المهمة لرئيس القسم' : 'Add Client & Send HOD Task')}
+                      : (isAr ? 'حفظ العميل' : 'Save Client')}
                   </span>
                 </button>
               </div>

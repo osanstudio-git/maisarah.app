@@ -279,6 +279,7 @@ const EmployeeDashboard = () => {
     );
   }
 
+  const openServicesCount = Math.max(0, stats.totalServices - stats.completedServices);
   const kpis = [
     {
       label: t('employee.totalClients'),
@@ -289,12 +290,14 @@ const EmployeeDashboard = () => {
       trend: null,
     },
     {
-      label: t('employee.pendingInvoices'),
-      value: stats.pendingInvoices,
-      sub: `${stats.pendingInvoicesAmount.toLocaleString()} ${isAr ? 'ر.ع' : 'OMR'} ${isAr ? 'مستحقة' : 'outstanding'}`,
+      label: isAr ? 'الأعمال قيد التنفيذ' : 'Active Works',
+      value: openServicesCount,
+      sub: openServicesCount > 0
+        ? (isAr ? `${openServicesCount} مهام قيد المتابعة` : `${openServicesCount} work item(s) in progress`)
+        : (isAr ? 'لا توجد أعمال مفتوحة' : 'No open tasks'),
       icon: <Clock size={22} />,
       bg: 'bg-amber-50 text-amber-600',
-      trend: 'warn',
+      trend: openServicesCount > 0 ? 'warn' : null,
     },
     {
       label: isAr ? 'خدمات منجزة' : 'Completed Services',
@@ -340,13 +343,13 @@ const EmployeeDashboard = () => {
           <div className="flex items-center gap-2 text-red-100 font-medium bg-white/10 w-fit px-4 py-1.5 rounded-full backdrop-blur-sm border border-white/10">
             <AlertCircle size={14} className="text-red-200" />
             <p className="text-xs">
-              {stats.pendingInvoices > 0
+              {openServicesCount > 0
                 ? (isAr
-                    ? `لديك ${stats.pendingInvoices} فواتير معلقة تحتاج متابعة`
-                    : `You have ${stats.pendingInvoices} pending invoice${stats.pendingInvoices === 1 ? '' : 's'} that need attention`)
+                    ? `لديك ${openServicesCount} أعمال مفتوحة قيد التنفيذ`
+                    : `You have ${openServicesCount} active work item${openServicesCount === 1 ? '' : 's'} in progress`)
                 : (isAr
-                    ? 'جميع الفواتير محدثة ولا توجد فواتير معلقة'
-                    : 'All invoices are up to date')}
+                    ? 'جميع المهام والأعمال محدثة'
+                    : 'All tasks & works are up to date')}
             </p>
           </div>
         </div>

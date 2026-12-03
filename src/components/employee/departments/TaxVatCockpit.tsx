@@ -20,56 +20,7 @@ interface ClientVatRecord {
   pending_notices: number;
 }
 
-const MOCK_VAT_CLIENTS: ClientVatRecord[] = [
-  {
-    id: 'c1',
-    client_name: 'Al Barakah Trading LLC',
-    vat_number: 'OM1002345678',
-    q1_status: 'filed',
-    q2_status: 'review',
-    q3_status: 'pending',
-    q4_status: 'pending',
-    books_cleared: true,
-    tax_card_expiry: '2026-12-31',
-    pending_notices: 0
-  },
-  {
-    id: 'c2',
-    client_name: 'Sohar Logistics Group',
-    vat_number: 'OM1009876543',
-    q1_status: 'filed',
-    q2_status: 'overdue',
-    q3_status: 'pending',
-    q4_status: 'pending',
-    books_cleared: false,
-    tax_card_expiry: '2026-08-15',
-    pending_notices: 2
-  },
-  {
-    id: 'c3',
-    client_name: 'Muscat Tech Solutions',
-    vat_number: 'OM1004561234',
-    q1_status: 'filed',
-    q2_status: 'filed',
-    q3_status: 'review',
-    q4_status: 'pending',
-    books_cleared: true,
-    tax_card_expiry: '2027-03-31',
-    pending_notices: 0
-  },
-  {
-    id: 'c4',
-    client_name: 'Batinah Industrial Co.',
-    vat_number: 'OM1007894561',
-    q1_status: 'review',
-    q2_status: 'pending',
-    q3_status: 'pending',
-    q4_status: 'pending',
-    books_cleared: false,
-    tax_card_expiry: '2026-06-30',
-    pending_notices: 1
-  }
-];
+const MOCK_VAT_CLIENTS: ClientVatRecord[] = [];
 
 export const TaxVatCockpit: React.FC = () => {
   const { i18n } = useTranslation();
