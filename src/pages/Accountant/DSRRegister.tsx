@@ -19,6 +19,7 @@ import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import NumericInput from '../../components/common/NumericInput';
+import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 
 export default function DSRRegister() {
@@ -1185,22 +1186,21 @@ export default function DSRRegister() {
                     {/* Date */}
                     <td className="px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
                       {isEditing ? (
-                        <input
-                          type="date"
+                        <DateDMYInput
                           max={todayStr}
                           value={editDate}
-                          onChange={ev => setEditDate(ev.target.value)}
-                          className="text-xs border border-red-700 rounded px-1 py-0.5 outline-none"
+                          onChange={val => setEditDate(val)}
+                          className="text-xs border border-red-700 rounded px-1.5 py-0.5 outline-none w-36"
                         />
                       ) : (
                         <>
-                          <div>{e.date}</div>
+                          <div className="font-mono">{formatDateDMY(e.date)}</div>
                           {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
                             <span
                               className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
-                              title={isAr ? `تم الإدخال بتاريخ ${getLocalDateFromTimestamp(e.created_at)}` : `Submitted on ${getLocalDateFromTimestamp(e.created_at)}`}
+                              title={isAr ? `تم الإدخال بتاريخ ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Submitted on ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
                             >
-                              {isAr ? `أُدخل ${getLocalDateFromTimestamp(e.created_at)}` : `Logged ${getLocalDateFromTimestamp(e.created_at)}`}
+                              {isAr ? `أُدخل ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Logged ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
                             </span>
                           )}
                         </>
@@ -1342,14 +1342,13 @@ export default function DSRRegister() {
                     {/* Payment Date */}
                     <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 whitespace-nowrap">
                       {isEditing ? (
-                        <input
-                          type="date"
+                        <DateDMYInput
                           value={editPayDate}
-                          onChange={ev => setEditPayDate(ev.target.value)}
-                          className="text-xs border border-red-700 rounded px-1 py-0.5 outline-none"
+                          onChange={val => setEditPayDate(val)}
+                          className="text-xs border border-red-700 rounded px-1.5 py-0.5 outline-none w-36"
                         />
                       ) : (
-                        e.payment_date || <span className="text-gray-300">—</span>
+                        <span className="font-mono">{e.payment_date ? formatDateDMY(e.payment_date) : <span className="text-gray-300">—</span>}</span>
                       )}
                     </td>
 
@@ -1839,13 +1838,11 @@ export default function DSRRegister() {
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'التاريخ' : 'Date'}</label>
-                  <input
-                    type="date"
+                  <DateDMYInput
                     data-field="date"
                     max={todayStr}
                     value={newForm.date}
-                    onChange={e => {
-                      const d = e.target.value;
+                    onChange={d => {
                       setAddFormErrors(prev => ({ ...prev, date: '' }));
                       setNewForm(prev => ({
                         ...prev,
@@ -2009,13 +2006,12 @@ export default function DSRRegister() {
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'تاريخ الدفع' : 'Payment Date'}
                   </label>
-                  <input
-                    type="date"
+                  <DateDMYInput
                     data-field="payment_date"
                     value={newForm.payment_date}
-                    onChange={e => {
+                    onChange={d => {
                       setAddFormErrors(prev => ({ ...prev, payment_date: '' }));
-                      setNewForm({ ...newForm, payment_date: e.target.value });
+                      setNewForm({ ...newForm, payment_date: d });
                     }}
                     className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${addFormErrors.payment_date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />

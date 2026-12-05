@@ -20,6 +20,7 @@ import {
 } from '../../utils/departmentScoping';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
+import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
@@ -1064,13 +1065,13 @@ export default function EmployeeDSR() {
                 >
                   {/* Date */}
                   <td className="px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                    <div>{e.date}</div>
+                    <div className="font-mono">{formatDateDMY(e.date)}</div>
                     {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
                       <span
                         className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
-                        title={isAr ? `تم الإدخال بتاريخ ${getLocalDateFromTimestamp(e.created_at)}` : `Logged on ${getLocalDateFromTimestamp(e.created_at)}`}
+                        title={isAr ? `تم الإدخال بتاريخ ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Logged on ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
                       >
-                        {isAr ? `أُدخل ${getLocalDateFromTimestamp(e.created_at)}` : `Logged ${getLocalDateFromTimestamp(e.created_at)}`}
+                        {isAr ? `أُدخل ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Logged ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
                       </span>
                     )}
                   </td>
@@ -1154,8 +1155,8 @@ export default function EmployeeDSR() {
                   </td>
 
                   {/* Payment Date */}
-                  <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                    {e.payment_date || <span className="text-gray-300">—</span>}
+                  <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 whitespace-nowrap font-mono">
+                    {e.payment_date ? formatDateDMY(e.payment_date) : <span className="text-gray-300">—</span>}
                   </td>
 
                   {/* Payment Method */}
@@ -1258,13 +1259,11 @@ export default function EmployeeDSR() {
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'تاريخ الخدمة' : 'Service Date'}</label>
-                  <input
-                    type="date"
+                  <DateDMYInput
                     data-field="date"
                     max={todayStr}
                     value={newForm.date}
-                    onChange={e => {
-                      const d = e.target.value;
+                    onChange={d => {
                       setAddFormErrors(prev => ({ ...prev, date: '' }));
                       setNewForm(prev => ({
                         ...prev,
@@ -1614,13 +1613,12 @@ export default function EmployeeDSR() {
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'تاريخ السداد / التحويل' : 'Payment Date'}
                   </label>
-                  <input
-                    type="date"
+                  <DateDMYInput
                     data-field="payment_date"
                     value={newForm.payment_date}
-                    onChange={e => {
+                    onChange={d => {
                       setAddFormErrors(prev => ({ ...prev, payment_date: '' }));
-                      setNewForm({ ...newForm, payment_date: e.target.value });
+                      setNewForm({ ...newForm, payment_date: d });
                     }}
                     className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${addFormErrors.payment_date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
@@ -1737,14 +1735,12 @@ export default function EmployeeDSR() {
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'تاريخ الخدمة' : 'Service Date'}
                   </label>
-                  <input
-                    type="date"
+                  <DateDMYInput
                     data-field="date"
                     max={todayStr}
                     disabled={Boolean(editingEntry.verified_by_accountant)}
                     value={editingEntry.date}
-                    onChange={e => {
-                      const d = e.target.value;
+                    onChange={d => {
                       setEditFormErrors(prev => ({ ...prev, date: '' }));
                       setEditingEntry(prev => prev ? ({
                         ...prev,
@@ -1938,13 +1934,12 @@ export default function EmployeeDSR() {
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'تاريخ السداد / التحويل' : 'Payment Date'}
                   </label>
-                  <input
-                    type="date"
+                  <DateDMYInput
                     data-field="payment_date"
                     value={editingEntry.payment_date || ''}
-                    onChange={e => {
+                    onChange={d => {
                       setEditFormErrors(prev => ({ ...prev, payment_date: '' }));
-                      setEditingEntry({ ...editingEntry, payment_date: e.target.value });
+                      setEditingEntry({ ...editingEntry, payment_date: d });
                     }}
                     className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium ${editFormErrors.payment_date ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
