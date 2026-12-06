@@ -58,14 +58,32 @@ export const AppUpdatePrompt: React.FC = () => {
 
   if (!needRefresh) return null;
 
-  const handleUpdateClick = async () => {
+  const handleUpdateClick = () => {
     if (isUpdating) return;
     setIsUpdating(true);
-    try {
-      await updateServiceWorker(true);
-    } catch {
+
+    let reloaded = false;
+    const reloadOnce = () => {
+      if (reloaded) return;
+      reloaded = true;
       window.location.reload();
+    };
+
+    // Normal path: the new worker takes control -> reload into the new build.
+    navigator.serviceWorker?.addEventListener('controllerchange', reloadOnce, { once: true });
+
+    // Ask the waiting worker to activate (what updateServiceWorker does), but never wait on it:
+    // if it was already activated (e.g. by another tab) no "controlling" event fires and the
+    // button used to spin forever.
+    try {
+      swRegistration?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+      void updateServiceWorker(true).catch(reloadOnce);
+    } catch {
+      reloadOnce();
     }
+
+    // Safety net: never stay on "Updating…" for more than a few seconds.
+    window.setTimeout(reloadOnce, 4000);
   };
 
   return (
