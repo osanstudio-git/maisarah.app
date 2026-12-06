@@ -980,254 +980,96 @@ const ClientManagement = () => {
         </div>
       </div>
 
-      {/* ── Section 1: Pulse Intelligence Bar ───────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total B2B Portfolio */}
-        <div className="bg-gradient-to-br from-brand-dark to-[#7A0D0D] text-white rounded-[2.2rem] p-6 shadow-xl shadow-brand-dark/15 relative overflow-hidden group">
-          <div className="absolute -right-8 -top-8 w-32 h-32 bg-white/10 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700" />
-          <div className="flex justify-between items-start relative z-10">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-white/70 mb-2">
-                {isAr ? 'الشركات والمؤسسات (B2B)' : 'Corporate Entities (B2B)'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl lg:text-4xl font-black leading-none tracking-tight">
-                  {pulseMetrics.b2bCount}
-                </p>
-                <span className="text-xs font-bold text-white/70">{isAr ? 'شركة' : 'Companies'}</span>
-              </div>
-              <div className="flex items-center gap-1.5 mt-3 text-[11px] font-bold text-emerald-300">
-                <Building2 size={13} />
-                <span>{isAr ? 'سجلات تجارية وعقود سنوية' : 'CR Registered Accounts'}</span>
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center text-white shadow-inner">
-              <Building2 size={22} />
-            </div>
+      {/* ── Summary strip ─────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-gray-200 rtl:divide-x-reverse rounded-xl border border-gray-200 bg-white">
+        {[
+          { label: isAr ? 'الشركات (B2B)' : 'Companies (B2B)', value: String(pulseMetrics.b2bCount) },
+          { label: isAr ? 'العملاء الأفراد' : 'Individual clients', value: String(pulseMetrics.individualCount) },
+          { label: isAr ? 'خدمات نشطة' : 'Active engagements', value: String(pulseMetrics.activeOps) },
+          { label: isAr ? 'متوسط قيمة العميل (ر.ع)' : 'Avg. client value (OMR)', value: pulseMetrics.avgLtv.toLocaleString() },
+        ].map(k => (
+          <div key={k.label} className="px-5 py-4">
+            <p className="text-xs text-gray-500">{k.label}</p>
+            <p className="mt-1 text-2xl font-semibold text-gray-900">{k.value}</p>
           </div>
-        </div>
-
-        {/* Individual Clients */}
-        <div className="bg-white rounded-[2.2rem] p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:border-purple-200 transition-colors">
-          <div className="absolute -right-8 -top-8 w-32 h-32 bg-purple-50/70 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700" />
-          <div className="flex justify-between items-start relative z-10">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">
-                {isAr ? 'العملاء الأفراد (B2C)' : 'Individual Clients'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl font-black text-gray-900 leading-none tracking-tight">
-                  {pulseMetrics.individualCount}
-                </p>
-                <span className="text-xs font-bold text-gray-400">{isAr ? 'فرد' : 'Clients'}</span>
-              </div>
-              <div className="flex items-center gap-1.5 mt-3 text-[11px] font-bold text-purple-600">
-                <User size={13} />
-                <span>{isAr ? 'استشارات وإقرارات ضريبية' : 'Personal & Freelance'}</span>
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-purple-50 flex items-center justify-center text-purple-600">
-              <User size={22} />
-            </div>
-          </div>
-        </div>
-
-        {/* Active Engagements */}
-        <div className="bg-white rounded-[2.2rem] p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:border-blue-200 transition-colors">
-          <div className="absolute -right-8 -top-8 w-32 h-32 bg-blue-50/70 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700" />
-          <div className="flex justify-between items-start relative z-10">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">
-                {isAr ? 'العمليات والخدمات النشطة' : 'Active Deliverables'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl font-black text-gray-900 leading-none tracking-tight">
-                  {pulseMetrics.activeOps}
-                </p>
-                <span className="text-xs font-bold text-gray-400">{isAr ? 'مشروع' : 'Engagements'}</span>
-              </div>
-              <div className="flex items-center gap-1.5 mt-3 text-[11px] font-bold text-blue-600">
-                <Activity size={13} />
-                <span>{isAr ? 'قيد التنفيذ والمتابعة' : 'In Production SLA'}</span>
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600">
-              <Activity size={22} />
-            </div>
-          </div>
-        </div>
-
-        {/* Average Lifetime Value (LTV) */}
-        <div className="bg-white rounded-[2.2rem] p-6 shadow-sm border border-gray-100 relative overflow-hidden group hover:border-emerald-200 transition-colors">
-          <div className="absolute -right-8 -top-8 w-32 h-32 bg-emerald-50/70 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700" />
-          <div className="flex justify-between items-start relative z-10">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">
-                {isAr ? 'متوسط قيمة العميل (LTV)' : 'Avg Lifetime Value (LTV)'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl font-black text-gray-900 leading-none tracking-tight">
-                  {pulseMetrics.avgLtv.toLocaleString()}
-                </p>
-                <span className="text-xs font-bold text-gray-400">OMR</span>
-              </div>
-              <div className="flex items-center gap-1.5 mt-3 text-[11px] font-bold text-emerald-600">
-                <TrendingUp size={13} />
-                <span>{isAr ? 'محفظة العقود المدارة' : 'Managed Retainers'}</span>
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-700">
-              <TrendingUp size={22} />
-            </div>
-          </div>
-        </div>
+        ))}
       </div>
 
-      {/* ── Section 2: Dual Segmentation Tabs & Interactive Roster ───────── */}
-      <div className="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 overflow-hidden">
-        
-        {/* Primary Segment Switcher (B2B vs Individual vs All) */}
-        <div className="p-4 bg-gray-50/60 border-b border-gray-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-          <div className="flex items-center bg-gray-200/80 p-1.5 rounded-2xl gap-1">
-            {/* Tab 1: B2B Corporate */}
-            <button
-              onClick={() => setClientCategoryTab('b2b')}
-              className={`flex-1 md:flex-none px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                clientCategoryTab === 'b2b'
-                  ? 'bg-brand-dark text-white shadow-md shadow-brand-dark/20'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
-              }`}
-            >
-              <Building2 size={15} />
-              <span>{isAr ? 'الشركات والمؤسسات (B2B)' : 'Corporate Entities (B2B)'}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                clientCategoryTab === 'b2b' ? 'bg-white/20 text-white' : 'bg-gray-300 text-gray-700'
-              }`}>
-                {pulseMetrics.b2bCount}
-              </span>
-            </button>
+      {/* ── Client list ───────────────────────────────────────────────────── */}
+      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
 
-            {/* Tab 2: Individual Clients */}
+        {/* Category tabs */}
+        <div className="flex flex-wrap gap-1 border-b border-gray-200 px-4 pt-2">
+          {([
+            ['b2b', isAr ? 'الشركات والمؤسسات' : 'Companies', pulseMetrics.b2bCount],
+            ['individual', isAr ? 'الأفراد' : 'Individuals', pulseMetrics.individualCount],
+            ['all', isAr ? 'الكل' : 'All clients', clients.length],
+          ] as const).map(([id, label, count]) => (
             <button
-              onClick={() => setClientCategoryTab('individual')}
-              className={`flex-1 md:flex-none px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                clientCategoryTab === 'individual'
-                  ? 'bg-purple-700 text-white shadow-md shadow-purple-900/20'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
-              }`}
+              key={id}
+              type="button"
+              onClick={() => setClientCategoryTab(id as any)}
+              className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer ${clientCategoryTab === id ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
             >
-              <User size={15} />
-              <span>{isAr ? 'العملاء الأفراد (B2C)' : 'Individual Clients'}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                clientCategoryTab === 'individual' ? 'bg-white/20 text-white' : 'bg-gray-300 text-gray-700'
-              }`}>
-                {pulseMetrics.individualCount}
-              </span>
+              {label}
+              <span className={`rounded-full px-2 py-0.5 text-xs ${clientCategoryTab === id ? 'bg-red-50 text-brand-dark' : 'bg-gray-100 text-gray-500'}`}>{count}</span>
             </button>
-
-            {/* Tab 3: All Portfolios */}
-            <button
-              onClick={() => setClientCategoryTab('all')}
-              className={`flex-1 md:flex-none px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                clientCategoryTab === 'all'
-                  ? 'bg-gray-900 text-white shadow-sm'
-                  : 'text-gray-500 hover:text-gray-900'
-              }`}
-            >
-              <Layers size={14} />
-              <span>{isAr ? 'الكل' : 'All'}</span>
-              <span className="text-[10px] opacity-75">({clients.length})</span>
-            </button>
-          </div>
-
-          {/* Quick Filter Tag Badges */}
-          <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-gray-200 text-[10px] font-black uppercase tracking-wider overflow-x-auto">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${statusFilter === 'all' ? 'bg-gray-900 text-white shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}
-            >
-              {isAr ? 'الكل' : 'All'}
-            </button>
-            <button
-              onClick={() => setStatusFilter('active_ops')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${statusFilter === 'active_ops' ? 'bg-blue-600 text-white shadow-xs' : 'text-gray-500 hover:text-blue-600'}`}
-            >
-              {isAr ? 'عمليات نشطة' : 'Active Ops'}
-            </button>
-            <button
-              onClick={() => setStatusFilter('overdue')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${statusFilter === 'overdue' ? 'bg-red-500 text-white shadow-xs' : 'text-gray-500 hover:text-red-600'}`}
-            >
-              {isAr ? 'فواتير متأخرة' : 'Overdue'}
-            </button>
-            <button
-              onClick={() => setStatusFilter('retainer')}
-              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${statusFilter === 'retainer' ? 'bg-brand-dark text-white shadow-xs' : 'text-gray-500 hover:text-brand-dark'}`}
-            >
-              {isAr ? 'عقود سنوية / VIP' : 'Retainers / VIP'}
-            </button>
-          </div>
+          ))}
         </div>
 
-        {/* Search & Employee / Department Filters */}
-        <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-white">
-          <div className="relative w-full max-w-md flex-1 min-w-[240px]">
-            <Search className={`absolute ${isAr ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 text-gray-400`} size={16} />
+        {/* Toolbar */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3 border-b border-gray-200 px-4 py-3">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
             <input
               type="text"
               placeholder={
-                clientCategoryTab === 'b2b'
-                  ? (isAr ? 'بحث بالسجل التجاري (CR) أو اسم الشركة أو المفوض...' : 'Search by CR number, company name, contact...')
-                  : clientCategoryTab === 'individual'
-                  ? (isAr ? 'بحث بالرقم المدني أو الاسم أو الهاتف...' : 'Search by Civil ID, client name, phone...')
-                  : (isAr ? 'بحث شامل في جميع حسابات العملاء...' : 'Search across all client records...')
+                clientCategoryTab === 'individual'
+                  ? (isAr ? 'بحث بالرقم المدني أو الاسم أو الهاتف' : 'Search civil ID, name or phone')
+                  : (isAr ? 'بحث بالسجل التجاري أو اسم الشركة أو الممثل' : 'Search CR number, company or contact')
               }
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className={`w-full ${isAr ? 'pr-11 pl-4' : 'pl-11 pr-4'} py-3 bg-gray-50 border border-gray-200 rounded-2xl outline-none focus:border-brand-dark text-xs font-bold transition-all shadow-xs`}
+              className="w-full rounded-lg border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm outline-none focus:border-brand-dark"
             />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
+              className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كل الحالات' : 'All statuses'}</option>
+              <option value="active_ops">{isAr ? 'عمليات نشطة' : 'Active work'}</option>
+              <option value="overdue">{isAr ? 'فواتير متأخرة' : 'Overdue invoices'}</option>
+              <option value="retainer">{isAr ? 'عقود سنوية / VIP' : 'Retainers / VIP'}</option>
+            </select>
             <select
               value={employeeFilter}
               onChange={(e) => setEmployeeFilter(e.target.value)}
-              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
+              className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
             >
-              <option value="all">{isAr ? 'جميع الموظفين' : 'All Employees'}</option>
+              <option value="all">{isAr ? 'جميع الموظفين' : 'All employees'}</option>
               {employees.map(emp => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.full_name}
-                </option>
+                <option key={emp.id} value={emp.id}>{emp.full_name}</option>
               ))}
             </select>
-
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
+              className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
             >
-              <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
+              <option value="all">{isAr ? 'جميع الأقسام' : 'All departments'}</option>
               {getAllDepartments().map(dept => (
                 <option key={dept.id} value={dept.id}>
                   {isAr ? (dept.name_ar || dept.nameAr || dept.name) : dept.name}
                 </option>
               ))}
             </select>
-
-            <button
-              type="button"
-              onClick={() => setShowArchived(prev => !prev)}
-              className={`px-3.5 py-2.5 rounded-xl text-xs font-black border transition-colors cursor-pointer ${
-                showArchived
-                  ? 'bg-brand-dark text-white border-brand-dark'
-                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              {showArchived
-                ? (isAr ? 'إظهار المؤرشف ✓' : 'Archived Included ✓')
-                : (isAr ? 'إظهار المؤرشف' : 'Show Archived')}
-            </button>
+            <label className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 cursor-pointer select-none">
+              <input type="checkbox" checked={showArchived} onChange={() => setShowArchived(prev => !prev)} className="h-4 w-4 accent-red-800" />
+              {isAr ? 'المؤرشفة' : 'Archived'}
+            </label>
           </div>
         </div>
 
@@ -1247,27 +1089,17 @@ const ClientManagement = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-start whitespace-nowrap">
-              <thead className="bg-gray-50/70 border-b border-gray-100">
+            <table className="w-full text-start">
+              <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">
-                    {clientCategoryTab === 'individual' ? (isAr ? 'العميل والرقم المدني' : 'Client & Civil ID') : (isAr ? 'الشركة ومجال النشاط' : 'Company & Field')}
-                  </th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">
-                    {isAr ? 'المفوض / الممثل' : 'Client Representative'}
-                  </th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">
-                    {isAr ? 'الأعمال والمهام' : 'Works & Tasks'}
-                  </th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">
-                    {isAr ? 'الوضع المالي الفعلي' : 'Financial Standing'}
-                  </th>
-                  <th className="px-6 py-4 text-end text-[9px] font-black uppercase text-gray-400 tracking-widest">
-                    {isAr ? 'التواصل والملف' : 'Actions & 360°'}
-                  </th>
+                  <th className="px-5 py-3 text-start text-xs font-medium text-gray-500">{clientCategoryTab === 'individual' ? (isAr ? 'العميل' : 'Client') : (isAr ? 'الشركة' : 'Company')}</th>
+                  <th className="px-5 py-3 text-start text-xs font-medium text-gray-500">{isAr ? 'الممثل' : 'Contact'}</th>
+                  <th className="px-5 py-3 text-start text-xs font-medium text-gray-500">{isAr ? 'الأعمال' : 'Work'}</th>
+                  <th className="px-5 py-3 text-start text-xs font-medium text-gray-500">{isAr ? 'الوضع المالي' : 'Billing'}</th>
+                  <th className="px-5 py-3 text-end text-xs font-medium text-gray-500"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-gray-100">
                 {filtered.map(client => {
                   const isB2B = isB2BClient(client);
                   const clientInvs = allInvoices.filter(i => i.client_id === client.id);
@@ -1301,198 +1133,102 @@ const ClientManagement = () => {
                   const repPhone = client.representative_phone || client.phone || '';
                   const repEmail = client.representative_email || client.email || '';
 
+                  const openPortal = (e: React.MouseEvent, sent: boolean) => {
+                    e.stopPropagation();
+                    setPortalTarget({
+                      id: client.id,
+                      type: 'client',
+                      name: repName || client.company_name,
+                      companyName: client.company_name,
+                      email: repEmail,
+                      phone: repPhone,
+                      portalAccessSent: sent
+                    });
+                    setIsPortalModalOpen(true);
+                  };
+
                   return (
-                    <tr 
-                      key={client.id} 
+                    <tr
+                      key={client.id}
                       onClick={() => fetchClientDetails(client)}
-                      className="group hover:bg-gray-50/80 transition-colors cursor-pointer"
+                      className="hover:bg-gray-50 transition-colors cursor-pointer"
                     >
-                      {/* Name, CR / Civil ID, and Industry Field */}
-                      <td className="px-6 py-5">
-                        <div className="flex items-center gap-3.5">
-                          <div className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-sm transition-all shadow-xs ${
-                            isB2B 
-                              ? 'bg-brand-dark/10 text-brand-dark group-hover:bg-brand-dark group-hover:text-white' 
-                              : 'bg-purple-100 text-purple-700 group-hover:bg-purple-700 group-hover:text-white'
-                          }`}>
-                            {isB2B ? <Building2 size={20} /> : <User size={20} />}
+                      {/* Client */}
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
+                            {isB2B ? <Building2 size={17} /> : <User size={17} />}
                           </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-black text-gray-900 text-sm">{client.company_name || client.full_name}</span>
-                              {isB2B ? (
-                                <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-md text-[9px] font-black uppercase font-mono border border-gray-200">
-                                  {client.cr_number ? `CR: ${client.cr_number}` : (isAr ? 'بدون سجل' : 'No CR')}
-                                </span>
-                              ) : (
-                                client.civil_id ? (
-                                  <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded-md text-[9px] font-black uppercase font-mono flex items-center gap-1">
-                                    <IdCard size={10} /> ID: {client.civil_id}
-                                  </span>
-                                ) : null
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 text-[10px] mt-1 font-medium">
-                              <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md font-bold text-[9px]">
-                                {client.industry || (isAr ? 'نشاط عام' : 'General')}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Client Representative & Direct Contact */}
-                      <td className="px-6 py-5">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-gray-900">
-                            <UserCircle2 size={13} className="text-gray-400 shrink-0" />
-                            <span>{repName || (isAr ? 'غير مسجل' : 'Not specified')}</span>
-                          </div>
-                          {repPhone && (
-                            <div className="text-[10px] font-mono text-emerald-700 flex items-center gap-1 font-bold">
-                              <Phone size={10} className="shrink-0" />
-                              <span>{repPhone}</span>
-                            </div>
-                          )}
-                          {repEmail && (
-                            <div className="text-[10px] text-gray-400 flex items-center gap-1 truncate max-w-[170px]">
-                              <Mail size={10} className="shrink-0" />
-                              <span>{repEmail}</span>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Works, DSR Logs & Assigned Lead */}
-                      <td className="px-6 py-5">
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-gray-100 text-gray-700 border border-gray-200">
-                              {clientSvcs.length} {isAr ? 'أعمال' : 'Works'}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-brand-dark border border-rose-100">
-                              {clientRowDsrs.length} {isAr ? 'سجل DSR' : 'DSRs'}
-                            </span>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              clientActiveServices.length > 0 
-                                ? 'bg-blue-50 text-blue-700 border border-blue-100' 
-                                : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                            }`}>
-                              {clientActiveServices.length} {isAr ? 'نشطة' : 'Active'}
-                            </span>
-                            {clientCompletedServices.length > 0 && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-100">
-                                {clientCompletedServices.length} {isAr ? 'مكتمل' : 'Done'}
-                              </span>
-                            )}
-                            {client.is_archived && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">
-                                {isAr ? 'مؤرشف' : 'Archived'}
-                              </span>
-                            )}
-                          </div>
-                          {assignedStaffName && (
-                            <p className="text-[10px] font-bold text-gray-500 truncate max-w-[220px]">
-                              {isAr ? 'المسؤول:' : 'Lead:'} <span className="text-gray-800">{assignedStaffName}</span>
-                              {clientActiveServices.length > 0 ? ` • ${clientActiveServices[0]?.title}` : ''}
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-gray-900">{client.company_name || client.full_name}</p>
+                            <p className="mt-0.5 truncate text-xs text-gray-500">
+                              {isB2B
+                                ? (client.cr_number ? `CR ${client.cr_number}` : (isAr ? 'بدون سجل تجاري' : 'No CR'))
+                                : (client.civil_id ? `ID ${client.civil_id}` : '')}
+                              {client.industry ? ` · ${client.industry}` : ''}
+                              {client.is_archived ? ` · ${isAr ? 'مؤرشف' : 'Archived'}` : ''}
                             </p>
-                          )}
-                          {!assignedStaffName && clientActiveServices.length > 0 && (
-                            <p className="text-[10px] font-bold text-gray-500 truncate max-w-[200px]">
-                              {clientActiveServices[0]?.title}
-                            </p>
-                          )}
+                          </div>
                         </div>
                       </td>
 
-                      {/* Real Financial Standing */}
-                      <td className="px-6 py-5">
-                        <div className="space-y-1.5 min-w-[140px]">
-                          <div className="flex justify-between items-center text-[10px]">
-                            <span className="font-black text-brand-dark">
-                              {totalClientBilled > 0 ? `${totalClientBilled.toLocaleString()} OMR` : '0.000 OMR'}
-                            </span>
-                            <span className="font-bold text-gray-500">
-                              {totalClientBilled > 0 ? `${healthPercent}% ${isAr ? 'مسدد' : 'Paid'}` : (isAr ? 'لا توجد رسوم' : 'No charges')}
-                            </span>
+                      {/* Contact */}
+                      <td className="px-5 py-3.5">
+                        <p className="text-sm text-gray-900">{repName || <span className="text-gray-400">{isAr ? 'غير مسجل' : 'Not set'}</span>}</p>
+                        {repPhone && <p className="mt-0.5 text-xs text-gray-500" dir="ltr">{repPhone}</p>}
+                      </td>
+
+                      {/* Work */}
+                      <td className="px-5 py-3.5">
+                        <p className="text-sm text-gray-900">
+                          {clientActiveServices.length} {isAr ? 'نشطة' : 'active'}
+                          <span className="text-gray-400"> / {clientSvcs.length} {isAr ? 'إجمالي' : 'total'}</span>
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-gray-500">
+                          {clientRowDsrs.length} DSR{assignedStaffName ? ` · ${assignedStaffName}` : ''}
+                        </p>
+                      </td>
+
+                      {/* Billing */}
+                      <td className="px-5 py-3.5">
+                        <div className="min-w-[130px]">
+                          <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="font-medium text-gray-900">{totalClientBilled.toLocaleString('en-US', { maximumFractionDigits: 3 })} OMR</span>
+                            <span className="text-gray-500">{totalClientBilled > 0 ? `${healthPercent}%` : '—'}</span>
                           </div>
-                          <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                            <div 
-                              className="h-full rounded-full transition-all duration-700"
-                              style={{ 
-                                width: totalClientBilled > 0 ? `${healthPercent}%` : '0%', 
-                                backgroundColor: healthPercent >= 80 ? '#10B981' : healthPercent >= 50 ? '#F59E0B' : '#EF4444' 
-                              }} 
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-gray-100">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: totalClientBilled > 0 ? `${healthPercent}%` : '0%',
+                                backgroundColor: healthPercent >= 80 ? '#10B981' : healthPercent >= 50 ? '#F59E0B' : '#EF4444'
+                              }}
                             />
                           </div>
                         </div>
                       </td>
 
-                      {/* Actions & 360° Dossier */}
-                      <td className="px-6 py-5 text-end" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-2">
-                          {/* Portal Access Status */}
-                          {client.portal_access_sent ? (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPortalTarget({
-                                  id: client.id,
-                                  type: 'client',
-                                  name: repName || client.company_name,
-                                  companyName: client.company_name,
-                                  email: repEmail,
-                                  phone: repPhone,
-                                  portalAccessSent: true
-                                });
-                                setIsPortalModalOpen(true);
-                              }}
-                              className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-xl transition-all cursor-pointer flex items-center gap-1 text-[10px] font-black border border-emerald-200"
-                              title={isAr ? 'بيانات البوابة مفعلة ومُرسلة' : 'Portal Access Active'}
-                            >
-                              <CheckCircle2 size={13} className="text-emerald-600" />
-                              <span className="hidden xl:inline">{isAr ? 'مفعل' : 'Portal'}</span>
-                            </button>
-                          ) : (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPortalTarget({
-                                  id: client.id,
-                                  type: 'client',
-                                  name: repName || client.company_name,
-                                  companyName: client.company_name,
-                                  email: repEmail,
-                                  phone: repPhone,
-                                  portalAccessSent: false
-                                });
-                                setIsPortalModalOpen(true);
-                              }}
-                              className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-800 rounded-xl transition-all cursor-pointer flex items-center gap-1 text-[10px] font-black border border-amber-200"
-                              title={isAr ? 'إرسال بيانات الدخول للبوابة' : 'Send Portal Access'}
-                            >
-                              <KeyRound size={13} className="text-amber-600" />
-                              <span className="hidden xl:inline">{isAr ? 'دخول' : 'Access'}</span>
-                            </button>
-                          )}
-
-                          {/* 1-Tap WhatsApp to Representative */}
+                      {/* Actions */}
+                      <td className="px-5 py-3.5 text-end" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1.5">
                           <button
+                            type="button"
+                            onClick={(e) => openPortal(e, !!client.portal_access_sent)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${client.portal_access_sent ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
+                            title={client.portal_access_sent ? (isAr ? 'بوابة العميل مفعلة' : 'Portal access active') : (isAr ? 'إرسال بيانات الدخول للبوابة' : 'Send portal access')}
+                          >
+                            {client.portal_access_sent ? <CheckCircle2 size={13} /> : <KeyRound size={13} />}
+                            {client.portal_access_sent ? (isAr ? 'مفعل' : 'Portal') : (isAr ? 'دخول' : 'Access')}
+                          </button>
+                          <button
+                            type="button"
                             onClick={(e) => handleOpenWhatsApp(client, e)}
-                            className="p-2 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-xl transition-all cursor-pointer"
-                            title={isAr ? 'مراسلة الممثل عبر واتساب' : 'WhatsApp Representative'}
+                            className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50 hover:text-emerald-700 cursor-pointer transition-colors"
+                            title={isAr ? 'مراسلة الممثل عبر واتساب' : 'WhatsApp contact'}
                           >
                             <MessageCircle size={14} />
                           </button>
-
-                          {/* Open Dossier */}
-                          <button 
-                            onClick={() => fetchClientDetails(client)}
-                            className="p-2 bg-brand-dark/5 hover:bg-brand-dark text-brand-dark hover:text-white rounded-xl transition-all cursor-pointer flex items-center gap-1 text-[10px] font-black uppercase tracking-wider"
-                          >
-                            <span>{isAr ? 'الملف' : '360°'}</span>
-                            <ChevronRight size={14} className={isAr ? 'rotate-180' : ''} />
-                          </button>
+                          <ChevronRight size={16} className={`text-gray-300 ${isAr ? 'rotate-180' : ''}`} />
                         </div>
                       </td>
                     </tr>

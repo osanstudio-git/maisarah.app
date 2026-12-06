@@ -1472,6 +1472,9 @@ const ClientManager = () => {
     setShowPassword(false);
     setFormMsg(null);
     setCreateInitialTask(false);
+    setCreateInitialDSR(false);
+    setInitialDSRPaymentStatus('Unpaid');
+    setInitialDSRPaymentMethod('Bank transfer');
     setInitialTaskTitle('');
     setInitialTaskUseCustom(false);
     setInitialTaskPeriod('');
@@ -1544,8 +1547,12 @@ const ClientManager = () => {
     setShowPassword(false);
     setFormMsg(null);
     setCreateInitialTask(false);
+    setCreateInitialDSR(false);
+    setInitialDSRPaymentStatus('Unpaid');
+    setInitialDSRPaymentMethod('Bank transfer');
     setInitialTaskTitle('');
-    setInitialTaskCharge('300');
+    setInitialTaskUseCustom(false);
+    setInitialTaskCharge('');
     setInitialTaskDuration('quarterly');
     setFormData({
       company_name: '',
@@ -1631,7 +1638,7 @@ const ClientManager = () => {
       return;
     }
 
-    if (!editingClient && registrationStep === 2 && createInitialTask && !initialTaskTitle.trim()) {
+    if (!editingClient && registrationStep === 2 && (createInitialTask || createInitialDSR) && !initialTaskTitle.trim()) {
       setFormMsg({
         type: 'err',
         text: isAr ? 'يرجى إدخال عنوان العمل / الخدمة عند تفعيل إنشاء المهمة الأولى' : 'Please enter a Job / Service Title when initiating the first task'
