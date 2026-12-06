@@ -144,7 +144,7 @@ const DepartmentPerformance = () => {
       const [pRes, sRes, cRes, cloudDsrs] = await Promise.all([
         supabase.from('profiles').select('id, full_name, role, department_id, email, phone').order('full_name'),
         supabase.from('services').select('id, title, description, status, due_date, created_at, employee_id, client_id, department_id, charge_amount, budget, clients(id, company_name, cr_number), profiles:profiles!employee_id(id, full_name, email, role, department_id)').order('created_at', { ascending: false }),
-        supabase.from('clients').select('id, company_name, full_name, cr_number, tier, assigned_employee_id').eq('is_archived', false),
+        supabase.from('clients').select('*').or('is_archived.is.null,is_archived.eq.false'),
         fetchCloudDSREntries()
       ]);
 
@@ -193,7 +193,7 @@ const DepartmentPerformance = () => {
       const clientIdsInDept = new Set<string>([
         ...matchedServices.map((s: any) => s.client_id).filter(Boolean),
         ...matchedDsrs.map(d => d.client_id).filter((id): id is string => Boolean(id)),
-        ...clientsData.filter((c: any) => deptProfileIds.has(c.assigned_employee_id)).map((c: any) => c.id),
+        ...clientsData.filter((c: any) => deptProfileIds.has(c.assigned_employee_id) || (c.department_id && normalizeDepartmentId(c.department_id) === canonicalDept)).map((c: any) => c.id),
       ]);
       const matchedClients = clientsData.filter((c: any) => clientIdsInDept.has(c.id));
       setDeptClients(matchedClients);
