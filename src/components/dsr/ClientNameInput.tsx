@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Check, Plus, Sparkles } from 'lucide-react';
-import { ClientLite, findClientMatches, findExactClient } from '../../utils/clientMatch';
+import { type ClientLite, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
 interface Props {
   value: string;

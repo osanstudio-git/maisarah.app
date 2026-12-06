@@ -23,7 +23,7 @@ import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
-import { ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
+import { type ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
 const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string }>> = {
