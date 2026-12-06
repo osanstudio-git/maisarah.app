@@ -25,6 +25,7 @@ import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { addDSREntry, autoCreateDSREntryFromTask } from '../../utils/dsrSync';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { formatDateDMY } from '../../components/common/DateDMYInput';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import NumericInput from '../../components/common/NumericInput';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
@@ -703,6 +704,7 @@ export default function CRMPortal() {
   const [quoteShowQty, setQuoteShowQty] = useState(true);
   const [quotePresentationMode, setQuotePresentationMode] = useState<'detailed' | 'simple'>('detailed');
   const [quotationSearchQuery, setQuotationSearchQuery] = useState('');
+  const [openQuoteMenuId, setOpenQuoteMenuId] = useState<string | null>(null);
   const [quotationStatusFilter, setQuotationStatusFilter] = useState<'all' | 'pending' | 'approved' | 'invoiced'>('all');
 
   // ── Document Studio Modal States ──────────────────────────────────────────
@@ -2951,292 +2953,316 @@ export default function CRMPortal() {
       )}
 
       {/* 4.5. QUOTATIONS STUDIO TAB */}
-      {activeTab === 'quotations' && (
-        <div className="space-y-6">
-          {/* Header Banner & Quick Action */}
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="p-3 bg-red-50 text-[#A11212] rounded-2xl border border-red-100">
-                <FileText size={24} />
-              </div>
+      {activeTab === 'quotations' && (() => {
+        const PENDING = ['pending', 'sent', 'draft'];
+        const isPending = (s: string) => PENDING.includes(s);
+        const filterMatch = (q: Quotation, f: typeof quotationStatusFilter) =>
+          f === 'all' || q.status === f || (f === 'pending' && isPending(q.status));
+        const searchTerm = quotationSearchQuery.trim().toLowerCase();
+        const visibleQuotes = quotations
+          .filter(q => filterMatch(q, quotationStatusFilter))
+          .filter(q =>
+            !searchTerm ||
+            (q.clientName || '').toLowerCase().includes(searchTerm) ||
+            (q.quoteNumber || q.id || '').toLowerCase().includes(searchTerm) ||
+            (q.serviceType || '').toLowerCase().includes(searchTerm)
+          );
+
+        const pendingCount = quotations.filter(q => isPending(q.status)).length;
+        const approvedCount = quotations.filter(q => q.status === 'approved' || q.status === 'invoiced').length;
+        const pipelineValue = quotations.reduce((sum, q) => sum + (q.budget || 0), 0);
+        const fmt = (n?: number) => (n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+
+        const statusMeta = (s: string) => {
+          if (s === 'approved' || s === 'invoiced')
+            return { cls: 'bg-green-50 text-green-700 border-green-200', en: s === 'invoiced' ? 'Invoiced' : 'Approved', ar: s === 'invoiced' ? 'مفوتر' : 'معتمد' };
+          if (s === 'declined' || s === 'rejected')
+            return { cls: 'bg-red-50 text-red-700 border-red-200', en: 'Rejected', ar: 'مرفوض' };
+          if (s === 'draft')
+            return { cls: 'bg-gray-100 text-gray-600 border-gray-200', en: 'Draft', ar: 'مسودة' };
+          return { cls: 'bg-amber-50 text-amber-700 border-amber-200', en: 'Pending', ar: 'بانتظار الموافقة' };
+        };
+
+        const tabs: { id: typeof quotationStatusFilter; en: string; ar: string; count: number }[] = [
+          { id: 'all', en: 'All', ar: 'الكل', count: quotations.length },
+          { id: 'pending', en: 'Pending', ar: 'قيد الانتظار', count: pendingCount },
+          { id: 'approved', en: 'Approved', ar: 'معتمدة', count: quotations.filter(q => q.status === 'approved').length },
+          { id: 'invoiced', en: 'Invoiced', ar: 'مفوترة', count: quotations.filter(q => q.status === 'invoiced').length },
+        ];
+
+        const docs: { kind: 'engagement' | 'bookkeeping' | 'invoice' | 'receipt'; en: string; ar: string }[] = [
+          { kind: 'engagement', en: 'Engagement Letter', ar: 'خطاب ارتباط' },
+          { kind: 'bookkeeping', en: 'Bookkeeping Proposal', ar: 'عرض مسك الدفاتر' },
+          { kind: 'invoice', en: 'Tax Invoice', ar: 'فاتورة ضريبية' },
+          { kind: 'receipt', en: 'Payment Receipt', ar: 'إيصال دفع' },
+        ];
+
+        const openDoc = (q: Quotation, kind: typeof docs[number]['kind']) => {
+          setOpenQuoteMenuId(null);
+          const base = {
+            clientName: q.clientName,
+            companyName: q.companyName || q.clientName,
+            serviceType: q.serviceType,
+            totalAmount: q.budget,
+            email: q.email,
+            phone: q.phone,
+          };
+          const quoteNumber = q.quoteNumber || q.id;
+          const subtotal = q.subtotal || q.budget;
+          if (kind === 'engagement') {
+            setActiveDocumentClient({ ...base, subtotal, vatAmount: q.vatAmount || 0, quoteNumber });
+            setEngagementModalOpen(true);
+          } else if (kind === 'bookkeeping') {
+            setActiveDocumentClient({ ...base, monthlyFee: subtotal });
+            setBookkeepingProposalModalOpen(true);
+          } else if (kind === 'invoice') {
+            setActiveDocumentClient({ ...base, subtotal, vatAmount: q.vatAmount || 0, quoteNumber });
+            setTaxInvoiceModalOpen(true);
+          } else {
+            setActiveDocumentClient({ ...base, quoteNumber });
+            setPaymentReceiptModalOpen(true);
+          }
+        };
+
+        const kpis = [
+          { en: 'Total quotations', ar: 'إجمالي عروض الأسعار', value: String(quotations.length), tone: 'text-gray-900' },
+          { en: 'Pending', ar: 'بانتظار الموافقة', value: String(pendingCount), tone: 'text-amber-600' },
+          { en: 'Approved / invoiced', ar: 'معتمدة / مفوترة', value: String(approvedCount), tone: 'text-green-600' },
+          { en: 'Pipeline value', ar: 'قيمة العروض', value: `OMR ${fmt(pipelineValue)}`, tone: 'text-[#A11212]' },
+        ];
+
+        return (
+          <div className="space-y-5">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-black text-gray-900 uppercase tracking-wide">
-                  {isAr ? 'استوديو عروض الأسعار التفاعلي' : 'Quotations Studio & Pipeline'}
-                </h3>
-                <p className="text-xs text-gray-500 font-bold">
-                  {isAr
-                    ? 'إنشاء، تعديل، ومعاينة عروض الأسعار الرسمية لشركة ميسرة ومتابعة الاعتمادات والموافقات'
-                    : 'Create, edit, preview & convert official proposals for Maisarah clients'}
+                <h3 className="text-lg font-bold text-gray-900">{isAr ? 'عروض الأسعار' : 'Quotations'}</h3>
+                <p className="text-sm text-gray-500">
+                  {isAr ? 'أنشئ عروض الأسعار وتابع الموافقات وأصدر المستندات الرسمية.' : 'Create quotations, track approvals and issue official documents.'}
                 </p>
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleOpenCreateEngagementLetter()}
-                className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black uppercase tracking-wider px-5 py-3 rounded-2xl flex items-center gap-2 shadow-lg shadow-[#800000]/25 active:scale-95 transition-all cursor-pointer border border-amber-400/30"
-              >
-                <Award size={16} className="text-amber-300" />
-                <span>{isAr ? '+ إنشاء خطاب ارتباط (EL)' : '+ Create Engagement Letter'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openQuotationModalForLead()}
-                className="bg-[#A11212] hover:bg-[#800e0e] text-white text-xs font-black uppercase tracking-wider px-5 py-3 rounded-2xl flex items-center gap-2 shadow-lg shadow-[#A11212]/20 active:scale-95 transition-all cursor-pointer"
-              >
-                <DollarSign size={16} />
-                <span>{isAr ? '+ إنشاء عرض سعر تفاعلي' : '+ Build Interactive Quotation'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Key Metrics Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs flex justify-between items-center">
-              <div>
-                <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{isAr ? 'إجمالي عروض الأسعار' : 'Total Quotations'}</p>
-                <p className="text-xl font-black text-gray-900 mt-1">{quotations.length}</p>
-              </div>
-              <div className="p-3 bg-red-50 text-[#A11212] rounded-xl"><FileText size={20} /></div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs flex justify-between items-center">
-              <div>
-                <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{isAr ? 'بانتظار الموافقة' : 'Pending / Sent'}</p>
-                <p className="text-xl font-black text-amber-600 mt-1">
-                  {quotations.filter(q => q.status === 'pending' || q.status === 'sent' || q.status === 'draft').length}
-                </p>
-              </div>
-              <div className="p-3 bg-amber-50 text-amber-600 rounded-xl"><Clock size={20} /></div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs flex justify-between items-center">
-              <div>
-                <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{isAr ? 'مقبولة ومصنوعة' : 'Approved & Invoiced'}</p>
-                <p className="text-xl font-black text-green-600 mt-1">
-                  {quotations.filter(q => q.status === 'approved' || q.status === 'invoiced').length}
-                </p>
-              </div>
-              <div className="p-3 bg-green-50 text-green-600 rounded-xl"><CheckCircle2 size={20} /></div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs flex justify-between items-center">
-              <div>
-                <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{isAr ? 'إجمالي قيمة العروض' : 'Total Pipeline Value'}</p>
-                <p className="text-xl font-black text-[#A11212] mt-1">
-                  OMR {quotations.reduce((sum, q) => sum + (q.budget || 0), 0).toLocaleString()}
-                </p>
-              </div>
-              <div className="p-3 bg-red-50 text-[#A11212] rounded-xl"><DollarSign size={20} /></div>
-            </div>
-          </div>
-
-          {/* Search & Status Filters */}
-          <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col md:flex-row justify-between items-center gap-4">
-            <div className="flex gap-2 bg-gray-100 p-1 rounded-xl w-full md:w-auto">
-              {(['all', 'pending', 'approved', 'invoiced'] as const).map(st => (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  key={st}
                   type="button"
-                  onClick={() => setQuotationStatusFilter(st)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${quotationStatusFilter === st
-                    ? 'bg-[#A11212] text-white shadow-xs'
-                    : 'text-gray-600 hover:text-gray-900'
-                    }`}
+                  onClick={() => handleOpenCreateEngagementLetter()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
                 >
-                  {st === 'all' ? (isAr ? 'كل العروض' : 'All Quotes') : st}
+                  <Plus size={15} />
+                  {isAr ? 'خطاب ارتباط' : 'Engagement letter'}
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => openQuotationModalForLead()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] transition-colors cursor-pointer"
+                >
+                  <Plus size={15} />
+                  {isAr ? 'عرض سعر جديد' : 'New quotation'}
+                </button>
+              </div>
             </div>
 
-            <div className="w-full md:w-72">
-              <input
-                type="text"
-                placeholder={isAr ? 'بحث برقم العرض، اسم العميل...' : 'Search by quote # or client name...'}
-                value={quotationSearchQuery}
-                onChange={e => setQuotationSearchQuery(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-xs font-bold outline-none focus:border-[#A11212]"
-              />
-            </div>
-          </div>
-
-          {/* Quotations Studio Cards List */}
-          <div className="space-y-4">
-            {quotations
-              .filter(q => quotationStatusFilter === 'all' || q.status === quotationStatusFilter || (quotationStatusFilter === 'pending' && (q.status === 'sent' || q.status === 'draft')))
-              .filter(q =>
-                (q.clientName || '').toLowerCase().includes(quotationSearchQuery.toLowerCase()) ||
-                (q.quoteNumber || q.id).toLowerCase().includes(quotationSearchQuery.toLowerCase()) ||
-                (q.serviceType || '').toLowerCase().includes(quotationSearchQuery.toLowerCase())
-              )
-              .map(q => (
-                <div key={q.id} className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-                  <div className="space-y-2 max-w-xl">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-base font-black text-gray-900">{q.clientName}</h4>
-                      <span className="text-xs bg-red-50 text-[#A11212] border border-red-100 px-2 py-0.5 rounded-lg font-black">{q.quoteNumber || q.id}</span>
-                      <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-lg font-black uppercase">{q.type}</span>
-                      <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-black uppercase border ${q.status === 'approved' || q.status === 'invoiced'
-                        ? 'bg-green-50 text-green-700 border-green-200'
-                        : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}>
-                        {q.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-600 font-bold">{q.serviceType}</p>
-                    <div className="flex items-center gap-4 text-xs text-gray-400 font-medium">
-                      <span>Date: {q.created_at || '2026-07-20'}</span>
-                      <span>&bull;</span>
-                      <span>Subtotal: OMR {(q.subtotal || q.budget).toLocaleString()}</span>
-                      {q.vatAmount ? <span>+ 5% VAT (OMR {q.vatAmount})</span> : null}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="text-end mr-2">
-                      <p className="text-[9px] font-black uppercase text-gray-400">Total Budget</p>
-                      <p className="text-lg font-black text-[#A11212]">OMR {q.budget.toLocaleString()}</p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => openEditQuotationModal(q)}
-                      className="bg-red-50 hover:bg-red-100 text-[#A11212] border border-red-200 text-xs font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Edit size={14} /> {isAr ? 'فتح الاستوديو والتعديل' : 'Open Studio & Edit'}
-                    </button>
-
-                    {q.status === 'pending' || q.status === 'sent' || q.status === 'draft' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleClientAcceptsQuote(q)}
-                          className="bg-green-700 hover:bg-green-800 text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition-all flex items-center gap-1.5 shadow-sm"
-                        >
-                          <CheckCircle2 size={14} /> Client Accepted (Onboard & HOD Task)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleApproveQuotation(q)}
-                          className="bg-gray-900 hover:bg-black text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition-all"
-                        >
-                          Approve & Bill
-                        </button>
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs bg-green-100 text-green-800 border border-green-200 px-3.5 py-2 rounded-xl font-black uppercase inline-flex items-center gap-1.5">
-                          <CheckCircle2 size={14} /> Accepted & Invoiced
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleResetQuoteStatus(q)}
-                          className="bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-black uppercase px-2.5 py-1.5 rounded-lg transition-all"
-                          title="Reset status back to pending/sent"
-                        >
-                          ↩ Re-open / Reset
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Document Studio Actions Bar */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-gray-100 mt-3 w-full">
-                    <span className="text-[10px] font-black uppercase text-gray-400 mr-1">Generate Official Documents:</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveDocumentClient({
-                          clientName: q.clientName,
-                          companyName: q.companyName || q.clientName,
-                          serviceType: q.serviceType,
-                          totalAmount: q.budget,
-                          subtotal: q.subtotal || q.budget,
-                          vatAmount: q.vatAmount || 0,
-                          quoteNumber: q.quoteNumber || q.id,
-                          email: q.email,
-                          phone: q.phone,
-                        });
-                        setEngagementModalOpen(true);
-                      }}
-                      className="bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 text-[10px] font-black px-2.5 py-1 rounded-lg transition-all flex items-center gap-1"
-                    >
-                      📜 Engagement Letter
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveDocumentClient({
-                          clientName: q.clientName,
-                          companyName: q.companyName || q.clientName,
-                          serviceType: q.serviceType,
-                          totalAmount: q.budget,
-                          monthlyFee: q.subtotal || q.budget,
-                          email: q.email,
-                          phone: q.phone,
-                        });
-                        setBookkeepingProposalModalOpen(true);
-                      }}
-                      className="bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-black px-2.5 py-1 rounded-lg transition-all flex items-center gap-1"
-                    >
-                      📊 Bookkeeping Proposal
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveDocumentClient({
-                          clientName: q.clientName,
-                          companyName: q.companyName || q.clientName,
-                          serviceType: q.serviceType,
-                          totalAmount: q.budget,
-                          subtotal: q.subtotal || q.budget,
-                          vatAmount: q.vatAmount || 0,
-                          quoteNumber: q.quoteNumber || q.id,
-                          email: q.email,
-                          phone: q.phone,
-                        });
-                        setTaxInvoiceModalOpen(true);
-                      }}
-                      className="bg-green-50 hover:bg-green-100 text-green-800 border border-green-200 text-[10px] font-black px-2.5 py-1 rounded-lg transition-all flex items-center gap-1"
-                    >
-                      🧾 Tax Invoice
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveDocumentClient({
-                          clientName: q.clientName,
-                          companyName: q.companyName || q.clientName,
-                          serviceType: q.serviceType,
-                          totalAmount: q.budget,
-                          quoteNumber: q.quoteNumber || q.id,
-                          email: q.email,
-                          phone: q.phone,
-                        });
-                        setPaymentReceiptModalOpen(true);
-                      }}
-                      className="bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-black px-2.5 py-1 rounded-lg transition-all flex items-center gap-1"
-                    >
-                      💳 Payment Receipt
-                    </button>
-                  </div>
+            {/* Summary */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
+              {kpis.map(k => (
+                <div key={k.en} className="px-4 py-3.5">
+                  <p className="text-xs text-gray-500">{isAr ? k.ar : k.en}</p>
+                  <p className={`mt-1 text-xl font-semibold ${k.tone}`}>{k.value}</p>
                 </div>
               ))}
-            {quotations.length === 0 && (
-              <div className="bg-white p-12 rounded-3xl text-center border border-gray-100">
-                <FileText size={36} className="mx-auto text-gray-300 mb-3" />
-                <p className="text-sm font-bold text-gray-600">No quotations found.</p>
-                <p className="text-xs text-gray-400 mt-1">Click "+ Build Interactive Quotation" above to generate your first proposal.</p>
+            </div>
+
+            {/* List */}
+            <div className="rounded-xl border border-gray-200 bg-white">
+              {/* Toolbar */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
+                <div className="flex flex-wrap gap-1">
+                  {tabs.map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setQuotationStatusFilter(t.id)}
+                      className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${quotationStatusFilter === t.id
+                        ? 'bg-gray-900 text-white'
+                        : 'text-gray-600 hover:bg-gray-100'
+                        }`}
+                    >
+                      {isAr ? t.ar : t.en}
+                      <span className={`ms-1.5 text-xs ${quotationStatusFilter === t.id ? 'text-gray-300' : 'text-gray-400'}`}>{t.count}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full md:w-72">
+                  <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث برقم العرض أو اسم العميل' : 'Search quote no. or client'}
+                    value={quotationSearchQuery}
+                    onChange={e => setQuotationSearchQuery(e.target.value)}
+                    className="w-full rounded-lg border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm outline-none focus:border-[#A11212]"
+                  />
+                </div>
               </div>
-            )}
+
+              {/* Column heads */}
+              {visibleQuotes.length > 0 && (
+                <div className="hidden lg:grid grid-cols-[1.2fr_1.6fr_0.8fr_1fr_0.9fr_auto] items-center gap-4 border-b border-gray-100 bg-gray-50 px-4 py-2 text-xs font-medium text-gray-500">
+                  <span>{isAr ? 'رقم العرض' : 'Quote'}</span>
+                  <span>{isAr ? 'العميل والخدمة' : 'Client & service'}</span>
+                  <span>{isAr ? 'التاريخ' : 'Date'}</span>
+                  <span className="text-end">{isAr ? 'المبلغ' : 'Amount'}</span>
+                  <span>{isAr ? 'الحالة' : 'Status'}</span>
+                  <span className="text-end">{isAr ? 'إجراءات' : 'Actions'}</span>
+                </div>
+              )}
+
+              {/* Rows */}
+              <div className="divide-y divide-gray-100">
+                {visibleQuotes.map(q => {
+                  const sm = statusMeta(q.status);
+                  const pending = isPending(q.status);
+                  const rejected = q.status === 'declined' || (q.status as string) === 'rejected';
+                  return (
+                    <div
+                      key={q.id}
+                      className="grid grid-cols-1 lg:grid-cols-[1.2fr_1.6fr_0.8fr_1fr_0.9fr_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-gray-50/60"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-gray-900">{q.quoteNumber || q.id}</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">{q.type}</span>
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-gray-900">{q.clientName}</p>
+                        <p className="truncate text-xs text-gray-500">{q.serviceType}</p>
+                      </div>
+
+                      <div className="text-sm text-gray-600 tabular-nums">
+                        {q.created_at ? formatDateDMY(q.created_at) : '—'}
+                      </div>
+
+                      <div className="lg:text-end">
+                        <p className="text-sm font-semibold text-gray-900 tabular-nums">OMR {fmt(q.budget)}</p>
+                        {q.vatAmount ? (
+                          <p className="text-xs text-gray-500 tabular-nums">
+                            {isAr ? 'شامل ضريبة' : 'incl. VAT'} {fmt(q.vatAmount)}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div>
+                        <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${sm.cls}`}>
+                          {isAr ? sm.ar : sm.en}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+                        {pending && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleClientAcceptsQuote(q)}
+                              className="rounded-md bg-green-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-800 transition-colors cursor-pointer"
+                              title={isAr ? 'قبول العميل وإنشاء مهمة لرئيس القسم' : 'Client accepted: onboard and create HOD task'}
+                            >
+                              {isAr ? 'قبول العميل' : 'Client accepted'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApproveQuotation(q)}
+                              className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-black transition-colors cursor-pointer"
+                              title={isAr ? 'اعتماد وإصدار فاتورة' : 'Approve and create invoice'}
+                            >
+                              {isAr ? 'اعتماد وفوترة' : 'Approve & bill'}
+                            </button>
+                          </>
+                        )}
+                        {(!pending) && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetQuoteStatus(q)}
+                            className="rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
+                            title={isAr ? 'إعادة الحالة إلى قيد الانتظار' : 'Reset status back to pending'}
+                          >
+                            {isAr ? 'إعادة فتح' : 'Re-open'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditQuotationModal(q)}
+                          className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                        >
+                          <Edit size={13} />
+                          {isAr ? 'تعديل' : 'Edit'}
+                        </button>
+
+                        {/* Documents menu */}
+                        {!rejected && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={() => setOpenQuoteMenuId(openQuoteMenuId === q.id ? null : q.id)}
+                              aria-haspopup="menu"
+                              aria-expanded={openQuoteMenuId === q.id}
+                              className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                            >
+                              <FileText size={13} />
+                              {isAr ? 'المستندات' : 'Documents'}
+                            </button>
+                            {openQuoteMenuId === q.id && (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label="Close menu"
+                                  className="fixed inset-0 z-10 cursor-default"
+                                  onClick={() => setOpenQuoteMenuId(null)}
+                                />
+                                <div
+                                  role="menu"
+                                  className="absolute end-0 top-full z-20 mt-1 w-52 rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+                                >
+                                  {docs.map(d => (
+                                    <button
+                                      key={d.kind}
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => openDoc(q, d.kind)}
+                                      className="block w-full px-3 py-2 text-start text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                    >
+                                      {isAr ? d.ar : d.en}
+                                    </button>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Empty states */}
+              {visibleQuotes.length === 0 && (
+                <div className="px-6 py-14 text-center">
+                  <FileText size={28} className="mx-auto mb-3 text-gray-300" />
+                  <p className="text-sm font-medium text-gray-700">
+                    {quotations.length === 0
+                      ? (isAr ? 'لا توجد عروض أسعار بعد' : 'No quotations yet')
+                      : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching quotations')}
+                  </p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    {quotations.length === 0
+                      ? (isAr ? 'اضغط «عرض سعر جديد» لإنشاء أول عرض.' : 'Click "New quotation" to create your first one.')
+                      : (isAr ? 'جرّب تغيير الفلتر أو كلمة البحث.' : 'Try a different filter or search term.')}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
+
 
       {/* 5. FINANCIAL CONTROLS TAB */}
       {activeTab === 'financials' && (
