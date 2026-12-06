@@ -276,7 +276,7 @@ const ClientManagement = () => {
           .order('created_at', { ascending: false }),
         supabase
           .from('invoices')
-          .select('id, client_id, amount, total, status, due_date, created_at'),
+          .select('id, client_id, amount, total_amount, status, due_date, created_at'),
         supabase
           .from('services')
           .select('*, profiles:profiles!employee_id(full_name, role)')
@@ -357,8 +357,8 @@ const ClientManagement = () => {
       setClientDsrs(matchedDsrs);
 
       // Real calculation: from invoices if existing, or from real job charges
-      const totalInvBilled = invs.reduce((sum, inv) => sum + (Number(inv.amount) || Number(inv.total) || 0), 0);
-      const totalInvPaid = invs.filter(inv => (inv.status || '').toLowerCase() === 'paid').reduce((sum, inv) => sum + (Number(inv.amount) || Number(inv.total) || 0), 0);
+      const totalInvBilled = invs.reduce((sum, inv) => sum + (Number(inv.amount) || Number(inv.total_amount) || 0), 0);
+      const totalInvPaid = invs.filter(inv => (inv.status || '').toLowerCase() === 'paid').reduce((sum, inv) => sum + (Number(inv.amount) || Number(inv.total_amount) || 0), 0);
 
       const totalSvcsBilled = svcs.reduce((sum, s) => sum + (Number(s.charge_amount) || Number(s.budget) || 0), 0);
       const totalSvcsPaid = svcs.reduce((sum, s) => sum + (Number(s.amount_paid) || (s.payment_status === 'paid' ? (Number(s.charge_amount) || Number(s.budget) || 0) : 0)), 0);
@@ -904,7 +904,7 @@ const ClientManagement = () => {
     const totalCount = visibleClients.length;
     const activeEngagementsCount = allServices.filter(s => s.status !== 'completed' && s.status !== 'cancelled').length;
     
-    const totalBilled = allInvoices.reduce((sum, i) => sum + (Number(i.amount) || Number(i.total) || 0), 0);
+    const totalBilled = allInvoices.reduce((sum, i) => sum + (Number(i.amount) || Number(i.total_amount) || 0), 0);
     const ltv = totalBilled > 0 && totalCount > 0 ? Math.round(totalBilled / totalCount) : 0;
 
     const now = new Date();
@@ -1119,8 +1119,8 @@ const ClientManagement = () => {
                   const clientActiveServices = clientSvcs.filter(s => s.status !== 'completed' && s.status !== 'cancelled');
                   const clientCompletedServices = clientSvcs.filter(s => s.status === 'completed');
 
-                  const totalInvBilled = clientInvs.reduce((sum, i) => sum + (Number(i.amount) || Number(i.total) || 0), 0);
-                  const totalInvPaid = clientInvs.filter(i => (i.status || '').toLowerCase() === 'paid').reduce((sum, i) => sum + (Number(i.amount) || Number(i.total) || 0), 0);
+                  const totalInvBilled = clientInvs.reduce((sum, i) => sum + (Number(i.amount) || Number(i.total_amount) || 0), 0);
+                  const totalInvPaid = clientInvs.filter(i => (i.status || '').toLowerCase() === 'paid').reduce((sum, i) => sum + (Number(i.amount) || Number(i.total_amount) || 0), 0);
 
                   const totalSvcBilled = clientSvcs.reduce((sum, s) => sum + (Number(s.charge_amount) || Number(s.budget) || 0), 0);
                   const totalSvcPaid = clientSvcs.reduce((sum, s) => sum + (Number(s.amount_paid) || (s.payment_status === 'paid' ? (Number(s.charge_amount) || Number(s.budget) || 0) : 0)), 0);
@@ -1784,7 +1784,7 @@ const ClientManagement = () => {
                                 <span className="text-[10px] text-gray-400">{inv.due_date ? new Date(inv.due_date).toLocaleDateString() : '---'}</span>
                               </div>
                               <div className="text-end">
-                                <span className="text-xs font-semibold text-brand-dark block">{Number(inv.amount || inv.total || 0).toLocaleString()} OMR</span>
+                                <span className="text-xs font-semibold text-brand-dark block">{Number(inv.amount || inv.total_amount || 0).toLocaleString()} OMR</span>
                                 <span className={`text-[9px] font-semibold px-2 py-0.5 rounded ${
                                   inv.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
                                 }`}>

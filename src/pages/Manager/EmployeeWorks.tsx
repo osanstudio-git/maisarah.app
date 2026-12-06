@@ -116,12 +116,12 @@ export default function EmployeeWorks() {
           .order('full_name'),
         supabase
           .from('services')
-          .select('id, title, status, priority, due_date, created_at, client_id, employee_id, department_id, charge_amount, budget, clients(id, company_name, full_name, cr_number, is_archived)')
+          .select('id, title, status, priority, due_date, created_at, client_id, employee_id, department_id, charge_amount, budget, clients(*)')
           .order('created_at', { ascending: false }),
         supabase
           .from('clients')
-          .select('id, company_name, full_name, cr_number, civil_id, industry, phone, email, assigned_employee_id, is_archived')
-          .eq('is_archived', false)
+          .select('*')
+          .or('is_archived.is.null,is_archived.eq.false')
           .order('company_name'),
         fetchCloudDSREntries(),
       ]);

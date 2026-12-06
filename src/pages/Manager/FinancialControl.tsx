@@ -3,31 +3,12 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
 import {
-  Wallet,
-  TrendingUp,
-  AlertCircle,
-  CreditCard,
-  Building2,
-  Calendar,
-  Banknote,
-  Send,
-  PieChart,
-  Activity,
-  CheckCircle2,
   RefreshCw,
-  Plus,
   Receipt,
-  FileSpreadsheet,
-  ArrowUpRight,
-  ArrowDownRight,
   Search,
   MessageCircle,
-  Filter,
-  CheckCheck,
-  Sparkles,
-  ExternalLink,
-  ShieldCheck,
-  Check
+  Calendar,
+  ExternalLink
 } from 'lucide-react';
 import {
   XAxis,
@@ -39,483 +20,264 @@ import {
   Area
 } from 'recharts';
 import { getAllDepartments } from '../../config/departments';
+import { fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { guessDepartmentFromService } from '../../utils/dsrDepartment';
+import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { formatDateDMY } from '../../components/common/DateDMYInput';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 
-interface Invoice {
-  id: string;
-  invoice_number?: string;
-  amount: number;
-  total?: number;
-  total_amount?: number;
-  tax_amount?: number;
-  vat_amount?: number;
-  status: string;
-  due_date?: string;
-  issued_date?: string;
-  created_at: string;
-  notes?: string;
-  client_id?: string;
-  service_id?: string;
-  clients: {
-    id?: string;
-    company_name: string;
-    cr_number?: string;
-    phone?: string;
-    email?: string;
-  } | null;
-}
+type Period = 'month' | 'quarter' | 'year' | 'all';
+type PipelineTab = 'all' | 'overdue' | 'pending' | 'settled';
+
+const invAmount = (i: any) => Number(i.total_amount) || Number(i.total) || Number(i.amount) || 0;
+const dsrCollected = (d: DSREntry) =>
+  d.status === 'Paid' ? Number(d.paid_amount ?? d.amount ?? 0) : d.status === 'Partial' ? Number(d.paid_amount ?? 0) : 0;
+const isExpenseTx = (t: any) => t.type === 'expense' || t.type === 'debit' || String(t.amount).startsWith('-');
+const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
 
 const FinancialControl = () => {
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [invoices, setInvoices] = useState<any[]>([]);
   const [receipts, setReceipts] = useState<any[]>([]);
-  const [dsrEntries, setDsrEntries] = useState<any[]>([]);
+  const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
-  const [quotations, setQuotations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Filters
-  const [timePeriod, setTimePeriod] = useState<'month' | 'quarter' | 'year' | 'all'>('month');
-  const [pipelineTab, setPipelineTab] = useState<'all' | 'overdue' | 'pending' | 'settled'>('all');
+  const [period, setPeriod] = useState<Period>('month');
+  const [pipelineTab, setPipelineTab] = useState<PipelineTab>('all');
   const [pipelineSearch, setPipelineSearch] = useState('');
 
-  // Modals
   const [showTaxInvoiceModal, setShowTaxInvoiceModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [selectedClientForDoc, setSelectedClientForDoc] = useState<any>(null);
 
-  // ── Fetch Multi-Source Financial Data ──────────────────────────────────────
-  const fetchFinancials = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
+  // ── Data ───────────────────────────────────────────────────────────────────
+  const fetchFinancials = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    else setRefreshing(true);
     try {
-      const [
-        { data: invData },
-        { data: rcpData },
-        { data: dsrData },
-        { data: txData },
-        { data: srvData },
-        { data: cliData },
-        { data: quoData }
-      ] = await Promise.all([
-        supabase
-          .from('invoices')
-          .select(`
-            id,
-            invoice_number,
-            amount,
-            total,
-            total_amount,
-            tax_amount,
-            vat_amount,
-            status,
-            due_date,
-            issued_date,
-            created_at,
-            notes,
-            client_id,
-            service_id,
-            clients (
-              id,
-              company_name,
-              cr_number,
-              phone,
-              email
-            )
-          `)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('receipts')
-          .select('id, receipt_number, amount_paid, status, payment_date, payment_method, notes, client_id, invoice_id, created_at')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('dsr_entries')
-          .select('*')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('transactions')
-          .select('*')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('services')
-          .select('id, title, client_id, status, department_id, created_at'),
-        supabase
-          .from('clients')
-          .select('id, company_name, cr_number, phone, email, monthly_billing, compliance_status'),
-        supabase
-          .from('quotations')
-          .select('id, quote_number, client_name, total_amount, subtotal, status, department_id, created_at')
+      // select('*') everywhere: a column missing in the database can no longer break the page
+      const [inv, rcp, tx, srv, cli, dsr] = await Promise.all([
+        supabase.from('invoices').select('*, clients(id, company_name, cr_number, phone, email)').order('created_at', { ascending: false }),
+        supabase.from('receipts').select('*').order('created_at', { ascending: false }),
+        supabase.from('transactions').select('*').order('created_at', { ascending: false }),
+        supabase.from('services').select('id, department_id'),
+        supabase.from('clients').select('id, company_name, cr_number, phone, email'),
+        fetchCloudDSREntries()
       ]);
-
-      setInvoices((invData as any[]) || []);
-      setReceipts(rcpData || []);
-      setDsrEntries(dsrData || []);
-      setTransactions(txData || []);
-      setServices(srvData || []);
-      setClients(cliData || []);
-      setQuotations(quoData || []);
+      if (inv.error) console.warn('invoices:', inv.error.message);
+      if (rcp.error) console.warn('receipts:', rcp.error.message);
+      setInvoices(inv.data || []);
+      setReceipts(rcp.data || []);
+      setTransactions(tx.data || []);
+      setServices(srv.data || []);
+      setClients(cli.data || []);
+      setDsrEntries(dsr || []);
     } catch (err) {
       console.error('Fetch financials error:', err);
     } finally {
-      if (!isSilent) setLoading(false);
+      setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
     fetchFinancials();
-
-    // ── Supabase Realtime Subscription ───────────────────────────────────────
     const channel = supabase
       .channel('manager-financial-control-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchFinancials(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts' }, () => fetchFinancials(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => fetchFinancials(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => fetchFinancials(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchFinancials(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchFinancials(true))
       .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return () => { supabase.removeChannel(channel); };
   }, [fetchFinancials]);
 
-  // ── 1. Calculate Real Aggregated Financial Totals (Strictly From Database) ─
-  const financialTotals = useMemo(() => {
-    // A. Paid Invoices (Real sum of paid invoices in database)
-    const paidInvoicesList = invoices.filter(i => (i.status || '').toLowerCase() === 'paid');
-    const paidInvoicesSum = paidInvoicesList.reduce(
-      (sum, i) => sum + (Number(i.total_amount) || Number(i.total) || Number(i.amount) || 0),
-      0
-    );
-
-    // B. Verified Receipts (Independent payment receipts)
-    const verifiedReceiptsSum = receipts
-      .filter(r => (r.status || '').toLowerCase() === 'verified')
-      .reduce((sum, r) => sum + (Number(r.amount_paid) || 0), 0);
-
-    // C. DSR Verified Collections
-    const dsrPaidSum = dsrEntries
-      .filter(d => d.verified_by_accountant || (d.status || '').toLowerCase() === 'paid')
-      .reduce((sum, d) => sum + (Number(d.profit) || 0), 0);
-
-    // Avoid double counting if receipts match invoices
-    const totalRevenue = Math.max(paidInvoicesSum, verifiedReceiptsSum) + (dsrPaidSum > 0 && paidInvoicesSum === 0 ? dsrPaidSum : 0);
-
-    // D. Pending Collections (Unpaid / pending / partially paid invoices)
-    const unpaidInvoicesList = invoices.filter(i => {
-      const s = (i.status || '').toLowerCase();
-      return s !== 'paid' && s !== 'cancelled';
-    });
-    const pendingSum = unpaidInvoicesList.reduce(
-      (sum, i) => sum + (Number(i.total_amount) || Number(i.total) || Number(i.amount) || 0),
-      0
-    );
-
-    // E. Overdue Invoices
+  // ── Period ─────────────────────────────────────────────────────────────────
+  const range = useMemo(() => {
     const now = new Date();
-    const overdueInvoicesList = invoices.filter(i => {
-      const s = (i.status || '').toLowerCase();
-      const isPastDue = i.due_date && new Date(i.due_date) < now;
-      return (s === 'overdue' || isPastDue) && s !== 'paid' && s !== 'cancelled';
-    });
-    const overdueSum = overdueInvoicesList.reduce(
-      (sum, i) => sum + (Number(i.total_amount) || Number(i.total) || Number(i.amount) || 0),
-      0
-    );
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (period === 'month') return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
+    if (period === 'quarter') { const q = Math.floor(m / 3) * 3; return { from: iso(new Date(y, q, 1)), to: iso(new Date(y, q + 3, 0)) }; }
+    if (period === 'year') return { from: `${y}-01-01`, to: `${y}-12-31` };
+    return { from: '', to: '' };
+  }, [period]);
+  const inRange = useCallback((raw?: string | null) => {
+    if (!range.from) return true;
+    if (!raw) return false;
+    const d = String(raw).slice(0, 10);
+    return d >= range.from && d <= range.to;
+  }, [range]);
 
-    // F. Real Operating Expenses from transactions
-    const expenseTx = transactions.filter(t => 
-      t.type === 'expense' || t.type === 'debit' || String(t.amount).startsWith('-')
-    );
-    const totalExpenses = expenseTx.reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
+  // ── Totals ─────────────────────────────────────────────────────────────────
+  const totals = useMemo(() => {
+    const dsrP = dsrEntries.filter(d => inRange(d.date));
+    const billed = dsrP.reduce((s, d) => s + Number(d.amount || 0), 0);
+    const dsrColl = dsrP.reduce((s, d) => s + dsrCollected(d), 0);
+    const invPaid = invoices
+      .filter(i => (i.status || '').toLowerCase() === 'paid' && inRange(i.created_at))
+      .reduce((s, i) => s + invAmount(i), 0);
+    const rcpSum = receipts
+      .filter(r => (r.status || '').toLowerCase() === 'verified' && inRange(r.payment_date || r.created_at))
+      .reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
+    // Invoices and receipts are normally generated from DSRs, so take the largest source instead of adding them
+    const collected = Math.max(dsrColl, invPaid, rcpSum);
 
-    // G. Real Net Profit & Margin
-    const netProfit = totalRevenue - totalExpenses;
-    const profitMargin = totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 100) : (totalRevenue > 0 ? 100 : 0);
+    const today = new Date(new Date().toDateString());
+    const openInv = invoices.filter(i => { const s = (i.status || '').toLowerCase(); return s !== 'paid' && s !== 'cancelled'; });
+    const overdueInv = openInv.filter(i => (i.status || '').toLowerCase() === 'overdue' || (i.due_date && new Date(i.due_date) < today));
+    const dsrOpen = dsrEntries.filter(d => d.status !== 'Paid');
+    const dsrOutstanding = dsrOpen.reduce((s, d) => s + Math.max(0, Number(d.amount || 0) - dsrCollected(d)), 0);
+    const invOutstanding = openInv.reduce((s, i) => s + invAmount(i), 0);
+    const pending = Math.max(dsrOutstanding, invOutstanding);
 
-    // MoM Growth Comparison: compare this month's revenue to last month
-    const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
-
-    const thisMonthRev = invoices
-      .filter(i => (i.status || '').toLowerCase() === 'paid' && new Date(i.created_at) >= thisMonthStart)
-      .reduce((s, i) => s + (Number(i.total_amount) || Number(i.amount) || 0), 0);
-
-    const lastMonthRev = invoices
-      .filter(i => {
-        const d = new Date(i.created_at);
-        return (i.status || '').toLowerCase() === 'paid' && d >= lastMonthStart && d <= lastMonthEnd;
-      })
-      .reduce((s, i) => s + (Number(i.total_amount) || Number(i.amount) || 0), 0);
-
-    let momGrowthText = '+0.0%';
-    let isPositiveGrowth = true;
-    if (lastMonthRev > 0) {
-      const growthPct = (((thisMonthRev - lastMonthRev) / lastMonthRev) * 100).toFixed(1);
-      momGrowthText = `${growthPct > '0' ? '+' : ''}${growthPct}%`;
-      isPositiveGrowth = parseFloat(growthPct) >= 0;
-    } else if (thisMonthRev > 0) {
-      momGrowthText = '+100%';
-    } else if (totalRevenue > 0) {
-      momGrowthText = 'Verified Live';
-    } else {
-      momGrowthText = '0.0%';
-    }
-
+    const expenses = transactions.filter(t => isExpenseTx(t) && inRange(t.created_at)).reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
+    const net = collected - expenses;
     return {
-      revenue: totalRevenue,
-      pending: pendingSum,
-      pendingCount: unpaidInvoicesList.length,
-      overdue: overdueSum,
-      overdueCount: overdueInvoicesList.length,
-      expenses: totalExpenses,
-      netProfit,
-      profitMargin,
-      momGrowthText,
-      isPositiveGrowth,
-      hasRealInvoices: invoices.length > 0
+      billed, collected, pending,
+      pendingCount: Math.max(dsrOpen.length, openInv.length),
+      overdue: overdueInv.reduce((s, i) => s + invAmount(i), 0),
+      overdueCount: overdueInv.length,
+      expenses, net,
+      margin: collected > 0 ? Math.round((net / collected) * 100) : 0,
+      entries: dsrP.length
     };
-  }, [invoices, receipts, dsrEntries, transactions]);
+  }, [dsrEntries, invoices, receipts, transactions, inRange]);
 
-  // ── 2. Department Profitability (Computed Dynamically from Real Records) ───
-  const deptRevenueData = useMemo(() => {
-    const allDepts = getAllDepartments();
-    const deptTotals: Record<string, { revenue: number; servicesCount: number }> = {};
-
-    allDepts.forEach(d => {
-      deptTotals[d.id] = { revenue: 0, servicesCount: 0 };
+  // ── Department contribution (from the DSR's own department) ────────────────
+  const deptRows = useMemo(() => {
+    const map = new Map<string, { billed: number; collected: number; count: number }>();
+    dsrEntries.filter(d => inRange(d.date)).forEach(d => {
+      const id = d.department_id
+        ? normalizeDepartmentId(d.department_id)
+        : (guessDepartmentFromService(d.service) || 'unassigned');
+      const cur = map.get(id) || { billed: 0, collected: 0, count: 0 };
+      cur.billed += Number(d.amount || 0);
+      cur.collected += dsrCollected(d);
+      cur.count += 1;
+      map.set(id, cur);
     });
-
-    // 1. Attribute real invoices to departments based on service_id, title, notes
-    invoices.forEach(inv => {
-      const amt = Number(inv.total_amount || inv.amount || 0);
-      const notes = (inv.notes || '').toLowerCase();
-      const num = (inv.invoice_number || '').toLowerCase();
-
-      let targetDept = 'tax_vat'; // default
-      if (notes.includes('audit') || num.includes('aud')) {
-        targetDept = 'audit';
-      } else if (notes.includes('vat') || notes.includes('tax') || num.includes('vat')) {
-        targetDept = 'tax_vat';
-      } else if (notes.includes('bookkeeping') || notes.includes('accounting') || num.includes('acc')) {
-        targetDept = 'bookkeeping';
-      } else if (notes.includes('income tax') || notes.includes('profit & loss')) {
-        targetDept = 'income_tax';
-      } else if (notes.includes('liquidation') || notes.includes('closure') || notes.includes('cr cancellation')) {
-        targetDept = 'liquidation';
-      } else if (notes.includes('feasibility') || notes.includes('advisory') || notes.includes('جدوى')) {
-        targetDept = 'consultancy';
-      }
-
-      if (!deptTotals[targetDept]) {
-        deptTotals[targetDept] = { revenue: 0, servicesCount: 0 };
-      }
-      deptTotals[targetDept].revenue += amt;
-      deptTotals[targetDept].servicesCount += 1;
+    const total = Array.from(map.values()).reduce((s, v) => s + v.billed, 0);
+    const depts = getAllDepartments();
+    const rows = depts.map(dp => {
+      const v = map.get(normalizeDepartmentId(dp.id)) || { billed: 0, collected: 0, count: 0 };
+      return { id: dp.id, name: isAr ? (dp.name_ar || dp.nameAr || dp.name) : dp.name, ...v, share: total > 0 ? Math.round((v.billed / total) * 100) : 0 };
     });
+    const un = map.get('unassigned');
+    if (un) rows.push({ id: 'unassigned', name: isAr ? 'بدون قسم' : 'No department', ...un, share: total > 0 ? Math.round((un.billed / total) * 100) : 0 });
+    return rows.sort((a, b) => b.billed - a.billed);
+  }, [dsrEntries, inRange, isAr]);
 
-    // 2. Attribute real DSR entries
-    dsrEntries.forEach(dsr => {
-      const profit = Number(dsr.profit || 0);
-      const note = (dsr.accountant_note || '').toLowerCase();
-
-      let targetDept = 'tax_vat';
-      if (note.includes('audit') || note.includes('تدقيق')) targetDept = 'audit';
-      else if (note.includes('vat') || note.includes('ضريبة')) targetDept = 'tax_vat';
-      else if (note.includes('bookkeeping') || note.includes('دفاتر')) targetDept = 'bookkeeping';
-      else if (note.includes('جدوى') || note.includes('feasibility')) targetDept = 'consultancy';
-      else if (note.includes('liquidation') || note.includes('تصفية')) targetDept = 'liquidation';
-
-      if (!deptTotals[targetDept]) {
-        deptTotals[targetDept] = { revenue: 0, servicesCount: 0 };
-      }
-      if (profit > 0) {
-        deptTotals[targetDept].revenue += profit;
-      }
-      deptTotals[targetDept].servicesCount += 1;
-    });
-
-    // 3. Count active services per department from services table
-    services.forEach(s => {
-      const dId = (s.department_id || '').toLowerCase();
-      if (deptTotals[dId]) {
-        deptTotals[dId].servicesCount += 1;
-      }
-    });
-
-    const totalCalculated = Object.values(deptTotals).reduce((sum, d) => sum + d.revenue, 0);
-
-    return allDepts
-      .map(d => {
-        const rev = deptTotals[d.id]?.revenue || 0;
-        const count = deptTotals[d.id]?.servicesCount || 0;
-        const pct = totalCalculated > 0 ? Math.round((rev / totalCalculated) * 100) : 0;
-
-        return {
-          id: d.id,
-          name: isAr ? d.name_ar : d.name,
-          color: d.color || '#A11212',
-          revenue: rev,
-          activeServices: count,
-          percentage: pct
-        };
-      })
-      .sort((a, b) => b.revenue - a.revenue || b.activeServices - a.activeServices);
-  }, [invoices, dsrEntries, services, isAr]);
-
-  // ── 3. Real Dynamic Cash Flow & Revenue Trend (Rolling 6 Months) ───────────
-  const cashFlowData = useMemo(() => {
+  // ── 6-month cash flow ──────────────────────────────────────────────────────
+  const trend = useMemo(() => {
     const now = new Date();
-    const months = isAr 
-      ? ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
-      : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
     return Array.from({ length: 6 }).map((_, idx) => {
-      const mDate = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
-      const mName = months[mDate.getMonth()];
-      const mYear = mDate.getFullYear();
-      const mIndex = mDate.getMonth();
-
-      // Real month invoices sum
-      const monthInvoices = invoices.filter(inv => {
-        if (!inv.created_at) return false;
-        const d = new Date(inv.created_at);
-        return d.getFullYear() === mYear && d.getMonth() === mIndex;
-      });
-
-      const monthPaidRev = monthInvoices
-        .filter(inv => (inv.status || '').toLowerCase() === 'paid')
-        .reduce((sum, i) => sum + (Number(i.total_amount) || Number(i.amount) || 0), 0);
-
-      // Real month receipts
-      const monthReceipts = receipts.filter(rcp => {
-        const dateStr = rcp.payment_date || rcp.created_at;
-        if (!dateStr) return false;
-        const d = new Date(dateStr);
-        return d.getFullYear() === mYear && d.getMonth() === mIndex;
-      });
-      const monthRcpPaid = monthReceipts.reduce((sum, r) => sum + (Number(r.amount_paid) || 0), 0);
-
-      // Real month expenses from transactions
-      const monthExpenses = transactions
-        .filter(t => {
-          if (!t.created_at) return false;
-          const d = new Date(t.created_at);
-          const isExp = t.type === 'expense' || t.type === 'debit' || String(t.amount).startsWith('-');
-          return isExp && d.getFullYear() === mYear && d.getMonth() === mIndex;
-        })
-        .reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
-
-      const finalRev = Math.max(monthPaidRev, monthRcpPaid);
-      const finalNet = finalRev - monthExpenses;
-
+      const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const dsrC = dsrEntries.filter(e => String(e.date || '').slice(0, 7) === key).reduce((s, e) => s + dsrCollected(e), 0);
+      const invC = invoices.filter(i => (i.status || '').toLowerCase() === 'paid' && String(i.created_at || '').slice(0, 7) === key).reduce((s, i) => s + invAmount(i), 0);
+      const rcpC = receipts.filter(r => String(r.payment_date || r.created_at || '').slice(0, 7) === key).reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
+      const exp = transactions.filter(t => isExpenseTx(t) && String(t.created_at || '').slice(0, 7) === key).reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
       return {
-        name: `${mName} ${mYear !== now.getFullYear() ? mYear : ''}`.trim(),
-        revenue: finalRev,
-        expenses: monthExpenses,
-        netProfit: finalNet
+        name: d.toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: 'short' }),
+        collected: Math.max(dsrC, invC, rcpC),
+        expenses: exp
       };
     });
-  }, [invoices, receipts, transactions, isAr]);
+  }, [dsrEntries, invoices, receipts, transactions, isAr]);
+  const trendHasData = trend.some(t => t.collected > 0 || t.expenses > 0);
 
-  // ── 4. Unified Collection Pipeline (Strictly Real Records from DB) ─────────
-  const collectionPipeline = useMemo(() => {
-    const now = new Date();
+  // ── Receivables: unpaid invoices + unpaid / partial DSRs without an invoice ─
+  const receivables = useMemo(() => {
+    const today = new Date(new Date().toDateString());
+    const invNumbers = new Set(invoices.map(i => (i.invoice_number || '').toLowerCase()).filter(Boolean));
+    const rows: any[] = [];
 
-    const realList = invoices.map(inv => {
-      const isPaid = (inv.status || '').toLowerCase() === 'paid';
-      const isOverdue = !isPaid && (
-        (inv.status || '').toLowerCase() === 'overdue' ||
-        (inv.due_date && new Date(inv.due_date) < now)
-      );
-
-      // Parse descriptive title from notes if client relationship is unlinked
-      let clientDisplay = inv.clients?.company_name || '';
-      let crDisplay = inv.clients?.cr_number || '';
-      let phoneDisplay = inv.clients?.phone || '';
-      let emailDisplay = inv.clients?.email || '';
-
-      if (!clientDisplay && inv.notes) {
-        // Example note: "Auto-generated from Employee DSR: VAT FILING 2026 Q1 (Riyas)"
-        const match = inv.notes.match(/DSR:\s*([^(]+)(?:\(([^)]+)\))?/i);
-        if (match) {
-          clientDisplay = match[1].trim() + (match[2] ? ` · ${match[2].trim()}` : '');
-        } else {
-          clientDisplay = inv.notes.slice(0, 40);
-        }
-      }
-
-      if (!clientDisplay) {
-        clientDisplay = isAr ? 'عميل مباشر (فاتورة خدمة)' : 'Direct Client Account';
-      }
-
-      const amt = Number(inv.total_amount || inv.total || inv.amount || 0);
-
-      return {
-        id: inv.id,
-        docNumber: inv.invoice_number || `INV-${inv.id.substring(0, 6).toUpperCase()}`,
-        clientName: clientDisplay,
-        crNumber: crDisplay || '---',
-        phone: phoneDisplay || '',
-        email: emailDisplay || '',
-        amount: amt,
-        dueDate: inv.due_date || inv.issued_date || inv.created_at,
-        status: isPaid ? 'paid' : (isOverdue ? 'overdue' : 'pending'),
-        raw: inv
-      };
+    invoices.forEach(inv => {
+      const s = (inv.status || '').toLowerCase();
+      if (s === 'cancelled') return;
+      const paid = s === 'paid';
+      const late = !paid && (s === 'overdue' || (inv.due_date && new Date(inv.due_date) < today));
+      rows.push({
+        id: `inv-${inv.id}`,
+        source: 'Invoice',
+        docNumber: inv.invoice_number || `INV-${String(inv.id).substring(0, 6).toUpperCase()}`,
+        clientName: inv.clients?.company_name || (inv.notes ? String(inv.notes).slice(0, 40) : (isAr ? 'عميل مباشر' : 'Direct client')),
+        cr: inv.clients?.cr_number || '',
+        phone: inv.clients?.phone || '',
+        amount: invAmount(inv),
+        date: inv.due_date || inv.issued_date || inv.created_at,
+        status: paid ? 'paid' : late ? 'overdue' : 'pending'
+      });
     });
 
-    return realList.filter(item => {
-      const q = pipelineSearch.toLowerCase().trim();
-      const matchesSearch = 
-        !q ||
-        item.clientName.toLowerCase().includes(q) ||
-        item.docNumber.toLowerCase().includes(q) ||
-        item.crNumber.toLowerCase().includes(q);
-
-      if (!matchesSearch) return false;
-      if (pipelineTab === 'all') return true;
-      if (pipelineTab === 'overdue') return item.status === 'overdue';
-      if (pipelineTab === 'pending') return item.status === 'pending';
-      if (pipelineTab === 'settled') return item.status === 'paid';
-      return true;
+    dsrEntries.forEach(d => {
+      if (d.status === 'Paid') return;
+      if (d.invoice_number && invNumbers.has(String(d.invoice_number).toLowerCase())) return;
+      const cl = clients.find(c => c.id === d.client_id);
+      const remaining = Math.max(0, Number(d.amount || 0) - dsrCollected(d));
+      if (remaining <= 0) return;
+      const ageDays = Math.floor((today.getTime() - new Date(d.date).getTime()) / 86400000);
+      rows.push({
+        id: `dsr-${d.id}`,
+        source: 'DSR',
+        docNumber: d.invoice_number || 'DSR',
+        clientName: d.company_name || cl?.company_name || '—',
+        cr: d.cr_number || cl?.cr_number || '',
+        phone: cl?.phone || '',
+        amount: remaining,
+        date: d.date,
+        status: ageDays > 30 ? 'overdue' : 'pending'
+      });
     });
-  }, [invoices, pipelineSearch, pipelineTab, isAr]);
 
-  // ── Dispatch Payment Reminders (WhatsApp / Email) ──────────────────────────
+    return rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }, [invoices, dsrEntries, clients, isAr]);
+
+  const counts = useMemo(() => ({
+    all: receivables.length,
+    overdue: receivables.filter(r => r.status === 'overdue').length,
+    pending: receivables.filter(r => r.status === 'pending').length,
+    settled: receivables.filter(r => r.status === 'paid').length
+  }), [receivables]);
+
+  const shownRows = useMemo(() => {
+    const q = pipelineSearch.trim().toLowerCase();
+    return receivables.filter(r => {
+      if (pipelineTab === 'overdue' && r.status !== 'overdue') return false;
+      if (pipelineTab === 'pending' && r.status !== 'pending') return false;
+      if (pipelineTab === 'settled' && r.status !== 'paid') return false;
+      if (pipelineTab === 'all' && r.status === 'paid') return false;
+      return !q || r.clientName.toLowerCase().includes(q) || r.docNumber.toLowerCase().includes(q) || r.cr.includes(q);
+    });
+  }, [receivables, pipelineTab, pipelineSearch]);
+
+  // ── Actions ────────────────────────────────────────────────────────────────
   const handleWhatsAppReminder = (item: any) => {
-    const cleanPhone = (item.phone || '').replace(/[^0-9]/g, '');
-    const targetPhone = cleanPhone.startsWith('968') ? cleanPhone : `968${cleanPhone}`;
+    const clean = (item.phone || '').replace(/[^0-9]/g, '');
+    if (!clean) { alert(isAr ? 'لا يوجد رقم هاتف لهذا العميل' : 'No phone number saved for this client'); return; }
+    const to = clean.startsWith('968') ? clean : `968${clean}`;
     const msg = isAr
-      ? `تحية طيبة من شركة ميسرة للحلول المالية والمحاسبية.\n\nنود تذكيركم بموعد سداد الفاتورة رقم (${item.docNumber}) بمبلغ (${item.amount.toLocaleString()} ر.ع) المستحقة لصالح (${item.clientName}).\n\nشاكرين ومقدرين حسن تعاونكم الدائم معنا.`
-      : `Dear ${item.clientName},\n\nGreetings from Maisarah Financial & Auditing Platform.\n\nThis is a friendly reminder regarding invoice ${item.docNumber} for ${item.amount.toLocaleString()} OMR due on ${new Date(item.dueDate).toLocaleDateString('en-GB')}.\n\nThank you for your business.`;
-
-    const waUrl = `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`;
-    window.open(waUrl, '_blank');
+      ? `تحية طيبة من ميسرة للحلول المالية والمحاسبية.\n\nنود تذكيركم بالمبلغ المستحق (${money(item.amount)} ر.ع) بخصوص (${item.docNumber}).\n\nشاكرين حسن تعاونكم.`
+      : `Dear ${item.clientName},\n\nGreetings from Maisarah. This is a friendly reminder of the outstanding amount of ${money(item.amount)} OMR (${item.docNumber}).\n\nThank you for your business.`;
+    window.open(`https://wa.me/${to}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
-  const handleSendReminder = (invId: string) => {
-    setSendingReminderId(invId);
-    setTimeout(() => {
-      setSendingReminderId(null);
-      alert(isAr ? 'تم إرسال إشعار وتذكير السداد بنجاح إلى البريد الإلكتروني للعميل!' : 'Official payment reminder dispatched to client email successfully!');
-    }, 600);
-  };
-
-  const handleOpenReceiptForInvoice = (item: any) => {
+  const handleOpenReceipt = (item: any) => {
     setSelectedClientForDoc({
       companyName: item.clientName,
-      registrationNumber: item.crNumber !== '---' ? item.crNumber : '',
+      registrationNumber: item.cr,
       contactPhone: item.phone,
       totalAmount: item.amount,
-      quoteNumber: item.docNumber.replace('INV-', ''),
+      quoteNumber: String(item.docNumber).replace('INV-', ''),
       serviceName: 'Corporate Services Settlement'
     });
     setShowReceiptModal(true);
@@ -529,561 +291,246 @@ const FinancialControl = () => {
     );
   }
 
+  const periodOptions: { id: Period; en: string; ar: string }[] = [
+    { id: 'month', en: 'This month', ar: 'هذا الشهر' },
+    { id: 'quarter', en: 'This quarter', ar: 'هذا الربع' },
+    { id: 'year', en: 'This year', ar: 'هذه السنة' },
+    { id: 'all', en: 'All time', ar: 'كل الفترات' }
+  ];
+  const links = [
+    { to: '/accountant/cashflow', en: 'Cash flow', ar: 'التدفق النقدي' },
+    { to: '/accountant/dsr', en: 'DSR register', ar: 'سجل DSR' },
+    { to: '/accountant/tally-pl', en: 'Tally P&L', ar: 'الأرباح والخسائر' },
+    { to: '/accountant/payroll', en: 'Payroll', ar: 'الرواتب' }
+  ];
+  const th = 'px-4 py-2.5 text-start text-xs font-semibold text-gray-500 whitespace-nowrap';
+  const td = 'px-4 py-3 text-sm text-gray-700';
+  const statusCls = (s: string) =>
+    s === 'paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : s === 'overdue' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200';
+  const statusLabel = (s: string) =>
+    s === 'paid' ? (isAr ? 'مسدد' : 'Paid') : s === 'overdue' ? (isAr ? 'متأخر' : 'Overdue') : (isAr ? 'قيد التحصيل' : 'Pending');
+  const tabs: { id: PipelineTab; en: string; ar: string }[] = [
+    { id: 'all', en: 'Open', ar: 'المفتوحة' },
+    { id: 'overdue', en: 'Overdue', ar: 'المتأخرة' },
+    { id: 'pending', en: 'Pending', ar: 'قيد التحصيل' },
+    { id: 'settled', en: 'Settled', ar: 'المسددة' }
+  ];
+
+  const kpis = [
+    { l: isAr ? 'المحصّل' : 'Collected', v: totals.collected, c: 'text-emerald-700', s: `${money(totals.billed)} OMR ${isAr ? 'مفوتر' : 'billed'} · ${totals.entries} ${isAr ? 'سجل' : 'entries'}`, accent: true },
+    { l: isAr ? 'مستحقات قيد التحصيل' : 'Outstanding', v: totals.pending, c: totals.pending > 0 ? 'text-amber-700' : 'text-gray-900', s: `${totals.pendingCount} ${isAr ? 'بند مفتوح' : 'open items'}` },
+    { l: isAr ? 'متأخرة (فواتير)' : 'Overdue invoices', v: totals.overdue, c: totals.overdue > 0 ? 'text-red-700' : 'text-gray-900', s: `${totals.overdueCount} ${isAr ? 'فاتورة' : 'invoices'}` },
+    { l: isAr ? 'المصروفات' : 'Expenses', v: totals.expenses, c: 'text-gray-900', s: `${isAr ? 'صافي' : 'Net'} ${money(totals.net)} OMR · ${totals.margin}%` }
+  ];
+
   return (
-    <div className="space-y-6 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* ── MANAGER ACCOUNTING & REPORTS QUICK-LAUNCH COMMAND ─────────── */}
-      <div className="bg-gradient-to-r from-slate-900 via-zinc-900 to-[#5a0c0c] text-white rounded-[2rem] p-4 sm:p-5 border border-red-900/30 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center text-rose-300 shrink-0">
-            <Building2 size={20} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded-full border border-rose-500/30">
-                {isAr ? 'منظومة الرقابة المالية والمحاسبية' : 'Executive Accounting & Reports Suite'}
-              </span>
-            </div>
-            <h3 className="text-sm sm:text-base font-black text-white mt-0.5">
-              {isAr ? 'تقارير المحاسبة وسجلات DSR ومسير الرواتب المعتمدة' : 'Certified DSR Registers, Payroll WPS, Tally P&L & Cash Flow'}
-            </h3>
-          </div>
+    <div className="space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* ── Header ───────────────────────────────────────────────────────── */}
+      <div className="bg-white rounded-xl border border-gray-200 border-t-4 border-t-brand-dark px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">{isAr ? 'الرقابة المالية' : 'Financial Control'}</h1>
+          <p className="text-xs text-gray-500 mt-1">
+            {isAr ? 'التحصيل والمستحقات والمصروفات والتدفق النقدي' : 'Collections, receivables, expenses and cash flow'}
+          </p>
         </div>
-
-        {/* Quick Launch Pills */}
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-          <Link
-            to="/accountant/cashflow"
-            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black border border-white/20 flex items-center gap-1.5 transition-all"
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Calendar className="absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={14} />
+            <select
+              value={period}
+              onChange={(e) => setPeriod(e.target.value as Period)}
+              className="appearance-none py-2 ps-8 pe-3 bg-white border border-gray-300 rounded-lg text-sm text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
+            >
+              {periodOptions.map(p => <option key={p.id} value={p.id}>{isAr ? p.ar : p.en}</option>)}
+            </select>
+          </div>
+          <button
+            onClick={() => fetchFinancials(true)}
+            className="p-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-600 rounded-lg cursor-pointer"
+            title={isAr ? 'تحديث' : 'Refresh'}
           >
-            <span>{isAr ? 'التدفق النقدي' : 'Cash Flow Hub'}</span>
-            <ArrowUpRight size={14} />
-          </Link>
-          <Link
-            to="/accountant/dsr"
-            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black border border-white/20 flex items-center gap-1.5 transition-all"
-          >
-            <span>{isAr ? 'سجل ومبيعات DSR' : 'DSR Register'}</span>
-            <ArrowUpRight size={14} />
-          </Link>
-          <Link
-            to="/accountant/tally-pl"
-            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black border border-white/20 flex items-center gap-1.5 transition-all"
-          >
-            <span>{isAr ? 'قوائم تالي P&L' : 'Tally P&L'}</span>
-            <ArrowUpRight size={14} />
-          </Link>
-          <Link
-            to="/accountant/payroll"
-            className="px-3.5 py-2 rounded-xl bg-[#A11212] hover:bg-[#850e0e] text-white text-xs font-black shadow-sm flex items-center gap-1.5 transition-transform active:scale-95"
-          >
-            <span>{isAr ? 'مسير الرواتب WPS' : 'Payroll Sheet'}</span>
-            <ArrowUpRight size={14} />
-          </Link>
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+          {links.map(l => (
+            <Link key={l.to} to={l.to} className="px-3 py-2 bg-white hover:bg-red-50 hover:text-brand-dark hover:border-brand-dark/40 border border-gray-300 text-gray-700 rounded-lg text-sm flex items-center gap-1.5">
+              {isAr ? l.ar : l.en} <ExternalLink size={12} className="opacity-60" />
+            </Link>
+          ))}
         </div>
       </div>
 
-      {/* ── Section 1: Executive KPI Cards (Strictly Real Data) ─────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Collected Revenue */}
-        <div className="bg-gradient-to-br from-brand-dark to-[#7A0D0D] text-white rounded-[2.2rem] p-6 shadow-xl shadow-brand-dark/15 relative overflow-hidden group">
-          <div className="absolute -right-8 -top-8 w-32 h-32 bg-white/10 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700" />
-          <div className="flex justify-between items-start relative z-10">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-white/70 mb-2">
-                {isAr ? 'إجمالي الإيرادات المحصلة' : 'Total Collected Revenue'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl lg:text-4xl font-black leading-none tracking-tight">
-                  {financialTotals.revenue.toLocaleString()}
-                </p>
-                <span className="text-xs font-black text-white/70">OMR</span>
-              </div>
-              <div className="flex items-center gap-1.5 mt-3 text-[11px] font-bold text-emerald-300">
-                <ArrowUpRight size={14} />
-                <span>{financialTotals.momGrowthText} {isAr ? 'مقارنة بالشهر السابق' : 'MoM Growth'}</span>
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-white backdrop-blur-xs">
-              <TrendingUp size={22} />
-            </div>
+      {/* ── KPI strip ────────────────────────────────────────────────────── */}
+      <div className="bg-white rounded-xl border border-gray-200 grid grid-cols-2 xl:grid-cols-4 divide-x divide-y xl:divide-y-0 divide-gray-100 rtl:divide-x-reverse">
+        {kpis.map((k, i) => (
+          <div key={i} className="px-5 py-4">
+            <p className="text-xs text-gray-500">{k.l}</p>
+            <p className={`text-2xl font-semibold mt-1 ${k.c}`}>{money(k.v)} <span className="text-xs font-medium text-gray-400">OMR</span></p>
+            <p className="text-[11px] text-gray-400 mt-0.5">{k.s}</p>
           </div>
-        </div>
-
-        {/* Pending Collections */}
-        <div className="bg-white rounded-[2.2rem] p-6 border border-gray-100 shadow-sm relative overflow-hidden group hover:shadow-md transition-shadow">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">
-                {isAr ? 'المطالبات قيد التحصيل' : 'Pending Collections'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl lg:text-4xl font-black text-gray-900 leading-none tracking-tight">
-                  {financialTotals.pending.toLocaleString()}
-                </p>
-                <span className="text-xs font-black text-gray-400">OMR</span>
-              </div>
-              <p className="text-[11px] font-bold text-gray-500 mt-3 flex items-center gap-1.5">
-                <Banknote size={14} className="text-amber-500" />
-                <span>
-                  {financialTotals.pendingCount > 0 
-                    ? `${financialTotals.pendingCount} ${isAr ? 'فواتير قيد السداد' : 'Active Invoices'}`
-                    : (isAr ? 'جميع الفواتير محصلة' : 'No Pending Bills')}
-                </span>
-              </p>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600">
-              <CreditCard size={22} />
-            </div>
-          </div>
-        </div>
-
-        {/* Overdue Invoices */}
-        <div className={`rounded-[2.2rem] p-6 shadow-sm transition-all ${
-          financialTotals.overdueCount > 0 
-            ? 'bg-red-500 text-white shadow-red-500/20' 
-            : 'bg-white border border-gray-100 text-gray-900'
-        }`}>
-          <div className="flex justify-between items-start">
-            <div>
-              <p className={`text-[10px] font-black uppercase tracking-widest mb-2 ${
-                financialTotals.overdueCount > 0 ? 'text-white/70' : 'text-gray-400'
-              }`}>
-                {isAr ? 'المستحقات المتأخرة' : 'Overdue Invoices'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl lg:text-4xl font-black leading-none tracking-tight">
-                  {financialTotals.overdue.toLocaleString()}
-                </p>
-                <span className={`text-xs font-black ${financialTotals.overdueCount > 0 ? 'text-white/70' : 'text-gray-400'}`}>
-                  OMR
-                </span>
-              </div>
-              <p className={`text-[11px] font-bold mt-3 flex items-center gap-1.5 ${
-                financialTotals.overdueCount > 0 ? 'text-white/90' : 'text-emerald-600'
-              }`}>
-                {financialTotals.overdueCount > 0 ? (
-                  <>
-                    <AlertCircle size={14} />
-                    <span>{financialTotals.overdueCount} {isAr ? 'فواتير تتطلب متابعة' : 'Action Required'}</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={14} className="text-emerald-500" />
-                    <span>{isAr ? 'لا توجد متأخرات سداد' : 'All Invoices On Track'}</span>
-                  </>
-                )}
-              </p>
-            </div>
-            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-              financialTotals.overdueCount > 0 ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-600'
-            }`}>
-              <AlertCircle size={22} />
-            </div>
-          </div>
-        </div>
-
-        {/* Operating Expenses & Net Margin */}
-        <div className="bg-white rounded-[2.2rem] p-6 border border-gray-100 shadow-sm relative overflow-hidden group hover:shadow-md transition-shadow">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-2">
-                {isAr ? 'المصروفات التشغيلية والهامش' : 'Expenses & Margin'}
-              </p>
-              <div className="flex items-baseline gap-1.5">
-                <p className="text-3xl lg:text-4xl font-black text-gray-900 leading-none tracking-tight">
-                  {financialTotals.expenses.toLocaleString()}
-                </p>
-                <span className="text-xs font-black text-gray-400">OMR</span>
-              </div>
-              <p className="text-[11px] font-bold text-emerald-600 mt-3 flex items-center gap-1.5">
-                <ShieldCheck size={14} />
-                <span>{financialTotals.profitMargin}% {isAr ? 'هامش الربح التشغيلي' : 'Net Margin'}</span>
-              </p>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-700">
-              <Banknote size={22} />
-            </div>
-          </div>
-        </div>
+        ))}
       </div>
 
-      {/* ── Section 2: Visual Charts (Department Profitability & Cash Flow) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Department Profitability (Real DB Contribution) */}
-        <div className="lg:col-span-5 bg-white p-6 rounded-[2.5rem] shadow-sm border border-gray-100 flex flex-col justify-between">
-          <div>
-            <div className="flex justify-between items-center mb-1">
-              <h2 className="text-base font-black text-gray-900 tracking-tight flex items-center gap-2">
-                <PieChart size={18} className="text-brand-dark" />
-                {isAr ? 'ربحية ومساهمة الأقسام' : 'Department Profitability'}
-              </h2>
-              <span className="text-[10px] font-black uppercase px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full">
-                {isAr ? 'بيانات حقيقية' : 'Live Data'}
-              </span>
+      {/* ── Department + cash flow ───────────────────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+        <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'إيرادات الأقسام' : 'Revenue by department'}</h3>
+            <Link to="/manager/departments" className="text-xs text-brand-dark hover:underline">{isAr ? 'التفاصيل' : 'Details'}</Link>
+          </div>
+          {deptRows.every(r => r.billed === 0) ? (
+            <div className="p-8 text-center text-sm text-gray-400 border border-dashed border-gray-200 rounded-lg bg-gray-50/60">
+              {isAr ? 'لا توجد سجلات DSR في هذه الفترة' : 'No DSR entries in this period'}
             </div>
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-6">
-              {isAr ? 'توزيع الإيرادات المحصلة والخدمات حسب القسم' : 'Revenue contribution by practice department'}
-            </p>
-
-            <div className="space-y-4">
-              {deptRevenueData.map((dept, index) => (
-                <div key={dept.id} className="group">
-                  <div className="flex justify-between items-center mb-1.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className={`w-6 h-6 rounded-lg text-[11px] font-black flex items-center justify-center ${
-                        index === 0 ? 'bg-brand-dark text-white' : index === 1 ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600'
-                      }`}>
-                        #{index + 1}
-                      </span>
-                      <div>
-                        <p className="text-xs font-black text-gray-900 leading-tight">{dept.name}</p>
-                        <p className="text-[10px] font-medium text-gray-400">
-                          {dept.activeServices} {isAr ? 'خدمات منجزة / فواتير' : 'recorded deliverables'}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-end">
-                      <p className="text-xs font-black text-gray-900 font-mono">
-                        {dept.revenue.toLocaleString()} <span className="text-[9px] text-gray-400">OMR</span>
-                      </p>
-                      <p className="text-[10px] font-bold text-gray-400">{dept.percentage}%</p>
-                    </div>
+          ) : (
+            <div className="space-y-3.5">
+              {deptRows.filter(r => r.billed > 0 || r.id !== 'unassigned').slice(0, 8).map(r => (
+                <div key={r.id}>
+                  <div className="flex justify-between text-sm mb-1 gap-2">
+                    <span className="text-gray-800 truncate">{r.name} <span className="text-gray-400">· {r.count}</span></span>
+                    <span className="font-semibold text-gray-900 shrink-0">{money(r.billed)} <span className="text-gray-400 font-normal text-xs">OMR · {r.share}%</span></span>
                   </div>
-                  <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-700"
-                      style={{
-                        width: `${Math.max(dept.percentage, dept.revenue > 0 ? 4 : 0)}%`,
-                        backgroundColor: dept.color
-                      }}
-                    />
+                  <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-brand-dark rounded-full" style={{ width: `${r.share}%` }} />
                   </div>
                 </div>
               ))}
             </div>
-          </div>
-
-          <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-[11px] font-bold text-gray-500">
-            <span>{isAr ? 'إجمالي الأقسام النشطة:' : 'Total Active Practice Lines:'}</span>
-            <span className="text-brand-dark font-black">{deptRevenueData.filter(d => d.activeServices > 0 || d.revenue > 0).length} / {deptRevenueData.length}</span>
-          </div>
+          )}
         </div>
 
-        {/* Right: Cash Flow Trend (Rolling 6 Months Real Area Chart) */}
-        <div className="lg:col-span-7 bg-white p-6 rounded-[2.5rem] shadow-sm border border-gray-100 flex flex-col justify-between">
-          <div>
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-1">
-              <div>
-                <h2 className="text-base font-black text-gray-900 tracking-tight flex items-center gap-2">
-                  <Activity size={18} className="text-emerald-600" />
-                  {isAr ? 'مؤشر التدفق النقدي وصافي الأرباح' : 'Cash Flow & Net Profit Trend'}
-                </h2>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">
-                  {isAr ? 'مقارنة الإيرادات بالمصروفات وصافي السيولة (آخر 6 أشهر)' : 'Revenue vs Operating Expenses vs Net Cash Flow'}
-                </p>
-              </div>
-
-              {/* Chart Legend */}
-              <div className="flex items-center gap-3 text-[10px] font-black uppercase">
-                <span className="flex items-center gap-1.5 text-emerald-700">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                  {isAr ? 'الإيرادات' : 'Revenue'}
-                </span>
-                <span className="flex items-center gap-1.5 text-brand-dark">
-                  <span className="w-2.5 h-2.5 rounded-full bg-brand-dark" />
-                  {isAr ? 'المصروفات' : 'Expenses'}
-                </span>
-              </div>
+        <div className="lg:col-span-3 bg-white rounded-xl border border-gray-200 p-5">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'التدفق النقدي (6 أشهر)' : 'Cash flow (6 months)'}</h3>
+            <div className="flex items-center gap-3 text-[11px] text-gray-500">
+              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />{isAr ? 'المحصّل' : 'Collected'}</span>
+              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-brand-dark" />{isAr ? 'المصروفات' : 'Expenses'}</span>
             </div>
-
-            {/* Recharts Area Container */}
-            <div className="h-[250px] w-full mt-4">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={cashFlowData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+          </div>
+          {!trendHasData ? (
+            <div className="h-60 flex items-center justify-center text-sm text-gray-400">{isAr ? 'لا توجد بيانات بعد' : 'No data yet'}</div>
+          ) : (
+            <div style={{ width: '100%', height: 240 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                <AreaChart data={trend} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient id="fcColl" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#10B981" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="expGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#A11212" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#A11212" stopOpacity={0.0} />
+                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F3F4F6" />
-                  <XAxis 
-                    dataKey="name" 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tick={{ fill: '#9CA3AF', fontSize: 11, fontWeight: 800 }} 
-                    dy={8} 
-                  />
-                  <YAxis 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tick={{ fill: '#9CA3AF', fontSize: 10, fontWeight: 700 }} 
-                    tickFormatter={(v) => `${(v / 1000).toFixed(1)}k`} 
-                  />
-                  <Tooltip 
-                    content={({ active, payload, label }) => {
-                      if (active && payload && payload.length) {
-                        return (
-                          <div className="bg-gray-950 text-white rounded-2xl shadow-2xl p-4 text-xs border border-gray-800 space-y-1.5 min-w-[170px]" dir={isAr ? 'rtl' : 'ltr'}>
-                            <p className="font-black text-gray-400 border-b border-gray-800 pb-1 text-[11px] uppercase tracking-wider">{label}</p>
-                            <div className="flex justify-between items-center text-emerald-400 font-bold">
-                              <span>{isAr ? 'الإيرادات:' : 'Revenue:'}</span>
-                              <span>{Number(payload[0]?.value || 0).toLocaleString()} OMR</span>
-                            </div>
-                            <div className="flex justify-between items-center text-red-400 font-bold">
-                              <span>{isAr ? 'المصروفات:' : 'Expenses:'}</span>
-                              <span>{Number(payload[1]?.value || 0).toLocaleString()} OMR</span>
-                            </div>
-                            <div className="flex justify-between items-center text-blue-400 font-black border-t border-gray-800 pt-1">
-                              <span>{isAr ? 'صافي الربح:' : 'Net Profit:'}</span>
-                              <span>{((Number(payload[0]?.value || 0)) - (Number(payload[1]?.value || 0))).toLocaleString()} OMR</span>
-                            </div>
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                  <Area 
-                    type="monotone" 
-                    dataKey="revenue" 
-                    stroke="#10B981" 
-                    strokeWidth={3} 
-                    fillOpacity={1} 
-                    fill="url(#revGrad)" 
-                  />
-                  <Area 
-                    type="monotone" 
-                    dataKey="expenses" 
-                    stroke="#A11212" 
-                    strokeWidth={2.5} 
-                    fillOpacity={1} 
-                    fill="url(#expGrad)" 
-                  />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(v: any) => `${money(Number(v))} OMR`} />
+                  <Area type="monotone" dataKey="collected" stroke="#10B981" strokeWidth={2} fill="url(#fcColl)" />
+                  <Area type="monotone" dataKey="expenses" stroke="#A11212" strokeWidth={2} fill="none" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
-          </div>
-
-          <div className="mt-4 pt-4 border-t border-gray-100 flex items-center justify-between text-[11px] font-bold text-gray-500">
-            <span>{isAr ? 'إجمالي التدفق المحصل الموثق:' : 'Total Verified Cash Inflow:'}</span>
-            <span className="text-emerald-700 font-black">+{financialTotals.revenue.toLocaleString()} OMR</span>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* ── Section 3: Collection Pipeline & Accounts Receivable Table ──────── */}
-      <div className="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-6 border-b border-gray-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <h2 className="text-base font-black text-gray-900 tracking-tight flex items-center gap-2">
-              <Banknote size={20} className="text-brand-dark" />
-              {isAr ? 'مسار التحصيلات والفواتير' : 'Collection Pipeline & Accounts Receivable'}
-            </h2>
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-0.5">
-              {isAr ? 'متابعة الفواتير المحصلة والمعلقة وإجراءات التذكير وسندات القبض' : 'Real-time invoice records, 1-click reminders, and instant vouchers'}
-            </p>
+      {/* ── Receivables ──────────────────────────────────────────────────── */}
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="px-5 pt-4">
+          <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'المستحقات والتحصيل' : 'Receivables & collections'}</h3>
+          <p className="text-xs text-gray-500 mt-0.5">
+            {isAr ? 'الفواتير غير المسددة وسجلات DSR غير المسددة. DSR المتأخرة تعني أكثر من 30 يوماً.' : 'Unpaid invoices and unpaid DSR entries. A DSR counts as overdue after 30 days.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 mt-3 border-b border-gray-200">
+          <div className="flex gap-5 overflow-x-auto">
+            {tabs.map(tb => {
+              const on = pipelineTab === tb.id;
+              const n = tb.id === 'all' ? counts.overdue + counts.pending : counts[tb.id === 'settled' ? 'settled' : tb.id];
+              return (
+                <button
+                  key={tb.id}
+                  onClick={() => setPipelineTab(tb.id)}
+                  className={`py-2.5 -mb-px border-b-2 text-sm font-medium whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    on ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  {isAr ? tb.ar : tb.en}
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${on ? 'bg-red-50 text-brand-dark' : 'bg-gray-100 text-gray-600'}`}>{n}</span>
+                </button>
+              );
+            })}
           </div>
-
-          {/* Search & Tabs */}
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-            <div className="relative flex-1 sm:w-60">
-              <Search size={14} className={`absolute top-1/2 -translate-y-1/2 text-gray-400 ${isAr ? 'right-3' : 'left-3'}`} />
-              <input
-                type="text"
-                value={pipelineSearch}
-                onChange={(e) => setPipelineSearch(e.target.value)}
-                placeholder={isAr ? 'بحث بالعميل، السجل، أو رقم الفاتورة...' : 'Search client, CR, invoice...'}
-                className={`w-full bg-gray-50 border border-gray-200 rounded-xl py-2 text-xs font-bold outline-none focus:border-brand-dark ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'}`}
-              />
-            </div>
-
-            {/* Status Pills */}
-            <div className="flex items-center bg-gray-100 p-1 rounded-xl text-[10px] font-black uppercase tracking-wider">
-              <button
-                onClick={() => setPipelineTab('all')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  pipelineTab === 'all' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'
-                }`}
-              >
-                {isAr ? 'الكل' : 'All'} ({invoices.length})
-              </button>
-              <button
-                onClick={() => setPipelineTab('pending')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  pipelineTab === 'pending' ? 'bg-amber-500 text-white shadow-xs' : 'text-gray-500 hover:text-amber-600'
-                }`}
-              >
-                {isAr ? 'معلقة' : 'Pending'} ({financialTotals.pendingCount})
-              </button>
-              <button
-                onClick={() => setPipelineTab('overdue')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  pipelineTab === 'overdue' ? 'bg-red-500 text-white shadow-xs' : 'text-gray-500 hover:text-red-600'
-                }`}
-              >
-                {isAr ? 'متأخرة' : 'Overdue'} ({financialTotals.overdueCount})
-              </button>
-              <button
-                onClick={() => setPipelineTab('settled')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  pipelineTab === 'settled' ? 'bg-emerald-600 text-white shadow-xs' : 'text-gray-500 hover:text-emerald-600'
-                }`}
-              >
-                {isAr ? 'محصلة' : 'Settled'} ({invoices.filter(i => (i.status || '').toLowerCase() === 'paid').length})
-              </button>
-            </div>
+          <div className="relative pb-2">
+            <Search className="absolute start-3 top-[1.1rem] -translate-y-1/2 text-gray-400" size={15} />
+            <input
+              value={pipelineSearch}
+              onChange={(e) => setPipelineSearch(e.target.value)}
+              placeholder={isAr ? 'بحث بالعميل أو الرقم' : 'Search client or number'}
+              className="ps-9 pe-3 py-1.5 border border-gray-300 rounded-lg text-sm outline-none focus:border-brand-dark w-56"
+            />
           </div>
         </div>
 
-        {collectionPipeline.length === 0 ? (
-          <div className="p-16 text-center text-gray-400">
-            <CheckCircle2 size={52} className="mx-auto mb-3 text-emerald-400" />
-            <p className="font-black text-gray-800 text-base">
-              {pipelineTab === 'overdue'
-                ? (isAr ? 'رائع! لا توجد فواتير متأخرة' : 'Great news! No overdue invoices')
-                : (isAr ? 'لا توجد فواتير مطابقة' : 'No matching invoices found')}
-            </p>
-            <p className="text-xs text-gray-400 mt-1">
-              {isAr ? 'جميع المعاملات والتحصيلات في موعدها المحدد ومحدثة لحظياً' : 'All accounts receivable are up to date in real time'}
-            </p>
-          </div>
+        {shownRows.length === 0 ? (
+          <div className="p-12 text-center text-sm text-gray-400">{isAr ? 'لا توجد بنود مطابقة' : 'Nothing to show here'}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-start whitespace-nowrap">
-              <thead className="bg-gray-50/70 border-b border-gray-100">
+            <table className="w-full">
+              <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'رقم الفاتورة' : 'Invoice ID'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'العميل والسجل التجاري' : 'Client & CR'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'المبلغ' : 'Amount'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'تاريخ الاستحقاق' : 'Due Date'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="px-6 py-4 text-end text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                  <th className={th}>{isAr ? 'المرجع' : 'Reference'}</th>
+                  <th className={th}>{isAr ? 'العميل' : 'Client'}</th>
+                  <th className={th}>{isAr ? 'المبلغ' : 'Amount (OMR)'}</th>
+                  <th className={th}>{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th className={th}>{isAr ? 'الحالة' : 'Status'}</th>
+                  <th className={`${th} text-end`}>{isAr ? 'إجراءات' : 'Actions'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50 font-medium">
-                {collectionPipeline.map(inv => {
-                  const isOverdue = inv.status === 'overdue';
-                  const isPaid = inv.status === 'paid';
-
-                  return (
-                    <tr key={inv.id} className="group hover:bg-gray-50/80 transition-colors">
-                      <td className="px-6 py-4">
-                        <span className="text-xs font-black text-gray-800 font-mono">{inv.docNumber}</span>
-                      </td>
-
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 font-black text-xs shrink-0">
-                            <Building2 size={15} />
-                          </div>
-                          <div>
-                            <span className="text-xs font-black text-gray-900 block leading-tight">{inv.clientName}</span>
-                            {inv.crNumber !== '---' && (
-                              <span className="text-[10px] font-bold text-gray-400 font-mono">CR: {inv.crNumber}</span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-6 py-4">
-                        <span className="text-sm font-black text-brand-dark">
-                          {inv.amount.toLocaleString()} <span className="text-[10px] text-gray-500 font-bold">OMR</span>
-                        </span>
-                      </td>
-
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-gray-600">
-                          <Calendar size={13} className="text-gray-400" />
-                          <span>{inv.dueDate ? new Date(inv.dueDate).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB') : '---'}</span>
-                        </div>
-                      </td>
-
-                      <td className="px-6 py-4">
-                        {isPaid ? (
-                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-xl text-[10px] font-black tracking-wider uppercase inline-flex items-center gap-1">
-                            <Check size={11} />
-                            {isAr ? 'محصلة' : 'Settled'}
-                          </span>
-                        ) : isOverdue ? (
-                          <span className="bg-red-50 text-red-600 border border-red-200 px-2.5 py-1 rounded-xl text-[10px] font-black tracking-wider uppercase inline-flex items-center gap-1">
-                            <AlertCircle size={11} />
-                            {isAr ? 'متأخرة' : 'Overdue'}
-                          </span>
-                        ) : (
-                          <span className="bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 rounded-xl text-[10px] font-black tracking-wider uppercase inline-flex items-center gap-1">
-                            <Banknote size={11} />
-                            {isAr ? 'معلقة' : 'Pending'}
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="px-6 py-4 text-end">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* 1-Tap WhatsApp Reminder (Only for pending / overdue) */}
-                          {!isPaid && inv.phone && (
-                            <button
-                              onClick={() => handleWhatsAppReminder(inv)}
-                              className="p-2 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-xl transition-all cursor-pointer"
-                              title={isAr ? 'تذكير عبر واتساب' : '1-Tap WhatsApp Reminder'}
-                            >
-                              <MessageCircle size={14} />
-                            </button>
-                          )}
-
-                          {/* Email Reminder */}
-                          {!isPaid && (
-                            <button
-                              onClick={() => handleSendReminder(inv.id)}
-                              disabled={sendingReminderId === inv.id}
-                              className="p-2 bg-gray-100 hover:bg-brand-dark hover:text-white text-gray-700 rounded-xl transition-all cursor-pointer disabled:opacity-50"
-                              title={isAr ? 'تذكير عبر البريد' : 'Email Reminder'}
-                            >
-                              {sendingReminderId === inv.id ? (
-                                <div className="animate-spin w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full" />
-                              ) : (
-                                <Send size={14} />
-                              )}
-                            </button>
-                          )}
-
-                          {/* Issue Receipt Voucher */}
+              <tbody className="divide-y divide-gray-100">
+                {shownRows.map(r => (
+                  <tr key={r.id} className="hover:bg-gray-50">
+                    <td className={td}>
+                      <p className="font-mono text-gray-900">{r.docNumber}</p>
+                      <p className="text-[11px] text-gray-400">{r.source === 'DSR' ? 'DSR' : (isAr ? 'فاتورة' : 'Invoice')}</p>
+                    </td>
+                    <td className={td}>
+                      <p className="font-medium text-gray-900">{r.clientName}</p>
+                      {r.cr && <p className="text-xs text-gray-400 font-mono">CR {r.cr}</p>}
+                    </td>
+                    <td className={`${td} font-semibold text-gray-900`}>{money(r.amount)}</td>
+                    <td className={td}>{r.date ? formatDateDMY(String(r.date)) : '—'}</td>
+                    <td className={td}>
+                      <span className={`px-2 py-0.5 rounded border text-xs font-medium ${statusCls(r.status)}`}>{statusLabel(r.status)}</span>
+                    </td>
+                    <td className={`${td} text-end`}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {r.status !== 'paid' && (
                           <button
-                            onClick={() => handleOpenReceiptForInvoice(inv)}
-                            className="px-3 py-1.5 bg-gray-900 hover:bg-brand-dark text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1"
-                            title={isAr ? 'إصدار سند قبض' : 'Issue Payment Voucher'}
+                            onClick={() => handleWhatsAppReminder(r)}
+                            className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg cursor-pointer"
+                            title={isAr ? 'تذكير واتساب' : 'WhatsApp reminder'}
                           >
-                            <Receipt size={12} />
-                            <span className="hidden sm:inline">{isAr ? 'سند' : 'Receipt'}</span>
+                            <MessageCircle size={14} />
                           </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        )}
+                        <button
+                          onClick={() => handleOpenReceipt(r)}
+                          className="px-3 py-1.5 bg-white hover:bg-red-50 hover:text-brand-dark border border-gray-300 text-gray-700 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
+                        >
+                          <Receipt size={13} />
+                          {isAr ? 'سند قبض' : 'Receipt'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
       </div>
 
-      {/* ── Tax Invoice Generation Modal ──────────────────────────────────── */}
-      <TaxInvoiceModal
-        isOpen={showTaxInvoiceModal}
-        onClose={() => setShowTaxInvoiceModal(false)}
-        clientData={selectedClientForDoc}
-      />
-
-      {/* ── Payment Receipt Voucher Modal ─────────────────────────────────── */}
-      <PaymentReceiptModal
-        isOpen={showReceiptModal}
-        onClose={() => setShowReceiptModal(false)}
-        clientData={selectedClientForDoc}
-      />
+      <TaxInvoiceModal isOpen={showTaxInvoiceModal} onClose={() => setShowTaxInvoiceModal(false)} clientData={selectedClientForDoc} />
+      <PaymentReceiptModal isOpen={showReceiptModal} onClose={() => setShowReceiptModal(false)} clientData={selectedClientForDoc} />
     </div>
   );
 };
