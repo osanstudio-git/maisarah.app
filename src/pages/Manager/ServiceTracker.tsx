@@ -597,7 +597,7 @@ const OperationsCenter = () => {
               className="px-4 sm:px-5 py-2 sm:py-2.5 bg-gradient-to-r from-red-950 via-rose-900 to-red-900 hover:from-red-900 hover:to-rose-950 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-red-950/25 transition-all cursor-pointer hover:-translate-y-0.5"
             >
               <Plus size={16} />
-              <span>{isAr ? 'إسناد مهمة جديدة' : '+ Assign New Task'}</span>
+              <span>{isAr ? 'إسناد مهمة جديدة' : 'Assign New Task'}</span>
             </button>
           </div>
         </div>

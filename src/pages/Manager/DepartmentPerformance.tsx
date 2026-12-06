@@ -472,7 +472,7 @@ const DepartmentPerformance = () => {
             className="px-4 py-3 bg-gray-900 hover:bg-black text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-sm transition-all cursor-pointer"
           >
             <Plus size={16} />
-            <span>{isAr ? 'تكليف بمهمة' : '+ Assign Work'}</span>
+            <span>{isAr ? 'تكليف بمهمة' : 'Assign Work'}</span>
           </button>
         </div>
       </div>

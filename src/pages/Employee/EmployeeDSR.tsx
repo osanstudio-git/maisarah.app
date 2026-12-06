@@ -783,7 +783,7 @@ Cancel = add "${finalCompanyName}" as a new client`
             className="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-rose-50 text-red-900 rounded-xl text-sm font-bold shadow-lg transition-all"
           >
             <Plus size={16} />
-            {isAr ? 'تسجيل خدمة جديدة (DSR)' : '+ Log New Service'}
+            {isAr ? 'تسجيل خدمة جديدة (DSR)' : 'Log New Service'}
           </button>
         </div>
       </div>
@@ -1520,15 +1520,22 @@ Cancel = add "${finalCompanyName}" as a new client`
                 {/* Status */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'حالة السداد' : 'Payment Status'}</label>
-                  <select
-                    value={newForm.status}
-                    onChange={e => setNewForm({ ...newForm, status: e.target.value as any })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
-                  >
-                    <option value="Paid">{isAr ? 'مدفوع بالكامل (Paid)' : 'Paid'}</option>
-                    <option value="Partial">{isAr ? 'سداد جزئي / دفعة (Partial)' : 'Partial / Advance'}</option>
-                    <option value="Unpaid">{isAr ? 'غير مدفوع (Unpaid)' : 'Unpaid'}</option>
-                  </select>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
+                    {([
+                      ['Paid', isAr ? 'مدفوع' : 'Paid', 'text-emerald-700'],
+                      ['Partial', isAr ? 'جزئي' : 'Partial', 'text-amber-700'],
+                      ['Unpaid', isAr ? 'غير مدفوع' : 'Unpaid', 'text-red-700'],
+                    ] as const).map(([val, label, tone]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setNewForm(prev => ({ ...prev, status: val }))}
+                        className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition cursor-pointer ${newForm.status === val ? `bg-white shadow-sm ${tone}` : 'text-gray-500 hover:text-gray-800'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Milestone / Installment details if applicable */}
@@ -1627,14 +1634,32 @@ Cancel = add "${finalCompanyName}" as a new client`
                   />
                 </div>
 
-                {/* Real-time Calculated Net Profit */}
-                <div className="col-span-2">
-                  <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'صافي أرباح ميسرة (تلقائي)' : 'Net Profit Margin'}</label>
-                  <div className="w-full p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl font-black text-emerald-700 text-sm">
-                    OMR {(newForm.amount - newForm.gov_fee).toFixed(3)}
-                  </div>
-                </div>
+                {/* Live summary */}
+                {(() => {
+                  const collected = newForm.status === 'Unpaid' ? 0 : Number(newForm.amount) || 0;
+                  const contract = Number(newForm.total_agreed_amount) || Number(newForm.amount) || 0;
+                  const balance = newForm.payment_terms === 'Full Upfront' && newForm.status === 'Paid' ? 0 : Math.max(0, contract - collected);
+                  const net = (Number(newForm.amount) || 0) - (Number(newForm.gov_fee) || 0);
+                  const cell = (label: string, val: number, tone: string) => (
+                    <div className="rounded-xl bg-white px-3 py-2 border border-gray-100">
+                      <div className="text-[10px] font-semibold text-gray-500">{label}</div>
+                      <div className={`text-sm font-black ${tone}`}>{val.toFixed(3)}</div>
+                    </div>
+                  );
+                  return (
+                    <div className="col-span-2 rounded-2xl border border-gray-200 bg-gray-50 p-2">
+                      <div className="grid grid-cols-4 gap-2">
+                        {cell(isAr ? 'المحصّل' : 'Collected', collected, 'text-blue-700')}
+                        {cell(isAr ? 'رسوم حكومية' : 'Gov. fee', Number(newForm.gov_fee) || 0, 'text-amber-700')}
+                        {cell(isAr ? 'صافي الربح' : 'Net profit', net, net < 0 ? 'text-red-700' : 'text-emerald-700')}
+                        {cell(isAr ? 'المتبقي' : 'Balance due', balance, balance > 0 ? 'text-red-700' : 'text-gray-700')}
+                      </div>
+                      <p className="mt-1.5 px-1 text-[10px] text-gray-400">{isAr ? 'بالريال العماني — تُحسب تلقائياً' : 'OMR — calculated automatically'}</p>
+                    </div>
+                  );
+                })()}
 
+                {newForm.status !== 'Unpaid' && (<>
                 <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">4</span>
                   <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'تفاصيل الدفع' : 'Payment details'}</span>
@@ -1685,6 +1710,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   />
                 </div>
 
+                </>)}
                 <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">5</span>
                   <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'ملاحظات والفاتورة' : 'Notes & invoicing'}</span>

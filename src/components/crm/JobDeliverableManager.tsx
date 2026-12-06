@@ -195,7 +195,7 @@ export const JobDeliverableManager: React.FC<JobDeliverableManagerProps> = ({
           ) : (
             <Plus size={11} />
           )}
-          <span>{isAr ? '+ إرفاق مخرج عمل' : '+ Attach Deliverable'}</span>
+          <span>{isAr ? 'إرفاق مخرج عمل' : 'Attach Deliverable'}</span>
         </button>
       </div>
 

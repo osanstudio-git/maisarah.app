@@ -975,7 +975,7 @@ const ClientManagement = () => {
             className="px-5 py-3 bg-brand-dark hover:bg-brand text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-brand-dark/20 transition-all cursor-pointer"
           >
             <Plus size={16} />
-            <span>{isAr ? 'إضافة عميل جديد' : '+ New Client'}</span>
+            <span>{isAr ? 'إضافة عميل جديد' : 'New Client'}</span>
           </button>
         </div>
       </div>
@@ -1634,7 +1634,7 @@ const ClientManagement = () => {
                           className="px-3.5 py-2 bg-brand-dark hover:bg-brand text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
                         >
                           <Plus size={14} />
-                          <span>{isAr ? '+ إنشاء عمل / مهمة جديدة' : '+ Create New Job'}</span>
+                          <span>{isAr ? 'إنشاء عمل / مهمة جديدة' : 'Create New Job'}</span>
                         </button>
                       </div>
 
@@ -2014,7 +2014,7 @@ const ClientManagement = () => {
                           className="flex-1 py-3 bg-brand-dark hover:bg-brand text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md shadow-brand-dark/15"
                         >
                           <FileText size={15} />
-                          <span>{isAr ? 'إصدار فاتورة ضريبية' : '+ Issue Tax Invoice'}</span>
+                          <span>{isAr ? 'إصدار فاتورة ضريبية' : 'Issue Tax Invoice'}</span>
                         </button>
 
                         <button
@@ -2022,7 +2022,7 @@ const ClientManagement = () => {
                           className="flex-1 py-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md shadow-emerald-900/15"
                         >
                           <Receipt size={15} />
-                          <span>{isAr ? 'إصدار سند قبض' : '+ Issue Receipt Voucher'}</span>
+                          <span>{isAr ? 'إصدار سند قبض' : 'Issue Receipt Voucher'}</span>
                         </button>
                       </div>
 

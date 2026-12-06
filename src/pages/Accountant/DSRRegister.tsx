@@ -865,7 +865,7 @@ Cancel = add "${finalCompanyName}" as a new client`
             className="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-rose-50 text-red-900 rounded-xl text-sm font-bold shadow-lg transition-all"
           >
             <Plus size={16} />
-            {isAr ? 'إضافة قيد جديد' : '+ New DSR Record'}
+            {isAr ? 'إضافة قيد جديد' : 'New DSR Record'}
           </button>
         </div>
       </div>

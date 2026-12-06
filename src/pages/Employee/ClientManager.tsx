@@ -383,7 +383,7 @@ const ClientDetail = ({
             className="px-4 py-2.5 bg-brand-dark hover:bg-brand text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
           >
             <Plus size={15} />
-            <span>{isAr ? '+ إنشاء عمل / مهمة جديدة' : '+ Create New Job'}</span>
+            <span>{isAr ? 'إنشاء عمل / مهمة جديدة' : 'Create New Job'}</span>
           </button>
 
           <span className={`px-3 py-1.5 text-xs font-bold rounded-full ${COMPLIANCE_STYLES[client.compliance_status] || 'bg-gray-100 text-gray-600'}`}>
@@ -460,7 +460,7 @@ const ClientDetail = ({
                     className="px-3 py-1.5 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all"
                   >
                     <Plus size={13} />
-                    <span>{isAr ? '+ إضافة عمل' : '+ Add Job'}</span>
+                    <span>{isAr ? 'إضافة عمل' : 'Add Job'}</span>
                   </button>
                 </div>
 
@@ -2078,7 +2078,7 @@ const ClientManager = () => {
             className="ms-auto px-3.5 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 flex items-center gap-1.5 transition-all cursor-pointer"
           >
             <Plus size={14} />
-            <span>{isAr ? '+ إضافة شركة B2B جديدة' : '+ Add B2B Company'}</span>
+            <span>{isAr ? 'إضافة شركة B2B جديدة' : 'Add B2B Company'}</span>
           </button>
         </div>
       )}
@@ -2837,7 +2837,7 @@ const ClientManager = () => {
                             className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-white px-2 py-0.5 rounded-lg border border-indigo-200 flex items-center gap-1 transition-all cursor-pointer shadow-xs"
                           >
                             <Plus size={12} />
-                            <span>{isAr ? '+ إضافة شريك جديد' : '+ New Partner'}</span>
+                            <span>{isAr ? 'إضافة شريك جديد' : 'New Partner'}</span>
                           </button>
                         </div>
                         <select

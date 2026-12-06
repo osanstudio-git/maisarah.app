@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import {
@@ -84,6 +84,17 @@ const STANDARD_SLOTS = [
   }
 ];
 
+/** Reject if a request never settles, so the UI can never sit on "Uploading…" forever. */
+function withTimeout<T>(p: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} timed out. Check your connection and try again.`)), ms);
+    Promise.resolve(p).then(
+      v => { clearTimeout(t); resolve(v); },
+      e => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+
 export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
   clientId,
   companyName,
@@ -96,6 +107,35 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
 }) => {
   const { user } = useAuth();
   const [documents, setDocuments] = useState<CompanyDocument[]>(existingDocuments || []);
+  const documentsRef = useRef<CompanyDocument[]>(documents);
+  documentsRef.current = documents;
+  // Incremented on cancel / client switch so a late response from an abandoned upload is ignored
+  const uploadRunRef = useRef(0);
+
+  useEffect(() => {
+    setDocuments(existingDocuments || []);
+    setUploadingSlot(null);
+    uploadRunRef.current++;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId]);
+
+  const cancelUpload = () => {
+    uploadRunRef.current++;
+    setUploadingSlot(null);
+    setIsSubmittingCustom(false);
+  };
+
+  const persistDocs = async (updatedDocs: CompanyDocument[]) => {
+    const { data, error } = await withTimeout(
+      supabase.from('clients').update({ common_documents: updatedDocs }).eq('id', clientId).select('id'),
+      20000,
+      'Saving the document list'
+    );
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      throw new Error('The file was uploaded but could not be linked to this company (no permission to update it).');
+    }
+  };
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -136,6 +176,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       return;
     }
 
+    const run = ++uploadRunRef.current;
     setUploadingSlot(slotKey);
     try {
       const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -143,11 +184,14 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       const storagePath = `companies/${clientId}/common/${slotKey}_${timestamp}_${cleanName}`;
 
       // 1. Upload to Supabase Storage bucket 'documents'
-      const { error: uploadError } = await supabase.storage
-        .from('documents')
-        .upload(storagePath, file, { upsert: true });
+      const { error: uploadError } = await withTimeout(
+        supabase.storage.from('documents').upload(storagePath, file, { upsert: true }),
+        90000,
+        'Upload'
+      );
 
       if (uploadError) throw uploadError;
+      if (run !== uploadRunRef.current) return; // cancelled
 
       // 2. Obtain URL
       const { data: urlData } = supabase.storage.from('documents').getPublicUrl(storagePath);
@@ -165,15 +209,11 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       };
 
       // 3. Update documents state & Supabase `clients.common_documents`
-      const filtered = documents.filter(d => d.key !== slotKey);
+      const filtered = documentsRef.current.filter(d => d.key !== slotKey);
       const updatedDocs = [...filtered, newDoc];
 
-      const { error: dbError } = await supabase
-        .from('clients')
-        .update({ common_documents: updatedDocs })
-        .eq('id', clientId);
-
-      if (dbError) throw dbError;
+      await persistDocs(updatedDocs);
+      if (run !== uploadRunRef.current) return;
 
       setDocuments(updatedDocs);
       if (onDocumentsUpdated) onDocumentsUpdated(updatedDocs);
@@ -181,9 +221,9 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       notify(isAr ? `تم رفع "${slotTitle}" بنجاح!` : `"${slotTitle}" uploaded successfully!`);
     } catch (err: any) {
       console.error('Document upload error:', err);
-      notify(err.message || 'Failed to upload document', true);
+      if (run === uploadRunRef.current) notify(err.message || 'Failed to upload document', true);
     } finally {
-      setUploadingSlot(null);
+      if (run === uploadRunRef.current) setUploadingSlot(null);
     }
   };
 
@@ -201,13 +241,8 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       }
 
       // 2. Remove from Database
-      const updatedDocs = documents.filter(d => d.key !== docKey);
-      const { error: dbError } = await supabase
-        .from('clients')
-        .update({ common_documents: updatedDocs })
-        .eq('id', clientId);
-
-      if (dbError) throw dbError;
+      const updatedDocs = documentsRef.current.filter(d => d.key !== docKey);
+      await persistDocs(updatedDocs);
 
       setDocuments(updatedDocs);
       if (onDocumentsUpdated) onDocumentsUpdated(updatedDocs);
@@ -253,17 +288,21 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
     e.preventDefault();
     if (!customDocTitle.trim() || !customDocFile || !clientId) return;
 
+    const run = ++uploadRunRef.current;
     setIsSubmittingCustom(true);
     const customKey = `custom_${Date.now()}`;
     try {
       const cleanName = customDocFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const storagePath = `companies/${clientId}/common/${customKey}_${cleanName}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from('documents')
-        .upload(storagePath, customDocFile, { upsert: true });
+      const { error: uploadError } = await withTimeout(
+        supabase.storage.from('documents').upload(storagePath, customDocFile, { upsert: true }),
+        90000,
+        'Upload'
+      );
 
       if (uploadError) throw uploadError;
+      if (run !== uploadRunRef.current) return;
 
       const { data: urlData } = supabase.storage.from('documents').getPublicUrl(storagePath);
 
@@ -279,13 +318,9 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
         doc_type: 'custom'
       };
 
-      const updatedDocs = [...documents, newDoc];
-      const { error: dbError } = await supabase
-        .from('clients')
-        .update({ common_documents: updatedDocs })
-        .eq('id', clientId);
-
-      if (dbError) throw dbError;
+      const updatedDocs = [...documentsRef.current, newDoc];
+      await persistDocs(updatedDocs);
+      if (run !== uploadRunRef.current) return;
 
       setDocuments(updatedDocs);
       if (onDocumentsUpdated) onDocumentsUpdated(updatedDocs);
@@ -295,9 +330,9 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       setCustomDocFile(null);
       notify(isAr ? 'تمت إضافة المستند الجديد بنجاح' : 'New document added successfully');
     } catch (err: any) {
-      notify(err.message || 'Error saving custom document', true);
+      if (run === uploadRunRef.current) notify(err.message || 'Error saving custom document', true);
     } finally {
-      setIsSubmittingCustom(false);
+      if (run === uploadRunRef.current) setIsSubmittingCustom(false);
     }
   };
 
@@ -329,7 +364,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
           className="px-3 py-1.5 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs transition-all self-start sm:self-auto"
         >
           <Plus size={13} />
-          <span>{isAr ? '+ إضافة مستند آخر' : '+ Add Document'}</span>
+          <span>{isAr ? 'إضافة مستند آخر' : 'Add Document'}</span>
         </button>
       </div>
 
@@ -426,6 +461,14 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                     <div className="px-3 py-1.5 bg-gray-100 rounded-xl text-xs font-bold text-gray-600 flex items-center gap-1.5">
                       <div className="w-3.5 h-3.5 border-2 border-brand-dark border-t-transparent rounded-full animate-spin" />
                       <span>{isAr ? 'جاري الرفع...' : 'Uploading...'}</span>
+                      <button
+                        type="button"
+                        onClick={cancelUpload}
+                        title={isAr ? 'إلغاء' : 'Cancel'}
+                        className="ms-1 rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-700 cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
                     </div>
                   ) : isUploaded ? (
                     <>

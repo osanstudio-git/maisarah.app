@@ -1018,7 +1018,7 @@ const ServicesManager = () => {
                       title={isAr ? 'تسجيل عميل جديد إذا لم يكن موجوداً' : 'Register a new client if not listed'}
                     >
                       <PlusCircle size={13} />
-                      <span>{isAr ? '+ تسجيل عميل جديد' : '+ Register New Client'}</span>
+                      <span>{isAr ? 'تسجيل عميل جديد' : 'Register New Client'}</span>
                     </a>
                   </div>
                   <div className="relative">

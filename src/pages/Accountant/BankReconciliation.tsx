@@ -1407,7 +1407,7 @@ export default function BankReconciliation() {
                                   className="px-3 py-1.5 bg-red-900 hover:bg-red-800 text-white rounded-xl text-[11px] font-bold shadow-sm transition"
                                 >
                                   <Plus size={13} className="inline mr-0.5 rtl:ml-0.5" />
-                                  {isAr ? '+ إنشاء قيد DSR' : '+ Add DSR'}
+                                  {isAr ? 'إنشاء قيد DSR' : 'Add DSR'}
                                 </button>
                                 <button
                                   onClick={() => setMatchingBankTxn(txn)}

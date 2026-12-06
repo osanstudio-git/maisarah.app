@@ -1051,7 +1051,7 @@ export default function FieldSalesPortal() {
                 className="py-3 bg-brand-dark hover:bg-red-800 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md shadow-brand-dark/20 active:scale-98 transition-all cursor-pointer"
               >
                 <Plus size={16} />
-                <span>{isAr ? '+ إضافة فرصة سريعة (10 ثوانٍ)' : '+ Quick Add Lead (10s)'}</span>
+                <span>{isAr ? 'إضافة فرصة سريعة (10 ثوانٍ)' : 'Quick Add Lead (10s)'}</span>
               </button>
 
               <button
@@ -1059,7 +1059,7 @@ export default function FieldSalesPortal() {
                 className="py-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md shadow-emerald-700/20 active:scale-98 transition-all cursor-pointer"
               >
                 <UserPlus size={16} />
-                <span>{isAr ? '+ تسجيل عميل رسمي مباشر' : '+ Direct Register Client'}</span>
+                <span>{isAr ? 'تسجيل عميل رسمي مباشر' : 'Direct Register Client'}</span>
               </button>
             </div>
 

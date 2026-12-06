@@ -3292,14 +3292,14 @@ export default function CRMPortal() {
                   onClick={() => handleOpenCreateEngagementLetter()}
                   className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-[#800000]/20 active:scale-95 transition-all cursor-pointer"
                 >
-                  <Award size={14} className="text-amber-300" /> {isAr ? 'خطاب ارتباط جديد' : '+ Engagement Letter'}
+                  <Award size={14} className="text-amber-300" /> {isAr ? 'خطاب ارتباط جديد' : 'Engagement Letter'}
                 </button>
                 <button
                   type="button"
                   onClick={() => openQuotationModalForLead()}
                   className="bg-purple-700 hover:bg-purple-800 text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-purple-700/20 active:scale-95 transition-all cursor-pointer"
                 >
-                  <DollarSign size={14} /> {isAr ? 'عرض سعر جديد' : '+ Build Quotation'}
+                  <DollarSign size={14} /> {isAr ? 'عرض سعر جديد' : 'Build Quotation'}
                 </button>
               </div>
             </div>
