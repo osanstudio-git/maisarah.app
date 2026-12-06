@@ -1249,53 +1249,60 @@ const ClientManagement = () => {
             dir={isAr ? 'rtl' : 'ltr'}
           >
             {/* Drawer Top Header */}
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/80">
-              <div className="flex items-center gap-3">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black shadow-md ${
-                  isB2BClient(selectedClient) ? 'bg-brand-dark text-white' : 'bg-purple-700 text-white'
+            <div className="px-6 py-4 border-b border-gray-200 bg-white flex justify-between items-start gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className={`w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border ${
+                  isB2BClient(selectedClient) ? 'bg-red-50 text-brand-dark border-red-100' : 'bg-purple-50 text-purple-700 border-purple-100'
                 }`}>
-                  {isB2BClient(selectedClient) ? <Building2 size={24} /> : <User size={24} />}
+                  {isB2BClient(selectedClient) ? <Building2 size={22} /> : <User size={22} />}
                 </div>
-                <div>
-                  <h2 className="text-xl font-black text-gray-900 leading-tight">{selectedClient.company_name || selectedClient.full_name}</h2>
-                  <div className="flex items-center gap-2 text-[10px] text-gray-500 font-bold mt-0.5">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold text-gray-900 leading-tight truncate">{selectedClient.company_name || selectedClient.full_name}</h2>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-gray-500 mt-1">
+                    <span className={`px-2 py-0.5 rounded border font-medium ${
+                      isB2BClient(selectedClient) ? 'bg-red-50 text-brand-dark border-red-100' : 'bg-purple-50 text-purple-700 border-purple-100'
+                    }`}>
+                      {isB2BClient(selectedClient) ? (isAr ? 'شركة' : 'Company') : (isAr ? 'فرد' : 'Individual')}
+                    </span>
                     {isB2BClient(selectedClient) ? (
-                      <span className="font-mono bg-gray-200 px-2 py-0.5 rounded">CR: {selectedClient.cr_number || '1527047'}</span>
+                      selectedClient.cr_number && <span className="font-mono">CR {selectedClient.cr_number}</span>
                     ) : (
-                      <span className="font-mono bg-purple-100 text-purple-800 px-2 py-0.5 rounded">Civil ID: {selectedClient.civil_id || '91823746'}</span>
+                      selectedClient.civil_id && <span className="font-mono">{isAr ? 'الرقم المدني' : 'Civil ID'} {selectedClient.civil_id}</span>
                     )}
-                    <span>•</span>
-                    <span className="text-brand-dark">{selectedClient.tier || (isB2BClient(selectedClient) ? 'Tier-A Corporate Account' : 'Private VIP Client')}</span>
+                    {selectedClient.tier && <span>· {selectedClient.tier}</span>}
+                    {selectedClient.is_archived && (
+                      <span className="px-2 py-0.5 rounded border border-gray-300 bg-gray-100 text-gray-600 font-medium">{isAr ? 'مؤرشف' : 'Archived'}</span>
+                    )}
                   </div>
                 </div>
               </div>
 
-              <button 
-                onClick={() => setSelectedClient(null)} 
-                className="p-2.5 text-gray-400 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-colors cursor-pointer"
+              <button
+                onClick={() => setSelectedClient(null)}
+                className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition-colors cursor-pointer"
               >
-                <X size={20} />
+                <X size={18} />
               </button>
             </div>
 
             {/* Dossier Tabs */}
-            <div className="flex border-b border-gray-100 bg-white px-6 gap-2 text-xs font-black uppercase tracking-wider overflow-x-auto">
+            <div className="flex border-b border-gray-200 bg-white px-6 gap-5 text-sm font-medium overflow-x-auto">
               <button
                 onClick={() => setDrawerTab('operations')}
-                className={`py-3.5 border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`py-3 border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   drawerTab === 'operations' ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-400 hover:text-gray-700'
                 }`}
               >
                 <Activity size={15} />
                 <span>{isAr ? 'الأعمال والمهام' : 'Works & Tasks'}</span>
-                <span className="px-1.5 py-0.2 bg-blue-100 text-blue-700 rounded-full text-[9px]">
+                <span className="px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded text-[10px] font-semibold">
                   {clientServices.length}
                 </span>
               </button>
 
               <button
                 onClick={() => setDrawerTab('documents')}
-                className={`py-3.5 border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`py-3 border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   drawerTab === 'documents' ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-400 hover:text-gray-700'
                 }`}
               >
@@ -1305,7 +1312,7 @@ const ClientManagement = () => {
 
               <button
                 onClick={() => setDrawerTab('overview')}
-                className={`py-3.5 border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`py-3 border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   drawerTab === 'overview' ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-400 hover:text-gray-700'
                 }`}
               >
@@ -1315,7 +1322,7 @@ const ClientManagement = () => {
 
               <button
                 onClick={() => setDrawerTab('finance')}
-                className={`py-3.5 border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`py-3 border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   drawerTab === 'finance' ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-400 hover:text-gray-700'
                 }`}
               >
@@ -1325,7 +1332,7 @@ const ClientManagement = () => {
             </div>
 
             {/* Drawer Body Content */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-gray-50/60">
               {detailsLoading ? (
                 <div className="flex justify-center items-center h-64">
                   <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-dark" />
@@ -1337,7 +1344,7 @@ const ClientManagement = () => {
                     <div className="space-y-4 animate-fade-in">
                       <div className="flex justify-between items-center">
                         <div>
-                          <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
+                          <h4 className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
                             <Activity size={15} className="text-brand-dark" />
                             {isAr ? 'قائمة الأعمال والخدمات المسندة للشركة' : 'Company Jobs & Active Services'}
                           </h4>
@@ -1367,7 +1374,7 @@ const ClientManagement = () => {
                             });
                             setShowQuickOpModal(true);
                           }}
-                          className="px-3.5 py-2 bg-brand-dark hover:bg-brand text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
+                          className="px-3.5 py-2 bg-brand-dark hover:bg-brand text-white rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
                         >
                           <Plus size={14} />
                           <span>{isAr ? 'إنشاء عمل / مهمة جديدة' : 'Create New Job'}</span>
@@ -1375,9 +1382,9 @@ const ClientManagement = () => {
                       </div>
 
                       {clientServices.length === 0 ? (
-                        <div className="p-10 text-center bg-gray-50 rounded-3xl border border-dashed border-gray-200">
+                        <div className="p-10 text-center bg-gray-50 rounded-lg border border-dashed border-gray-200">
                           <Activity size={36} className="mx-auto mb-2 text-gray-300" />
-                          <p className="text-xs font-black text-gray-700">{isAr ? 'لا توجد أعمال مسجلة لهذه الشركة حالياً' : 'No jobs currently assigned to this company'}</p>
+                          <p className="text-xs font-semibold text-gray-700">{isAr ? 'لا توجد أعمال مسجلة لهذه الشركة حالياً' : 'No jobs currently assigned to this company'}</p>
                           <p className="text-[10px] text-gray-400 mt-1">{isAr ? 'انقر على الزر أعلاه لإضافة أول عمل برسوم مخصصة' : 'Click the button above to create a new job with separate charges'}</p>
                         </div>
                       ) : (
@@ -1389,15 +1396,15 @@ const ClientManagement = () => {
                             const svcActivities = svc.activities || [];
 
                             return (
-                              <div key={svc.id} className="bg-white border border-gray-200 rounded-3xl p-5 shadow-xs hover:border-brand-dark/30 transition-all space-y-3.5">
+                              <div key={svc.id} className="bg-white border border-gray-200 rounded-lg p-5 hover:border-brand-dark/30 transition-all space-y-3.5">
                                 {/* Job Header */}
                                 <div className="flex flex-wrap justify-between items-start gap-2">
                                   <div>
                                     <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="px-2.5 py-0.5 rounded-lg text-[9px] font-black uppercase bg-brand-dark/10 text-brand-dark">
+                                      <span className="px-2.5 py-0.5 rounded-lg text-[9px] font-semibold bg-brand-dark/10 text-brand-dark">
                                         {svc.department_id ? svc.department_id.replace('_', ' ') : 'General'}
                                       </span>
-                                      <span className={`text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                                      <span className={`text-[9px] font-semibold px-2.5 py-0.5 rounded-full ${
                                         svc.status === 'completed' ? 'bg-emerald-100 text-emerald-800' :
                                         svc.status === 'delayed' ? 'bg-red-100 text-red-800' :
                                         svc.status === 'under_review' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
@@ -1405,18 +1412,18 @@ const ClientManagement = () => {
                                         {svc.status.replace('_', ' ')}
                                       </span>
                                     </div>
-                                    <h3 className="text-sm font-black text-gray-900 mt-1">{svc.title}</h3>
+                                    <h3 className="text-sm font-semibold text-gray-900 mt-1">{svc.title}</h3>
                                   </div>
 
                                   {/* Separate Charges & Payment Pill */}
                                   <div className="text-end">
-                                    <div className="text-sm font-black text-brand-dark">
+                                    <div className="text-sm font-semibold text-brand-dark">
                                       {svcCharge > 0 ? `${svcCharge.toLocaleString()} OMR` : (isAr ? 'بدون رسوم' : 'No Fee')}
                                     </div>
                                     <button
                                       type="button"
                                       onClick={() => handleToggleJobPaymentStatus(svc.id, svc.payment_status)}
-                                      className={`mt-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-md border cursor-pointer transition-all ${
+                                      className={`mt-1 text-[9px] font-semibold px-2 py-0.5 rounded-md border cursor-pointer transition-all ${
                                         svc.payment_status === 'paid' 
                                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                                           : svc.payment_status === 'partially_paid'
@@ -1433,9 +1440,9 @@ const ClientManagement = () => {
                                 </div>
 
                                 {/* Duration & Quarter-wise Tracking */}
-                                <div className="p-3 bg-gray-50/80 rounded-2xl border border-gray-100">
+                                <div className="p-3 bg-gray-50/80 rounded-lg border border-gray-100">
                                   <div className="flex justify-between items-center mb-2">
-                                    <span className="text-[10px] font-black uppercase text-gray-500 tracking-wider flex items-center gap-1">
+                                    <span className="text-[10px] font-semibold text-gray-500 flex items-center gap-1">
                                       <Clock size={11} />
                                       {isAr ? 'مدة ونوع العمل:' : 'Duration & Period:'}
                                     </span>
@@ -1457,11 +1464,11 @@ const ClientManagement = () => {
                                             key={q}
                                             type="button"
                                             onClick={() => handleUpdateQuarterStatus(svc.id, qStatus, q)}
-                                            className={`py-1.5 px-2 rounded-xl text-[10px] font-black uppercase flex flex-col items-center justify-center transition-all cursor-pointer border ${
+                                            className={`py-1.5 px-2 rounded-md text-[10px] font-semibold flex flex-col items-center justify-center transition-all cursor-pointer border ${
                                               qVal === 'completed'
-                                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                                ? 'bg-emerald-600 text-white border-emerald-600'
                                                 : qVal === 'ongoing'
-                                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                                ? 'bg-blue-600 text-white border-blue-600'
                                                 : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'
                                             }`}
                                             title={isAr ? `انقر لتغيير حالة ${q.toUpperCase()}` : `Click to cycle ${q.toUpperCase()} status`}
@@ -1481,7 +1488,7 @@ const ClientManagement = () => {
 
                                 {/* Activities / Checklist */}
                                 <div className="space-y-2 pt-1">
-                                  <div className="flex justify-between items-center text-[10px] font-black uppercase text-gray-400 tracking-wider">
+                                  <div className="flex justify-between items-center text-[10px] font-semibold text-gray-400">
                                     <span>{isAr ? 'الأنشطة والمهام الفرعية:' : 'Job Activities & Checklist:'}</span>
                                     <span>{svcActivities.filter(a => a.completed).length} / {svcActivities.length}</span>
                                   </div>
@@ -1492,7 +1499,7 @@ const ClientManagement = () => {
                                         <div
                                           key={act.id}
                                           onClick={() => handleToggleActivity(svc.id, svcActivities, act.id)}
-                                          className={`flex items-center gap-2 p-2 rounded-xl text-xs font-bold cursor-pointer transition-all border ${
+                                          className={`flex items-center gap-2 p-2 rounded-md text-xs font-bold cursor-pointer transition-all border ${
                                             act.completed ? 'bg-emerald-50/60 border-emerald-100 text-emerald-900 line-through opacity-75' : 'bg-white border-gray-100 text-gray-800 hover:border-gray-200'
                                           }`}
                                         >
@@ -1515,12 +1522,12 @@ const ClientManagement = () => {
                                       value={newJobActivityInput[svc.id] || ''}
                                       onChange={(e) => setNewJobActivityInput({ ...newJobActivityInput, [svc.id]: e.target.value })}
                                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddActivityToJob(svc.id, svcActivities); } }}
-                                      className="flex-1 p-2 bg-gray-50 border border-gray-200 rounded-xl text-[11px] font-bold outline-none focus:border-brand-dark"
+                                      className="flex-1 p-2 bg-gray-50 border border-gray-200 rounded-md text-[11px] font-bold outline-none focus:border-brand-dark"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => handleAddActivityToJob(svc.id, svcActivities)}
-                                      className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-[10px] font-black cursor-pointer"
+                                      className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md text-[10px] font-semibold cursor-pointer"
                                     >
                                       {isAr ? 'إضافة' : 'Add'}
                                     </button>
@@ -1559,25 +1566,25 @@ const ClientManagement = () => {
                       {/* Live Daily Service Register (DSR) Logs for Client */}
                       <div className="pt-4 border-t border-gray-100 space-y-3">
                         <div className="flex items-center justify-between">
-                          <h4 className="text-xs font-black uppercase tracking-wider text-gray-800 flex items-center gap-2">
+                          <h4 className="text-xs font-semibold text-gray-800 flex items-center gap-2">
                             <FileText size={14} className="text-brand-dark" />
                             {isAr ? 'سجلات العمل اليومية للموظفين (DSR)' : 'Employee Daily Service Logs (DSR)'}
                           </h4>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-brand-dark border border-rose-100">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-brand-dark border border-rose-100">
                             {clientDsrs.length} {isAr ? 'سجل' : 'Logs'}
                           </span>
                         </div>
 
                         {clientDsrs.length === 0 ? (
-                          <p className="text-xs text-gray-400 italic bg-gray-50 rounded-2xl p-4 border border-gray-100">
+                          <p className="text-xs text-gray-400 italic bg-gray-50 rounded-lg p-4 border border-gray-100">
                             {isAr ? 'لا توجد سجلات DSR مسجلة لهذا العميل بعد.' : 'No employee DSR entries recorded for this client yet.'}
                           </p>
                         ) : (
                           <div className="space-y-2">
                             {clientDsrs.map((dsr) => (
-                              <div key={dsr.id} className="p-3.5 rounded-2xl bg-gray-50/80 border border-gray-100 flex flex-wrap items-center justify-between gap-3">
+                              <div key={dsr.id} className="p-3.5 rounded-lg bg-gray-50/80 border border-gray-100 flex flex-wrap items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                  <p className="text-xs font-black text-gray-900 truncate">{dsr.service_type || 'Service'}</p>
+                                  <p className="text-xs font-semibold text-gray-900 truncate">{dsr.service_type || 'Service'}</p>
                                   <p className="text-[11px] font-bold text-gray-500 mt-0.5">
                                     {dsr.employee_name || (isAr ? 'موظف' : 'Staff')} • {dsr.service_date || '—'}
                                     {dsr.department ? ` • ${dsr.department}` : ''}
@@ -1587,10 +1594,10 @@ const ClientManagement = () => {
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-white border border-gray-200 text-gray-700">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white border border-gray-200 text-gray-700">
                                     {dsr.work_status || '—'}
                                   </span>
-                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
                                     dsr.payment_status === 'Paid'
                                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                       : dsr.payment_status === 'Partially Paid'
@@ -1599,7 +1606,7 @@ const ClientManagement = () => {
                                   }`}>
                                     {dsr.payment_status || 'Unpaid'}
                                   </span>
-                                  <span className="text-xs font-mono font-black text-gray-900">
+                                  <span className="text-xs font-mono font-semibold text-gray-900">
                                     {Number(dsr.amount || 0).toFixed(3)} OMR
                                   </span>
                                 </div>
@@ -1632,26 +1639,26 @@ const ClientManagement = () => {
                     <div className="space-y-6 animate-fade-in">
                       {/* Identity & Legal Numbers */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="bg-gray-50 border border-gray-100 p-4 rounded-2xl">
-                          <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider mb-1 flex items-center gap-1">
+                        <div className="bg-gray-50 border border-gray-100 p-4 rounded-lg">
+                          <p className="text-[10px] font-semibold text-gray-400 mb-1 flex items-center gap-1">
                             <Building2 size={12} /> {isAr ? 'رقم السجل التجاري (CR)' : 'Commercial Reg (CR)'}
                           </p>
-                          <p className="text-base font-black text-gray-900 font-mono">{selectedClient.cr_number || (isAr ? 'بدون سجل' : 'No CR')}</p>
+                          <p className="text-base font-semibold text-gray-900 font-mono">{selectedClient.cr_number || (isAr ? 'بدون سجل' : 'No CR')}</p>
                           <span className="text-[10px] font-bold text-emerald-600 mt-1 inline-block">✓ وزارة التجارة والصناعة (MoCIIP)</span>
                         </div>
 
-                        <div className="bg-gray-50 border border-gray-100 p-4 rounded-2xl">
-                          <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider mb-1 flex items-center gap-1">
+                        <div className="bg-gray-50 border border-gray-100 p-4 rounded-lg">
+                          <p className="text-[10px] font-semibold text-gray-400 mb-1 flex items-center gap-1">
                             <Tag size={12} /> {isAr ? 'مجال النشاط / القطاع' : 'Industry Field'}
                           </p>
-                          <p className="text-sm font-black text-gray-900">{selectedClient.industry || (isAr ? 'نشاط عام' : 'General')}</p>
+                          <p className="text-sm font-semibold text-gray-900">{selectedClient.industry || (isAr ? 'نشاط عام' : 'General')}</p>
                           <span className="text-[10px] font-bold text-blue-600 mt-1 inline-block">✓ قطاع معتمد</span>
                         </div>
                       </div>
 
                       {/* Representative / Contact Person Info */}
-                      <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs space-y-4">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+                      <div className="bg-white border border-gray-100 rounded-lg p-5 space-y-4">
+                        <h4 className="text-xs font-semibold text-gray-400 flex items-center gap-1.5">
                           <UserCircle2 size={14} className="text-brand-dark" />
                           {isAr ? 'بيانات المفوض / ممثل الشركة' : 'Company Representative Details'}
                         </h4>
@@ -1659,26 +1666,26 @@ const ClientManagement = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <span className="text-[10px] text-gray-400 font-bold block">{isAr ? 'اسم المفوض / الممثل' : 'Representative Name'}</span>
-                            <span className="text-xs font-black text-gray-900">
+                            <span className="text-xs font-semibold text-gray-900">
                               {selectedClient.representative_name || selectedClient.contact_person || selectedClient.full_name || (isAr ? 'غير محدد' : 'Not specified')}
                             </span>
                           </div>
 
                           <div>
                             <span className="text-[10px] text-gray-400 font-bold block">{isAr ? 'الرقم الضريبي (TIN)' : 'Tax Number (TIN)'}</span>
-                            <span className="text-xs font-black text-gray-900 font-mono">{selectedClient.tax_number || '---'}</span>
+                            <span className="text-xs font-semibold text-gray-900 font-mono">{selectedClient.tax_number || '---'}</span>
                           </div>
 
                           <div>
                             <span className="text-[10px] text-gray-400 font-bold block">{isAr ? 'رقم الهاتف / واتساب' : 'Phone / WhatsApp'}</span>
-                            <span className="text-xs font-black text-gray-900 font-mono">
+                            <span className="text-xs font-semibold text-gray-900 font-mono">
                               {selectedClient.representative_phone || selectedClient.phone || '---'}
                             </span>
                           </div>
 
                           <div>
                             <span className="text-[10px] text-gray-400 font-bold block">{isAr ? 'البريد الإلكتروني (اختياري)' : 'Email (Optional)'}</span>
-                            <span className="text-xs font-black text-gray-900 font-mono">
+                            <span className="text-xs font-semibold text-gray-900 font-mono">
                               {selectedClient.representative_email || selectedClient.email || '---'}
                             </span>
                           </div>
@@ -1688,7 +1695,7 @@ const ClientManagement = () => {
                         <div className="pt-3 border-t border-gray-100 flex flex-wrap gap-2">
                           <button
                             onClick={() => handleOpenWhatsApp(selectedClient)}
-                            className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all shadow-sm"
+                            className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all"
                           >
                             <MessageCircle size={15} />
                             <span>{isAr ? 'واتساب مباشر' : 'WhatsApp Representative'}</span>
@@ -1697,7 +1704,7 @@ const ClientManagement = () => {
                           {(selectedClient.representative_phone || selectedClient.phone) && (
                             <a
                               href={`tel:${selectedClient.representative_phone || selectedClient.phone}`}
-                              className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all"
+                              className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
                             >
                               <Phone size={15} />
                               <span>{isAr ? 'اتصال' : 'Call'}</span>
@@ -1707,17 +1714,17 @@ const ClientManagement = () => {
                       </div>
 
                       {/* Account Manager Supervision */}
-                      <div className="bg-brand-dark/5 border border-brand-dark/10 rounded-3xl p-5 flex items-center justify-between">
+                      <div className="bg-brand-dark/5 border border-brand-dark/10 rounded-lg p-5 flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-brand-dark text-white flex items-center justify-center font-black text-sm">
+                          <div className="w-10 h-10 rounded-lg bg-brand-dark text-white flex items-center justify-center font-semibold text-sm">
                             {(selectedClient.assigned_employee?.full_name || 'U').charAt(0)}
                           </div>
                           <div>
-                            <span className="text-[10px] font-black uppercase text-brand-dark tracking-wider">{isAr ? 'المسؤول المباشر عن الحساب' : 'Assigned Account Lead'}</span>
-                            <p className="text-sm font-black text-gray-900">{selectedClient.assigned_employee?.full_name || (isAr ? 'غير محدد' : 'Unassigned')}</p>
+                            <span className="text-[10px] font-semibold text-brand-dark">{isAr ? 'المسؤول المباشر عن الحساب' : 'Assigned Account Lead'}</span>
+                            <p className="text-sm font-semibold text-gray-900">{selectedClient.assigned_employee?.full_name || (isAr ? 'غير محدد' : 'Unassigned')}</p>
                           </div>
                         </div>
-                        <span className="px-3 py-1 bg-white rounded-xl text-[10px] font-black text-gray-700 border border-gray-200">
+                        <span className="px-3 py-1 bg-white rounded-md text-[10px] font-semibold text-gray-700 border border-gray-200">
                           {isAr ? 'إشراف العمليات' : 'Active Lead'}
                         </span>
                       </div>
@@ -1729,17 +1736,17 @@ const ClientManagement = () => {
                     <div className="space-y-6 animate-fade-in">
                       {/* Financial KPI Cards */}
                       <div className="grid grid-cols-3 gap-3">
-                        <div className="bg-blue-50 border border-blue-100 p-4 rounded-2xl">
-                          <p className="text-[10px] font-black text-blue-700 uppercase tracking-widest mb-1">{isAr ? 'إجمالي الرسوم' : 'Total Charges'}</p>
-                          <p className="text-xl font-black text-blue-800">{clientFinance.total_billed.toLocaleString()} <span className="text-xs">OMR</span></p>
+                        <div className="bg-blue-50 border border-blue-100 p-4 rounded-lg">
+                          <p className="text-[10px] font-semibold text-blue-700 mb-1">{isAr ? 'إجمالي الرسوم' : 'Total Charges'}</p>
+                          <p className="text-xl font-semibold text-blue-800">{clientFinance.total_billed.toLocaleString()} <span className="text-xs">OMR</span></p>
                         </div>
-                        <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-2xl">
-                          <p className="text-[10px] font-black text-emerald-700 uppercase tracking-widest mb-1">{isAr ? 'المسدد' : 'Paid'}</p>
-                          <p className="text-xl font-black text-emerald-800">{clientFinance.paid.toLocaleString()} <span className="text-xs">OMR</span></p>
+                        <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-lg">
+                          <p className="text-[10px] font-semibold text-emerald-700 mb-1">{isAr ? 'المسدد' : 'Paid'}</p>
+                          <p className="text-xl font-semibold text-emerald-800">{clientFinance.paid.toLocaleString()} <span className="text-xs">OMR</span></p>
                         </div>
-                        <div className="bg-red-50 border border-red-100 p-4 rounded-2xl">
-                          <p className="text-[10px] font-black text-red-700 uppercase tracking-widest mb-1">{isAr ? 'المتبقي' : 'Outstanding'}</p>
-                          <p className="text-xl font-black text-red-800">{clientFinance.outstanding.toLocaleString()} <span className="text-xs">OMR</span></p>
+                        <div className="bg-red-50 border border-red-100 p-4 rounded-lg">
+                          <p className="text-[10px] font-semibold text-red-700 mb-1">{isAr ? 'المتبقي' : 'Outstanding'}</p>
+                          <p className="text-xl font-semibold text-red-800">{clientFinance.outstanding.toLocaleString()} <span className="text-xs">OMR</span></p>
                         </div>
                       </div>
 
@@ -1747,7 +1754,7 @@ const ClientManagement = () => {
                       <div className="flex gap-2">
                         <button
                           onClick={() => handleOpenInvoiceDoc(selectedClient)}
-                          className="flex-1 py-3 bg-brand-dark hover:bg-brand text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md shadow-brand-dark/15"
+                          className="flex-1 py-3 bg-brand-dark hover:bg-brand text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all"
                         >
                           <FileText size={15} />
                           <span>{isAr ? 'إصدار فاتورة ضريبية' : 'Issue Tax Invoice'}</span>
@@ -1755,7 +1762,7 @@ const ClientManagement = () => {
 
                         <button
                           onClick={() => handleOpenReceiptDoc(selectedClient)}
-                          className="flex-1 py-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md shadow-emerald-900/15"
+                          className="flex-1 py-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all"
                         >
                           <Receipt size={15} />
                           <span>{isAr ? 'إصدار سند قبض' : 'Issue Receipt Voucher'}</span>
@@ -1764,21 +1771,21 @@ const ClientManagement = () => {
 
                       {/* Invoices List */}
                       <div className="space-y-3">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-gray-400">{isAr ? 'سجل الفواتير والمطالبات' : 'Invoices & Billing History'}</h4>
+                        <h4 className="text-xs font-semibold text-gray-400">{isAr ? 'سجل الفواتير والمطالبات' : 'Invoices & Billing History'}</h4>
                         {clientInvoices.length === 0 ? (
-                          <div className="p-8 text-center bg-gray-50 rounded-2xl border border-gray-100 text-gray-400 text-xs font-bold">
+                          <div className="p-8 text-center bg-gray-50 rounded-lg border border-gray-100 text-gray-400 text-xs font-bold">
                             {isAr ? 'لا توجد فواتير سابقة مسجلة لهذا العميل' : 'No previous invoices recorded'}
                           </div>
                         ) : (
                           clientInvoices.map(inv => (
-                            <div key={inv.id} className="bg-white border border-gray-100 p-3.5 rounded-2xl flex justify-between items-center shadow-xs">
+                            <div key={inv.id} className="bg-white border border-gray-100 p-3.5 rounded-lg flex justify-between items-center">
                               <div>
-                                <span className="text-xs font-black text-gray-900 block font-mono">INV-{inv.id.substring(0, 5).toUpperCase()}</span>
+                                <span className="text-xs font-semibold text-gray-900 block font-mono">INV-{inv.id.substring(0, 5).toUpperCase()}</span>
                                 <span className="text-[10px] text-gray-400">{inv.due_date ? new Date(inv.due_date).toLocaleDateString() : '---'}</span>
                               </div>
                               <div className="text-end">
-                                <span className="text-xs font-black text-brand-dark block">{Number(inv.amount || inv.total || 0).toLocaleString()} OMR</span>
-                                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                                <span className="text-xs font-semibold text-brand-dark block">{Number(inv.amount || inv.total || 0).toLocaleString()} OMR</span>
+                                <span className={`text-[9px] font-semibold px-2 py-0.5 rounded ${
                                   inv.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
                                 }`}>
                                   {inv.status}
@@ -1795,14 +1802,14 @@ const ClientManagement = () => {
             </div>
 
             {/* Drawer Bottom Actions */}
-            <div className="p-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-2 flex-wrap">
+            <div className="px-6 py-3 border-t border-gray-200 bg-white flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 {selectedClient.is_archived ? (
                   <>
                     <button
                       type="button"
                       onClick={(e) => handleRestore(selectedClient.id, e)}
-                      className="px-4 py-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-4 py-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Check size={14} />
                       <span>{isAr ? 'استعادة العميل' : 'Restore Client'}</span>
@@ -1810,7 +1817,7 @@ const ClientManagement = () => {
                     <button
                       type="button"
                       onClick={(e) => handlePermanentDelete(selectedClient, e)}
-                      className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Trash2 size={14} />
                       <span>{isAr ? 'حذف نهائي' : 'Delete Permanently'}</span>
@@ -1820,7 +1827,7 @@ const ClientManagement = () => {
                   <button
                     type="button"
                     onClick={(e) => handleArchive(selectedClient.id, e)}
-                    className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Archive size={14} />
                     <span>{isAr ? 'أرشفة العميل' : 'Archive Client'}</span>
@@ -1830,7 +1837,7 @@ const ClientManagement = () => {
 
               <button
                 onClick={() => setSelectedClient(null)}
-                className="px-5 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="px-5 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-md text-xs font-bold transition-colors cursor-pointer"
               >
                 {isAr ? 'إغلاق' : 'Close'}
               </button>

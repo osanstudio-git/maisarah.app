@@ -400,7 +400,7 @@ export default function EmployeeDSR() {
     setNewForm(prev => ({
       ...prev,
       company_name: clientName,
-      cr_number: matched?.cr_number ? matched.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number
+      cr_number: matched?.cr_number ? matched.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number
     }));
   };
 
@@ -409,7 +409,7 @@ export default function EmployeeDSR() {
     setNewForm(prev => ({
       ...prev,
       company_name: c.company_name,
-      cr_number: c.cr_number ? c.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number,
+      cr_number: c.cr_number ? c.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number,
     }));
   };
 

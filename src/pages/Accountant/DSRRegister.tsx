@@ -22,6 +22,8 @@ import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
+import { getAllDepartments } from '../../config/departments';
+import { guessDepartmentFromService } from '../../utils/dsrDepartment';
 import { type ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
 export default function DSRRegister() {
@@ -84,6 +86,7 @@ export default function DSRRegister() {
     date: getLocalTodayDate(),
     employee_name: '',
     service: '',
+    department_id: '',
     company_name: '',
     cr_number: '',
     amount: 0,
@@ -490,6 +493,10 @@ export default function DSRRegister() {
       errors.service = isAr ? 'يرجى إدخال نوع الخدمة' : 'Service description is required';
     }
 
+    if (!newForm.department_id) {
+      errors.department_id = isAr ? 'يرجى اختيار القسم' : 'Please select the department';
+    }
+
     const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
     if (newForm.cr_number.trim() && rawCrDigits.length !== 7) {
       errors.cr_number = isAr ? 'السجل التجاري يجب أن يكون 7 أرقام بالضبط' : 'CR Number must be 7 numeric digits';
@@ -551,6 +558,7 @@ Cancel = add "${finalCompanyName}" as a new client`
           date: newForm.date,
           employee_name: newForm.employee_name,
           service: newForm.service.trim(),
+          department_id: newForm.department_id,
           company_name: finalCompanyName,
           client_id: matchedClient?.id,
           cr_number: cleanCR,
@@ -581,6 +589,7 @@ Cancel = add "${finalCompanyName}" as a new client`
         date: getLocalTodayDate(),
         employee_name: '',
         service: '',
+        department_id: '',
         company_name: '',
         cr_number: '',
         amount: 0,
@@ -1932,12 +1941,12 @@ Cancel = add "${finalCompanyName}" as a new client`
                       setAddFormErrors(prev => ({ ...prev, company_name: '' }));
                       setNewForm(prev => {
                         const m = findExactClient(name, '', allClients);
-                        return { ...prev, company_name: name, cr_number: m?.cr_number ? m.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number };
+                        return { ...prev, company_name: name, cr_number: m?.cr_number ? m.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number };
                       });
                     }}
                     onPick={c => {
                       setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-                      setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: c.cr_number ? c.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number }));
+                      setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: c.cr_number ? c.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number }));
                     }}
                   />
                 </div>
@@ -1950,12 +1959,32 @@ Cancel = add "${finalCompanyName}" as a new client`
                     value={newForm.service}
                     onChange={e => {
                       setAddFormErrors(prev => ({ ...prev, service: '' }));
-                      setNewForm({ ...newForm, service: e.target.value });
+                      const val = e.target.value;
+                      setNewForm(prev => ({ ...prev, service: val, department_id: prev.department_id || guessDepartmentFromService(val) }));
                     }}
                     className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                     required
                   />
                   {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
+                </div>
+
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'القسم' : 'Department'} *</label>
+                  <select
+                    data-field="department_id"
+                    value={newForm.department_id}
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, department_id: '' }));
+                      setNewForm(prev => ({ ...prev, department_id: e.target.value }));
+                    }}
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.department_id ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
+                  >
+                    <option value="">{isAr ? '-- اختر القسم --' : '-- Select Department --'}</option>
+                    {getAllDepartments().map(d => (
+                      <option key={d.id} value={d.id}>{isAr ? (d.name_ar || d.nameAr || d.name) : d.name}</option>
+                    ))}
+                  </select>
+                  {addFormErrors.department_id && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.department_id}</p>}
                 </div>
 
                 <div>

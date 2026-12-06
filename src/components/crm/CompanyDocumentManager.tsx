@@ -347,7 +347,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       {/* Header with Title & Add Custom Doc Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-150">
         <div>
-          <h4 className="text-xs font-black uppercase tracking-wider text-gray-800 flex items-center gap-1.5">
+          <h4 className="text-xs font-semibold text-gray-800 flex items-center gap-1.5">
             <Building2 size={16} className="text-brand-dark" />
             <span>{isAr ? 'المستندات القانونية والرسمية للشركة' : 'Corporate Legal Documents'}</span>
           </h4>
@@ -361,7 +361,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
         <button
           type="button"
           onClick={() => setIsCustomDocModalOpen(true)}
-          className="px-3 py-1.5 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs transition-all self-start sm:self-auto"
+          className="px-3 py-1.5 bg-brand-dark hover:bg-red-800 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all self-start sm:self-auto"
         >
           <Plus size={13} />
           <span>{isAr ? 'إضافة مستند آخر' : 'Add Document'}</span>
@@ -370,14 +370,14 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
 
       {/* Notifications */}
       {errorMsg && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
+        <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-700 flex items-center gap-2">
           <AlertCircle size={15} className="shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
+        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-800 flex items-center gap-2">
           <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
           <span className="font-bold">{successMsg}</span>
         </div>
@@ -396,7 +396,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
           return (
             <div
               key={slot.key}
-              className={`bg-white border rounded-2xl p-4 shadow-xs transition-all ${
+              className={`bg-white border rounded-lg p-4 transition-all ${
                 isUploaded ? 'border-gray-200 hover:border-gray-300' : 'border-dashed border-gray-300 bg-gray-50/50'
               }`}
             >
@@ -404,7 +404,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                 {/* File Info */}
                 <div className="flex items-start gap-3 flex-1 min-w-0">
                   <div
-                    className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`w-11 h-11 rounded-md flex items-center justify-center shrink-0 ${
                       isUploaded ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-gray-100 text-gray-400'
                     }`}
                   >
@@ -413,7 +413,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h5 className="text-xs font-black text-gray-900 truncate">{title}</h5>
+                      <h5 className="text-xs font-semibold text-gray-900 truncate">{title}</h5>
                       {isUploaded ? (
                         <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[9px] font-bold flex items-center gap-1">
                           <Check size={10} />
@@ -458,7 +458,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                   />
 
                   {isUploading ? (
-                    <div className="px-3 py-1.5 bg-gray-100 rounded-xl text-xs font-bold text-gray-600 flex items-center gap-1.5">
+                    <div className="px-3 py-1.5 bg-gray-100 rounded-md text-xs font-bold text-gray-600 flex items-center gap-1.5">
                       <div className="w-3.5 h-3.5 border-2 border-brand-dark border-t-transparent rounded-full animate-spin" />
                       <span>{isAr ? 'جاري الرفع...' : 'Uploading...'}</span>
                       <button
@@ -476,7 +476,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => window.open(doc.file_url, '_blank')}
-                        className="p-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                        className="p-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-md text-xs font-bold transition cursor-pointer"
                         title={isAr ? 'معاينة المستند' : 'Preview Document'}
                       >
                         <Eye size={14} />
@@ -486,7 +486,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDownload(doc)}
-                        className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                        className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-md text-xs font-bold transition cursor-pointer"
                         title={isAr ? 'تحميل الملف' : 'Download File'}
                       >
                         <Download size={14} />
@@ -496,7 +496,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => fileInputRefs.current[slot.key]?.click()}
-                        className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
+                        className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md text-[10px] font-semibold transition cursor-pointer"
                         title={isAr ? 'استبدال المستند بملف جديد' : 'Replace File'}
                       >
                         {isAr ? 'استبدال' : 'Replace'}
@@ -507,7 +507,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                         type="button"
                         disabled={isDeleting}
                         onClick={() => handleDeleteDocument(slot.key, doc.file_path)}
-                        className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                        className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-md text-xs font-bold transition cursor-pointer disabled:opacity-50"
                         title={isAr ? 'حذف المستند' : 'Delete Document'}
                       >
                         {isDeleting ? (
@@ -521,7 +521,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRefs.current[slot.key]?.click()}
-                      className="px-3.5 py-2 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                      className="px-3.5 py-2 bg-brand-dark hover:bg-red-800 text-white rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
                     >
                       <Upload size={13} />
                       <span>{isAr ? 'رفع المستند' : 'Upload File'}</span>
@@ -537,20 +537,20 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       {/* ── Custom Documents Section (if any) ──────────────────────────────── */}
       {customDocs.length > 0 && (
         <div className="pt-3 border-t border-gray-150 space-y-2.5">
-          <h5 className="text-[11px] font-black uppercase tracking-wider text-gray-600 flex items-center gap-1">
+          <h5 className="text-[11px] font-semibold text-gray-600 flex items-center gap-1">
             <Paperclip size={13} className="text-gray-400" />
             <span>{isAr ? 'مستندات وتراخيص إضافية للشركة' : 'Additional Documents & Licenses'}</span>
           </h5>
 
           <div className="grid grid-cols-1 gap-2.5">
             {customDocs.map(doc => (
-              <div key={doc.key} className="bg-white border border-gray-200 rounded-2xl p-3.5 flex justify-between items-center shadow-xs">
+              <div key={doc.key} className="bg-white border border-gray-200 rounded-lg p-3.5 flex justify-between items-center">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0 border border-purple-100">
+                  <div className="w-9 h-9 rounded-md bg-purple-50 text-purple-700 flex items-center justify-center shrink-0 border border-purple-100">
                     <FileText size={16} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-black text-gray-900 truncate">{doc.title}</p>
+                    <p className="text-xs font-semibold text-gray-900 truncate">{doc.title}</p>
                     <p className="text-[10px] text-gray-500 font-medium truncate">
                       {doc.file_name} {doc.file_size ? `(${formatFileSize(doc.file_size)})` : ''}
                     </p>
@@ -592,11 +592,11 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
       {/* ── Modal: Upload Additional Document ──────────────────────────────── */}
       {isCustomDocModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-lg max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 <Paperclip size={18} className="text-brand-dark" />
-                <h4 className="text-sm font-black text-gray-900">
+                <h4 className="text-sm font-semibold text-gray-900">
                   {isAr ? 'إضافة مستند أو ترخيص جديد' : 'Upload Additional Document'}
                 </h4>
               </div>
@@ -620,7 +620,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                   placeholder={isAr ? 'مثال: عقد الإيجار المعتمد، رخصة البلدية، التوكيل الرسمي' : 'e.g. Lease Contract, Municipality License'}
                   value={customDocTitle}
                   onChange={e => setCustomDocTitle(e.target.value)}
-                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs font-medium outline-none focus:border-brand-dark"
+                  className="w-full p-2.5 border border-gray-200 rounded-md text-xs font-medium outline-none focus:border-brand-dark"
                 />
               </div>
 
@@ -633,7 +633,7 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                   required
                   accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
                   onChange={e => setCustomDocFile(e.target.files?.[0] || null)}
-                  className="w-full p-2 border border-gray-200 rounded-xl text-xs font-medium outline-none focus:border-brand-dark file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 cursor-pointer"
+                  className="w-full p-2 border border-gray-200 rounded-md text-xs font-medium outline-none focus:border-brand-dark file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 cursor-pointer"
                 />
                 {customDocFile && (
                   <p className="text-[10px] text-gray-500 mt-1 font-medium">
@@ -646,14 +646,14 @@ export const CompanyDocumentManager: React.FC<CompanyDocumentManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCustomDocModalOpen(false)}
-                  className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs transition"
+                  className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-md text-xs transition"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingCustom || !customDocFile || !customDocTitle.trim()}
-                  className="flex-1 py-2.5 bg-brand-dark hover:bg-red-800 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2.5 bg-brand-dark hover:bg-red-800 disabled:opacity-50 text-white font-bold rounded-md text-xs transition flex items-center justify-center gap-1.5"
                 >
                   {isSubmittingCustom ? (
                     <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />

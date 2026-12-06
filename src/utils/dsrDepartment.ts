@@ -1,0 +1,26 @@
+import { getAllDepartments } from '../config/departments';
+import { normalizeDepartmentId } from './departmentScoping';
+
+/**
+ * Best-effort guess of the department a free-text service belongs to, using the
+ * services configured on each department. Returns '' when nothing matches.
+ */
+export function guessDepartmentFromService(service?: string | null): string {
+  const s = (service || '').toLowerCase().trim();
+  if (s.length < 3) return '';
+  let best = '';
+  let bestLen = 0;
+  for (const dept of getAllDepartments()) {
+    for (const name of dept.services || []) {
+      const n = name.toLowerCase().trim();
+      if (!n) continue;
+      if (s.includes(n) || (s.length >= 4 && n.includes(s))) {
+        if (n.length > bestLen) {
+          best = dept.id;
+          bestLen = n.length;
+        }
+      }
+    }
+  }
+  return best ? normalizeDepartmentId(best) : '';
+}
