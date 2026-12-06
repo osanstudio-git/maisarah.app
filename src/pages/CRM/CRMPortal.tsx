@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Users, Target, Clock, PlusCircle, AlertCircle, FileText, CheckCircle2,
@@ -25,6 +25,8 @@ import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { addDSREntry, autoCreateDSREntryFromTask } from '../../utils/dsrSync';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { debounce } from '../../utils/debounce';
+import ClientDetailView from '../../components/crm/ClientDetailView';
 import { formatDateDMY } from '../../components/common/DateDMYInput';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import NumericInput from '../../components/common/NumericInput';
@@ -159,6 +161,7 @@ export default function CRMPortal() {
   // --- Core React Router hooks ---
   const location = useLocation();
   const navigate = useNavigate();
+  const { clientId: routeClientId, partnerId: routePartnerId } = useParams();
 
   // Derived active tab from current URL pathname
   const getActiveTabFromPath = () => {
@@ -199,7 +202,6 @@ export default function CRMPortal() {
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [selectedB2BFilter, setSelectedB2BFilter] = useState('all');
   const [clientManagerFilter, setClientManagerFilter] = useState('all');
-  const [initialB2BPartnerIdForDrawer, setInitialB2BPartnerIdForDrawer] = useState<string | null>(null);
 
   // Sync route (/crm/b2b vs /crm/clients) with the sub-view
   useEffect(() => {
@@ -340,7 +342,17 @@ export default function CRMPortal() {
   const [staffList, setStaffList] = useState(DEFAULT_STAFF);
 
   // ── Fetch all data from Supabase ─────────────────────────────────────────
-  const fetchAll = useCallback(async (isInitial = false) => {
+  // Overlap guard: if a reload is already running, remember to run exactly one more
+  // afterwards instead of launching 8 parallel full-table queries again.
+  const fetchingAllRef = useRef(false);
+  const refetchQueuedRef = useRef(false);
+
+  const fetchAll = useCallback(async (isInitial = false): Promise<void> => {
+    if (fetchingAllRef.current) {
+      refetchQueuedRef.current = true;
+      return;
+    }
+    fetchingAllRef.current = true;
     if (isInitial) setDbLoading(true);
     try {
       const [crmLeadsRes, leadsRes, clientsRes, quotesRes, profilesRes, servicesRes, clientJobsRes, b2bPartnersRes] = await Promise.all([
@@ -428,26 +440,37 @@ export default function CRMPortal() {
       console.error('CRM fetchAll error:', err);
     } finally {
       if (isInitial) setDbLoading(false);
+      fetchingAllRef.current = false;
+      if (refetchQueuedRef.current) {
+        refetchQueuedRef.current = false;
+        void fetchAll(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchAll(true);
 
-    // Real-time subscriptions across all relevant tables
+    // One save fires realtime events on several tables (clients, services, client_jobs,
+    // quotations...). Debounce so the burst collapses into a single reload.
+    const refetch = debounce(() => { void fetchAll(false); }, 700);
+
     const ch = supabase
       .channel('crm_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_leads' }, () => fetchAll(false))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, () => fetchAll(false))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchAll(false))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, () => fetchAll(false))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchAll(false))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_jobs' }, () => fetchAll(false))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'b2b_partners' }, () => fetchAll(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_leads' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_jobs' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'b2b_partners' }, refetch)
       .subscribe();
 
     channelRef.current = ch;
-    return () => { supabase.removeChannel(ch); };
+    return () => {
+      refetch.cancel();
+      supabase.removeChannel(ch);
+    };
   }, [fetchAll]);
 
   const [tips, setTips] = useState([
@@ -887,7 +910,8 @@ export default function CRMPortal() {
 
       setShowQuickAddLeadModal(false);
       setQuickLeadForm({ name: '', companyName: '', phone: '', email: '', source: 'b2b', status: 'interested', notes: '' });
-      await fetchAll();
+      // Lead is already saved: refresh the list in the background instead of blocking the button.
+      void fetchAll(false);
     } catch (err) {
       console.error('Error adding lead:', err);
       alert('Error creating lead. Please check inputs.');
@@ -1987,8 +2011,33 @@ export default function CRMPortal() {
       setShowExportModal(true);
       return;
     }
-    // Simulate File Download
-    alert('Export Verification Completed. Downloading CRM_Data_Export.csv...');
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['Client', 'Company', 'CR Number', 'Phone', 'Email', 'Channel', 'B2B Partner', 'Services', 'Account Owner', 'Monthly (OMR)', 'Annual (OMR)', 'Portal Access', 'Client Since'];
+    const rows = filteredClients.map(c => [
+      c.name,
+      c.companyName || '',
+      c.registrationNumber || '',
+      c.phone,
+      c.email,
+      c.b2b_partner_id || c.b2b_partner_name ? 'B2B' : 'Direct',
+      c.b2b_partner_name || '',
+      (c.servicesPackage || []).join('; '),
+      c.overallManager || '',
+      c.monthlyBilling,
+      c.yearlyBilling,
+      c.portal_access_sent ? 'Active' : 'Not sent',
+      c.created_at,
+    ]);
+    const csv = '\uFEFF' + [header, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Maisarah_Clients_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // --- Add Reminder ---
@@ -2184,6 +2233,38 @@ export default function CRMPortal() {
     });
   }, [clients, clientHubView, selectedB2BFilter, clientManagerFilter, clientSearchTerm]);
 
+  // Client opened from the list (route: /crm/clients/:clientId)
+  const selectedClientDetail = routeClientId ? clients.find(c => c.id === routeClientId) || null : null;
+
+  const openAssignTasksForClient = (client: Client) => {
+    setSelectedClientForCombo(client.id);
+    setComboSetup({
+      overallManager: client.overallManager || (staffList[0]?.name || ''),
+      services: client.servicesPackage && client.servicesPackage.length > 0 ? client.servicesPackage : ['Tax & VAT'],
+      delegation: client.delegatedServices || {},
+      prices: {},
+      cycles: {},
+      deadlines: {},
+      notes: {},
+      customTitles: {},
+      priorities: {}
+    });
+    handleTabChange('combo_work');
+  };
+
+  const openPortalAccessForClient = (client: Client) => {
+    setPortalTarget({
+      id: client.id,
+      type: 'client',
+      name: client.name,
+      companyName: client.companyName,
+      email: client.email,
+      phone: client.phone,
+      portalAccessSent: !!client.portal_access_sent
+    });
+    setIsPortalModalOpen(true);
+  };
+
   if (dbLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -2218,366 +2299,289 @@ export default function CRMPortal() {
       )}
 
       {/* 4 & 2. UNIFIED CLIENTS & B2B HUB TAB */}
-      {(activeTab === 'clients' || activeTab === 'b2b') && (
-        <div className="space-y-6">
-          {/* Hub Sub-navigation Header */}
-          <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 bg-gray-100 p-1.5 rounded-xl border border-gray-250">
-              <button
-                type="button"
-                onClick={() => {
-                  setClientHubView('all_clients');
-                  if (activeTab !== 'clients') navigate('/crm/clients');
-                }}
-                className={`px-4 py-2 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-                  clientHubView === 'all_clients'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900'
-                }`}
-              >
-                <Users size={15} className={clientHubView === 'all_clients' ? 'text-[#800000]' : ''} />
-                <span>{isAr ? 'جميع العملاء' : 'All Clients'}</span>
-                <span className="bg-gray-200 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  {clients.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setClientHubView('b2b_partners');
-                  if (activeTab !== 'b2b') navigate('/crm/b2b');
-                }}
-                className={`px-4 py-2 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-                  clientHubView === 'b2b_partners'
-                    ? 'bg-[#800000] text-white shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900'
-                }`}
-              >
-                <Building2 size={15} className={clientHubView === 'b2b_partners' ? 'text-amber-300' : ''} />
-                <span>{isAr ? 'شبكة شركاء B2B' : 'B2B Partners Network'}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${clientHubView === 'b2b_partners' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'}`}>
-                  {b2bPartnersList.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setClientHubView('b2b_clients');
-                  if (activeTab !== 'clients') navigate('/crm/clients');
-                }}
-                className={`px-4 py-2 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-                  clientHubView === 'b2b_clients'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900'
-                }`}
-              >
-                <Layers size={15} className={clientHubView === 'b2b_clients' ? 'text-amber-600' : ''} />
-                <span>{isAr ? 'عملاء شركاء B2B' : 'B2B-Referred Clients'}</span>
-                <span className="bg-amber-100 text-amber-900 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  {clients.filter(c => c.b2b_partner_id || c.type === 'B2B').length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setClientHubView('direct_clients');
-                  if (activeTab !== 'clients') navigate('/crm/clients');
-                }}
-                className={`px-4 py-2 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-                  clientHubView === 'direct_clients'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900'
-                }`}
-              >
-                <User size={15} className={clientHubView === 'direct_clients' ? 'text-blue-600' : ''} />
-                <span>{isAr ? 'عملاء مباشرون' : 'Direct Clients'}</span>
-                <span className="bg-blue-100 text-blue-900 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  {clients.filter(c => !c.b2b_partner_id && c.type !== 'B2B').length}
-                </span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setClientHubView('b2b_partners');
-                  navigate('/crm/b2b');
-                }}
-                className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer"
-              >
-                <Building2 size={14} className="text-amber-700" />
-                <span>{isAr ? '+ إضافة شريك B2B' : '+ Create B2B Partner'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openNewClientModal('normal')}
-                className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-[#800000]/20 active:scale-95 transition-all cursor-pointer"
-              >
-                <UserPlus size={14} />
-                <span>{isAr ? '+ إضافة عميل جديد' : '+ Add Client'}</span>
-              </button>
-            </div>
+      {(activeTab === 'clients' || activeTab === 'b2b') && routeClientId && (
+        selectedClientDetail ? (
+          <ClientDetailView
+            client={selectedClientDetail}
+            isAr={isAr}
+            onBack={() => navigate('/crm/clients')}
+            onAssignTasks={() => openAssignTasksForClient(selectedClientDetail)}
+            onPortalAccess={() => openPortalAccessForClient(selectedClientDetail)}
+            onOpenPartner={() => {
+              if (selectedClientDetail.b2b_partner_id) navigate(`/crm/b2b/${selectedClientDetail.b2b_partner_id}`);
+              else navigate('/crm/b2b');
+            }}
+            onViewLogs={() => setSelectedClientForHistory(selectedClientDetail)}
+          />
+        ) : (
+          <div className="rounded-xl border border-gray-200 bg-white px-6 py-14 text-center">
+            <Users size={28} className="mx-auto mb-3 text-gray-300" />
+            <p className="text-sm font-medium text-gray-700">{isAr ? 'لم يتم العثور على هذا العميل' : 'This client could not be found'}</p>
+            <button
+              type="button"
+              onClick={() => navigate('/crm/clients')}
+              className="mt-3 text-sm font-medium text-[#A11212] hover:underline cursor-pointer"
+            >
+              {isAr ? 'العودة إلى العملاء' : 'Back to clients'}
+            </button>
           </div>
+        )
+      )}
 
-          {/* VIEW: B2B Partners Network Component */}
-          {clientHubView === 'b2b_partners' ? (
+      {(activeTab === 'clients' || activeTab === 'b2b') && !routeClientId && (() => {
+        const hubTabs: { id: typeof clientHubView; en: string; ar: string; count: number; path: string }[] = [
+          { id: 'all_clients', en: 'All clients', ar: 'جميع العملاء', count: clients.length, path: '/crm/clients' },
+          { id: 'b2b_clients', en: 'B2B-referred', ar: 'عملاء الشركاء', count: clients.filter(c => c.b2b_partner_id || c.type === 'B2B').length, path: '/crm/clients' },
+          { id: 'direct_clients', en: 'Direct', ar: 'مباشرون', count: clients.filter(c => !c.b2b_partner_id && c.type !== 'B2B').length, path: '/crm/clients' },
+          { id: 'b2b_partners', en: 'B2B partners', ar: 'شركاء B2B', count: b2bPartnersList.length, path: '/crm/b2b' },
+        ];
+        const fmtOmr = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
+        const hubView: typeof clientHubView = activeTab === 'b2b' ? 'b2b_partners' : (clientHubView === 'b2b_partners' ? 'all_clients' : clientHubView);
+
+        if (routePartnerId) {
+          return (
             <CRMB2BPartners
               clients={clients}
               staffList={staffList}
               onOpenOnboardModal={handleOpenOnboardWithPartner}
-              initialOpenPartnerId={initialB2BPartnerIdForDrawer}
               onRefreshClients={() => fetchAll(false)}
+              routePartnerId={routePartnerId}
+              onOpenPartner={id => navigate(`/crm/b2b/${id}`)}
+              onBackToList={() => navigate('/crm/b2b')}
+              onOpenClient={id => navigate(`/crm/clients/${id}`)}
             />
-          ) : (
-            <div className="space-y-4">
-              {/* Header Controls, Search & Filters */}
-              <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-                <div className="relative flex-1">
-                  <Search size={16} className={`absolute ${isAr ? 'right-3.5' : 'left-3.5'} top-3 text-gray-400`} />
-                  <input
-                    type="text"
-                    placeholder={isAr ? 'البحث بالاسم، الشركة، السجل التجاري CR، الهاتف، أو اسم الشريك...' : 'Search client, company, CR, phone, or B2B partner...'}
-                    value={clientSearchTerm}
-                    onChange={(e) => setClientSearchTerm(e.target.value)}
-                    className={`w-full bg-gray-50 border border-gray-200 rounded-xl ${isAr ? 'pr-10 pl-4' : 'pl-10 pr-4'} py-2.5 text-xs font-bold outline-none focus:border-[#800000] transition-colors`}
-                  />
-                </div>
+          );
+        }
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* B2B Partner Filter */}
-                  <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
-                    <Building2 size={14} className="text-gray-400" />
+        return (
+          <div className="space-y-5">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">{isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B'}</h3>
+                <p className="text-sm text-gray-500">
+                  {isAr ? 'اضغط على أي عميل لعرض ملفه الكامل.' : 'Select a client to open their full profile.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setClientHubView('b2b_partners'); navigate('/crm/b2b'); }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                >
+                  <Building2 size={15} />
+                  {isAr ? 'شريك B2B جديد' : 'New B2B partner'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewClientModal('normal')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] transition-colors cursor-pointer"
+                >
+                  <UserPlus size={15} />
+                  {isAr ? 'إضافة عميل' : 'Add client'}
+                </button>
+              </div>
+            </div>
+
+            {/* View tabs */}
+            <div className="flex flex-wrap gap-1 border-b border-gray-200">
+              {hubTabs.map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setClientHubView(t.id);
+                    if (t.path === '/crm/b2b' && activeTab !== 'b2b') navigate('/crm/b2b');
+                    if (t.path === '/crm/clients' && activeTab !== 'clients') navigate('/crm/clients');
+                  }}
+                  className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer ${hubView === t.id
+                    ? 'border-[#A11212] text-[#A11212]'
+                    : 'border-transparent text-gray-500 hover:text-gray-800'
+                    }`}
+                >
+                  {isAr ? t.ar : t.en}
+                  <span className={`rounded-full px-2 py-0.5 text-xs ${hubView === t.id ? 'bg-red-50 text-[#A11212]' : 'bg-gray-100 text-gray-500'}`}>{t.count}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* VIEW: B2B Partners Network Component */}
+            {hubView === 'b2b_partners' ? (
+              <CRMB2BPartners
+                clients={clients}
+                staffList={staffList}
+                onOpenOnboardModal={handleOpenOnboardWithPartner}
+                onRefreshClients={() => fetchAll(false)}
+                onOpenPartner={id => navigate(`/crm/b2b/${id}`)}
+                onBackToList={() => navigate('/crm/b2b')}
+                onOpenClient={id => navigate(`/crm/clients/${id}`)}
+              />
+            ) : (
+              <div className="rounded-xl border border-gray-200 bg-white">
+                {/* Toolbar */}
+                <div className="flex flex-col lg:flex-row lg:items-center gap-3 border-b border-gray-200 px-4 py-3">
+                  <div className="relative flex-1">
+                    <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder={isAr ? 'ابحث بالاسم أو الشركة أو السجل التجاري أو الهاتف أو الشريك' : 'Search name, company, CR, phone or partner'}
+                      value={clientSearchTerm}
+                      onChange={(e) => setClientSearchTerm(e.target.value)}
+                      className="w-full rounded-lg border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm outline-none focus:border-[#A11212]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={selectedB2BFilter}
                       onChange={(e) => setSelectedB2BFilter(e.target.value)}
-                      className="bg-transparent text-xs font-bold text-gray-700 outline-none cursor-pointer"
+                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'جميع شركاء B2B' : 'All B2B Partners'}</option>
+                      <option value="all">{isAr ? 'كل شركاء B2B' : 'All partners'}</option>
                       {b2bPartnersList.map(p => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
                     </select>
-                  </div>
-
-                  {/* Account Owner Filter */}
-                  <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
-                    <User size={14} className="text-gray-400" />
                     <select
                       value={clientManagerFilter}
                       onChange={(e) => setClientManagerFilter(e.target.value)}
-                      className="bg-transparent text-xs font-bold text-gray-700 outline-none cursor-pointer"
+                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'جميع مسؤولي الحسابات' : 'All Managers'}</option>
+                      <option value="all">{isAr ? 'كل المسؤولين' : 'All owners'}</option>
                       {staffList.map(s => (
                         <option key={s.id} value={s.name}>{s.name}</option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      onClick={handleExportData}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                    >
+                      <Download size={14} />
+                      {isAr ? 'تصدير' : 'Export'}
+                    </button>
                   </div>
-
-                  {/* Export Directory */}
-                  <button
-                    type="button"
-                    onClick={handleExportData}
-                    className="bg-white border border-gray-200 hover:border-gray-400 text-gray-700 text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer"
-                  >
-                    <Download size={14} />
-                    <span>Export</span>
-                  </button>
                 </div>
-              </div>
 
-              {/* Clients Table */}
-              <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-sm">
+                {/* Table */}
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-start">
-                    <thead>
-                      <tr className="bg-gray-50 border-b border-gray-100 text-gray-500">
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-start w-14">{isAr ? 'الرقم' : '#'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-start">{isAr ? 'العميل والشركة' : 'Client & Company'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-start">{isAr ? 'قناة الأعمال / الشريك' : 'B2B Partner / Channel'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-start">{isAr ? 'باقة الخدمات' : 'Services Package'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-start">{isAr ? 'مسؤول الحساب' : 'Account Owner'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-end">{isAr ? 'قيمة العقد' : 'ARR Value'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-center">{isAr ? 'بوابة العميل' : 'Portal Access'}</th>
-                        <th className="p-4 text-[10px] font-black uppercase tracking-widest text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                  <table className="w-full text-sm text-start">
+                    <thead className="bg-gray-50 text-xs text-gray-500">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'العميل' : 'Client'}</th>
+                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'القناة' : 'Channel'}</th>
+                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الخدمات' : 'Services'}</th>
+                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'مسؤول الحساب' : 'Account owner'}</th>
+                        <th className="px-4 py-2.5 font-medium text-end">{isAr ? 'القيمة السنوية' : 'Annual value'}</th>
+                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'البوابة' : 'Portal'}</th>
+                        <th className="w-8" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {filteredClients.map((client: Client, index: number) => (
-                        <tr key={client.id} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="p-4 text-xs font-mono font-bold text-gray-400 w-14">#{index + 1}</td>
-                          <td className="p-4">
+                      {filteredClients.map((client: Client) => (
+                        <tr
+                          key={client.id}
+                          tabIndex={0}
+                          role="link"
+                          onClick={() => navigate(`/crm/clients/${client.id}`)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/crm/clients/${client.id}`); }}
+                          className="cursor-pointer hover:bg-gray-50 focus:bg-gray-50 focus:outline-none transition-colors"
+                        >
+                          <td className="px-4 py-3">
                             <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-[#800000]/10 text-[#800000] font-black text-xs flex items-center justify-center shrink-0">
-                                {client.companyName ? <Building2 size={16} /> : client.name.charAt(0)}
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
+                                {client.companyName ? <Building2 size={16} /> : <User size={16} />}
                               </div>
-                              <div>
-                                <p className="text-xs font-black text-gray-900">{client.companyName || client.name}</p>
-                                <div className="flex items-center gap-2 mt-0.5">
-                                  {client.registrationNumber && (
-                                    <span className="text-[10px] font-mono text-gray-500 font-bold">
-                                      CR: {client.registrationNumber}
-                                    </span>
-                                  )}
-                                  <span className="text-[10px] text-gray-400 font-medium">
-                                    {client.phone || client.email}
-                                  </span>
-                                </div>
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-gray-900">{client.companyName || client.name}</p>
+                                <p className="truncate text-xs text-gray-500">
+                                  {client.registrationNumber ? `CR ${client.registrationNumber}` : (client.phone || client.email || '—')}
+                                </p>
                               </div>
                             </div>
                           </td>
-                          <td className="p-4">
+                          <td className="px-4 py-3">
                             {client.b2b_partner_id || client.b2b_partner_name ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setInitialB2BPartnerIdForDrawer(client.b2b_partner_id || null);
-                                  setClientHubView('b2b_partners');
-                                  navigate('/crm/b2b');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[10px] font-black bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-all cursor-pointer shadow-2xs"
-                                title={isAr ? 'عرض ملف الشريك وقائمة عملائه' : 'Click to view B2B Partner 360 profile'}
-                              >
-                                <Building2 size={12} className="text-amber-700" />
-                                <span>{client.b2b_partner_name || 'B2B Partner'}</span>
-                              </button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-400 px-2 py-0.5 bg-gray-50 border border-gray-200 rounded-lg">
-                                <User size={10} />
-                                {isAr ? 'مباشر (بدون وسيط)' : 'Direct / Walk-in'}
+                              <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                                {client.b2b_partner_name || 'B2B partner'}
                               </span>
+                            ) : (
+                              <span className="text-xs text-gray-500">{isAr ? 'مباشر' : 'Direct'}</span>
                             )}
                           </td>
-                          <td className="p-4">
+                          <td className="px-4 py-3">
                             {client.servicesPackage && client.servicesPackage.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {client.servicesPackage.map((s: string) => (
-                                  <span key={s} className="bg-gray-50 border border-gray-200 text-gray-700 text-[9px] px-2 py-0.5 rounded font-bold">
-                                    {s}
-                                  </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                {client.servicesPackage.slice(0, 2).map((s: string) => (
+                                  <span key={s} className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{s}</span>
                                 ))}
+                                {client.servicesPackage.length > 2 && (
+                                  <span className="text-xs text-gray-400">+{client.servicesPackage.length - 2}</span>
+                                )}
                               </div>
                             ) : (
-                              <span className="text-[10px] text-gray-400 font-bold italic">{isAr ? 'بدون باقة محددة' : 'No service assigned'}</span>
+                              <span className="text-xs text-gray-300">—</span>
                             )}
                           </td>
-                          <td className="p-4 text-xs font-black text-gray-700">
-                            {client.overallManager ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200 text-gray-800 text-xs font-black">
-                                {client.overallManager}
+                          <td className="px-4 py-3 text-gray-700">
+                            {client.overallManager || <span className="text-xs text-gray-300">{isAr ? 'غير محدد' : 'Unassigned'}</span>}
+                          </td>
+                          <td className="px-4 py-3 text-end tabular-nums text-gray-900">
+                            {client.yearlyBilling > 0
+                              ? <>OMR {fmtOmr(client.yearlyBilling)}</>
+                              : <span className="text-gray-300">—</span>}
+                          </td>
+                          <td className="px-4 py-3">
+                            {client.portal_access_sent ? (
+                              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700">
+                                <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+                                {isAr ? 'مفعلة' : 'Active'}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-gray-400 font-bold italic">{isAr ? 'غير محدد' : 'Unassigned'}</span>
+                              <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
+                                <span className="h-1.5 w-1.5 rounded-full bg-gray-300" />
+                                {isAr ? 'غير مرسلة' : 'Not sent'}
+                              </span>
                             )}
                           </td>
-                          <td className="p-4 text-xs font-black text-gray-950 text-end">
-                            {client.yearlyBilling.toLocaleString()} OMR
-                            <span className="block text-[8px] text-gray-400 font-bold">Monthly: {client.monthlyBilling} OMR</span>
-                          </td>
-                          <td className="p-4 text-center">
-                            {client.portal_access_sent ? (
-                              <div className="inline-flex items-center gap-1.5 justify-center">
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
-                                  <CheckCircle2 size={12} className="text-emerald-600" />
-                                  {isAr ? 'مفعل وتم الإرسال' : 'Access Sent'}
-                                </span>
-                                <button
-                                  onClick={() => {
-                                    setPortalTarget({
-                                      id: client.id,
-                                      type: 'client',
-                                      name: client.name,
-                                      companyName: client.companyName,
-                                      email: client.email,
-                                      phone: client.phone,
-                                      portalAccessSent: true
-                                    });
-                                    setIsPortalModalOpen(true);
-                                  }}
-                                  title={isAr ? 'إعادة الإرسال أو عرض البيانات' : 'Resend or View Credentials'}
-                                  className="p-1 text-gray-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                                >
-                                  <RefreshCw size={12} />
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                onClick={() => {
-                                  setPortalTarget({
-                                    id: client.id,
-                                    type: 'client',
-                                    name: client.name,
-                                    companyName: client.companyName,
-                                    email: client.email,
-                                    phone: client.phone,
-                                    portalAccessSent: false
-                                  });
-                                  setIsPortalModalOpen(true);
-                                }}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-all shadow-2xs cursor-pointer active:scale-95"
-                              >
-                                <KeyRound size={12} className="text-amber-600" />
-                                <span>{isAr ? 'إرسال بيانات الدخول' : 'Send Portal Access'}</span>
-                              </button>
-                            )}
-                          </td>
-                          <td className="p-4 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                onClick={() => {
-                                  setSelectedClientForCombo(client.id);
-                                  setComboSetup({
-                                    overallManager: client.overallManager || (staffList[0]?.name || ''),
-                                    services: client.servicesPackage && client.servicesPackage.length > 0 ? client.servicesPackage : ['Tax & VAT'],
-                                    delegation: client.delegatedServices || {},
-                                    prices: {},
-                                    cycles: {},
-                                    deadlines: {},
-                                    notes: {},
-                                    customTitles: {},
-                                    priorities: {}
-                                  });
-                                  handleTabChange('combo_work');
-                                }}
-                                className="bg-red-50 hover:bg-brand-dark hover:text-white border border-red-200 text-brand-dark text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 rounded-xl transition-all cursor-pointer inline-flex items-center gap-1"
-                                title={isAr ? 'تعيين مهام وموظفي الأقسام' : 'Assign Department Tasks'}
-                              >
-                                <Briefcase size={12} />
-                                <span>{isAr ? 'تعيين المهام' : 'Assign Tasks'}</span>
-                              </button>
-
-                              <button
-                                onClick={() => setSelectedClientForHistory(client)}
-                                className="bg-gray-50 border border-gray-200 hover:border-[#A11212] hover:text-[#A11212] text-gray-600 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl transition-all"
-                              >
-                                View Logs
-                              </button>
-                            </div>
+                          <td className="pe-3 text-gray-300">
+                            <ChevronRight size={16} className="rtl:rotate-180" />
                           </td>
                         </tr>
                       ))}
 
                       {filteredClients.length === 0 && (
                         <tr>
-                          <td colSpan={8} className="p-12 text-center text-gray-400">
-                            <Users size={36} className="mx-auto mb-2 text-gray-300" />
-                            <p className="text-xs font-bold">{isAr ? 'لم يتم العثور على عملاء يطابقون شروط البحث' : 'No clients found matching the selected filters.'}</p>
+                          <td colSpan={7} className="px-6 py-14 text-center">
+                            <Users size={28} className="mx-auto mb-3 text-gray-300" />
+                            <p className="text-sm font-medium text-gray-700">
+                              {clients.length === 0
+                                ? (isAr ? 'لا يوجد عملاء بعد' : 'No clients yet')
+                                : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching clients')}
+                            </p>
+                            <p className="mt-1 text-sm text-gray-500">
+                              {clients.length === 0
+                                ? (isAr ? 'اضغط «إضافة عميل» للبدء.' : 'Click "Add client" to get started.')
+                                : (isAr ? 'جرّب تغيير البحث أو الفلاتر.' : 'Try changing the search or filters.')}
+                            </p>
                           </td>
                         </tr>
                       )}
                     </tbody>
                   </table>
                 </div>
+
+                {filteredClients.length > 0 && (
+                  <div className="border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500">
+                    {isAr
+                      ? `عرض ${filteredClients.length} من ${clients.length} عميل`
+                      : `Showing ${filteredClients.length} of ${clients.length} clients`}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        );
+      })()}
 
       {/* 4. COMBO WORK TAB */}
       {activeTab === 'combo_work' && (

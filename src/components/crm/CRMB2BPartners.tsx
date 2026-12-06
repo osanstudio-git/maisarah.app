@@ -30,9 +30,11 @@ import {
   Loader2,
   CheckCircle2,
   UserPlus,
-  Link2
+  Link2,
+  ArrowLeft
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { formatDateDMY } from '../common/DateDMYInput';
 
 export interface B2BPartner {
   id: string;
@@ -53,9 +55,14 @@ interface CRMB2BPartnersProps {
   staffList: any[];
   initialOpenPartnerId?: string | null;
   onRefreshClients?: () => void;
+  /** Route param of /crm/b2b/:partnerId. When set the partner detail page is shown. */
+  routePartnerId?: string | null;
+  onOpenPartner: (partnerId: string) => void;
+  onBackToList: () => void;
+  onOpenClient: (clientId: string) => void;
 }
 
-export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList, initialOpenPartnerId, onRefreshClients }: CRMB2BPartnersProps) {
+export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList, onRefreshClients, routePartnerId, onOpenPartner, onBackToList, onOpenClient }: CRMB2BPartnersProps) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -76,22 +83,14 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<string>('all');
-  const [selectedPartnerForDrawer, setSelectedPartnerForDrawer] = useState<B2BPartner | null>(null);
   const [showAddPartnerModal, setShowAddPartnerModal] = useState(false);
   const [copiedPartnerId, setCopiedPartnerId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [detailTab, setDetailTab] = useState<'clients' | 'details'>('clients');
+  const [partnersLoaded, setPartnersLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [clientToLink, setClientToLink] = useState('');
   const [isLinkingClient, setIsLinkingClient] = useState(false);
-
-  // Sync initialOpenPartnerId if provided
-  useEffect(() => {
-    if (initialOpenPartnerId && partners.length > 0) {
-      const match = partners.find(p => p.id === initialOpenPartnerId);
-      if (match) setSelectedPartnerForDrawer(match);
-    }
-  }, [initialOpenPartnerId, partners]);
 
   const handleLinkExistingClient = async (partner: B2BPartner) => {
     if (!clientToLink) return;
@@ -152,6 +151,8 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
         }
       } catch (e) {
         console.warn('Notice fetching B2B partners from Supabase:', e);
+      } finally {
+        setPartnersLoaded(true);
       }
     };
 
@@ -188,16 +189,10 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
     const map = new Map<string, any[]>();
     partners.forEach(p => map.set(p.id, []));
 
+    // Attribute a client to a partner only when it is explicitly linked (b2b_partner_id).
     clients.forEach(c => {
-      const pId = c.b2b_partner_id || (c.source === 'b2b' && partners.length > 0 ? partners[0].id : null);
-      if (pId && map.has(pId)) {
-        map.get(pId)!.push(c);
-      } else if (c.type === 'B2B' && partners.length > 0) {
-        // Match by partner name substring or allocate to primary partner
-        const found = partners.find(p => c.companyName?.toLowerCase().includes(p.name.toLowerCase()) || p.name.toLowerCase().includes(c.companyName?.toLowerCase() || ''));
-        if (found) {
-          map.get(found.id)!.push(c);
-        }
+      if (c.b2b_partner_id && map.has(c.b2b_partner_id)) {
+        map.get(c.b2b_partner_id)!.push(c);
       }
     });
 
@@ -228,10 +223,6 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
         if (match) bestPartnerName = match.name;
       }
     });
-
-    if (bestPartnerName === '—' && partners.length > 0) {
-      bestPartnerName = partners[0].name;
-    }
 
     return {
       totalPartners,
@@ -337,6 +328,14 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
     setTimeout(() => setCopiedPartnerId(null), 2500);
   };
 
+  const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
+  const detailPartner = routePartnerId ? partners.find(p => p.id === routePartnerId) || null : null;
+  const partnerBadge = (type: string) => {
+    if (type === 'sanad') return { label: isAr ? 'مكتب سند' : 'Sanad office', cls: 'bg-red-50 text-[#A11212] border-red-100' };
+    if (type === 'agent' || type === 'corporate_agent') return { label: isAr ? 'وسيط / وكيل' : 'Individual agent', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+    return { label: isAr ? 'شركة / جهة' : 'Company / firm', cls: 'bg-blue-50 text-blue-700 border-blue-100' };
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Real-time Success Toast Notification */}
@@ -355,664 +354,395 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, staffList,
         </div>
       )}
 
-      {/* 1. Header & KPI Metrics Strip */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#A11212] animate-pulse"></span>
-            <h2 className="text-base font-black text-gray-900 uppercase tracking-wide">
-              {isAr ? 'منظومة شركاء وقنوات الأعمال B2B' : 'B2B Corporate & Channel Partners Hub'}
-            </h2>
-          </div>
-          <p className="text-xs text-gray-500 font-bold mt-1">
-            {isAr
-              ? 'إدارة مكاتب سند، مكاتب المحاماة، والمجموعات القابضة وتتبع كافة العملاء المسجلين عبر كل جهة'
-              : 'Supervise Sanad offices, Law firms, & Corporate groups with deep client attribution & revenue analytics.'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 w-full md:w-auto">
-          <button
-            onClick={() => setShowAddPartnerModal(true)}
-            className="flex-1 md:flex-none bg-[#A11212] hover:bg-[#800e0e] text-white text-xs font-black uppercase tracking-wider px-5 py-3 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-red-900/15 active:scale-95 transition-all"
-          >
-            <Plus size={16} />
-            <span>{isAr ? 'إضافة شريك B2B جديد' : '+ New B2B Partner'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">{isAr ? 'إجمالي قنوات B2B' : 'Total B2B Partners'}</p>
-            <div className="w-8 h-8 rounded-xl bg-red-50 text-[#A11212] flex items-center justify-center font-black">
-              <Building2 size={16} />
-            </div>
-          </div>
-          <h3 className="text-3xl font-black text-gray-900 mt-2">{metrics.totalPartners}</h3>
-          <p className="text-[10px] text-green-700 font-bold mt-1">
-            {isAr ? 'قنوات نشطة معتمدة' : 'Verified active channels'}
-          </p>
-        </div>
-
-        <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs">
-          <div className="flex justify-between items-start">
-            <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">{isAr ? 'العملاء المسجلين' : 'Attributed Clients'}</p>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-black">
-              <Users size={16} />
-            </div>
-          </div>
-          <h3 className="text-3xl font-black text-gray-900 mt-2">{metrics.totalB2BClients}</h3>
-          <p className="text-[10px] text-blue-600 font-bold mt-1">
-            {isAr ? 'موزعين عبر القنوات' : 'Spread across B2B teams'}
-          </p>
-        </div>
-
-        <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs">
-          <div className="flex justify-between items-start">
-            <p className="text-[10px] text-[#A11212] font-black uppercase tracking-widest">{isAr ? 'العوائد التقديرية (ARR)' : 'Attributed ARR Value'}</p>
-            <div className="w-8 h-8 rounded-xl bg-green-50 text-green-700 flex items-center justify-center font-black">
-              <DollarSign size={16} />
-            </div>
-          </div>
-          <h3 className="text-3xl font-black text-[#A11212] mt-2">
-            {metrics.totalAttributedRevenue.toLocaleString()} <span className="text-sm font-bold text-gray-400">OMR</span>
-          </h3>
-          <p className="text-[10px] text-green-700 font-bold mt-1">
-            {isAr ? 'إجمالي العقود والخدمات السنوية' : 'Annual contracted revenue'}
-          </p>
-        </div>
-
-        <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs">
-          <div className="flex justify-between items-start">
-            <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">{isAr ? 'أعلى شريك هذا الشهر' : 'Top Partner Channel'}</p>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-black">
-              <Award size={16} />
-            </div>
-          </div>
-          <h4 className="text-sm font-black text-gray-900 mt-2 truncate">{metrics.topPartner}</h4>
-          <p className="text-[10px] text-amber-600 font-bold mt-1 flex items-center gap-1">
-            <TrendingUp size={12} /> {isAr ? 'أعلى إنتاجية وإحالات' : 'Highest client yield'}
-          </p>
-        </div>
-      </div>
-
-      {/* 2. Filter Bar & Search */}
-      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-        <div className="relative flex-1">
-          <Search size={16} className={`absolute ${isAr ? 'right-3.5' : 'left-3.5'} top-3 text-gray-400`} />
-          <input
-            type="text"
-            placeholder={isAr ? 'البحث باسم الشريك، الشخص المسؤول، الموقع أو السجل التجاري...' : 'Search B2B partner, representative, location, CR...'}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full bg-gray-50 border border-gray-200 rounded-xl ${isAr ? 'pr-10 pl-4' : 'pl-10 pr-4'} py-2.5 text-xs font-bold outline-none focus:border-[#A11212] transition-colors`}
-          />
-        </div>
-
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-          <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2">
-            <Filter size={14} className="text-gray-400" />
-            <select
-              value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
-              className="bg-transparent text-xs font-bold text-gray-700 outline-none cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الشركاء' : 'All Partner Types'}</option>
-              <option value="sanad">{isAr ? 'مكتب سند' : 'Sanad Offices'}</option>
-              <option value="company">{isAr ? 'شركات وجهات' : 'Companies & Firms'}</option>
-              <option value="agent">{isAr ? 'وسطاء ووكلاء' : 'Individual Agents'}</option>
-            </select>
-          </div>
-
-          {/* Grid / List View Toggle Switcher */}
-          <div className="flex items-center bg-gray-100 p-1 rounded-xl border border-gray-200/80 shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                viewMode === 'grid'
-                  ? 'bg-white text-gray-900 shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
-              }`}
-              title={isAr ? 'عرض شبكي' : 'Grid View'}
-            >
-              <LayoutGrid size={14} />
-              <span className="hidden sm:inline">{isAr ? 'شبكة' : 'Grid'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                viewMode === 'list'
-                  ? 'bg-white text-gray-900 shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
-              }`}
-              title={isAr ? 'عرض جدول / قائمة' : 'List View'}
-            >
-              <List size={14} />
-              <span className="hidden sm:inline">{isAr ? 'قائمة' : 'List'}</span>
+      {routePartnerId ? (
+        /* ───────────── PARTNER DETAIL PAGE ───────────── */
+        !partnersLoaded && !detailPartner ? (
+          <div className="flex items-center justify-center py-20 text-gray-400"><Loader2 className="animate-spin" size={24} /></div>
+        ) : !detailPartner ? (
+          <div className="rounded-xl border border-gray-200 bg-white px-6 py-14 text-center">
+            <Building2 size={28} className="mx-auto mb-3 text-gray-300" />
+            <p className="text-sm font-medium text-gray-700">{isAr ? 'لم يتم العثور على هذا الشريك' : 'This partner could not be found'}</p>
+            <button type="button" onClick={onBackToList} className="mt-3 text-sm font-medium text-[#A11212] hover:underline cursor-pointer">
+              {isAr ? 'العودة إلى الشركاء' : 'Back to partners'}
             </button>
           </div>
-        </div>
-      </div>
+        ) : (() => {
+          const p = detailPartner;
+          const pClients = partnerClientsMap.get(p.id) || [];
+          const monthly = pClients.reduce((s, c) => s + (Number(c.monthlyBilling) || 0), 0);
+          const annual = pClients.reduce((s, c) => s + ((Number(c.monthlyBilling) || 0) * 12 || Number(c.yearlyBilling) || 0), 0);
+          const badge = partnerBadge(p.partner_type);
+          const phoneDigits = (p.phone || '').replace(/[^0-9]/g, '');
+          const linkable = clients.filter(c => c.b2b_partner_id !== p.id);
 
-      {/* 3. B2B Partners Directory (Grid View or List View) */}
-      {filteredPartners.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-gray-100 p-12 text-center shadow-xs">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-red-50 text-[#A11212] flex items-center justify-center">
-            <Building2 size={32} />
-          </div>
-          <h3 className="text-base font-black text-gray-900 mb-1">
-            {isAr ? 'لا يوجد شركاء أعمال B2B حالياً' : 'No B2B Partners Found'}
-          </h3>
-          <p className="text-xs text-gray-500 max-w-md mx-auto mb-6">
-            {isAr
-              ? 'لم يتم تسجيل شركاء أعمال (مكاتب سند، جهات قانونية، وسطاء). يمكنك إضافة شريك جديد لربط العملاء ومتابعة الإيرادات الحقيقية.'
-              : 'No corporate or channel partners have been registered yet. Add a verified partner to attribute clients and monitor ARR in real-time.'}
-          </p>
-          <button
-            onClick={() => setShowAddPartnerModal(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#A11212] hover:bg-[#800e0e] text-white rounded-xl text-xs font-black shadow-md transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus size={15} />
-            <span>{isAr ? '+ إضافة شريك جديد' : '+ Add New B2B Partner'}</span>
-          </button>
-        </div>
-      ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-4">
-          {filteredPartners.map(partner => {
-            const affiliatedClients = partnerClientsMap.get(partner.id) || [];
-            const clientCount = affiliatedClients.length;
-            const totalBilling = affiliatedClients.reduce((sum, c) => sum + (c.monthlyBilling || 350), 0);
+          return (
+            <div className="space-y-5">
+              <button type="button" onClick={onBackToList} className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-900 cursor-pointer">
+                <ArrowLeft size={16} className="rtl:rotate-180" />
+                {isAr ? 'العودة إلى الشركاء' : 'Back to partners'}
+              </button>
 
-            const getPartnerBadge = () => {
-              if (partner.partner_type === 'sanad') {
-                return { label: isAr ? 'مكتب سند' : 'Sanad Office', color: 'bg-red-50 text-[#A11212] border-red-100' };
-              }
-              if (partner.partner_type === 'agent' || partner.partner_type === 'corporate_agent') {
-                return { label: isAr ? 'وسيط / وكيل' : 'Individual Agent', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-              }
-              return { label: isAr ? 'شركة / جهة' : 'Company / Firm', color: 'bg-blue-50 text-blue-700 border-blue-100' };
-            };
-
-            const badge = getPartnerBadge();
-
-            return (
-              <div
-                key={partner.id}
-                onClick={() => setSelectedPartnerForDrawer(partner)}
-                className="bg-white rounded-3xl border border-gray-100 p-6 shadow-xs hover:shadow-md hover:border-[#A11212]/30 cursor-pointer transition-all space-y-4 flex flex-col justify-between group"
-              >
-                <div>
-                  {/* Card Header: Type Badge */}
-                  <div className="flex justify-between items-start gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-lg border ${badge.color}`}>
-                        {badge.label}
-                      </span>
+              {/* Header */}
+              <div className="rounded-xl border border-gray-200 bg-white p-5">
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                  <div className="flex items-start gap-4 min-w-0">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600">
+                      <Building2 size={22} />
                     </div>
-
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        copyShareableLink(partner);
-                      }}
-                      title="Copy direct client intake link for this partner"
-                      className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700 transition-colors flex items-center gap-1 text-[10px] font-bold"
-                    >
-                      {copiedPartnerId === partner.id ? (
-                        <>
-                          <Check size={14} className="text-green-600" />
-                          <span className="text-green-600 text-[10px]">Copied Link</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} />
-                          <span className="text-gray-400 text-[10px]">Share Link</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Partner Name & Location */}
-                  <div className="mt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-black text-gray-900 group-hover:text-[#A11212] transition-colors">{partner.name}</h3>
-                      <span className="text-[10px] text-gray-400 font-bold opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0">
-                        {isAr ? 'عرض العملاء' : 'View clients'} <ChevronRight size={12} className={isAr ? 'rotate-180' : ''} />
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 text-[11px] text-gray-500 font-bold mt-1">
-                      <span className="flex items-center gap-1"><MapPin size={12} className="text-[#A11212]" /> {partner.location}</span>
-                      {partner.cr_number && <span className="text-gray-400">CR: {partner.cr_number}</span>}
-                    </div>
-                  </div>
-
-                  {/* Contact Person Details */}
-                  <div className="mt-4 bg-gray-50/70 p-3.5 rounded-2xl border border-gray-100 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-400 text-[10px] font-black uppercase">{isAr ? 'المسؤول' : 'Representative'}:</span>
-                      <span className="font-black text-gray-800">{partner.contact_person}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-gray-150">
-                      <div className="flex items-center gap-2">
-                        <a
-                          href={`tel:${partner.phone}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-gray-600 hover:text-[#A11212] flex items-center gap-1 text-[11px] font-bold"
-                        >
-                          <Phone size={12} /> {partner.phone}
-                        </a>
+                    <div className="min-w-0">
+                      <h2 className="text-xl font-semibold text-gray-900 truncate">{p.name}</h2>
+                      <p className="mt-0.5 text-sm text-gray-500">
+                        {p.location}
+                        {p.cr_number ? <> · CR {p.cr_number}</> : null}
+                        {p.created_at ? <> · {isAr ? 'شريك منذ' : 'Partner since'} {formatDateDMY(p.created_at)}</> : null}
+                      </p>
+                      <div className="mt-2">
+                        <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}>{badge.label}</span>
                       </div>
-                      <a
-                        href={`https://wa.me/${partner.phone.replace(/[^0-9]/g, '')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-green-700 bg-green-50 hover:bg-green-100 px-2 py-0.5 rounded-md text-[10px] font-black flex items-center gap-1 transition-colors"
-                      >
-                        <MessageCircle size={11} /> WhatsApp
-                      </a>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Stats & Actions Footer */}
-                <div className="pt-3 border-t border-gray-100 space-y-3">
-                  <div className="flex justify-between items-center text-xs">
-                    <div>
-                      <p className="text-[10px] text-gray-400 font-black uppercase">{isAr ? 'العملاء التابعين' : 'Clients Under Team'}</p>
-                      <p className="text-sm font-black text-gray-900 mt-0.5">
-                        {clientCount > 0 ? `${clientCount} ${isAr ? 'عميل نشط' : 'Clients'}` : `${isAr ? 'لا يوجد عملاء حالياً' : '0 Clients'}`}
-                      </p>
-                    </div>
-                    <div className="text-end">
-                      <p className="text-[10px] text-gray-400 font-black uppercase">{isAr ? 'قيمة العقود الشهرية' : 'Monthly Retainer'}</p>
-                      <p className="text-sm font-black text-[#A11212] mt-0.5">
-                        {totalBilling > 0 ? `${totalBilling.toLocaleString()} OMR` : '0 OMR'}
-                      </p>
                     </div>
                   </div>
 
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedPartnerForDrawer(partner);
-                      }}
-                      className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-800 text-xs font-black uppercase tracking-wider py-2.5 rounded-xl border border-gray-200 flex items-center justify-center gap-1.5 transition-colors"
+                      type="button"
+                      onClick={() => copyShareableLink(p)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
                     >
-                      <Users size={13} />
-                      <span>{isAr ? 'عرض عملاء الشريك' : 'View Clients'}</span>
+                      {copiedPartnerId === p.id ? <Check size={15} className="text-green-600" /> : <Copy size={15} />}
+                      {copiedPartnerId === p.id ? (isAr ? 'تم النسخ' : 'Link copied') : (isAr ? 'نسخ رابط التسجيل' : 'Copy intake link')}
                     </button>
-
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenOnboardModal(partner.id, partner.name);
-                      }}
-                      className="flex-1 bg-[#A11212] hover:bg-[#800e0e] text-white text-xs font-black uppercase tracking-wider py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                      type="button"
+                      onClick={() => onOpenOnboardModal(p.id, p.name)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] cursor-pointer"
                     >
-                      <PlusCircle size={13} />
-                      <span>{isAr ? '+ عميل تحت هذا الشريك' : '+ Add Client'}</span>
+                      <UserPlus size={15} />
+                      {isAr ? 'إضافة عميل' : 'Add client'}
                     </button>
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-start border-collapse">
-              <thead>
-                <tr className="bg-gray-50/75 border-b border-gray-100 text-[10px] font-black uppercase tracking-wider text-gray-400">
-                  <th className="py-4 px-6 text-start">{isAr ? 'الشريك / الجهة' : 'Partner / Entity'}</th>
-                  <th className="py-4 px-6 text-start">{isAr ? 'النوع والموقع' : 'Category & City'}</th>
-                  <th className="py-4 px-6 text-start">{isAr ? 'الشخص المسؤول' : 'Representative'}</th>
-                  <th className="py-4 px-6 text-center">{isAr ? 'العملاء المسجلين' : 'Affiliated Clients'}</th>
-                  <th className="py-4 px-6 text-end">{isAr ? 'العوائد الشهرية' : 'Monthly Retainer'}</th>
-                  <th className="py-4 px-6 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 text-xs">
-                {filteredPartners.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-gray-400 font-bold">
-                      {isAr ? 'لا يوجد شركاء مطابقين للبحث' : 'No matching B2B partners found'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredPartners.map(partner => {
-                    const affiliatedClients = partnerClientsMap.get(partner.id) || [];
-                    const clientCount = affiliatedClients.length;
-                    const totalBilling = affiliatedClients.reduce((sum, c) => sum + (c.monthlyBilling || 350), 0);
 
-                    const getPartnerBadge = () => {
-                      if (partner.partner_type === 'sanad') {
-                        return { label: isAr ? 'مكتب سند' : 'Sanad Office', color: 'bg-red-50 text-[#A11212] border-red-100' };
-                      }
-                      if (partner.partner_type === 'agent' || partner.partner_type === 'corporate_agent') {
-                        return { label: isAr ? 'وسيط / وكيل' : 'Individual Agent', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-                      }
-                      return { label: isAr ? 'شركة / جهة' : 'Company / Firm', color: 'bg-blue-50 text-blue-700 border-blue-100' };
-                    };
+              {/* Key figures */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
+                {[
+                  { l: isAr ? 'العملاء' : 'Clients', v: String(pClients.length) },
+                  { l: isAr ? 'القيمة الشهرية' : 'Monthly value', v: monthly > 0 ? `OMR ${money(monthly)}` : '—' },
+                  { l: isAr ? 'القيمة السنوية' : 'Annual value', v: annual > 0 ? `OMR ${money(annual)}` : '—' },
+                  { l: isAr ? 'بوابات مفعلة' : 'Portals active', v: `${pClients.filter(c => c.portal_access_sent).length} / ${pClients.length}` },
+                ].map(k => (
+                  <div key={k.l} className="px-4 py-3.5">
+                    <p className="text-xs text-gray-500">{k.l}</p>
+                    <p className="mt-1 text-lg font-semibold text-gray-900">{k.v}</p>
+                  </div>
+                ))}
+              </div>
 
-                    const badge = getPartnerBadge();
+              {/* Tabs */}
+              <div className="rounded-xl border border-gray-200 bg-white">
+                <div className="flex gap-1 border-b border-gray-200 px-3 pt-2">
+                  {([
+                    { id: 'clients', en: 'Clients', ar: 'العملاء', count: pClients.length },
+                    { id: 'details', en: 'Details', ar: 'التفاصيل', count: undefined },
+                  ] as const).map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDetailTab(t.id)}
+                      className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium cursor-pointer transition-colors ${detailTab === t.id ? 'border-[#A11212] text-[#A11212]' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+                    >
+                      {isAr ? t.ar : t.en}
+                      {t.count !== undefined && <span className="text-xs text-gray-400">{t.count}</span>}
+                    </button>
+                  ))}
+                </div>
 
-                    return (
-                      <tr
-                        key={partner.id}
-                        onClick={() => setSelectedPartnerForDrawer(partner)}
-                        className="hover:bg-red-50/40 cursor-pointer transition-colors group"
-                      >
-                        <td className="py-4 px-6">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-red-50 text-[#A11212] flex items-center justify-center font-black shrink-0">
-                              <Building2 size={16} />
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-black text-gray-900 text-xs group-hover:text-[#A11212] transition-colors">{partner.name}</h4>
-                                <span className="text-[10px] text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <ChevronRight size={12} className={isAr ? 'rotate-180' : ''} />
-                                </span>
-                              </div>
-                              {partner.cr_number && (
-                                <span className="text-[10px] text-gray-400 font-bold block mt-0.5">CR: {partner.cr_number}</span>
-                              )}
-                            </div>
+                <div className="p-5">
+                  {detailTab === 'clients' && (
+                    <div className="space-y-4">
+                      {/* Link an existing client */}
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                        <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700 shrink-0">
+                          <Link2 size={14} className="text-gray-400" />
+                          {isAr ? 'ربط عميل موجود' : 'Link an existing client'}
+                        </span>
+                        <select
+                          value={clientToLink}
+                          onChange={(e) => setClientToLink(e.target.value)}
+                          className="flex-1 min-w-0 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212] cursor-pointer"
+                        >
+                          <option value="">{isAr ? 'اختر عميلاً' : 'Select a client'}</option>
+                          {linkable.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.companyName || c.name}{c.registrationNumber ? ` (CR ${c.registrationNumber})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!clientToLink || isLinkingClient}
+                          onClick={() => handleLinkExistingClient(p)}
+                          className="shrink-0 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-black disabled:opacity-40 cursor-pointer"
+                        >
+                          {isLinkingClient ? (isAr ? 'جارٍ الربط' : 'Linking') : (isAr ? 'ربط' : 'Link')}
+                        </button>
+                      </div>
+
+                      {pClients.length === 0 ? (
+                        <div className="py-10 text-center">
+                          <Users size={28} className="mx-auto mb-3 text-gray-300" />
+                          <p className="text-sm font-medium text-gray-700">{isAr ? 'لا يوجد عملاء لهذا الشريك بعد' : 'No clients for this partner yet'}</p>
+                          <button
+                            type="button"
+                            onClick={() => onOpenOnboardModal(p.id, p.name)}
+                            className="mt-2 text-sm font-medium text-[#A11212] hover:underline cursor-pointer"
+                          >
+                            {isAr ? 'إضافة أول عميل' : 'Add the first client'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto rounded-lg border border-gray-200">
+                          <table className="w-full text-sm">
+                            <thead className="bg-gray-50 text-xs text-gray-500">
+                              <tr>
+                                <th className="px-4 py-2 font-medium text-start">{isAr ? 'العميل' : 'Client'}</th>
+                                <th className="px-4 py-2 font-medium text-start">{isAr ? 'الخدمات' : 'Services'}</th>
+                                <th className="px-4 py-2 font-medium text-start">{isAr ? 'مسؤول الحساب' : 'Account owner'}</th>
+                                <th className="px-4 py-2 font-medium text-end">{isAr ? 'شهرياً (OMR)' : 'Monthly (OMR)'}</th>
+                                <th className="w-8" />
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                              {pClients.map((c: any) => {
+                                const services: string[] = Array.isArray(c.servicesPackage) ? c.servicesPackage : [];
+                                return (
+                                  <tr
+                                    key={c.id}
+                                    tabIndex={0}
+                                    role="link"
+                                    onClick={() => onOpenClient(c.id)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') onOpenClient(c.id); }}
+                                    className="cursor-pointer hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
+                                  >
+                                    <td className="px-4 py-2.5">
+                                      <p className="font-medium text-gray-900">{c.companyName || c.name}</p>
+                                      <p className="text-xs text-gray-500">{c.registrationNumber ? `CR ${c.registrationNumber}` : (c.phone || c.email || '—')}</p>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      {services.length > 0 ? (
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {services.slice(0, 2).map(s => <span key={s} className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{s}</span>)}
+                                          {services.length > 2 && <span className="text-xs text-gray-400">+{services.length - 2}</span>}
+                                        </div>
+                                      ) : <span className="text-xs text-gray-300">—</span>}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-gray-700">{c.overallManager || <span className="text-xs text-gray-300">—</span>}</td>
+                                    <td className="px-4 py-2.5 text-end tabular-nums text-gray-900">
+                                      {Number(c.monthlyBilling) > 0 ? money(Number(c.monthlyBilling)) : <span className="text-gray-300">—</span>}
+                                    </td>
+                                    <td className="pe-3 text-gray-300"><ChevronRight size={16} className="rtl:rotate-180" /></td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {detailTab === 'details' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                      <section>
+                        <h3 className="mb-3 text-sm font-semibold text-gray-900">{isAr ? 'جهة الاتصال' : 'Contact'}</h3>
+                        <dl className="space-y-3">
+                          <div>
+                            <dt className="text-xs text-gray-500">{isAr ? 'الممثل' : 'Representative'}</dt>
+                            <dd className="mt-0.5 text-sm font-medium text-gray-900">{p.contact_person || '—'}</dd>
                           </div>
-                        </td>
-
-                        <td className="py-4 px-6">
-                          <div className="space-y-1">
-                            <span className={`inline-block text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${badge.color}`}>
-                              {badge.label}
-                            </span>
-                            <p className="text-[11px] text-gray-500 font-bold flex items-center gap-1">
-                              <MapPin size={11} className="text-[#A11212]" /> {partner.location}
-                            </p>
+                          <div>
+                            <dt className="text-xs text-gray-500">{isAr ? 'الهاتف' : 'Phone'}</dt>
+                            <dd className="mt-0.5 flex flex-wrap items-center gap-3 text-sm font-medium text-gray-900">
+                              {p.phone ? (
+                                <>
+                                  <a href={`tel:${p.phone}`} className="inline-flex items-center gap-1.5 hover:text-[#A11212]"><Phone size={13} className="text-gray-400" />{p.phone}</a>
+                                  {phoneDigits && (
+                                    <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-green-700 hover:underline">
+                                      <MessageCircle size={12} />WhatsApp
+                                    </a>
+                                  )}
+                                </>
+                              ) : '—'}
+                            </dd>
                           </div>
-                        </td>
-
-                        <td className="py-4 px-6">
-                          <div className="space-y-1">
-                            <p className="font-bold text-gray-900">{partner.contact_person}</p>
-                            <div className="flex items-center gap-2">
-                              <a
-                                href={`tel:${partner.phone}`}
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-[11px] text-gray-500 hover:text-[#A11212] font-semibold flex items-center gap-1"
-                              >
-                                <Phone size={10} /> {partner.phone}
-                              </a>
-                              <a
-                                href={`https://wa.me/${partner.phone.replace(/[^0-9]/g, '')}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-green-700 bg-green-50 hover:bg-green-100 px-1.5 py-0.5 rounded text-[9px] font-black flex items-center gap-0.5"
-                              >
-                                <MessageCircle size={10} /> WA
-                              </a>
-                            </div>
+                          <div>
+                            <dt className="text-xs text-gray-500">{isAr ? 'البريد' : 'Email'}</dt>
+                            <dd className="mt-0.5 text-sm font-medium text-gray-900">
+                              {p.email ? <a href={`mailto:${p.email}`} className="inline-flex items-center gap-1.5 hover:text-[#A11212]"><Mail size={13} className="text-gray-400" />{p.email}</a> : '—'}
+                            </dd>
                           </div>
-                        </td>
+                          <div>
+                            <dt className="text-xs text-gray-500">{isAr ? 'الموقع' : 'Location'}</dt>
+                            <dd className="mt-0.5 inline-flex items-center gap-1.5 text-sm font-medium text-gray-900"><MapPin size={13} className="text-gray-400" />{p.location || '—'}</dd>
+                          </div>
+                        </dl>
+                      </section>
 
-                        <td className="py-4 px-6 text-center">
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                            clientCount > 0 ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-400'
-                          }`}>
-                            {clientCount} {isAr ? 'عميل' : 'Clients'}
-                          </span>
-                        </td>
-
-                        <td className="py-4 px-6 text-end">
-                          <p className="font-black text-xs text-[#A11212]">
-                            {totalBilling > 0 ? `${totalBilling.toLocaleString()} OMR` : '0 OMR'}
+                      <section className="space-y-5">
+                        <div>
+                          <h3 className="mb-3 text-sm font-semibold text-gray-900">{isAr ? 'ملاحظات' : 'Notes'}</h3>
+                          <p className="text-sm text-gray-700 whitespace-pre-wrap">{p.notes || <span className="text-gray-300">—</span>}</p>
+                        </div>
+                        <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                          <p className="text-sm font-medium text-gray-900">{isAr ? 'رابط تسجيل العملاء' : 'Client intake link'}</p>
+                          <p className="mt-0.5 text-xs text-gray-500">
+                            {isAr ? 'أرسل هذا الرابط لممثل الشريك ليُدخل بيانات العميل بنفسه.' : 'Send this to the partner so they can submit client details themselves.'}
                           </p>
-                          <span className="text-[9px] text-gray-400 font-bold block">
-                            {isAr ? 'شهرياً' : 'per month'}
-                          </span>
-                        </td>
-
-                        <td className="py-4 px-6 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                copyShareableLink(partner);
-                              }}
-                              title="Copy direct client intake link"
-                              className="p-2 hover:bg-gray-100 rounded-xl text-gray-500 hover:text-gray-900 transition-colors"
-                            >
-                              {copiedPartnerId === partner.id ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
-                            </button>
-
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedPartnerForDrawer(partner);
-                              }}
-                              title="View affiliated clients"
-                              className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-[11px] font-black uppercase flex items-center gap-1 transition-colors"
-                            >
-                              <Users size={12} />
-                              <span className="hidden sm:inline">{isAr ? 'العملاء' : 'Clients'}</span>
-                            </button>
-
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenOnboardModal(partner.id, partner.name);
-                              }}
-                              title="Add client under this partner"
-                              className="px-2.5 py-1.5 bg-[#A11212] hover:bg-[#800e0e] text-white rounded-xl text-[11px] font-black uppercase flex items-center gap-1 shadow-xs transition-colors"
-                            >
-                              <PlusCircle size={12} />
-                              <span className="hidden sm:inline">{isAr ? '+ عميل' : '+ Client'}</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 4. Partner Intelligence & Affiliated Clients Drawer */}
-      {selectedPartnerForDrawer && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-gray-900/40 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-2xl h-full shadow-2xl p-6 overflow-y-auto space-y-6 animate-in slide-in-from-right duration-300">
-            {/* Drawer Header */}
-            <div className="flex justify-between items-start border-b border-gray-100 pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md text-[9px] font-black uppercase bg-red-50 text-[#A11212] border border-red-100">
-                    {selectedPartnerForDrawer.partner_type === 'sanad' ? (isAr ? 'مكتب سند' : 'Sanad Office') : selectedPartnerForDrawer.partner_type === 'agent' ? (isAr ? 'وسيط / وكيل' : 'Individual Agent') : (isAr ? 'شركة / جهة' : 'Company / Firm')}
-                  </span>
-                  <h3 className="text-base font-black text-gray-900">{selectedPartnerForDrawer.name}</h3>
+                          <button
+                            type="button"
+                            onClick={() => copyShareableLink(p)}
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 cursor-pointer"
+                          >
+                            {copiedPartnerId === p.id ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
+                            {copiedPartnerId === p.id ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ الرابط' : 'Copy link')}
+                          </button>
+                        </div>
+                      </section>
+                    </div>
+                  )}
                 </div>
-                <p className="text-xs text-gray-500 font-bold mt-1">
-                  Representative: {selectedPartnerForDrawer.contact_person} · {selectedPartnerForDrawer.phone}
-                </p>
               </div>
-              <button
-                onClick={() => setSelectedPartnerForDrawer(null)}
-                className="p-2 hover:bg-gray-100 rounded-xl text-gray-400 hover:text-gray-700 transition-colors"
+            </div>
+          );
+        })()
+      ) : (
+        /* ───────────── PARTNERS LIST ───────────── */
+        <div className="space-y-5">
+          {/* Summary */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
+            {[
+              { l: isAr ? 'الشركاء' : 'Partners', v: String(metrics.totalPartners) },
+              { l: isAr ? 'العملاء المنسوبون' : 'Attributed clients', v: String(metrics.totalB2BClients) },
+              { l: isAr ? 'القيمة السنوية' : 'Annual value', v: metrics.totalAttributedRevenue > 0 ? `OMR ${money(metrics.totalAttributedRevenue)}` : '—' },
+              { l: isAr ? 'أعلى شريك' : 'Top partner', v: metrics.topPartner },
+            ].map(k => (
+              <div key={k.l} className="px-4 py-3.5">
+                <p className="text-xs text-gray-500">{k.l}</p>
+                <p className="mt-1 truncate text-lg font-semibold text-gray-900">{k.v}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border border-gray-200 bg-white">
+            {/* Toolbar */}
+            <div className="flex flex-col md:flex-row md:items-center gap-3 border-b border-gray-200 px-4 py-3">
+              <div className="relative flex-1">
+                <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder={isAr ? 'ابحث بالاسم أو الممثل أو الموقع أو السجل التجاري' : 'Search partner, representative, location or CR'}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full rounded-lg border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm outline-none focus:border-[#A11212]"
+                />
+              </div>
+              <select
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value)}
+                className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
               >
-                <X size={20} />
+                <option value="all">{isAr ? 'كل الأنواع' : 'All types'}</option>
+                <option value="sanad">{isAr ? 'مكاتب سند' : 'Sanad offices'}</option>
+                <option value="company">{isAr ? 'شركات وجهات' : 'Companies & firms'}</option>
+                <option value="agent">{isAr ? 'وسطاء ووكلاء' : 'Individual agents'}</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowAddPartnerModal(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] cursor-pointer"
+              >
+                <Plus size={15} />
+                {isAr ? 'شريك جديد' : 'New partner'}
               </button>
             </div>
 
-            {/* Partner Details & Metrics Strip */}
-            <div className="grid grid-cols-3 gap-3 bg-gray-50 p-4 rounded-2xl border border-gray-100 text-xs">
-              <div>
-                <p className="text-[10px] text-gray-400 font-black uppercase">{isAr ? 'العملاء المسجلين' : 'Total Clients'}</p>
-                <p className="text-base font-black text-gray-900 mt-0.5">
-                  {(partnerClientsMap.get(selectedPartnerForDrawer.id) || []).length} {isAr ? 'عميل' : 'Clients'}
+            {filteredPartners.length === 0 ? (
+              <div className="px-6 py-14 text-center">
+                <Building2 size={28} className="mx-auto mb-3 text-gray-300" />
+                <p className="text-sm font-medium text-gray-700">
+                  {partners.length === 0 ? (isAr ? 'لا يوجد شركاء بعد' : 'No partners yet') : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching partners')}
+                </p>
+                <p className="mt-1 text-sm text-gray-500">
+                  {partners.length === 0
+                    ? (isAr ? 'أضف مكتب سند أو وسيطاً لنسب العملاء إليه ومتابعة قيمتهم.' : 'Add a Sanad office, firm or agent to attribute clients and track their value.')
+                    : (isAr ? 'جرّب تغيير البحث أو النوع.' : 'Try a different search or type.')}
                 </p>
               </div>
-              <div>
-                <p className="text-[10px] text-gray-400 font-black uppercase">{isAr ? 'الدخل الشهري' : 'Monthly Retainer'}</p>
-                <p className="text-base font-black text-[#A11212] mt-0.5">
-                  {(partnerClientsMap.get(selectedPartnerForDrawer.id) || []).reduce((sum, c) => sum + (c.monthlyBilling || 350), 0).toLocaleString()} <span className="text-[10px] font-bold text-gray-400">OMR</span>
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] text-gray-400 font-black uppercase">{isAr ? 'الموقع والسجل' : 'Location & CR'}</p>
-                <p className="font-bold text-gray-800 truncate mt-0.5">{selectedPartnerForDrawer.location}</p>
-              </div>
-            </div>
-
-            {selectedPartnerForDrawer.notes && (
-              <div className="p-3 bg-amber-50/60 border border-amber-100 rounded-xl text-xs text-amber-900">
-                <span className="font-bold">{isAr ? 'ملاحظات التنسيق:' : 'Partner Notes:'} </span>
-                {selectedPartnerForDrawer.notes}
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-xs text-gray-500">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الشريك' : 'Partner'}</th>
+                      <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'النوع' : 'Type'}</th>
+                      <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الممثل' : 'Representative'}</th>
+                      <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الموقع' : 'Location'}</th>
+                      <th className="px-4 py-2.5 font-medium text-end">{isAr ? 'العملاء' : 'Clients'}</th>
+                      <th className="px-4 py-2.5 font-medium text-end">{isAr ? 'القيمة الشهرية' : 'Monthly value'}</th>
+                      <th className="w-8" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredPartners.map(partner => {
+                      const pClients = partnerClientsMap.get(partner.id) || [];
+                      const monthly = pClients.reduce((s, c) => s + (Number(c.monthlyBilling) || 0), 0);
+                      const badge = partnerBadge(partner.partner_type);
+                      return (
+                        <tr
+                          key={partner.id}
+                          tabIndex={0}
+                          role="link"
+                          onClick={() => onOpenPartner(partner.id)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') onOpenPartner(partner.id); }}
+                          className="cursor-pointer hover:bg-gray-50 focus:bg-gray-50 focus:outline-none transition-colors"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
+                                <Building2 size={16} />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-gray-900">{partner.name}</p>
+                                {partner.cr_number && <p className="text-xs text-gray-500">CR {partner.cr_number}</p>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}>{badge.label}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="text-gray-900">{partner.contact_person || '—'}</p>
+                            <p className="text-xs text-gray-500">{partner.phone}</p>
+                          </td>
+                          <td className="px-4 py-3 text-gray-600">{partner.location || '—'}</td>
+                          <td className="px-4 py-3 text-end tabular-nums text-gray-900">{pClients.length}</td>
+                          <td className="px-4 py-3 text-end tabular-nums text-gray-900">
+                            {monthly > 0 ? `OMR ${money(monthly)}` : <span className="text-gray-300">—</span>}
+                          </td>
+                          <td className="pe-3 text-gray-300"><ChevronRight size={16} className="rtl:rotate-180" /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
 
-            {/* Affiliated Clients Table */}
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-gray-900">
-                    {isAr ? 'الشركات والعملاء المسجلين تحت هذا الشريك' : 'Clients & Companies Under This Channel'}
-                  </h4>
-                  <p className="text-[10px] text-gray-400 font-bold">
-                    {isAr ? 'قائمة العملاء المنسوبين لقناة الأعمال هذه' : 'Clients attributed to this partner channel'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = selectedPartnerForDrawer;
-                    setSelectedPartnerForDrawer(null);
-                    onOpenOnboardModal(p.id, p.name);
-                  }}
-                  className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black px-4 py-2 rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
-                >
-                  <UserPlus size={14} className="text-amber-300" />
-                  <span>{isAr ? '+ إضافة عميل جديد تحت هذا الشريك' : '+ Add Client to this B2B'}</span>
-                </button>
+            {filteredPartners.length > 0 && (
+              <div className="border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500">
+                {isAr ? `عرض ${filteredPartners.length} من ${partners.length} شريك` : `Showing ${filteredPartners.length} of ${partners.length} partners`}
               </div>
-
-              {/* Inline Link Existing Client Box */}
-              <div className="p-3 bg-gray-50 border border-gray-200/80 rounded-2xl space-y-1.5">
-                <span className="text-[10px] font-black uppercase text-gray-500 tracking-wider flex items-center gap-1">
-                  <Link2 size={12} className="text-gray-400" />
-                  {isAr ? 'ربط عميل مسجل مسبقاً بهذا الشريك:' : 'Link an Existing Client to this Partner:'}
-                </span>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={clientToLink}
-                    onChange={(e) => setClientToLink(e.target.value)}
-                    className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-[#800000]"
-                  >
-                    <option value="">{isAr ? '-- اختر عميلاً لربطه بهذا الشريك --' : '-- Select a client to assign to this partner --'}</option>
-                    {clients.filter(c => c.b2b_partner_id !== selectedPartnerForDrawer.id).map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.companyName || c.name} {c.registrationNumber ? `(CR: ${c.registrationNumber})` : ''} - {c.id}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!clientToLink || isLinkingClient}
-                    onClick={() => handleLinkExistingClient(selectedPartnerForDrawer)}
-                    className="bg-[#800000] hover:bg-black text-white text-xs font-black px-4 py-2 rounded-xl transition-all disabled:opacity-40 cursor-pointer shrink-0"
-                  >
-                    {isLinkingClient ? (isAr ? 'جاري الربط...' : 'Linking...') : (isAr ? 'تأكيد الربط' : 'Link Client')}
-                  </button>
-                </div>
-              </div>
-
-              {(!partnerClientsMap.get(selectedPartnerForDrawer.id) || partnerClientsMap.get(selectedPartnerForDrawer.id)!.length === 0) ? (
-                <div className="p-8 text-center bg-gray-50 rounded-2xl border border-dashed border-gray-200 space-y-3">
-                  <Users size={32} className="text-gray-300 mx-auto" />
-                  <p className="text-xs font-bold text-gray-500">
-                    {isAr ? 'لم يتم تسجيل عملاء تحت هذه الجهة حتى الآن' : 'No clients attached to this B2B partner yet.'}
-                  </p>
-                  <button
-                    onClick={() => {
-                      const p = selectedPartnerForDrawer;
-                      setSelectedPartnerForDrawer(null);
-                      onOpenOnboardModal(p.id, p.name);
-                    }}
-                    className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black px-4 py-2 rounded-xl transition-all shadow-xs"
-                  >
-                    {isAr ? '+ إضافة أول عميل الآن' : '+ Add First Client Now'}
-                  </button>
-                </div>
-              ) : (
-                <div className="divide-y divide-gray-100 border border-gray-100 rounded-2xl overflow-hidden bg-white">
-                  {partnerClientsMap.get(selectedPartnerForDrawer.id)!.map((client: any) => (
-                    <div
-                      key={client.id}
-                      className="p-4 hover:bg-gray-50/80 flex justify-between items-center transition-all"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-green-500"></span>
-                          <h5 className="text-xs font-black text-gray-900">{client.companyName || client.name}</h5>
-                          {client.registrationNumber && (
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded">
-                              CR: {client.registrationNumber}
-                            </span>
-                          )}
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 bg-green-50 text-green-700 rounded">
-                            {client.status || 'Active'}
-                          </span>
-                        </div>
-                        <p className="text-[10px] text-gray-500 font-semibold">
-                          {client.contactPerson || client.email || 'Representative'} · {client.phone || 'No phone'}
-                        </p>
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {(Array.isArray(client.servicesPackage) ? client.servicesPackage : client.services || ['Bookkeeping', 'VAT']).slice(0, 3).map((s: string, idx: number) => (
-                            <span key={idx} className="bg-gray-100 text-gray-700 text-[9px] px-2 py-0.5 rounded font-bold">
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="text-end">
-                        <p className="text-xs font-black text-[#A11212]">
-                          {(client.monthlyBilling || 350).toLocaleString()} OMR/mo
-                        </p>
-                        <span className="text-[9px] font-bold text-gray-400 block mt-0.5">
-                          Manager: {client.overallManager || 'Shafnas'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Quick Share Form Link */}
-            <div className="p-4 bg-red-900/5 border border-red-900/10 rounded-2xl flex items-center justify-between">
-              <div>
-                <p className="text-xs font-black text-gray-900">WhatsApp Intake Link for {selectedPartnerForDrawer.name}</p>
-                <p className="text-[10px] text-gray-500">Send this link to the partner representative to self-fill client details.</p>
-              </div>
-              <button
-                onClick={() => copyShareableLink(selectedPartnerForDrawer)}
-                className="bg-white border border-gray-200 text-gray-700 hover:text-[#A11212] px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors"
-              >
-                {copiedPartnerId === selectedPartnerForDrawer.id ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
-                <span>{copiedPartnerId === selectedPartnerForDrawer.id ? 'Copied' : 'Copy Link'}</span>
-              </button>
-            </div>
+            )}
           </div>
         </div>
       )}

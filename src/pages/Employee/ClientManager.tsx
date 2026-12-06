@@ -59,6 +59,7 @@ import ClientDepartmentChecklist from '../../components/employee/ClientDepartmen
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
+import { debounce, runInBackground } from '../../utils/debounce';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 import NumericInput from '../../components/common/NumericInput';
 
@@ -1442,19 +1443,21 @@ const ClientManager = () => {
   useEffect(() => {
     fetchClients();
 
+    // Collapse bursts of realtime events (our own save fires several) into one reload.
+    const refetchClientsDebounced = debounce(() => { void fetchClients(true); }, 700);
+
     // Supabase Realtime Channel for instant team synchronization
     const channel = supabase
       .channel('clients-realtime-feed')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'clients' },
-        () => {
-          fetchClients(true);
-        }
+        refetchClientsDebounced
       )
       .subscribe();
 
     return () => {
+      refetchClientsDebounced.cancel();
       supabase.removeChannel(channel);
     };
   }, [fetchClients]);
@@ -1769,8 +1772,10 @@ const ClientManager = () => {
         if (clientError) throw clientError;
 
         const finalId = insertedClient?.id || finalClientId;
+        // Storage folder is optional housekeeping: never make the save wait for it.
         if (createDocumentFolder) {
-          await ensureCompanyDocumentFolder(finalId, formData.company_name.trim() || formData.full_name.trim());
+          const folderCompany = formData.company_name.trim() || formData.full_name?.trim() || '';
+          runInBackground('Company folder', () => ensureCompanyDocumentFolder(finalId, folderCompany));
         }
 
         const baseTaskName = initialTaskTitle.trim() || formData.activity?.trim() || 'Initial Service';
@@ -1831,7 +1836,8 @@ const ClientManager = () => {
               (user?.email ? user.email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : '') ||
               'Staff Member';
 
-            await autoCreateDSREntryFromTask({
+            // The local DSR row is written synchronously; the cloud sync continues in the background.
+            void autoCreateDSREntryFromTask({
               serviceTitle: taskName,
               companyName: formData.company_name.trim(),
               crNumber: formData.cr_number?.trim() || '',
@@ -1843,23 +1849,24 @@ const ClientManager = () => {
               amount: taskCharge,
               paymentStatus: initialDSRPaymentStatus,
               paymentMethod: initialDSRPaymentStatus !== 'Unpaid' ? initialDSRPaymentMethod : undefined,
-            });
+            }).catch(dsrErr => console.warn('Auto DSR entry notice:', dsrErr));
           } catch (dsrErr) {
             console.warn('Auto DSR entry notice:', dsrErr);
           }
         }
 
         // Log the activity
-        try {
-          await logActivity(
-            user?.id || '',
-            user?.user_metadata?.full_name || user?.email || 'Employee',
+        {
+          const logName = formData.company_name.trim();
+          const logUserId = user?.id || '';
+          const logUser = user?.user_metadata?.full_name || user?.email || 'Employee';
+          runInBackground('Activity log', () => logActivity(
+            logUserId,
+            logUser,
             'client_created',
-            `Registered a new client: ${formData.company_name.trim()}`,
-            `تم تسجيل عميل جديد: ${formData.company_name.trim()}`
-          );
-        } catch (logErr) {
-          console.warn('Activity log notice:', logErr);
+            `Registered a new client: ${logName}`,
+            `تم تسجيل عميل جديد: ${logName}`
+          ));
         }
 
         // Optimistically add client to local list immediately

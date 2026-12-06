@@ -390,7 +390,8 @@ export default function FieldSalesPortal() {
       if (error) throw error;
 
       // Broadcast notification to CRM & Manager
-      await notifyCrmAndManager(
+      // Lead is already saved; the notification must not delay the success state (e.g. on weak mobile data).
+      void notifyCrmAndManager(
         isAr ? 'فرصة بيع ميدانية جديدة' : 'New Field Sales Lead Captured',
         isAr
           ? `سجّل ${repName} فرصة جديدة: "${leadForm.contact_name}" (${leadForm.company_name || 'شركة'}). القيمة المتوقعة: OMR ${leadForm.estimated_value}.`

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { debounce } from '../../utils/debounce';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
@@ -288,7 +289,16 @@ export default function CRMLeadManagement() {
   }, [toast.show]);
 
   // ── Fetch Leads & Linked Quotations ───────────────────────────────────────
-  const fetchLeads = useCallback(async (silent = false) => {
+  const fetchingLeadsRef = useRef(false);
+  const leadsRefetchQueuedRef = useRef(false);
+
+  const fetchLeads = useCallback(async (silent = false): Promise<void> => {
+    // Overlap guard: a save, a realtime event and a manual refresh can all land together.
+    if (fetchingLeadsRef.current) {
+      leadsRefetchQueuedRef.current = true;
+      return;
+    }
+    fetchingLeadsRef.current = true;
     if (!silent) setLoading(true);
     try {
       const [leadsRes, quotesRes] = await Promise.all([
@@ -367,21 +377,30 @@ export default function CRMLeadManagement() {
       console.warn('Error fetching CRM data:', err.message);
     } finally {
       if (!silent) setLoading(false);
+      fetchingLeadsRef.current = false;
+      if (leadsRefetchQueuedRef.current) {
+        leadsRefetchQueuedRef.current = false;
+        void fetchLeads(true);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchLeads();
 
+    // Debounced so a burst of realtime events becomes one reload.
+    const refetch = debounce(() => { void fetchLeads(true); }, 700);
+
     // Supabase Realtime Subscriptions for crm_leads, quotations, business_club_members
     const channel = supabase
       .channel('crm-leads-and-quotes-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_leads' }, () => fetchLeads(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, () => fetchLeads(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'business_club_members' }, () => fetchLeads(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_leads' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, refetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'business_club_members' }, refetch)
       .subscribe();
 
     return () => {
+      refetch.cancel();
       supabase.removeChannel(channel);
     };
   }, [fetchLeads]);

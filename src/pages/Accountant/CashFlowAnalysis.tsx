@@ -3,17 +3,19 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  TrendingUp, TrendingDown, DollarSign, Calendar, Filter, Download,
-  Layers, UserCheck, Users, Briefcase, FileSpreadsheet, ArrowUpRight,
-  ArrowDownRight, CheckCircle2, Clock, AlertCircle, RefreshCw, BarChart3,
-  PieChart as PieIcon, ArrowRight, Printer, Sparkles, Building2, ChevronDown
+  TrendingUp, TrendingDown, DollarSign, Calendar, Download,
+  Layers, Users, FileSpreadsheet, ArrowUpRight,
+  CheckCircle2, AlertCircle, RefreshCw, BarChart3,
+  PieChart as PieIcon, ArrowRight, Sparkles, Building2, ChevronDown, Pencil, Info
 } from 'lucide-react';
 import {
-  ResponsiveContainer, AreaChart, Area, BarChart, Bar, LineChart, Line,
+  ResponsiveContainer, AreaChart, Area, BarChart, Bar, Line,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend
 } from 'recharts';
 import * as XLSX from 'xlsx';
-import { getDSREntries, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { DEPARTMENT_CONFIGS } from '../../config/departments';
+import { normalizeDepartmentId, isServiceMatchingDepartment } from '../../utils/departmentScoping';
 
 type ViewDimension = 'month' | 'services' | 'employees' | 'year';
 
@@ -40,7 +42,6 @@ interface ServiceCashFlow {
   transactionCount: number;
   avgTicket: number;
   pctOfTotal: number;
-  monthlyBreakdown: { [month: string]: number };
 }
 
 interface EmployeeCashFlow {
@@ -51,7 +52,6 @@ interface EmployeeCashFlow {
   pendingReceivables: number;
   recoveryRatePct: number;
   avgMonthlyYield: number;
-  monthlyCollections: { [month: string]: number };
 }
 
 interface YearlyCashFlow {
@@ -60,55 +60,176 @@ interface YearlyCashFlow {
   totalOutflow: number;
   netCashFlow: number;
   marginPct: number;
-  yoyGrowthPct: number;
+  yoyGrowthPct: number | null;
 }
 
-// ── Baseline Master Data for 2026 matching Maisarah user spreadsheet models ──
+type CashEventKind = 'dsr_in' | 'receipt_in' | 'payroll_out' | 'ops_out' | 'gov_out';
+
+/** One real cash movement, dated by when the money actually moved. */
+interface CashEvent {
+  date: string; // YYYY-MM-DD
+  kind: CashEventKind;
+  amount: number;
+}
+
+interface DsrCash {
+  entry: DSREntry;
+  cash: number;
+  date: string;
+}
+
 const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
-const MONTHLY_BASELINES_2026: MonthlyCashFlow[] = [
-  { monthKey: '2026-01', monthName: 'JAN', monthIndex: 0, inflowDSR: 2843.59, inflowInvoices: 1420.0, totalInflow: 4263.59, outflowPayroll: 2450.0, outflowOperations: 680.0, outflowGovTax: 120.0, totalOutflow: 3250.0, netCashFlow: 1013.59, closingBalance: 12513.59 },
-  { monthKey: '2026-02', monthName: 'FEB', monthIndex: 1, inflowDSR: 2419.01, inflowInvoices: 1650.0, totalInflow: 4069.01, outflowPayroll: 2450.0, outflowOperations: 710.0, outflowGovTax: 80.0, totalOutflow: 3240.0, netCashFlow: 829.01, closingBalance: 13342.60 },
-  { monthKey: '2026-03', monthName: 'MAR', monthIndex: 2, inflowDSR: 3045.00, inflowInvoices: 2100.0, totalInflow: 5145.00, outflowPayroll: 2450.0, outflowOperations: 830.0, outflowGovTax: 150.0, totalOutflow: 3430.0, netCashFlow: 1715.00, closingBalance: 15057.60 },
-  { monthKey: '2026-04', monthName: 'APR', monthIndex: 3, inflowDSR: 3254.50, inflowInvoices: 1850.0, totalInflow: 5104.50, outflowPayroll: 2450.0, outflowOperations: 790.0, outflowGovTax: 210.0, totalOutflow: 3450.0, netCashFlow: 1654.50, closingBalance: 16712.10 },
-  { monthKey: '2026-05', monthName: 'MAY', monthIndex: 4, inflowDSR: 3019.00, inflowInvoices: 1950.0, totalInflow: 4969.00, outflowPayroll: 2450.0, outflowOperations: 840.0, outflowGovTax: 110.0, totalOutflow: 3400.0, netCashFlow: 1569.00, closingBalance: 18281.10 },
-  { monthKey: '2026-06', monthName: 'JUN', monthIndex: 5, inflowDSR: 2605.00, inflowInvoices: 2300.0, totalInflow: 4905.00, outflowPayroll: 2450.0, outflowOperations: 760.0, outflowGovTax: 190.0, totalOutflow: 3400.0, netCashFlow: 1505.00, closingBalance: 19786.10 },
-  { monthKey: '2026-07', monthName: 'JUL', monthIndex: 6, inflowDSR: 4000.62, inflowInvoices: 2750.0, totalInflow: 6750.62, outflowPayroll: 2550.0, outflowOperations: 890.0, outflowGovTax: 320.0, totalOutflow: 3760.0, netCashFlow: 2990.62, closingBalance: 22776.72 },
-  { monthKey: '2026-08', monthName: 'AUG', monthIndex: 7, inflowDSR: 2187.50, inflowInvoices: 1980.0, totalInflow: 4167.50, outflowPayroll: 2550.0, outflowOperations: 780.0, outflowGovTax: 140.0, totalOutflow: 3470.0, netCashFlow: 697.50, closingBalance: 23474.22 },
-  { monthKey: '2026-09', monthName: 'SEP', monthIndex: 8, inflowDSR: 3432.00, inflowInvoices: 2420.0, totalInflow: 5852.00, outflowPayroll: 2550.0, outflowOperations: 810.0, outflowGovTax: 230.0, totalOutflow: 3590.0, netCashFlow: 2262.00, closingBalance: 25736.22 },
-  { monthKey: '2026-10', monthName: 'OCT', monthIndex: 9, inflowDSR: 3881.33, inflowInvoices: 2890.0, totalInflow: 6771.33, outflowPayroll: 2550.0, outflowOperations: 880.0, outflowGovTax: 310.0, totalOutflow: 3740.0, netCashFlow: 3031.33, closingBalance: 28767.55 },
-  { monthKey: '2026-11', monthName: 'NOV', monthIndex: 10, inflowDSR: 3120.00, inflowInvoices: 2150.0, totalInflow: 5270.00, outflowPayroll: 2550.0, outflowOperations: 790.0, outflowGovTax: 180.0, totalOutflow: 3520.0, netCashFlow: 1750.00, closingBalance: 30517.55 },
-  { monthKey: '2026-12', monthName: 'DEC', monthIndex: 11, inflowDSR: 3450.00, inflowInvoices: 2600.0, totalInflow: 6050.00, outflowPayroll: 2550.0, outflowOperations: 920.0, outflowGovTax: 250.0, totalOutflow: 3720.0, netCashFlow: 2330.00, closingBalance: 32847.55 },
-];
-
+const MONTH_FULL = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const SERVICE_PALETTE = ['#A11212', '#2563EB', '#059669', '#D97706', '#7C3AED', '#DB2777', '#0891B2'];
+
+// Employee tiers by cash collected in the selected year (OMR). Adjust to your targets.
+const ELITE_EARNER_OMR = 6000;
+const HIGH_YIELD_OMR = 4000;
+
+// Expense categories that are already counted through the Payroll module (avoid counting salaries twice).
+const PAYROLL_LIKE_EXPENSE_CATEGORIES = new Set(['labor', 'payroll', 'salary', 'salaries', 'wages']);
+
+const OPENING_BALANCE_KEY = 'cashflow_opening_balance';
+const OPENING_BALANCE_LOCAL_KEY = 'maisarah_cashflow_opening_balance';
+
+const SERVICE_CATEGORY_LABEL: Record<string, string> = {
+  tax_vat: 'Tax',
+  income_tax: 'Tax',
+  audit: 'Audit',
+  bookkeeping: 'Accounting',
+  consultancy: 'Advisory',
+  liquidation: 'Legal/Corporate',
+  other: 'Other',
+};
+
+const round3 = (n: number) => Number((Number.isFinite(n) ? n : 0).toFixed(3));
+
+const toISODate = (v?: string | null): string => {
+  if (!v) return '';
+  const m = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+};
+
+/** Payroll months are stored as text: "November 2026" (or "2026-11"). */
+const parsePayrollMonth = (raw?: string | null): { year: number; monthIndex: number } | null => {
+  if (!raw) return null;
+  const text = String(raw).trim().toLowerCase();
+  const iso = text.match(/^(\d{4})-(\d{1,2})/);
+  if (iso) return { year: Number(iso[1]), monthIndex: Number(iso[2]) - 1 };
+  const named = text.match(/^([a-z]+)\s+(\d{4})$/);
+  if (named) {
+    const idx = MONTH_FULL.findIndex(m => m === named[1] || m.slice(0, 3) === named[1].slice(0, 3));
+    if (idx >= 0) return { year: Number(named[2]), monthIndex: idx };
+  }
+  return null;
+};
+
+/** Cash really received for a DSR row: Paid = full amount, Partial = amount paid so far, Unpaid = 0. */
+const cashReceivedFor = (e: DSREntry): number => {
+  const amount = Number(e.amount) || 0;
+  if (e.status === 'Paid') return amount;
+  if (e.status === 'Partial') {
+    let paid = Number(e.paid_amount) || 0;
+    if (paid <= 0) {
+      const m = (e.accountant_note || '').match(/Paid:\s*OMR\s*([\d.]+)/i);
+      if (m) paid = parseFloat(m[1]) || 0;
+    }
+    return Math.max(0, Math.min(paid, amount > 0 ? amount : paid));
+  }
+  return 0;
+};
+
+const serviceBucketFor = (e: DSREntry): string => {
+  const dept = e.department_id ? normalizeDepartmentId(e.department_id) : '';
+  const generic = dept === 'management' || dept === 'client_success';
+  if (dept && !generic && DEPARTMENT_CONFIGS[dept]) return dept;
+  for (const id of Object.keys(DEPARTMENT_CONFIGS)) {
+    if (id === 'management' || id === 'client_success') continue;
+    if (isServiceMatchingDepartment(e.service || '', id)) return id;
+  }
+  return 'other';
+};
 
 export default function CashFlowAnalysis() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const currentYear = new Date().getFullYear();
 
   const [activeTab, setActiveTab] = useState<ViewDimension>('month');
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedQuarter, setSelectedQuarter] = useState<string>('ALL');
   const [loading, setLoading] = useState<boolean>(true);
-  const [liveDsrList, setLiveDsrList] = useState<DSREntry[]>([]);
-  const [searchTerm, setSearchTerm] = useState<string>('');
 
-  // ── Load live DSR entries to augment baselines ──
+  // Raw data from the database
+  const [dsrList, setDsrList] = useState<DSREntry[]>([]);
+  const [receipts, setReceipts] = useState<any[]>([]);
+  const [dsrReceiptRefs, setDsrReceiptRefs] = useState<{ ids: Set<string>; numbers: Set<string> }>({ ids: new Set(), numbers: new Set() });
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [payrollRuns, setPayrollRuns] = useState<any[]>([]);
+  const [staffRoles, setStaffRoles] = useState<Map<string, string>>(new Map());
+  const [openingBalance, setOpeningBalance] = useState<number>(0);
+  const [openingEditing, setOpeningEditing] = useState(false);
+  const [openingDraft, setOpeningDraft] = useState('');
+  const [loadWarnings, setLoadWarnings] = useState<string[]>([]);
+  const [showMethod, setShowMethod] = useState(false);
+
+  // ── Load every real source in parallel; one failing source never blanks the page ──
   const refreshData = useCallback(async () => {
     setLoading(true);
+    const warnings: string[] = [];
     try {
-      const cloud = await fetchCloudDSREntries();
-      const local = getDSREntries();
-      const merged = [...cloud];
-      const ids = new Set(cloud.map(c => c.id));
-      for (const loc of local) {
-        if (!ids.has(loc.id)) merged.push(loc);
+      const [dsr, rcpt, dsrRefs, exp, pay, hr, prof, settings] = await Promise.all([
+        fetchCloudDSREntries().catch(err => { warnings.push(`DSR: ${err?.message || 'failed'}`); return [] as DSREntry[]; }),
+        supabase.from('receipts').select('id, receipt_number, amount_paid, gov_fee, payment_date, created_at, status'),
+        supabase.from('dsr_entries').select('receipt_id, receipt_number'),
+        supabase.from('expenses').select('id, category, amount, expense_date'),
+        supabase.from('hr_payroll_runs').select('employee_id, month, net_salary, status'),
+        supabase.from('hr_employees').select('id, full_name, role'),
+        supabase.from('profiles').select('id, full_name, role'),
+        supabase.from('finance_settings').select('value').eq('key', OPENING_BALANCE_KEY).maybeSingle(),
+      ]);
+
+      setDsrList(dsr);
+
+      if (rcpt.error) warnings.push(`Receipts: ${rcpt.error.message}`);
+      setReceipts(rcpt.data || []);
+
+      const ids = new Set<string>();
+      const numbers = new Set<string>();
+      (dsrRefs.data || []).forEach((r: any) => {
+        if (r.receipt_id) ids.add(String(r.receipt_id));
+        if (r.receipt_number) numbers.add(String(r.receipt_number).trim());
+      });
+      dsr.forEach(e => { if (e.receipt_number) numbers.add(String(e.receipt_number).trim()); });
+      setDsrReceiptRefs({ ids, numbers });
+
+      if (exp.error) warnings.push(`Expenses: ${exp.error.message}`);
+      setExpenses(exp.data || []);
+
+      if (pay.error) warnings.push(`Payroll: ${pay.error.message}`);
+      setPayrollRuns(pay.data || []);
+
+      const roles = new Map<string, string>();
+      (prof.data || []).forEach((p: any) => { if (p.id && p.role) roles.set(p.id, p.role); });
+      (hr.data || []).forEach((h: any) => { if (h.id && h.role) roles.set(h.id, h.role); });
+      setStaffRoles(roles);
+
+      // Opening bank balance: table first, then local fallback if the table is not created yet
+      let opening: number | null = null;
+      const settingAmount = (settings.data as any)?.value?.amount;
+      if (!settings.error && settingAmount !== undefined && settingAmount !== null) {
+        opening = Number(settingAmount) || 0;
+      } else {
+        const local = localStorage.getItem(OPENING_BALANCE_LOCAL_KEY);
+        if (local !== null) opening = Number(local) || 0;
+        if (settings.error) warnings.push('Opening balance table (finance_settings) is missing: run finance_settings.sql. Using this browser only.');
       }
-      setLiveDsrList(merged);
-    } catch (err) {
-      console.warn('Error loading live DSR:', err);
+      setOpeningBalance(opening ?? 0);
+    } catch (err: any) {
+      console.warn('Cash flow load error:', err);
+      warnings.push(err?.message || 'Unexpected load error');
     } finally {
+      setLoadWarnings(warnings);
       setLoading(false);
     }
   }, []);
@@ -117,61 +238,122 @@ export default function CashFlowAnalysis() {
     refreshData();
   }, [refreshData]);
 
-  // ── 1. MONTHLY CASH FLOW DATA ──
+  const saveOpeningBalance = async () => {
+    const amount = Number(openingDraft.replace(/,/g, ''));
+    if (!Number.isFinite(amount)) return;
+    setOpeningBalance(amount);
+    setOpeningEditing(false);
+    localStorage.setItem(OPENING_BALANCE_LOCAL_KEY, String(amount));
+    const { error } = await supabase
+      .from('finance_settings')
+      .upsert({ key: OPENING_BALANCE_KEY, value: { amount }, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    if (error) {
+      setLoadWarnings(prev => Array.from(new Set([...prev, 'Opening balance saved in this browser only (finance_settings table missing or not permitted).'])));
+    }
+  };
+
+  // ── 0. Normalise everything into dated cash events ──
+  const dsrCash: DsrCash[] = useMemo(() => {
+    return dsrList
+      .map(entry => ({
+        entry,
+        cash: cashReceivedFor(entry),
+        date: toISODate(entry.payment_date) || toISODate(entry.date),
+      }))
+      .filter(x => x.cash > 0 && x.date);
+  }, [dsrList]);
+
+  const events: CashEvent[] = useMemo(() => {
+    const list: CashEvent[] = [];
+
+    // Inflow 1: client payments recorded in DSR (Paid / Partial)
+    for (const { entry, cash, date } of dsrCash) {
+      list.push({ date, kind: 'dsr_in', amount: cash });
+      const amount = Number(entry.amount) || 0;
+      const gov = Number(entry.gov_fee) || 0;
+      if (gov > 0 && amount > 0) list.push({ date, kind: 'gov_out', amount: gov * Math.min(1, cash / amount) });
+    }
+
+    // Inflow 2: verified receipts that are NOT already represented by a DSR row
+    for (const r of receipts) {
+      if (r.status !== 'verified') continue;
+      if (dsrReceiptRefs.ids.has(String(r.id))) continue;
+      if (r.receipt_number && dsrReceiptRefs.numbers.has(String(r.receipt_number).trim())) continue;
+      const date = toISODate(r.payment_date) || toISODate(r.created_at);
+      const amt = Number(r.amount_paid) || 0;
+      if (!date || amt <= 0) continue;
+      list.push({ date, kind: 'receipt_in', amount: amt });
+      const gov = Number(r.gov_fee) || 0;
+      if (gov > 0) list.push({ date, kind: 'gov_out', amount: gov });
+    }
+
+    // Outflow: salaries actually paid (status Paid), dated to the payroll month
+    for (const p of payrollRuns) {
+      if (p.status !== 'Paid') continue;
+      const pm = parsePayrollMonth(p.month);
+      const amt = Number(p.net_salary) || 0;
+      if (!pm || amt <= 0) continue;
+      list.push({ date: `${pm.year}-${String(pm.monthIndex + 1).padStart(2, '0')}-15`, kind: 'payroll_out', amount: amt });
+    }
+
+    // Outflow: operating expenses (salary-type categories excluded; payroll already counts them)
+    for (const ex of expenses) {
+      if (PAYROLL_LIKE_EXPENSE_CATEGORIES.has(String(ex.category || '').toLowerCase())) continue;
+      const date = toISODate(ex.expense_date);
+      const amt = Number(ex.amount) || 0;
+      if (!date || amt <= 0) continue;
+      list.push({ date, kind: 'ops_out', amount: amt });
+    }
+
+    return list;
+  }, [dsrCash, receipts, dsrReceiptRefs, payrollRuns, expenses]);
+
+  const availableYears: number[] = useMemo(() => {
+    const set = new Set<number>([currentYear]);
+    events.forEach(e => set.add(Number(e.date.slice(0, 4))));
+    return Array.from(set).filter(y => y > 1990).sort((a, b) => b - a);
+  }, [events, currentYear]);
+
+  // ── 1. MONTHLY CASH FLOW DATA (selected year) ──
   const monthlyData: MonthlyCashFlow[] = useMemo(() => {
-    if (selectedYear === 2025) {
-      return MONTH_NAMES.map((name, idx) => ({
-        monthKey: `2025-${String(idx + 1).padStart(2, '0')}`,
-        monthName: name,
-        monthIndex: idx,
-        inflowDSR: Math.round(2400 + Math.sin(idx) * 600),
-        inflowInvoices: Math.round(1500 + Math.cos(idx) * 400),
-        totalInflow: Math.round(3900 + Math.sin(idx) * 1000),
-        outflowPayroll: 2200,
-        outflowOperations: 650,
-        outflowGovTax: 120,
-        totalOutflow: 2970,
-        netCashFlow: Math.round(3900 + Math.sin(idx) * 1000) - 2970,
-        closingBalance: 10000 + (idx + 1) * 950,
-      }));
-    }
-    if (selectedYear === 2024) {
-      return MONTH_NAMES.map((name, idx) => ({
-        monthKey: `2024-${String(idx + 1).padStart(2, '0')}`,
-        monthName: name,
-        monthIndex: idx,
-        inflowDSR: Math.round(2000 + Math.sin(idx) * 400),
-        inflowInvoices: Math.round(1200 + Math.cos(idx) * 300),
-        totalInflow: Math.round(3200 + Math.sin(idx) * 700),
-        outflowPayroll: 1950,
-        outflowOperations: 580,
-        outflowGovTax: 90,
-        totalOutflow: 2620,
-        netCashFlow: Math.round(3200 + Math.sin(idx) * 700) - 2620,
-        closingBalance: 7000 + (idx + 1) * 600,
-      }));
-    }
+    const netBeforeYear = events
+      .filter(e => Number(e.date.slice(0, 4)) < selectedYear)
+      .reduce((s, e) => s + (e.kind === 'dsr_in' || e.kind === 'receipt_in' ? e.amount : -e.amount), 0);
 
-    // Default 2026: merge baseline with live DSR cash receipts
-    return MONTHLY_BASELINES_2026.map(base => {
-      const liveForMonth = liveDsrList.filter(d => {
-        if (!d.created_at) return false;
-        const dObj = new Date(d.created_at);
-        return dObj.getFullYear() === 2026 && dObj.getMonth() === base.monthIndex && (d.payment_status === 'Received' || d.payment_status === 'Paid');
-      });
-      const extraDSR = liveForMonth.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+    let running = openingBalance + netBeforeYear;
 
-      const totalInflow = Number((base.totalInflow + extraDSR).toFixed(3));
-      const netCashFlow = Number((totalInflow - base.totalOutflow).toFixed(3));
+    return MONTH_NAMES.map((name, idx) => {
+      const prefix = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
+      const sum = (kind: CashEventKind) =>
+        events.filter(e => e.kind === kind && e.date.startsWith(prefix)).reduce((s, e) => s + e.amount, 0);
+
+      const inflowDSR = sum('dsr_in');
+      const inflowInvoices = sum('receipt_in');
+      const outflowPayroll = sum('payroll_out');
+      const outflowOperations = sum('ops_out');
+      const outflowGovTax = sum('gov_out');
+
+      const totalInflow = inflowDSR + inflowInvoices;
+      const totalOutflow = outflowPayroll + outflowOperations + outflowGovTax;
+      const netCashFlow = totalInflow - totalOutflow;
+      running += netCashFlow;
+
       return {
-        ...base,
-        inflowDSR: Number((base.inflowDSR + extraDSR).toFixed(3)),
-        totalInflow,
-        netCashFlow,
-        closingBalance: Number((base.closingBalance + extraDSR).toFixed(3))
+        monthKey: prefix,
+        monthName: name,
+        monthIndex: idx,
+        inflowDSR: round3(inflowDSR),
+        inflowInvoices: round3(inflowInvoices),
+        totalInflow: round3(totalInflow),
+        outflowPayroll: round3(outflowPayroll),
+        outflowOperations: round3(outflowOperations),
+        outflowGovTax: round3(outflowGovTax),
+        totalOutflow: round3(totalOutflow),
+        netCashFlow: round3(netCashFlow),
+        closingBalance: round3(running),
       };
     });
-  }, [selectedYear, liveDsrList]);
+  }, [events, selectedYear, openingBalance]);
 
   // Filter by Quarter if selected
   const filteredMonthly = useMemo(() => {
@@ -182,155 +364,114 @@ export default function CashFlowAnalysis() {
     return monthlyData;
   }, [monthlyData, selectedQuarter]);
 
-  // ── 2. SERVICES CASH FLOW DATA ──
+  // ── 2. SERVICES CASH FLOW DATA (selected year, cash really received) ──
   const servicesData: ServiceCashFlow[] = useMemo(() => {
-    // Model #2 from user attachment:
-    // Tax (Tax, VAT): 4932.600 + 4418.863 = 9351.463
-    // Audit (Audit, KSA): 5885.000 + 7467.000 = 13352.000
-    // Liquidation (BL, CC): 3080.000 + 0 = 3080.000
-    // Feasibility Study (Ministry, Bank): 9075.000 + 0 = 9075.000
-    // Bookkeeping (Bookkeeping, Future Acct): 4920.000 + 180 = 5100.000
-    const rawServices = [
-      {
-        code: 'AUDIT',
-        name: isAr ? 'خدمات التدقيق والمحاسبة (Audit & KSA)' : 'Audit & Assurance (Audit & KSA)',
-        category: 'Audit',
-        totalCollected: 13352.000,
-        transactionCount: 38,
-        avgTicket: 351.368,
-        monthlyBreakdown: { JAN: 1280, FEB: 645, MAR: 780, APR: 1260, MAY: 1365, JUN: 1355, JUL: 1680, AUG: 1100, SEP: 1327, OCT: 1885, NOV: 380, DEC: 300 }
-      },
-      {
-        code: 'TAX_VAT',
-        name: isAr ? 'الضرائب وضريبة القيمة المضافة (Tax & VAT)' : 'Tax & VAT Consultation',
-        category: 'Tax',
-        totalCollected: 9351.463,
-        transactionCount: 42,
-        avgTicket: 222.654,
-        monthlyBreakdown: { JAN: 679.09, FEB: 368.03, MAR: 1255, APR: 1490, MAY: 840, JUN: 494, JUL: 1509.61, AUG: 615, SEP: 540, OCT: 1560.73, NOV: 0, DEC: 0 }
-      },
-      {
-        code: 'FEASIBILITY',
-        name: isAr ? 'دراسات الجدوى الاقتصادية (وزارة / بنك)' : 'Feasibility Studies (Ministry & Bank)',
-        category: 'Advisory',
-        totalCollected: 9075.000,
-        transactionCount: 14,
-        avgTicket: 648.214,
-        monthlyBreakdown: { JAN: 865, FEB: 545, MAR: 1245, APR: 750, MAY: 840, JUN: 1365, JUL: 890, AUG: 490, SEP: 1330, OCT: 755, NOV: 0, DEC: 0 }
-      },
-      {
-        code: 'BOOKKEEPING',
-        name: isAr ? 'مسك الدفاتر والمحاسبة الشهرية (Bookkeeping)' : 'Monthly Bookkeeping & Accounting',
-        category: 'Accounting',
-        totalCollected: 5100.000,
-        transactionCount: 22,
-        avgTicket: 231.818,
-        monthlyBreakdown: { JAN: 530, FEB: 620, MAR: 505, APR: 625, MAY: 325, JUN: 430, JUL: 355, AUG: 355, SEP: 620, OCT: 555, NOV: 0, DEC: 180 }
-      },
-      {
-        code: 'LIQUIDATION',
-        name: isAr ? 'تصفية الشركات وشطب السجلات (BL / CC)' : 'Company Liquidation (BL & CC)',
-        category: 'Legal/Corporate',
-        totalCollected: 3080.000,
-        transactionCount: 9,
-        avgTicket: 342.222,
-        monthlyBreakdown: { JAN: 120, FEB: 620, MAR: 0, APR: 220, MAY: 660, JUN: 375, JUL: 275, AUG: 120, SEP: 280, OCT: 410, NOV: 0, DEC: 0 }
-      }
-    ];
+    const buckets = new Map<string, { total: number; count: number }>();
+    for (const { entry, cash, date } of dsrCash) {
+      if (!date.startsWith(String(selectedYear))) continue;
+      const key = serviceBucketFor(entry);
+      const b = buckets.get(key) || { total: 0, count: 0 };
+      b.total += cash;
+      b.count += 1;
+      buckets.set(key, b);
+    }
+    const grandTotal = Array.from(buckets.values()).reduce((s, b) => s + b.total, 0);
 
-    const grandTotal = rawServices.reduce((sum, s) => sum + s.totalCollected, 0);
+    return Array.from(buckets.entries())
+      .map(([code, b]) => {
+        const cfg: any = DEPARTMENT_CONFIGS[code];
+        const name = code === 'other'
+          ? (isAr ? 'خدمات أخرى' : 'Other Services')
+          : (isAr ? (cfg?.name_ar || cfg?.nameAr || cfg?.name) : (cfg?.name_en || cfg?.name)) || code;
+        return {
+          code,
+          name,
+          category: SERVICE_CATEGORY_LABEL[code] || 'Other',
+          totalCollected: round3(b.total),
+          transactionCount: b.count,
+          avgTicket: b.count ? round3(b.total / b.count) : 0,
+          pctOfTotal: grandTotal > 0 ? Number(((b.total / grandTotal) * 100).toFixed(1)) : 0,
+        };
+      })
+      .sort((a, b) => b.totalCollected - a.totalCollected);
+  }, [dsrCash, selectedYear, isAr]);
 
-    return rawServices.map(s => ({
-      ...s,
-      pctOfTotal: Number(((s.totalCollected / grandTotal) * 100).toFixed(1))
-    }));
-  }, [isAr]);
-
-  // ── 3. EMPLOYEES CASH FLOW DATA ──
+  // ── 3. EMPLOYEES CASH FLOW DATA (selected year) ──
   const employeesData: EmployeeCashFlow[] = useMemo(() => {
-    // Model #1 from user attachment: Azhar, Riyas, Shahad, Shafnas, Yusuf, Afra, Insiya
-    return [
-      {
-        id: 'EMP-01',
-        name: 'Shahad Al-Harthi',
-        role: isAr ? 'مستشار ضرائب أول' : 'Senior Tax Consultant',
-        totalCollected: 7927.800,
-        pendingReceivables: 650.000,
-        recoveryRatePct: 92.4,
-        avgMonthlyYield: 792.780,
-        monthlyCollections: { JAN: 454.10, FEB: 727.00, MAR: 720.00, APR: 650.00, MAY: 590.00, JUN: 535.00, JUL: 889.00, AUG: 423.50, SEP: 1227.00, OCT: 1192.20, NOV: 520.00, DEC: 0 }
-      },
-      {
-        id: 'EMP-02',
-        name: 'Azhar Al-Mamari',
-        role: isAr ? 'مدقق حسابات رئيسي' : 'Lead Auditor',
-        totalCollected: 6479.500,
-        pendingReceivables: 420.000,
-        recoveryRatePct: 93.9,
-        avgMonthlyYield: 647.950,
-        monthlyCollections: { JAN: 1226.00, FEB: 345.00, MAR: 505.00, APR: 782.50, MAY: 450.00, JUN: 615.00, JUL: 667.00, AUG: 389.00, SEP: 655.00, OCT: 100.00, NOV: 445.00, DEC: 300 }
-      },
-      {
-        id: 'EMP-03',
-        name: 'Shafnas Mohammed',
-        role: isAr ? 'أخصائي دراسات جدوى' : 'Feasibility Specialist',
-        totalCollected: 5885.759,
-        pendingReceivables: 510.000,
-        recoveryRatePct: 92.0,
-        avgMonthlyYield: 588.576,
-        monthlyCollections: { JAN: 395.00, FEB: 243.01, MAR: 335.00, APR: 767.00, MAY: 361.00, JUN: 395.00, JUL: 784.62, AUG: 505.00, SEP: 475.00, OCT: 1019.13, NOV: 310.00, DEC: 300 }
-      },
-      {
-        id: 'EMP-04',
-        name: 'Yusuf Al-Balushi',
-        role: isAr ? 'محاسب مسك دفاتر' : 'Bookkeeper',
-        totalCollected: 4833.940,
-        pendingReceivables: 310.000,
-        recoveryRatePct: 94.0,
-        avgMonthlyYield: 483.394,
-        monthlyCollections: { JAN: 305.44, FEB: 305.00, MAR: 490.00, APR: 637.50, MAY: 908.00, JUN: 560.00, JUL: 405.00, AUG: 130.00, SEP: 420.00, OCT: 320.00, NOV: 353.00, DEC: 0 }
-      },
-      {
-        id: 'EMP-05',
-        name: 'Riyas Khan',
-        role: isAr ? 'محاسب قانوني' : 'Chartered Accountant',
-        totalCollected: 3274.650,
-        pendingReceivables: 380.000,
-        recoveryRatePct: 89.6,
-        avgMonthlyYield: 327.465,
-        monthlyCollections: { JAN: 138.65, FEB: 597.00, MAR: 755.00, APR: 685.00, MAY: 250.00, JUN: 320.00, JUL: 210.00, AUG: 140.00, SEP: 179.00, OCT: 0, NOV: 0, DEC: 0 }
-      },
-      {
-        id: 'EMP-06',
-        name: 'Insiya Merchant',
-        role: isAr ? 'محاسب ضرائب' : 'Tax Accountant',
-        totalCollected: 3110.000,
-        pendingReceivables: 290.000,
-        recoveryRatePct: 91.5,
-        avgMonthlyYield: 444.286,
-        monthlyCollections: { JAN: 0, FEB: 0, MAR: 0, APR: 365.00, MAY: 458.00, JUN: 300.00, JUL: 620.00, AUG: 300.00, SEP: 356.00, OCT: 799.00, NOV: 0, DEC: 0 }
-      },
-      {
-        id: 'EMP-07',
-        name: 'Afra Al-Riyami',
-        role: isAr ? 'أخصائي امتثال وضريبة' : 'Compliance Officer',
-        totalCollected: 2970.000,
-        pendingReceivables: 220.000,
-        recoveryRatePct: 93.1,
-        avgMonthlyYield: 495.000,
-        monthlyCollections: { JAN: 0, FEB: 0, MAR: 0, APR: 0, MAY: 125.00, JUN: 230.00, JUL: 655.00, AUG: 220.00, SEP: 285.00, OCT: 805.00, NOV: 650.00, DEC: 0 }
+    const map = new Map<string, { id: string; name: string; collected: number; pending: number }>();
+    const ensure = (e: DSREntry) => {
+      const key = e.employee_id || e.employee_name || 'unassigned';
+      if (!map.has(key)) {
+        map.set(key, {
+          id: key,
+          name: e.employee_name || (isAr ? 'غير محدد' : 'Unassigned'),
+          collected: 0,
+          pending: 0,
+        });
       }
-    ];
-  }, [isAr]);
+      return map.get(key)!;
+    };
+
+    for (const { entry, cash, date } of dsrCash) {
+      if (!date.startsWith(String(selectedYear))) continue;
+      ensure(entry).collected += cash;
+    }
+
+    // Money still owed on work logged in the selected year (Unpaid + the unpaid part of Partial)
+    for (const e of dsrList) {
+      if (e.status === 'Paid') continue;
+      const workDate = toISODate(e.date);
+      if (!workDate.startsWith(String(selectedYear))) continue;
+      const owed = Math.max(0, (Number(e.amount) || 0) - cashReceivedFor(e));
+      if (owed > 0) ensure(e).pending += owed;
+    }
+
+    const monthsElapsed = selectedYear === currentYear ? new Date().getMonth() + 1 : 12;
+
+    return Array.from(map.values())
+      .map(x => {
+        const billed = x.collected + x.pending;
+        const role = staffRoles.get(x.id);
+        return {
+          id: x.id,
+          name: x.name,
+          role: role ? role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '—',
+          totalCollected: round3(x.collected),
+          pendingReceivables: round3(x.pending),
+          recoveryRatePct: billed > 0 ? Number(((x.collected / billed) * 100).toFixed(1)) : 0,
+          avgMonthlyYield: round3(x.collected / monthsElapsed),
+        };
+      })
+      .filter(x => x.totalCollected > 0 || x.pendingReceivables > 0)
+      .sort((a, b) => b.totalCollected - a.totalCollected);
+  }, [dsrCash, dsrList, selectedYear, staffRoles, currentYear, isAr]);
 
   // ── 4. YEARLY COMPARATIVE DATA ──
   const yearlyData: YearlyCashFlow[] = useMemo(() => {
-    return [
-      { year: 2024, totalInflow: 41200.000, totalOutflow: 31440.000, netCashFlow: 9760.000, marginPct: 23.7, yoyGrowthPct: 0 },
-      { year: 2025, totalInflow: 52650.000, totalOutflow: 35640.000, netCashFlow: 17010.000, marginPct: 32.3, yoyGrowthPct: 27.8 },
-      { year: 2026, totalInflow: 63688.550, totalOutflow: 42240.000, netCashFlow: 21448.550, marginPct: 33.7, yoyGrowthPct: 21.0 }
-    ];
-  }, []);
+    const years = availableYears.slice().sort((a, b) => a - b);
+    const rows = years.map(year => {
+      const inYear = events.filter(e => e.date.startsWith(String(year)));
+      const totalInflow = inYear.filter(e => e.kind === 'dsr_in' || e.kind === 'receipt_in').reduce((s, e) => s + e.amount, 0);
+      const totalOutflow = inYear.filter(e => !(e.kind === 'dsr_in' || e.kind === 'receipt_in')).reduce((s, e) => s + e.amount, 0);
+      return { year, totalInflow, totalOutflow };
+    });
+    return rows.map((r, i) => {
+      const prev = i > 0 ? rows[i - 1] : null;
+      const net = r.totalInflow - r.totalOutflow;
+      return {
+        year: r.year,
+        totalInflow: round3(r.totalInflow),
+        totalOutflow: round3(r.totalOutflow),
+        netCashFlow: round3(net),
+        marginPct: r.totalInflow > 0 ? Number(((net / r.totalInflow) * 100).toFixed(1)) : 0,
+        yoyGrowthPct: prev && prev.totalInflow > 0
+          ? Number((((r.totalInflow - prev.totalInflow) / prev.totalInflow) * 100).toFixed(1))
+          : null,
+      };
+    });
+  }, [events, availableYears]);
+
+  const selectedYearSummary = yearlyData.find(y => y.year === selectedYear);
 
   // ── High Level Totals & Margins ──
   const totals = useMemo(() => {
@@ -339,42 +480,44 @@ export default function CashFlowAnalysis() {
     const netCashFlow = totalInflow - totalOutflow;
     const margin = totalInflow > 0 ? (netCashFlow / totalInflow) * 100 : 0;
     const currentBalance = filteredMonthly[filteredMonthly.length - 1]?.closingBalance || 0;
+    const payroll = filteredMonthly.reduce((s, m) => s + m.outflowPayroll, 0);
 
     return {
       totalInflow,
       totalOutflow,
       netCashFlow,
       margin: Number(margin.toFixed(1)),
-      currentBalance
+      currentBalance,
+      payrollSharePct: totalOutflow > 0 ? Math.round((payroll / totalOutflow) * 100) : 0,
     };
   }, [filteredMonthly]);
+
+  const hasAnyData = events.length > 0;
 
   // Format OMR helper
   const formatOMR = (val: number) => {
     return val.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
   };
+  const signed = (val: number) => `${val >= 0 ? '+' : '-'}${formatOMR(Math.abs(val))}`;
 
   // ── EXPORT TO EXCEL (Full Multi-Sheet Workbook) ──
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
 
-    // Sheet 1: Monthly Cash Flow
     const monthlyRows = monthlyData.map(m => ({
       'Month': m.monthName,
       'DSR Inflows (OMR)': m.inflowDSR,
-      'Invoice Collections (OMR)': m.inflowInvoices,
+      'Receipt Collections (OMR)': m.inflowInvoices,
       'Total Cash Inflow (OMR)': m.totalInflow,
       'Payroll Outflow (OMR)': m.outflowPayroll,
       'Operating Expenses (OMR)': m.outflowOperations,
-      'Gov & Tax (OMR)': m.outflowGovTax,
+      'Gov Fees (OMR)': m.outflowGovTax,
       'Total Cash Outflow (OMR)': m.totalOutflow,
       'Net Operating Cash Flow (OMR)': m.netCashFlow,
-      'Closing Bank Balance (OMR)': m.closingBalance
+      'Closing Balance (OMR)': m.closingBalance
     }));
-    const ws1 = XLSX.utils.json_to_sheet(monthlyRows);
-    XLSX.utils.book_append_sheet(wb, ws1, `Monthly_CashFlow_${selectedYear}`);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(monthlyRows), `Monthly_CashFlow_${selectedYear}`);
 
-    // Sheet 2: By Service
     const serviceRows = servicesData.map(s => ({
       'Service / Practice': s.name,
       'Category': s.category,
@@ -383,10 +526,8 @@ export default function CashFlowAnalysis() {
       'Transactions': s.transactionCount,
       'Avg Ticket (OMR)': s.avgTicket
     }));
-    const ws2 = XLSX.utils.json_to_sheet(serviceRows);
-    XLSX.utils.book_append_sheet(wb, ws2, 'CashFlow_By_Service');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(serviceRows), 'CashFlow_By_Service');
 
-    // Sheet 3: By Employee
     const employeeRows = employeesData.map(e => ({
       'Employee Name': e.name,
       'Designation': e.role,
@@ -395,22 +536,18 @@ export default function CashFlowAnalysis() {
       'Recovery Rate %': `${e.recoveryRatePct}%`,
       'Avg Monthly (OMR)': e.avgMonthlyYield
     }));
-    const ws3 = XLSX.utils.json_to_sheet(employeeRows);
-    XLSX.utils.book_append_sheet(wb, ws3, 'CashFlow_By_Employee');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(employeeRows), 'CashFlow_By_Employee');
 
-    // Sheet 4: Yearly Comparison
     const yearRows = yearlyData.map(y => ({
       'Year': y.year,
       'Total Inflow (OMR)': y.totalInflow,
       'Total Outflow (OMR)': y.totalOutflow,
       'Net Cash Flow (OMR)': y.netCashFlow,
       'Cash Margin %': `${y.marginPct}%`,
-      'YoY Growth %': `${y.yoyGrowthPct}%`
+      'YoY Inflow Growth %': y.yoyGrowthPct === null ? 'n/a' : `${y.yoyGrowthPct}%`
     }));
-    const ws4 = XLSX.utils.json_to_sheet(yearRows);
-    XLSX.utils.book_append_sheet(wb, ws4, 'MultiYear_Comparative');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(yearRows), 'MultiYear_Comparative');
 
-    // Write file
     const dateStr = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, `Maisarah_CashFlow_Analysis_${selectedYear}_${dateStr}.xlsx`);
   };
@@ -435,7 +572,7 @@ export default function CashFlowAnalysis() {
           <p className="text-xs text-gray-500 mt-1">
             {isAr 
               ? 'تحليل متكامل للتدفقات النقدية الداخلة والخارجة (حسب السنوات، الأشهر، الخدمات، والموظفين) متصل بسجل DSR والفواتير.' 
-              : 'Multi-dimensional analysis of cash inflows and operational outflows (by year, month, service, and employee) synced with DSR.'}
+              : 'Multi-dimensional analysis of real cash inflows and outflows (by year, month, service, and employee) calculated from DSR, receipts, payroll and expenses.'}
           </p>
         </div>
 
@@ -443,7 +580,7 @@ export default function CashFlowAnalysis() {
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
           {/* Year Selector */}
           <div className="flex items-center bg-gray-50 border border-gray-200 rounded-2xl p-1 shadow-2xs">
-            {[2026, 2025, 2024].map(y => (
+            {availableYears.map(y => (
               <button
                 key={y}
                 onClick={() => setSelectedYear(y)}
@@ -478,6 +615,49 @@ export default function CashFlowAnalysis() {
         </div>
       </div>
 
+      {/* ── DATA HEALTH + METHOD ── */}
+      {loadWarnings.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex gap-3">
+          <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-700" />
+          <div className="space-y-0.5">
+            <p className="font-black">{isAr ? 'بعض مصادر البيانات لم تُحمَّل بالكامل:' : 'Some data sources did not load completely:'}</p>
+            {loadWarnings.map(w => <p key={w} className="font-medium">• {w}</p>)}
+          </div>
+        </div>
+      )}
+
+      {!loading && !hasAnyData && (
+        <div className="bg-white border border-dashed border-gray-300 rounded-2xl p-6 text-center text-sm text-gray-600">
+          <p className="font-black text-gray-800">{isAr ? 'لا توجد حركات نقدية مسجلة بعد' : 'No cash movements recorded yet'}</p>
+          <p className="text-xs mt-1">
+            {isAr
+              ? 'ستظهر الأرقام هنا تلقائياً عند تسجيل دفعات في سجل DSR أو إيصالات موثقة أو رواتب مدفوعة أو مصروفات.'
+              : 'Numbers appear here automatically as payments are recorded in the DSR, verified receipts, paid payroll and expenses.'}
+          </p>
+        </div>
+      )}
+
+      <div className="bg-white border border-gray-200 rounded-2xl">
+        <button
+          onClick={() => setShowMethod(v => !v)}
+          className="w-full flex items-center justify-between gap-2 px-4 py-3 text-xs font-black text-gray-700"
+        >
+          <span className="flex items-center gap-2"><Info size={14} className="text-[#A11212]" />{isAr ? 'كيف تُحسب هذه الأرقام؟' : 'How are these numbers calculated?'}</span>
+          <ChevronDown size={14} className={showMethod ? 'rotate-180 transition-transform' : 'transition-transform'} />
+        </button>
+        {showMethod && (
+          <div className="px-4 pb-4 text-xs text-gray-600 space-y-1.5 border-t border-gray-100 pt-3">
+            <p><b>{isAr ? 'تحصيلات DSR:' : 'DSR inflow:'}</b> {isAr ? 'مجموع المبالغ المدفوعة فعلياً (حالة Paid بكامل المبلغ، وPartial بالمبلغ المدفوع) حسب تاريخ الدفع.' : 'cash actually received on DSR rows (Paid = full amount, Partial = amount paid so far), dated by payment date.'}</p>
+            <p><b>{isAr ? 'تحصيلات الإيصالات:' : 'Receipt inflow:'}</b> {isAr ? 'الإيصالات الموثقة غير المرتبطة بسطر DSR (لتجنب العد المزدوج).' : 'verified receipts that are not already linked to a DSR row (prevents double counting).'}</p>
+            <p><b>{isAr ? 'الرواتب:' : 'Payroll:'}</b> {isAr ? 'صافي الرواتب بحالة Paid في وحدة الرواتب، ضمن شهر الراتب.' : 'net salaries marked Paid in the Payroll module, in the payroll month.'}</p>
+            <p><b>{isAr ? 'المصاريف التشغيلية:' : 'Operating expenses:'}</b> {isAr ? 'جدول المصروفات حسب تاريخ المصروف (يُستثنى بند العمالة/الرواتب لأنه محسوب في الرواتب).' : 'Expense Tracking rows by expense date (labor/salary categories excluded because payroll already counts them).'}</p>
+            <p><b>{isAr ? 'الرسوم الحكومية:' : 'Gov fees:'}</b> {isAr ? 'رسوم حكومية مدفوعة نيابة عن العملاء (من سطور DSR المحصلة والإيصالات).' : 'government fees paid on behalf of clients (from collected DSR rows and receipts).'}</p>
+            <p><b>{isAr ? 'الصافي = الداخل - الخارج. الرصيد = الرصيد الافتتاحي + مجموع الصافي التراكمي.' : 'Net = inflow - outflow. Closing balance = opening balance + cumulative net since your first record.'}</b></p>
+            <p className="text-gray-400">{isAr ? 'الرصيد محسوب من الحركات المسجلة وليس مطابقاً مع كشف البنك تلقائياً.' : 'The balance is calculated from recorded movements; it is not automatically reconciled to a bank statement.'}</p>
+          </div>
+        )}
+      </div>
+
       {/* ── KPI EXECUTIVE RIBBON ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Inflow */}
@@ -493,8 +673,15 @@ export default function CashFlowAnalysis() {
           <div className="text-2xl font-black text-gray-900 tracking-tight">
             {formatOMR(totals.totalInflow)} <span className="text-xs font-bold text-gray-400">OMR</span>
           </div>
-          <div className="mt-2 text-xs text-emerald-600 font-bold flex items-center gap-1">
-            <ArrowUpRight size={14} /> +21.4% {isAr ? 'نمو مقارنة بالعام الماضي' : 'YoY Growth'}
+          <div className={`mt-2 text-xs font-bold flex items-center gap-1 ${(selectedYearSummary?.yoyGrowthPct ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+            {selectedYearSummary?.yoyGrowthPct === null || selectedYearSummary?.yoyGrowthPct === undefined ? (
+              <span className="text-gray-400">{isAr ? 'لا توجد بيانات للعام السابق' : 'No prior-year data to compare'}</span>
+            ) : (
+              <>
+                <ArrowUpRight size={14} className={selectedYearSummary.yoyGrowthPct < 0 ? 'rotate-90' : ''} />
+                {selectedYearSummary.yoyGrowthPct > 0 ? '+' : ''}{selectedYearSummary.yoyGrowthPct}% {isAr ? 'مقارنة بالعام الماضي' : 'vs previous year'}
+              </>
+            )}
           </div>
         </div>
 
@@ -512,7 +699,7 @@ export default function CashFlowAnalysis() {
             {formatOMR(totals.totalOutflow)} <span className="text-xs font-bold text-gray-400">OMR</span>
           </div>
           <div className="mt-2 text-xs text-gray-500 font-medium">
-            {isAr ? 'رواتب WPS (61%) + تشغيل وعموميات (39%)' : 'Payroll WPS (61%) + Ops/Rent (39%)'}
+            {isAr ? `رواتب (${totals.payrollSharePct}%) + تشغيل ورسوم حكومية (${100 - totals.payrollSharePct}%)` : `Payroll (${totals.payrollSharePct}%) + Ops & gov fees (${totals.totalOutflow > 0 ? 100 - totals.payrollSharePct : 0}%)`}
           </div>
         </div>
 
@@ -527,13 +714,19 @@ export default function CashFlowAnalysis() {
             </div>
           </div>
           <div className="text-2xl font-black text-white tracking-tight">
-            +{formatOMR(totals.netCashFlow)} <span className="text-xs font-bold text-rose-300">OMR</span>
+            {signed(totals.netCashFlow)} <span className="text-xs font-bold text-rose-300">OMR</span>
           </div>
           <div className="mt-2 text-xs text-rose-200/90 font-bold flex items-center gap-1.5">
-            <span className="bg-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded-full font-black text-[10px]">
-              {totals.margin}% Margin
+            <span className={`px-2 py-0.5 rounded-full font-black text-[10px] ${totals.netCashFlow >= 0 ? 'bg-emerald-500/30 text-emerald-300' : 'bg-rose-500/30 text-rose-300'}`}>
+              {totals.margin}% {isAr ? 'هامش' : 'Margin'}
             </span>
-            <span>{isAr ? 'فائض نقدي صحي ومستدام' : 'Healthy operating cash surplus'}</span>
+            <span>
+              {totals.totalInflow === 0 && totals.totalOutflow === 0
+                ? (isAr ? 'لا توجد حركة نقدية مسجلة' : 'No cash movement recorded')
+                : totals.netCashFlow >= 0
+                  ? (isAr ? 'فائض نقدي تشغيلي' : 'Operating cash surplus')
+                  : (isAr ? 'عجز نقدي تشغيلي' : 'Operating cash deficit')}
+            </span>
           </div>
         </div>
 
@@ -550,9 +743,37 @@ export default function CashFlowAnalysis() {
           <div className="text-2xl font-black text-gray-900 tracking-tight">
             {formatOMR(totals.currentBalance)} <span className="text-xs font-bold text-gray-400">OMR</span>
           </div>
-          <div className="mt-2 text-xs text-blue-600 font-bold flex items-center gap-1">
-            <CheckCircle2 size={14} /> {isAr ? 'مطابق مع كشف بنك مسقط' : 'Reconciled with Bank Muscat'}
-          </div>
+          {openingEditing ? (
+            <div className="mt-2 flex items-center gap-1.5">
+              <input
+                type="number"
+                step="0.001"
+                autoFocus
+                value={openingDraft}
+                onChange={e => setOpeningDraft(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') saveOpeningBalance(); if (e.key === 'Escape') setOpeningEditing(false); }}
+                placeholder={isAr ? 'الرصيد الافتتاحي' : 'Opening balance'}
+                className="w-full min-w-0 border border-gray-300 rounded-lg px-2 py-1 text-xs font-mono outline-none focus:border-[#A11212]"
+              />
+              <button onClick={saveOpeningBalance} className="px-2 py-1 rounded-lg bg-[#A11212] text-white text-[11px] font-black">{isAr ? 'حفظ' : 'Save'}</button>
+            </div>
+          ) : (
+            <div className="mt-2 text-xs text-blue-600 font-bold flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1 min-w-0">
+                <CheckCircle2 size={14} className="shrink-0" />
+                <span className="truncate">
+                  {isAr ? 'الافتتاحي' : 'Opening'}: {formatOMR(openingBalance)}
+                </span>
+              </span>
+              <button
+                onClick={() => { setOpeningDraft(String(openingBalance)); setOpeningEditing(true); }}
+                className="shrink-0 inline-flex items-center gap-1 text-gray-500 hover:text-[#A11212] font-bold"
+                title={isAr ? 'تعديل الرصيد الافتتاحي للحساب البنكي' : 'Set the bank balance at the start of your records'}
+              >
+                <Pencil size={12} /> {isAr ? 'تعديل' : 'Edit'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -700,10 +921,11 @@ export default function CashFlowAnalysis() {
                   <tr>
                     <th className="py-3 px-4 text-center">{isAr ? 'الشهر' : 'Month'}</th>
                     <th className="py-3 px-4 text-emerald-700">{isAr ? 'تحصيلات DSR' : 'DSR Inflow'}</th>
-                    <th className="py-3 px-4 text-emerald-700">{isAr ? 'تحصيلات فواتير' : 'Invoices Inflow'}</th>
+                    <th className="py-3 px-4 text-emerald-700">{isAr ? 'تحصيلات إيصالات' : 'Receipts Inflow'}</th>
                     <th className="py-3 px-4 text-emerald-800 font-black">{isAr ? 'إجمالي الداخل' : 'Total Inflow'}</th>
                     <th className="py-3 px-4 text-rose-700">{isAr ? 'رواتب WPS' : 'Payroll (WPS)'}</th>
                     <th className="py-3 px-4 text-rose-700">{isAr ? 'مصاريف تشغيل' : 'Ops & Rent'}</th>
+                    <th className="py-3 px-4 text-rose-700">{isAr ? 'رسوم حكومية' : 'Gov Fees'}</th>
                     <th className="py-3 px-4 text-rose-800 font-black">{isAr ? 'إجمالي الخارج' : 'Total Outflow'}</th>
                     <th className="py-3 px-4 text-blue-700 font-black">{isAr ? 'صافي السيولة' : 'Net Cash'}</th>
                     <th className="py-3 px-4 text-gray-700 font-black">{isAr ? 'الرصيد التراكمي' : 'Closing Balance'}</th>
@@ -721,7 +943,8 @@ export default function CashFlowAnalysis() {
                         {formatOMR(m.totalInflow)}
                       </td>
                       <td className="py-3 px-4 text-rose-700 font-mono">{formatOMR(m.outflowPayroll)}</td>
-                      <td className="py-3 px-4 text-rose-700 font-mono">{formatOMR(m.outflowOperations + m.outflowGovTax)}</td>
+                      <td className="py-3 px-4 text-rose-700 font-mono">{formatOMR(m.outflowOperations)}</td>
+                      <td className="py-3 px-4 text-rose-700 font-mono">{formatOMR(m.outflowGovTax)}</td>
                       <td className="py-3 px-4 text-rose-900 font-black font-mono bg-rose-50/30">
                         {formatOMR(m.totalOutflow)}
                       </td>
@@ -731,7 +954,7 @@ export default function CashFlowAnalysis() {
                             ? 'bg-emerald-100 text-emerald-800' 
                             : 'bg-rose-100 text-rose-800'
                         }`}>
-                          {m.netCashFlow >= 0 ? '+' : ''}{formatOMR(m.netCashFlow)}
+                          {m.netCashFlow > 0 ? '+' : ''}{formatOMR(m.netCashFlow)}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-gray-900 font-black font-mono">
@@ -747,9 +970,10 @@ export default function CashFlowAnalysis() {
                     <td className="py-3.5 px-4 font-mono text-emerald-300">{formatOMR(filteredMonthly.reduce((s, m) => s + m.inflowInvoices, 0))}</td>
                     <td className="py-3.5 px-4 font-mono text-emerald-400 font-black">{formatOMR(totals.totalInflow)}</td>
                     <td className="py-3.5 px-4 font-mono text-rose-300">{formatOMR(filteredMonthly.reduce((s, m) => s + m.outflowPayroll, 0))}</td>
-                    <td className="py-3.5 px-4 font-mono text-rose-300">{formatOMR(filteredMonthly.reduce((s, m) => s + (m.outflowOperations + m.outflowGovTax), 0))}</td>
+                    <td className="py-3.5 px-4 font-mono text-rose-300">{formatOMR(filteredMonthly.reduce((s, m) => s + m.outflowOperations, 0))}</td>
+                    <td className="py-3.5 px-4 font-mono text-rose-300">{formatOMR(filteredMonthly.reduce((s, m) => s + m.outflowGovTax, 0))}</td>
                     <td className="py-3.5 px-4 font-mono text-rose-400 font-black">{formatOMR(totals.totalOutflow)}</td>
-                    <td className="py-3.5 px-4 font-mono text-yellow-300 font-black">+{formatOMR(totals.netCashFlow)}</td>
+                    <td className="py-3.5 px-4 font-mono text-yellow-300 font-black">{signed(totals.netCashFlow)}</td>
                     <td className="py-3.5 px-4 font-mono text-blue-300 font-black">{formatOMR(totals.currentBalance)}</td>
                   </tr>
                 </tfoot>
@@ -833,7 +1057,7 @@ export default function CashFlowAnalysis() {
                       {isAr ? 'أداء تحصيل الخدمات (Service Cash Yield & Volume)' : 'Service Cash Yield & Transaction Volume'}
                     </h3>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {isAr ? 'مطابق لنموذج مبيعات الخدمات المستخرج من DSR' : 'Aligned with Service DSR Sales Model'}
+                      {isAr ? `النقد المحصل فعلياً خلال ${selectedYear} من سجل DSR` : `Cash actually collected in ${selectedYear}, from the DSR`}
                     </p>
                   </div>
                 </div>
@@ -885,17 +1109,17 @@ export default function CashFlowAnalysis() {
                     <tfoot className="bg-slate-900 text-white font-black">
                       <tr>
                         <td className="py-3.5 px-4 text-rose-300 uppercase tracking-wider">{isAr ? 'الإجمالي العام' : 'Grand Total'}</td>
-                        <td className="py-3.5 px-4 text-center text-xs text-gray-300">5 Practices</td>
+                        <td className="py-3.5 px-4 text-center text-xs text-gray-300">{servicesData.length} {isAr ? 'ممارسات' : 'Practices'}</td>
                         <td className="py-3.5 px-4 text-center font-mono text-gray-200">
                           {servicesData.reduce((s, x) => s + x.transactionCount, 0)}
                         </td>
                         <td className="py-3.5 px-4 text-center font-mono text-gray-200">
-                          {formatOMR(servicesData.reduce((s, x) => s + x.totalCollected, 0) / servicesData.reduce((s, x) => s + x.transactionCount, 0))} OMR
+                          {formatOMR(servicesData.reduce((s, x) => s + x.transactionCount, 0) > 0 ? servicesData.reduce((s, x) => s + x.totalCollected, 0) / servicesData.reduce((s, x) => s + x.transactionCount, 0) : 0)} OMR
                         </td>
                         <td className="py-3.5 px-4 font-mono text-emerald-400 font-black text-sm">
                           {formatOMR(servicesData.reduce((s, x) => s + x.totalCollected, 0))} OMR
                         </td>
-                        <td className="py-3.5 px-4 text-center text-yellow-300 font-mono font-black">100.0%</td>
+                        <td className="py-3.5 px-4 text-center text-yellow-300 font-mono font-black">{servicesData.length > 0 ? '100.0%' : '0.0%'}</td>
                       </tr>
                     </tfoot>
                   </table>
@@ -964,7 +1188,7 @@ export default function CashFlowAnalysis() {
                   {isAr ? 'جدول تحصيلات الموظفين النقدية ومعدل استرداد الأتعاب' : 'Employee Cash Generation & Recovery Roster'}
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {isAr ? 'مطابق للنموذج رقم 1 (Model #1) المستخرج من DSR لجميع العاملين' : 'Model #1 employee sales extracted directly from live DSR'}
+                  {isAr ? `النقد المحصل والذمم المتبقية لكل موظف خلال ${selectedYear} من سجل DSR` : `Cash collected and receivables per employee in ${selectedYear}, from the DSR`}
                 </p>
               </div>
 
@@ -1016,11 +1240,11 @@ export default function CashFlowAnalysis() {
                         {formatOMR(emp.avgMonthlyYield)} OMR
                       </td>
                       <td className="py-3.5 px-4 text-center">
-                        {emp.totalCollected >= 6000 ? (
+                        {emp.totalCollected >= ELITE_EARNER_OMR ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800">
                             Elite Earner
                           </span>
-                        ) : emp.totalCollected >= 4000 ? (
+                        ) : emp.totalCollected >= HIGH_YIELD_OMR ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800">
                             High Yield
                           </span>
@@ -1036,7 +1260,7 @@ export default function CashFlowAnalysis() {
                 <tfoot className="bg-slate-900 text-white font-black">
                   <tr>
                     <td className="py-3.5 px-4 text-rose-300 uppercase tracking-wider">{isAr ? 'الإجمالي الكلي' : 'Grand Total'}</td>
-                    <td className="py-3.5 px-4 text-gray-300 text-xs">7 Fee Earners</td>
+                    <td className="py-3.5 px-4 text-gray-300 text-xs">{employeesData.length} {isAr ? 'موظفين' : 'Fee Earners'}</td>
                     <td className="py-3.5 px-4 font-mono text-emerald-400 font-black text-sm">
                       {formatOMR(employeesData.reduce((s, e) => s + e.totalCollected, 0))} OMR
                     </td>
@@ -1044,7 +1268,11 @@ export default function CashFlowAnalysis() {
                       {formatOMR(employeesData.reduce((s, e) => s + e.pendingReceivables, 0))} OMR
                     </td>
                     <td className="py-3.5 px-4 text-center font-mono text-yellow-300 font-black">
-                      {(employeesData.reduce((s, e) => s + e.recoveryRatePct, 0) / employeesData.length).toFixed(1)}%
+                      {(() => {
+                        const collected = employeesData.reduce((s, e) => s + e.totalCollected, 0);
+                        const pending = employeesData.reduce((s, e) => s + e.pendingReceivables, 0);
+                        return collected + pending > 0 ? ((collected / (collected + pending)) * 100).toFixed(1) : '0.0';
+                      })()}%
                     </td>
                     <td className="py-3.5 px-4 text-center font-mono text-blue-300">
                       {formatOMR(employeesData.reduce((s, e) => s + e.avgMonthlyYield, 0))} OMR
@@ -1065,7 +1293,7 @@ export default function CashFlowAnalysis() {
         <div className="space-y-6">
           {/* Multi-Year Comparative Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {yearlyData.map(y => (
+            {yearlyData.slice().reverse().map(y => (
               <div
                 key={y.year}
                 className={`rounded-3xl p-6 border transition-all ${
@@ -1077,15 +1305,15 @@ export default function CashFlowAnalysis() {
                 <div className="flex justify-between items-center mb-4">
                   <div className="flex items-center gap-2">
                     <span className="text-xl font-black text-gray-900">{y.year}</span>
-                    {y.year === 2026 && (
+                    {y.year === currentYear && (
                       <span className="bg-rose-100 text-[#A11212] px-2 py-0.5 rounded-full text-[10px] font-black uppercase">
                         Current Year
                       </span>
                     )}
                   </div>
-                  {y.yoyGrowthPct > 0 && (
-                    <span className="text-xs font-black text-emerald-600 flex items-center gap-0.5">
-                      <ArrowUpRight size={14} /> +{y.yoyGrowthPct}% YoY
+                  {y.yoyGrowthPct !== null && (
+                    <span className={`text-xs font-black flex items-center gap-0.5 ${y.yoyGrowthPct >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      <ArrowUpRight size={14} className={y.yoyGrowthPct < 0 ? 'rotate-90' : ''} /> {y.yoyGrowthPct > 0 ? '+' : ''}{y.yoyGrowthPct}% YoY
                     </span>
                   )}
                 </div>
@@ -1101,7 +1329,7 @@ export default function CashFlowAnalysis() {
                   </div>
                   <div className="flex justify-between items-center py-1.5 border-b border-gray-100">
                     <span className="text-gray-900 font-black font-sans">{isAr ? 'صافي السيولة:' : 'Net Cash Flow:'}</span>
-                    <span className="font-black text-blue-700 text-sm">+{formatOMR(y.netCashFlow)} OMR</span>
+                    <span className="font-black text-blue-700 text-sm">{signed(y.netCashFlow)} OMR</span>
                   </div>
                   <div className="flex justify-between items-center pt-1 text-[11px]">
                     <span className="text-gray-400 font-sans">{isAr ? 'هامش السيولة التشغيلي:' : 'Cash Flow Margin:'}</span>
@@ -1115,7 +1343,7 @@ export default function CashFlowAnalysis() {
           {/* Bar Chart: Multi-Year Progression */}
           <div className="bg-white rounded-3xl p-6 border border-gray-150 shadow-xs">
             <h3 className="font-black text-base text-gray-900 mb-1">
-              {isAr ? 'المسار المقارن متعدد السنوات (2024 - 2026)' : 'Multi-Year Comparative Progression (2024 - 2026)'}
+              {isAr ? `المسار المقارن متعدد السنوات (${yearlyData[0]?.year ?? currentYear} - ${yearlyData[yearlyData.length - 1]?.year ?? currentYear})` : `Multi-Year Comparative Progression (${yearlyData[0]?.year ?? currentYear} - ${yearlyData[yearlyData.length - 1]?.year ?? currentYear})`}
             </h3>
             <p className="text-xs text-gray-500 mb-6">
               {isAr ? 'مقارنة سنوية لنمو التدفقات الداخلة وتطور صافي الفائض النقدي' : 'Annual historical comparison showing cash inflow acceleration and surplus expansion'}

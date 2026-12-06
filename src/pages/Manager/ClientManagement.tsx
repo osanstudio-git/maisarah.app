@@ -437,7 +437,9 @@ const ClientManagement = () => {
 
       const createdRow = data?.[0];
       if (createdRow?.id) {
-        await ensureCompanyDocumentFolder(createdRow.id, finalCompanyName);
+        // Optional housekeeping: don't make the save wait for storage.
+        const folderClientId = createdRow.id;
+        void ensureCompanyDocumentFolder(folderClientId, finalCompanyName).catch(() => {});
       }
       if (newClientForm.send_portal_access && (repEmail || newClientForm.email.trim())) {
         setPortalTarget({

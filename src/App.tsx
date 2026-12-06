@@ -202,8 +202,10 @@ function App() {
               <Route path="/crm" element={<CRMPortal />} />
               <Route path="/crm/dashboard" element={<CRMPortal />} />
               <Route path="/crm/b2b" element={<CRMPortal />} />
+              <Route path="/crm/b2b/:partnerId" element={<CRMPortal />} />
               <Route path="/crm/leads" element={<CRMPortal />} />
               <Route path="/crm/clients" element={<CRMPortal />} />
+              <Route path="/crm/clients/:clientId" element={<CRMPortal />} />
               <Route path="/crm/quotations" element={<CRMPortal />} />
               <Route path="/crm/engagement-letter" element={<CRMPortal />} />
               <Route path="/crm/quotations/engagement-letter" element={<CRMPortal />} />
