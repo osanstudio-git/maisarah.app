@@ -22,6 +22,8 @@ import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
+import { ClientNameInput } from '../../components/dsr/ClientNameInput';
+import { ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
 const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string }>> = {
@@ -153,6 +155,8 @@ export default function EmployeeDSR() {
 
   // Client database from CRM for 1-click autocomplete
   const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string }>>([]);
+  // Every client the user can see (not department-scoped) — used to detect duplicates / typos
+  const [allClients, setAllClients] = useState<ClientLite[]>([]);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -209,6 +213,7 @@ export default function EmployeeDSR() {
           supabase.from('services').select('client_id, title, employee_id, department_id')
         ]);
         const all = (clientsRes.data || []);
+        setAllClients(all as ClientLite[]);
         if (role === 'manager') {
           setClientsList(all);
         } else {
@@ -391,11 +396,20 @@ export default function EmployeeDSR() {
 
   // When client is selected in the form, auto-fill standard CR
   const handleClientSelect = (clientName: string) => {
-    const matched = clientsList.find(c => c.company_name.toLowerCase() === clientName.toLowerCase());
+    const matched = findExactClient(clientName, '', allClients);
     setNewForm(prev => ({
       ...prev,
       company_name: clientName,
-      cr_number: matched?.cr_number ? matched.cr_number.slice(0, 7) : prev.cr_number
+      cr_number: matched?.cr_number ? matched.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number
+    }));
+  };
+
+  const handleClientPick = (c: ClientLite) => {
+    setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+    setNewForm(prev => ({
+      ...prev,
+      company_name: c.company_name,
+      cr_number: c.cr_number ? c.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number,
     }));
   };
 
@@ -496,10 +510,35 @@ export default function EmployeeDSR() {
       const cleanCR = rawCrDigits.slice(0, 7);
 
       // Look up client ID if available
-      const matchedClient = clientsList.find(c =>
-        c.company_name.toLowerCase() === newForm.company_name.trim().toLowerCase() ||
-        (cleanCR && c.cr_number?.includes(cleanCR))
-      );
+      let finalCompanyName = newForm.company_name.trim();
+      let matchedClient: ClientLite | null = findExactClient(finalCompanyName, cleanCR, allClients);
+
+      if (!matchedClient) {
+        // Possible typo of an existing client? Ask before creating a duplicate.
+        const near = findClientMatches(finalCompanyName, allClients, 1)[0];
+        if (near && near.score >= 0.8) {
+          const useExisting = window.confirm(
+            isAr
+              ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
+              : `A similar client already exists: "${near.client.company_name}".
+
+OK = use the existing client
+Cancel = add "${finalCompanyName}" as a new client`
+          );
+          if (useExisting) matchedClient = near.client;
+        }
+      }
+      if (matchedClient) {
+        finalCompanyName = matchedClient.company_name;
+      } else if (finalCompanyName) {
+        // Like a Tally ledger: first use of a name creates the client so it appears in Clients.
+        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id);
+        if (created) {
+          matchedClient = created;
+          setAllClients(prev => [...prev, created]);
+          setClientsList(prev => [...prev, { id: created.id, company_name: created.company_name, cr_number: created.cr_number || undefined }]);
+        }
+      }
 
       const totalContract = Number(newForm.total_agreed_amount || newForm.amount);
       const paidNow = newForm.status === 'Paid' ? Number(newForm.amount) : (newForm.status === 'Partial' ? Number(newForm.amount) : 0);
@@ -515,7 +554,7 @@ export default function EmployeeDSR() {
           created_by: user?.id,
           department_id: effectiveDeptId,
           service: finalServiceName,
-          company_name: newForm.company_name,
+          company_name: finalCompanyName,
           client_id: matchedClient?.id,
           cr_number: cleanCR,
           amount: Number(newForm.amount),
@@ -1237,14 +1276,14 @@ export default function EmployeeDSR() {
       {/* ── MODAL: ADD NEW DSR ENTRY ──────────────────────────────────── */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden border border-gray-100" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="p-6 bg-gradient-to-r from-red-900 to-rose-900 text-white flex justify-between items-center">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden border border-gray-100" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="shrink-0 px-6 py-4 bg-gradient-to-r from-red-900 to-rose-900 text-white flex justify-between items-center">
               <div>
                 <h3 className="text-lg font-bold">
                   {isAr ? 'تسجيل خدمة جديدة في سجل DSR' : 'Log New DSR Service'}
                 </h3>
                 <p className="text-xs text-rose-200 font-light">
-                  {isAr ? 'اختر العميل لتعبئة السجل التجاري وأدخل السعر المتفق عليه وحساب الأرباح' : 'Select client for 7-digit CR and enter custom agreed pricing & margins'}
+                  {isAr ? 'العملاء الجدد يُضافون تلقائياً إلى قائمة العملاء' : 'New clients are added to the Clients list automatically'}
                 </p>
               </div>
               <button
@@ -1255,8 +1294,59 @@ export default function EmployeeDSR() {
               </button>
             </div>
 
-            <form noValidate onSubmit={handleAddSubmit} onKeyDown={handleFormEnterKeyDown} className="p-6 space-y-4">
+            <form noValidate onSubmit={handleAddSubmit} onKeyDown={handleFormEnterKeyDown} className="flex min-h-0 flex-1 flex-col">
+              <div className="flex-1 overflow-y-auto p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">1</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'العميل' : 'Client'}</span>
+                </div>
+                {/* Company / Client Auto-fill */}
+                <div className="col-span-2">
+                  <label className="font-semibold text-gray-700 block mb-1">
+                    {isAr ? 'اسم الشركة / العميل *' : 'Company / Client Name *'}
+                  </label>
+                  <ClientNameInput
+                    value={newForm.company_name}
+                    cr={newForm.cr_number}
+                    clients={allClients}
+                    isAr={isAr}
+                    error={addFormErrors.company_name}
+                    onChange={name => {
+                      setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                      handleClientSelect(name);
+                    }}
+                    onPick={handleClientPick}
+                  />
+                </div>
+                {/* Fixed 7-digit CR Box */}
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">
+                    {isAr ? 'السجل التجاري (7 أرقام ثابتة)' : 'CR Number (Fixed 7-Digits)'}
+                  </label>
+                  <input
+                    type="text"
+                    data-field="cr_number"
+                    pattern="[0-9]{7}"
+                    maxLength={7}
+                    value={newForm.cr_number}
+                    onChange={e => {
+                      setAddFormErrors(prev => ({ ...prev, cr_number: '' }));
+                      setNewForm({ ...newForm, cr_number: e.target.value.replace(/\D/g, '') });
+                    }}
+                    placeholder="1454255"
+                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-mono font-bold tracking-widest ${addFormErrors.cr_number ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
+                  />
+                  {addFormErrors.cr_number ? (
+                    <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.cr_number}</p>
+                  ) : (
+                    <span className="text-[10px] text-gray-400 mt-0.5 block">
+                      {isAr ? 'أدخل 7 أرقام (مثال: 1475532)' : '7 numeric digits (e.g. 1475532)'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Service Date */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'تاريخ الخدمة' : 'Service Date'}</label>
                   <DateDMYInput
@@ -1282,6 +1372,7 @@ export default function EmployeeDSR() {
                   )}
                 </div>
 
+                {/* Assigned Staff */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الموظف المنفذ' : 'Assigned Staff'}</label>
                   <input
@@ -1292,36 +1383,10 @@ export default function EmployeeDSR() {
                   />
                 </div>
 
-                {/* Company / Client Auto-fill */}
-                <div className="col-span-2">
-                  <label className="font-semibold text-gray-700 block mb-1">
-                    {isAr ? 'اسم الشركة / العميل (اختر للتعرف التلقائي على السجل التجاري) *' : 'Company / Client Name (Select to Auto-fill CR) *'}
-                  </label>
-                  <div className="space-y-1.5">
-                    <input
-                      type="text"
-                      data-field="company_name"
-                      list="clients-datalist"
-                      value={newForm.company_name}
-                      onChange={e => {
-                        setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-                        handleClientSelect(e.target.value);
-                      }}
-                      placeholder={isAr ? 'مثال: شركة جبل الحديد / ALDAWAHI...' : 'e.g. Jabal Al Hadeed / ALDAWAHI...'}
-                      className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold ${addFormErrors.company_name ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
-                      required
-                    />
-                    {addFormErrors.company_name && <p className="text-[11px] font-bold text-red-600">{addFormErrors.company_name}</p>}
-                    <datalist id="clients-datalist">
-                      {clientsList.map(c => (
-                        <option key={c.id} value={c.company_name}>
-                          {c.cr_number ? `CR: ${c.cr_number}` : ''}
-                        </option>
-                      ))}
-                    </datalist>
-                  </div>
+                <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">2</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'الخدمة' : 'Service'}</span>
                 </div>
-
                 {/* Service Catalog Auto-fill & Custom Service */}
                 <div className="col-span-2">
                   <div className="flex justify-between items-center mb-1">
@@ -1398,7 +1463,7 @@ export default function EmployeeDSR() {
                 </div>
 
                 {/* Work Execution Status */}
-                <div>
+                <div className="col-span-2">
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'حالة إنجاز العمل' : 'Work Execution Status'}
                   </label>
@@ -1413,6 +1478,10 @@ export default function EmployeeDSR() {
                   </select>
                 </div>
 
+                <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">3</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'المبلغ وشروط السداد' : 'Amount & payment terms'}</span>
+                </div>
                 {/* Payment Schedule & Terms */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">
@@ -1445,6 +1514,20 @@ export default function EmployeeDSR() {
                     <option value="Milestone (3-Parts)">{isAr ? 'أقساط على 3 دفعات (3-Stage Milestones)' : '3-Stage Milestones'}</option>
                     <option value="Quarterly">{isAr ? 'سداد ربع سنوي (Quarterly Retainer)' : 'Quarterly Retainer'}</option>
                     <option value="Post-Work">{isAr ? 'الدفع بعد إنجاز وتسليم العمل (Post-Work)' : 'Post-Delivery (After Work)'}</option>
+                  </select>
+                </div>
+
+                {/* Status */}
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'حالة السداد' : 'Payment Status'}</label>
+                  <select
+                    value={newForm.status}
+                    onChange={e => setNewForm({ ...newForm, status: e.target.value as any })}
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
+                  >
+                    <option value="Paid">{isAr ? 'مدفوع بالكامل (Paid)' : 'Paid'}</option>
+                    <option value="Partial">{isAr ? 'سداد جزئي / دفعة (Partial)' : 'Partial / Advance'}</option>
+                    <option value="Unpaid">{isAr ? 'غير مدفوع (Unpaid)' : 'Unpaid'}</option>
                   </select>
                 </div>
 
@@ -1504,33 +1587,6 @@ export default function EmployeeDSR() {
                   </div>
                 )}
 
-                {/* Fixed 7-digit CR Box */}
-                <div>
-                  <label className="font-semibold text-gray-700 block mb-1">
-                    {isAr ? 'السجل التجاري (7 أرقام ثابتة)' : 'CR Number (Fixed 7-Digits)'}
-                  </label>
-                  <input
-                    type="text"
-                    data-field="cr_number"
-                    pattern="[0-9]{7}"
-                    maxLength={7}
-                    value={newForm.cr_number}
-                    onChange={e => {
-                      setAddFormErrors(prev => ({ ...prev, cr_number: '' }));
-                      setNewForm({ ...newForm, cr_number: e.target.value.replace(/\D/g, '') });
-                    }}
-                    placeholder="1454255"
-                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-mono font-bold tracking-widest ${addFormErrors.cr_number ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
-                  />
-                  {addFormErrors.cr_number ? (
-                    <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.cr_number}</p>
-                  ) : (
-                    <span className="text-[10px] text-gray-400 mt-0.5 block">
-                      {isAr ? 'أدخل 7 أرقام (مثال: 1475532)' : '7 numeric digits (e.g. 1475532)'}
-                    </span>
-                  )}
-                </div>
-
                 {/* Amount */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">
@@ -1572,27 +1628,17 @@ export default function EmployeeDSR() {
                 </div>
 
                 {/* Real-time Calculated Net Profit */}
-                <div>
+                <div className="col-span-2">
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'صافي أرباح ميسرة (تلقائي)' : 'Net Profit Margin'}</label>
                   <div className="w-full p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl font-black text-emerald-700 text-sm">
                     OMR {(newForm.amount - newForm.gov_fee).toFixed(3)}
                   </div>
                 </div>
 
-                {/* Status */}
-                <div>
-                  <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'حالة السداد' : 'Payment Status'}</label>
-                  <select
-                    value={newForm.status}
-                    onChange={e => setNewForm({ ...newForm, status: e.target.value as any })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
-                  >
-                    <option value="Paid">{isAr ? 'مدفوع بالكامل (Paid)' : 'Paid'}</option>
-                    <option value="Partial">{isAr ? 'سداد جزئي / دفعة (Partial)' : 'Partial / Advance'}</option>
-                    <option value="Unpaid">{isAr ? 'غير مدفوع (Unpaid)' : 'Unpaid'}</option>
-                  </select>
+                <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">4</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'تفاصيل الدفع' : 'Payment details'}</span>
                 </div>
-
                 {/* Payment Method */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'طريقة الدفع' : 'Payment Method'}</label>
@@ -1626,7 +1672,7 @@ export default function EmployeeDSR() {
                 </div>
 
                 {/* Payment Reference */}
-                <div>
+                <div className="col-span-2">
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'مرجع التحويل / الإيصال' : 'Payment Reference / Ref'}
                   </label>
@@ -1639,6 +1685,10 @@ export default function EmployeeDSR() {
                   />
                 </div>
 
+                <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">5</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'ملاحظات والفاتورة' : 'Notes & invoicing'}</span>
+                </div>
                 {/* Note */}
                 <div className="col-span-2">
                   <label className="font-semibold text-gray-700 block mb-1">
@@ -1679,8 +1729,9 @@ export default function EmployeeDSR() {
                   {Object.values(addFormErrors).find(Boolean)}
                 </div>
               )}
+              </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
+              <div className="shrink-0 flex items-center justify-end gap-3 px-6 py-3 border-t border-gray-100 bg-white">
                 <button
                   type="button"
                   onClick={() => {

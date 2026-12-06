@@ -21,11 +21,18 @@ import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
+import { ClientNameInput } from '../../components/dsr/ClientNameInput';
+import { ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const { user } = useAuth();
+  const [allClients, setAllClients] = useState<ClientLite[]>([]);
+  useEffect(() => {
+    supabase.from('clients').select('id, company_name, cr_number').order('company_name')
+      .then(({ data }) => setAllClients((data as ClientLite[]) || []));
+  }, []);
 
   const [entries, setEntries] = useState<DSREntry[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -513,12 +520,39 @@ export default function DSRRegister() {
     try {
       const cleanCR = rawCrDigits ? rawCrDigits.slice(0, 7) : '';
 
+      let finalCompanyName = newForm.company_name.trim();
+      let matchedClient: ClientLite | null = findExactClient(finalCompanyName, cleanCR, allClients);
+      if (!matchedClient) {
+        const near = findClientMatches(finalCompanyName, allClients, 1)[0];
+        if (near && near.score >= 0.8) {
+          const useExisting = window.confirm(
+            isAr
+              ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
+              : `A similar client already exists: "${near.client.company_name}".
+
+OK = use the existing client
+Cancel = add "${finalCompanyName}" as a new client`
+          );
+          if (useExisting) matchedClient = near.client;
+        }
+      }
+      if (matchedClient) {
+        finalCompanyName = matchedClient.company_name;
+      } else if (finalCompanyName) {
+        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id);
+        if (created) {
+          matchedClient = created;
+          setAllClients(prev => [...prev, created]);
+        }
+      }
+
       const added = addDSREntry(
         {
           date: newForm.date,
           employee_name: newForm.employee_name,
           service: newForm.service.trim(),
-          company_name: newForm.company_name.trim(),
+          company_name: finalCompanyName,
+          client_id: matchedClient?.id,
           cr_number: cleanCR,
           amount: Number(newForm.amount),
           gov_fee: Number(newForm.gov_fee),
@@ -532,7 +566,7 @@ export default function DSRRegister() {
         { skipCloudSync: true }
       );
 
-      const syncRes = await syncDSRToCloud(added);
+      const syncRes = await syncDSRToCloud(added, matchedClient?.id);
       if (syncRes.error) {
         console.error('Accountant DSR cloud sync failed:', syncRes.error);
         alert(
@@ -1888,19 +1922,24 @@ export default function DSRRegister() {
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'الشركة / العميل' : 'Company (Customer)'} *
                   </label>
-                  <input
-                    type="text"
-                    data-field="company_name"
+                  <ClientNameInput
                     value={newForm.company_name}
-                    onChange={e => {
+                    cr={newForm.cr_number}
+                    clients={allClients}
+                    isAr={isAr}
+                    error={addFormErrors.company_name}
+                    onChange={name => {
                       setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-                      setNewForm({ ...newForm, company_name: e.target.value });
+                      setNewForm(prev => {
+                        const m = findExactClient(name, '', allClients);
+                        return { ...prev, company_name: name, cr_number: m?.cr_number ? m.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number };
+                      });
                     }}
-                    placeholder="e.g. ALDAWAHI / OSBIC"
-                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold ${addFormErrors.company_name ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
-                    required
+                    onPick={c => {
+                      setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                      setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: c.cr_number ? c.cr_number.replace(/D/g, '').slice(0, 7) : prev.cr_number }));
+                    }}
                   />
-                  {addFormErrors.company_name && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.company_name}</p>}
                 </div>
 
                 <div>
