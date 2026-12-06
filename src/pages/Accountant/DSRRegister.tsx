@@ -25,6 +25,7 @@ import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const { user } = useAuth();
 
   const [entries, setEntries] = useState<DSREntry[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
