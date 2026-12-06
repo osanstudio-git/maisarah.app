@@ -2330,13 +2330,12 @@ export default function CRMPortal() {
 
       {(activeTab === 'clients' || activeTab === 'b2b') && !routeClientId && (() => {
         const hubTabs: { id: typeof clientHubView; en: string; ar: string; count: number; path: string }[] = [
-          { id: 'all_clients', en: 'All clients', ar: 'جميع العملاء', count: clients.length, path: '/crm/clients' },
-          { id: 'b2b_clients', en: 'B2B-referred', ar: 'عملاء الشركاء', count: clients.filter(c => c.b2b_partner_id || c.type === 'B2B').length, path: '/crm/clients' },
-          { id: 'direct_clients', en: 'Direct', ar: 'مباشرون', count: clients.filter(c => !c.b2b_partner_id && c.type !== 'B2B').length, path: '/crm/clients' },
+          { id: 'all_clients', en: 'Clients', ar: 'العملاء', count: clients.length, path: '/crm/clients' },
           { id: 'b2b_partners', en: 'B2B partners', ar: 'شركاء B2B', count: b2bPartnersList.length, path: '/crm/b2b' },
         ];
         const fmtOmr = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
-        const hubView: typeof clientHubView = activeTab === 'b2b' ? 'b2b_partners' : (clientHubView === 'b2b_partners' ? 'all_clients' : clientHubView);
+        const isPartnersTab = activeTab === 'b2b';
+        const hubView: typeof clientHubView = isPartnersTab ? 'b2b_partners' : 'all_clients';
 
         if (routePartnerId) {
           return (
@@ -2431,6 +2430,15 @@ export default function CRMPortal() {
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={clientHubView === 'b2b_partners' ? 'all_clients' : clientHubView}
+                      onChange={(e) => setClientHubView(e.target.value as typeof clientHubView)}
+                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
+                    >
+                      <option value="all_clients">{isAr ? 'كل المصادر' : 'All sources'}</option>
+                      <option value="b2b_clients">{isAr ? 'عبر شريك' : 'Via a partner'} ({clients.filter(c => c.b2b_partner_id || c.type === 'B2B').length})</option>
+                      <option value="direct_clients">{isAr ? 'مباشر' : 'Direct'} ({clients.filter(c => !c.b2b_partner_id && c.type !== 'B2B').length})</option>
+                    </select>
                     <select
                       value={selectedB2BFilter}
                       onChange={(e) => setSelectedB2BFilter(e.target.value)}
