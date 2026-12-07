@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { toPng } from 'html-to-image';
 import { createClient } from '@supabase/supabase-js';
-import { supabase } from '../../lib/supabaseClient';
+import { supabase, timedFetch } from '../../lib/supabaseClient';
+import { useFormDraft } from '../../hooks/useFormDraft';
+import { DraftBanner } from '../../components/common/DraftBanner';
 import { useAuth } from '../../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
 import { logActivity } from '../../lib/activityLogger';
@@ -1462,6 +1464,17 @@ const ClientManager = () => {
     };
   }, [fetchClients]);
 
+  // Auto-saved draft of a new registration (the password is never stored)
+  const clientDraftValue = React.useMemo(() => ({ ...formData, password: '' }), [formData]);
+  const clientDraft = useFormDraft(
+    `draft_client_${user?.id || 'anon'}`,
+    clientDraftValue,
+    isModalOpen && !editingClient,
+    v => Boolean(v.company_name?.trim() || v.cr_number?.trim() || v.representative_name?.trim()),
+  );
+  // Same ID is reused if a save is retried, so a slow first attempt cannot create a duplicate
+  const pendingClientId = useRef<string | null>(null);
+
   // ── Modals / Form State ───────────────────────────────────────────────────
   const openCreateModal = () => {
     setEditingClient(null);
@@ -1646,6 +1659,19 @@ const ClientManager = () => {
       return;
     }
 
+    if (!editingClient && createPortalAccount) {
+      const portalEmail = formData.representative_email?.trim() || formData.email?.trim();
+      if (!portalEmail || (formData.password?.trim().length || 0) < 6) {
+        setFormMsg({
+          type: 'err',
+          text: isAr
+            ? 'لإنشاء بوابة العميل أدخل البريد الإلكتروني وكلمة مرور من ٦ أحرف على الأقل، أو ألغِ خيار البوابة'
+            : 'To create a client portal, enter an email and a password of at least 6 characters, or untick the portal option'
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     let createdTicket = null;
 
@@ -1699,7 +1725,7 @@ const ClientManager = () => {
           const tempClient = createClient(
             import.meta.env.VITE_SUPABASE_URL,
             import.meta.env.VITE_SUPABASE_ANON_KEY,
-            { auth: { persistSession: false } }
+            { auth: { persistSession: false }, global: { fetch: timedFetch } }
           );
 
           const { data: authData, error: authError } = await tempClient.auth.signUp({
@@ -1732,7 +1758,8 @@ const ClientManager = () => {
           };
         } else {
           // Direct client registration without instant portal auth account
-          finalClientId = generateUUID();
+          pendingClientId.current = pendingClientId.current || generateUUID();
+          finalClientId = pendingClientId.current;
         }
 
         const payload: any = {
@@ -1776,8 +1803,18 @@ const ClientManager = () => {
           insertedClient = retry.data;
         }
 
+        // An earlier attempt with this ID already saved: apply the latest values to it
+        if (clientError && (clientError as any).code === '23505' && clientError.message?.includes('pkey')) {
+          const { id: existingId, ...changes } = payload;
+          const retry = await supabase.from('clients').update(changes).eq('id', existingId).select().maybeSingle();
+          clientError = retry.error;
+          insertedClient = retry.data;
+        }
+
         if (clientError) throw clientError;
 
+        pendingClientId.current = null;
+        clientDraft.clear();
         const finalId = insertedClient?.id || finalClientId;
         // Storage folder is optional housekeeping: never make the save wait for it.
         if (createDocumentFolder) {
@@ -2705,6 +2742,15 @@ const ClientManager = () => {
                   {formMsg.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
                   <span className="font-semibold text-xs">{formMsg.text}</span>
                 </div>
+              )}
+
+              {clientDraft.draft && (
+                <DraftBanner
+                  isAr={isAr}
+                  label={clientDraft.draft.company_name}
+                  onRestore={() => { setFormData({ ...clientDraft.draft!, password: '' }); clientDraft.dismiss(); }}
+                  onDiscard={clientDraft.clear}
+                />
               )}
 
               <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">

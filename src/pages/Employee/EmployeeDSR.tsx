@@ -22,6 +22,8 @@ import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
+import { useFormDraft } from '../../hooks/useFormDraft';
+import { DraftBanner } from '../../components/common/DraftBanner';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { type ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
@@ -164,6 +166,10 @@ export default function EmployeeDSR() {
   const [deletingDsr, setDeletingDsr] = useState<DSREntry | null>(null);
   const [isDeletingDsr, setIsDeletingDsr] = useState(false);
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
+  // Set when a payment is being logged as new work while the same work is still unpaid
+  const [unpaidMatch, setUnpaidMatch] = useState<DSREntry | null>(null);
+  const confirmedNewWork = React.useRef(false);
+  const addFormRef = React.useRef<HTMLFormElement>(null);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
   const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>({});
@@ -249,6 +255,19 @@ export default function EmployeeDSR() {
       return false;
     });
   }, [role, user?.id, employeeName]);
+
+  const dsrDraft = useFormDraft(
+    `draft_dsr_${user?.id || 'anon'}`,
+    newForm,
+    isAddModalOpen,
+    v => Boolean(v.company_name?.trim() || Number(v.amount) > 0 || v.accountant_note?.trim()),
+  );
+
+  const retrySync = async (entry: DSREntry) => {
+    const res = await syncDSRToCloud(entry);
+    if (res.error) alert(isAr ? `تعذرت المزامنة: ${res.error}` : `Still not synced: ${res.error}`);
+    else loadData();
+  };
 
   // Load DSR entries scoped to the current employee (or all for Manager)
   const loadData = useCallback(async () => {
@@ -486,6 +505,25 @@ export default function EmployeeDSR() {
     }
 
     setAddFormErrors({});
+
+    if (newForm.status !== 'Unpaid' && !confirmedNewWork.current) {
+      const norm = (v?: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const company = norm(newForm.company_name);
+      const service = norm(newForm.isCustomService ? newForm.customServiceName : newForm.service);
+      const openEntry = entries
+        .filter(x =>
+          x.status === 'Unpaid' &&
+          !x.verified_by_accountant &&
+          norm(x.service) === service &&
+          (norm(x.company_name) === company || (rawCrDigits.length === 7 && x.cr_number === rawCrDigits)))
+        .sort((x, y) => String(x.date).localeCompare(String(y.date)))[0];
+      if (openEntry) {
+        setUnpaidMatch(openEntry);
+        return;
+      }
+    }
+    confirmedNewWork.current = false;
+    setUnpaidMatch(null);
     setIsSubmittingAdd(true);
 
     try {
@@ -530,14 +568,6 @@ Cancel = add "${finalCompanyName}" as a new client`
       }
       if (matchedClient) {
         finalCompanyName = matchedClient.company_name;
-      } else if (finalCompanyName) {
-        // Like a Tally ledger: first use of a name creates the client so it appears in Clients.
-        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id);
-        if (created) {
-          matchedClient = created;
-          setAllClients(prev => [...prev, created]);
-          setClientsList(prev => [...prev, { id: created.id, company_name: created.company_name, cr_number: created.cr_number || undefined }]);
-        }
       }
 
       const totalContract = Number(newForm.total_agreed_amount || newForm.amount);
@@ -575,7 +605,8 @@ Cancel = add "${finalCompanyName}" as a new client`
         { skipCloudSync: true }
       );
 
-      // Close modal & refresh table immediately so UI never gets stuck waiting on background requests
+      // The entry is now stored on this device: close the form and finish in the background
+      dsrDraft.clear();
       setIsAddModalOpen(false);
       setIsSubmittingAdd(false);
       setNewForm({
@@ -599,7 +630,17 @@ Cancel = add "${finalCompanyName}" as a new client`
         accountant_note: '',
         invoice_issued: false,
       });
-      loadData();
+
+      // Like a Tally ledger: first use of a name creates the client so it appears in Clients.
+      if (!matchedClient && finalCompanyName) {
+        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id);
+        if (created) {
+          matchedClient = created;
+          setAllClients(prev => [...prev, created]);
+          setClientsList(prev => [...prev, { id: created.id, company_name: created.company_name, cr_number: created.cr_number || undefined }]);
+          saveDSREntries(getDSREntries().map(x => (x.id === added.id ? { ...x, client_id: created.id } : x)));
+        }
+      }
 
       // Cloud sync with Supabase dsr_entries
       const syncRes = await syncDSRToCloud(added, matchedClient?.id);
@@ -634,6 +675,40 @@ Cancel = add "${finalCompanyName}" as a new client`
   };
 
   // Save Edit Modal
+  // Open the existing unpaid entry in the edit form, pre-filled with the payment just typed
+  const recordPaymentOnExisting = () => {
+    if (!unpaidMatch) return;
+    const paidNow = Number(newForm.amount);
+    const agreed = Number(unpaidMatch.total_agreed_amount || unpaidMatch.amount || paidNow);
+    setEditingEntry({
+      ...unpaidMatch,
+      status: newForm.status,
+      amount: paidNow,
+      paid_amount: paidNow,
+      total_agreed_amount: agreed,
+      remaining_balance: newForm.status === 'Paid' ? 0 : Math.max(0, Number((agreed - paidNow).toFixed(3))),
+      payment_date: newForm.payment_date || getLocalTodayDate(),
+      payment_method: newForm.payment_method,
+      payment_reference: newForm.payment_reference || unpaidMatch.payment_reference,
+      accountant_note: newForm.accountant_note || unpaidMatch.accountant_note,
+    });
+    dsrDraft.clear();
+    setUnpaidMatch(null);
+    setIsAddModalOpen(false);
+    setNewForm(prev => ({ ...prev, company_name: '', cr_number: '', amount: 0, gov_fee: 0, total_agreed_amount: 0, payment_reference: '', accountant_note: '' }));
+  };
+
+  const saveAsNewWork = () => {
+    confirmedNewWork.current = true;
+    setUnpaidMatch(null);
+    addFormRef.current?.requestSubmit();
+  };
+
+  // The question no longer applies once the client, service or status changes, or the form closes
+  useEffect(() => {
+    setUnpaidMatch(null);
+  }, [newForm.company_name, newForm.service, newForm.customServiceName, newForm.status, isAddModalOpen]);
+
   const handleSaveEdit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editingEntry || isSubmittingEdit) return;
@@ -1129,6 +1204,15 @@ Cancel = add "${finalCompanyName}" as a new client`
                   {/* Company Name */}
                   <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
                     {e.company_name}
+                    {e.pending_sync && (
+                      <button
+                        type="button"
+                        onClick={() => retrySync(e)}
+                        className="mt-1 block rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                      >
+                        {isAr ? 'لم تتم المزامنة · إعادة المحاولة' : 'Not synced · Retry'}
+                      </button>
+                    )}
                   </td>
 
                   {/* CR Number (7 Digits) */}
@@ -1295,8 +1379,16 @@ Cancel = add "${finalCompanyName}" as a new client`
               </button>
             </div>
 
-            <form noValidate onSubmit={handleAddSubmit} onKeyDown={handleFormEnterKeyDown} className="flex min-h-0 flex-1 flex-col">
+            <form ref={addFormRef} noValidate onSubmit={handleAddSubmit} onKeyDown={handleFormEnterKeyDown} className="flex min-h-0 flex-1 flex-col">
               <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {dsrDraft.draft && (
+                <DraftBanner
+                  isAr={isAr}
+                  label={dsrDraft.draft.company_name}
+                  onRestore={() => { setNewForm(dsrDraft.draft!); dsrDraft.dismiss(); }}
+                  onDiscard={dsrDraft.clear}
+                />
+              )}
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="col-span-2 mt-2 flex items-center gap-2 border-b border-gray-100 pb-1.5 first:mt-0">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">1</span>
@@ -1757,6 +1849,25 @@ Cancel = add "${finalCompanyName}" as a new client`
                 </div>
               )}
               </div>
+
+              {unpaidMatch && (
+                <div className="shrink-0 border-t border-amber-200 bg-amber-50 px-6 py-3 text-xs text-amber-900">
+                  <p className="font-semibold">
+                    {isAr
+                      ? `يوجد قيد غير مدفوع لـ ${unpaidMatch.company_name} (${unpaidMatch.service}) بتاريخ ${unpaidMatch.date} بمبلغ ${Number(unpaidMatch.amount || 0).toFixed(3)} ر.ع`
+                      : `${unpaidMatch.company_name} has an unpaid ${unpaidMatch.service} entry dated ${unpaidMatch.date} (OMR ${Number(unpaidMatch.amount || 0).toFixed(3)}).`}
+                  </p>
+                  <p className="mt-0.5">{isAr ? 'هل هذا سداد لذلك القيد أم عمل جديد؟' : 'Is this the payment for that entry, or new work?'}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={recordPaymentOnExisting} className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700 cursor-pointer">
+                      {isAr ? 'سجّل السداد على ذلك القيد' : 'Record payment on that entry'}
+                    </button>
+                    <button type="button" onClick={saveAsNewWork} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold hover:bg-amber-100 cursor-pointer">
+                      {isAr ? 'هذا عمل جديد' : 'This is new work'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="shrink-0 flex items-center justify-end gap-3 px-6 py-3 border-t border-gray-100 bg-white">
                 <button

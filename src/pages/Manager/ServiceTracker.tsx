@@ -1636,9 +1636,9 @@ const OperationsCenter = () => {
                         <tbody className="divide-y divide-slate-100">
                           {empDsrs.slice(0, 25).map((dsr: DSREntry) => (
                             <tr key={dsr.id} className="hover:bg-slate-50/60">
-                              <td className="px-3 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">{dsr.service_date || '—'}</td>
+                              <td className="px-3 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">{dsr.date || '—'}</td>
                               <td className="px-3 py-2 font-bold text-slate-800">{dsr.company_name || '—'}</td>
-                              <td className="px-3 py-2 text-slate-700">{dsr.service_type || '—'}</td>
+                              <td className="px-3 py-2 text-slate-700">{dsr.service || '—'}</td>
                               <td className="px-3 py-2">
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-700">
                                   {dsr.work_status || '—'}

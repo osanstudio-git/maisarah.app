@@ -107,7 +107,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
 
       // 2. Listen for auth changes
-      const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
         if (!mounted) return;
 
         setSession(session);
@@ -115,7 +115,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (session?.user) {
           if (event === 'SIGNED_IN' || !role) {
-            await fetchRole(session.user, true);
+            // Deferred on purpose: calling Supabase inside this listener can deadlock the client
+            const signedInUser = session.user;
+            setTimeout(() => {
+              if (mounted) fetchRole(signedInUser, true);
+            }, 0);
           }
         } else {
           localStorage.removeItem('app_user_role');

@@ -887,7 +887,7 @@ const ClientManagement = () => {
           const emp = employees.find(e => e.id === s.employee_id);
           return normalizeDepartmentId(emp?.department_id) === targetDept;
         });
-        const hasDeptDsr = clientMatchingDsrs.some(d => normalizeDepartmentId(d.department) === targetDept);
+        const hasDeptDsr = clientMatchingDsrs.some(d => Boolean(d.department_id) && normalizeDepartmentId(d.department_id) === targetDept);
         if (clientDept !== targetDept && !hasDeptService && !hasDeptDsr) return false;
       }
 
@@ -1595,13 +1595,13 @@ const ClientManagement = () => {
                             {clientDsrs.map((dsr) => (
                               <div key={dsr.id} className="p-3.5 rounded-lg bg-gray-50/80 border border-gray-100 flex flex-wrap items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                  <p className="text-xs font-semibold text-gray-900 truncate">{dsr.service_type || 'Service'}</p>
+                                  <p className="text-xs font-semibold text-gray-900 truncate">{dsr.service || 'Service'}</p>
                                   <p className="text-[11px] font-bold text-gray-500 mt-0.5">
-                                    {dsr.employee_name || (isAr ? 'موظف' : 'Staff')} • {dsr.service_date || '—'}
-                                    {dsr.department ? ` • ${dsr.department}` : ''}
+                                    {dsr.employee_name || (isAr ? 'موظف' : 'Staff')} • {dsr.date || '—'}
+                                    {dsr.department_id ? ` • ${dsr.department_id}` : ''}
                                   </p>
-                                  {dsr.note && (
-                                    <p className="text-[10px] text-gray-500 mt-1 line-clamp-1">{dsr.note}</p>
+                                  {dsr.accountant_note && (
+                                    <p className="text-[10px] text-gray-500 mt-1 line-clamp-1">{dsr.accountant_note}</p>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
@@ -1609,13 +1609,13 @@ const ClientManagement = () => {
                                     {dsr.work_status || '—'}
                                   </span>
                                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                                    dsr.payment_status === 'Paid'
+                                    dsr.status === 'Paid'
                                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : dsr.payment_status === 'Partially Paid'
+                                      : dsr.status === 'Partial'
                                         ? 'bg-amber-50 text-amber-700 border border-amber-200'
                                         : 'bg-rose-50 text-rose-700 border border-rose-200'
                                   }`}>
-                                    {dsr.payment_status || 'Unpaid'}
+                                    {dsr.status || 'Unpaid'}
                                   </span>
                                   <span className="text-xs font-mono font-semibold text-gray-900">
                                     {Number(dsr.amount || 0).toFixed(3)} OMR

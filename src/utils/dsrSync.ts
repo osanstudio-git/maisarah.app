@@ -545,11 +545,8 @@ export function addDSREntry(
   // Deduplicate if matching existing entry by id or matching unverified unpaid task
   const existingIdx = current.findIndex(e =>
     (entry.id && e.id === entry.id) ||
-    (
-      e.company_name.toLowerCase() === newEntry.company_name.toLowerCase() &&
-      e.service.toLowerCase() === newEntry.service.toLowerCase() &&
-      e.status === 'Unpaid'
-    )
+    // only merge the unpaid row that belongs to the same task, never another month's entry
+    Boolean(entry.service_id && e.service_id === entry.service_id && e.status === 'Unpaid')
   );
 
   let updated: DSREntry[];
@@ -806,10 +803,21 @@ function extractMissingColumnName(message?: string | null): string | null {
 /**
  * Synchronize a DSR entry and optional invoice directly with Supabase
  */
-export async function syncDSRToCloud(
-  entry: DSREntry,
-  clientId?: string
-): Promise<{ dsrId?: string; invoiceId?: string; error?: string }> {
+type DSRSyncResult = { dsrId?: string; invoiceId?: string; error?: string };
+const syncQueue = new Map<string, Promise<DSRSyncResult>>();
+
+/** Syncs for the same record run one after another, so a retry can never insert it twice. */
+export function syncDSRToCloud(entry: DSREntry, clientId?: string): Promise<DSRSyncResult> {
+  const previous: Promise<unknown> = syncQueue.get(entry.id) || Promise.resolve();
+  const next = previous.catch(() => {}).then(() => performDSRSync(entry, clientId));
+  syncQueue.set(entry.id, next);
+  next.finally(() => {
+    if (syncQueue.get(entry.id) === next) syncQueue.delete(entry.id);
+  });
+  return next;
+}
+
+async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSyncResult> {
   try {
     if (isDummyDSREntry(entry)) {
       return {};
@@ -931,6 +939,23 @@ export async function syncDSRToCloud(
         }
         // If explicit ID collided or FK check failed on optional IDs, retry safely
         if (dsrErr && dsrErr.code === '23505' && 'id' in insertPayload) {
+          // This record already reached the database: update it instead of adding a copy
+          const { id: existingId, ...changes } = insertPayload;
+          const { data: updated, error: updateError } = await supabase
+            .from('dsr_entries')
+            .update(changes)
+            .eq('id', existingId)
+            .select('id')
+            .maybeSingle();
+          if (updated) {
+            dsrData = updated;
+            dsrErr = null;
+            break;
+          }
+          if (updateError) {
+            dsrErr = updateError;
+            break;
+          }
           delete insertPayload.id;
           continue;
         }
@@ -984,25 +1009,12 @@ export async function deleteDSREntry(id: string): Promise<boolean> {
 
   // 4. Delete from Supabase
   try {
+    // Delete ONLY this record. Matching by company/service would wipe earlier months too.
     if (isUUID(id)) {
       await supabase.from('dsr_entries').delete().eq('id', id);
-    }
-
-    if (targetEntry) {
-      if (isUUID(targetEntry.client_id) && targetEntry.service) {
-        await supabase
-          .from('dsr_entries')
-          .delete()
-          .eq('client_id', targetEntry.client_id)
-          .eq('service_name', targetEntry.service);
-      }
-      if (targetEntry.company_name && targetEntry.service) {
-        await supabase
-          .from('dsr_entries')
-          .delete()
-          .eq('company_name', targetEntry.company_name)
-          .eq('service_name', targetEntry.service);
-      }
+    } else {
+      const sid = targetEntry?.service_id || (String(id).startsWith('dsr-task-') ? String(id).replace('dsr-task-', '') : '');
+      if (isUUID(sid)) await supabase.from('dsr_entries').delete().eq('service_id', sid);
     }
 
     return true;
