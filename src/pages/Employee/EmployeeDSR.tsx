@@ -577,6 +577,7 @@ Cancel = add "${finalCompanyName}" as a new client`
 
       // Close modal & refresh table immediately so UI never gets stuck waiting on background requests
       setIsAddModalOpen(false);
+      setIsSubmittingAdd(false);
       setNewForm({
         date: getLocalTodayDate(),
         service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',

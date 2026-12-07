@@ -181,7 +181,9 @@ const ClientManagement = () => {
   const [clientCategoryTab, setClientCategoryTab] = useState<'b2b' | 'individual' | 'all'>('b2b');
   
   // Secondary Status Filter
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active_ops' | 'overdue' | 'retainer'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active_ops' | 'overdue' | 'retainer' | 'incomplete'>('all');
+  // Clients auto-added from a DSR only have a name (and maybe CR) until someone completes the profile
+  const isIncompleteClient = (c: any) => !(c.representative_name || c.contact_person) && !(c.representative_phone || c.phone);
   
   // Drawer & Tab States: default to 'operations' so Manager immediately sees company works
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
@@ -894,6 +896,7 @@ const ClientManagement = () => {
 
       if (statusFilter === 'active_ops') return clientActiveServices.length > 0;
       if (statusFilter === 'overdue') return isOverdue;
+      if (statusFilter === 'incomplete') return isIncompleteClient(c);
       if (statusFilter === 'retainer') return c.tier?.toLowerCase().includes('tier') || c.tier?.toLowerCase().includes('retainer') || c.tier?.toLowerCase().includes('vip');
       return true;
     });
@@ -1043,6 +1046,7 @@ const ClientManagement = () => {
               <option value="active_ops">{isAr ? 'عمليات نشطة' : 'Active work'}</option>
               <option value="overdue">{isAr ? 'فواتير متأخرة' : 'Overdue invoices'}</option>
               <option value="retainer">{isAr ? 'عقود سنوية / VIP' : 'Retainers / VIP'}</option>
+              <option value="incomplete">{isAr ? 'ملف غير مكتمل' : 'Profile incomplete'}</option>
             </select>
             <select
               value={employeeFilter}
@@ -1160,7 +1164,14 @@ const ClientManagement = () => {
                             {isB2B ? <Building2 size={17} /> : <User size={17} />}
                           </div>
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-gray-900">{client.company_name || client.full_name}</p>
+                            <p className="truncate text-sm font-medium text-gray-900">
+                              {client.company_name || client.full_name}
+                              {isIncompleteClient(client) && (
+                                <span className="ms-2 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 align-middle" title={isAr ? 'أضيف من DSR — يحتاج استكمال بيانات التواصل' : 'Added from a DSR. Contact details still needed'}>
+                                  {isAr ? 'غير مكتمل' : 'Incomplete'}
+                                </span>
+                              )}
+                            </p>
                             <p className="mt-0.5 truncate text-xs text-gray-500">
                               {isB2B
                                 ? (client.cr_number ? `CR ${client.cr_number}` : (isAr ? 'بدون سجل تجاري' : 'No CR'))

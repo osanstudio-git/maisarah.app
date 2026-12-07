@@ -105,14 +105,32 @@ export async function createClientFromDSR(
     monthly_billing: 0,
   };
   if (employeeId) payload.assigned_employee_id = employeeId;
-  for (let i = 0; i < 6; i++) {
-    const { data, error } = await supabase.from('clients').insert([payload]).select('id, company_name, cr_number').maybeSingle();
-    if (!error) return (data as ClientLite) || null;
-    const m = error.message?.match(/Could not find the '([^']+)' column/i)
-      || error.message?.match(/column ["']?([a-zA-Z0-9_]+)["']? of relation/i);
-    if (m && m[1] in payload) { delete payload[m[1]]; continue; }
-    console.warn('Auto-create client from DSR failed:', error.message);
+
+  // Never let client auto-creation block saving the DSR: give up after 8 seconds.
+  const deadline = Date.now() + 8000;
+  const attempt = async (): Promise<ClientLite | null> => {
+    for (let i = 0; i < 6; i++) {
+      if (Date.now() > deadline) return null;
+      const { data, error } = await supabase.from('clients').insert([payload]).select('id, company_name, cr_number').maybeSingle();
+      if (!error) return (data as ClientLite) || null;
+      const m = error.message?.match(/Could not find the '([^']+)' column/i)
+        || error.message?.match(/column ["']?([a-zA-Z0-9_]+)["']? of relation/i);
+      if (m && m[1] in payload) { delete payload[m[1]]; continue; }
+      console.warn('Auto-create client from DSR failed:', error.message);
+      return null;
+    }
+    return null;
+  };
+  try {
+    return await Promise.race<ClientLite | null>([
+      attempt(),
+      new Promise<null>(resolve => setTimeout(() => {
+        console.warn('Auto-create client from DSR timed out; saving the DSR without a client link');
+        resolve(null);
+      }, 8000)),
+    ]);
+  } catch (e) {
+    console.warn('Auto-create client from DSR error:', e);
     return null;
   }
-  return null;
 }
