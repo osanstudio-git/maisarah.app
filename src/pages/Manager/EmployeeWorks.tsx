@@ -13,7 +13,6 @@ import {
   Users,
   Search,
   RefreshCw,
-  Building2,
   Briefcase,
   CheckCircle2,
   Clock,
@@ -56,26 +55,13 @@ interface ServiceRow {
   } | null;
 }
 
-interface ClientRow {
-  id: string;
-  company_name?: string | null;
-  full_name?: string | null;
-  cr_number?: string | null;
-  civil_id?: string | null;
-  industry?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  assigned_employee_id?: string | null;
-  is_archived?: boolean | null;
-}
-
 export default function EmployeeWorks() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
   const [employees, setEmployees] = useState<StaffProfile[]>([]);
   const [services, setServices] = useState<ServiceRow[]>([]);
-  const [clients, setClients] = useState<ClientRow[]>([]);
+
   const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -88,7 +74,7 @@ export default function EmployeeWorks() {
 
   // Selected Employee Drawer
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
-  const [drawerTab, setDrawerTab] = useState<'tasks' | 'clients' | 'dsr'>('tasks');
+  const [drawerTab, setDrawerTab] = useState<'tasks' | 'dsr'>('tasks');
   const [taskStatusFilter, setTaskStatusFilter] = useState<'all' | 'active' | 'completed' | 'overdue'>('all');
 
   const departments = useMemo(() => getAllDepartments(), []);
@@ -109,7 +95,7 @@ export default function EmployeeWorks() {
     else setRefreshing(true);
 
     try {
-      const [profRes, svcRes, cliRes, cloudDsrs] = await Promise.all([
+      const [profRes, svcRes, cloudDsrs] = await Promise.all([
         supabase
           .from('profiles')
           .select('id, full_name, email, phone, role, department_id')
@@ -118,11 +104,6 @@ export default function EmployeeWorks() {
           .from('services')
           .select('id, title, status, priority, due_date, created_at, client_id, employee_id, department_id, charge_amount, budget, clients(*)')
           .order('created_at', { ascending: false }),
-        supabase
-          .from('clients')
-          .select('*')
-          .or('is_archived.is.null,is_archived.eq.false')
-          .order('company_name'),
         fetchCloudDSREntries(),
       ]);
 
@@ -138,7 +119,6 @@ export default function EmployeeWorks() {
 
       setEmployees(allProfiles);
       setServices(activeServices);
-      setClients((cliRes.data as ClientRow[]) || []);
       setDsrEntries(cloudDsrs || []);
     } catch (err) {
       console.error('Error loading employee works:', err);
@@ -210,43 +190,6 @@ export default function EmployeeWorks() {
         .filter(d => d.status === 'Paid')
         .reduce((sum, d) => sum + Number(d.amount || 0), 0);
 
-      // Unique clients linked via assignment, services, or DSRs
-      const clientMap = new Map<string, ClientRow>();
-      clients.forEach(c => {
-        if (c.assigned_employee_id === emp.id) {
-          clientMap.set(c.id, c);
-        }
-      });
-      empServices.forEach(s => {
-        if (s.client_id && !clientMap.has(s.client_id)) {
-          const found = clients.find(c => c.id === s.client_id);
-          if (found) {
-            clientMap.set(found.id, found);
-          } else if (s.clients) {
-            clientMap.set(s.client_id, {
-              id: s.client_id,
-              company_name: s.clients.company_name,
-              full_name: s.clients.full_name,
-              cr_number: s.clients.cr_number,
-            });
-          }
-        }
-      });
-      empDsrs.forEach(d => {
-        if (d.client_id && !clientMap.has(d.client_id)) {
-          const found = clients.find(c => c.id === d.client_id);
-          if (found) {
-            clientMap.set(found.id, found);
-          } else {
-            clientMap.set(d.client_id, {
-              id: d.client_id,
-              company_name: d.company_name,
-              cr_number: d.cr_number,
-            });
-          }
-        }
-      });
-
       return {
         emp,
         deptNorm: normalizeDepartmentId(emp.department_id),
@@ -258,10 +201,9 @@ export default function EmployeeWorks() {
         dsrCount: empDsrs.length,
         dsrRevenue,
         dsrPaid,
-        clients: Array.from(clientMap.values()),
       };
     });
-  }, [employees, services, clients, dsrEntries, matchesPeriod]);
+  }, [employees, services, dsrEntries, matchesPeriod]);
 
   // Filtered & sorted rows
   const filteredRows = useMemo(() => {
@@ -353,8 +295,8 @@ export default function EmployeeWorks() {
           </h1>
           <p className="text-xs text-gray-500 font-medium mt-1">
             {isAr
-              ? 'اختر أي موظف لعرض عملائه، مهامه، وسجلاته اليومية (DSR).'
-              : 'Click any employee to view their clients, tasks, and daily DSR records.'}
+              ? 'اختر أي موظف لعرض مهامه وسجلاته اليومية (DSR).'
+              : 'Click any employee to view their tasks and daily DSR records.'}
           </p>
         </div>
 
@@ -471,7 +413,6 @@ export default function EmployeeWorks() {
                 <tr>
                   <th className="px-5 py-3.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
                   <th className="px-5 py-3.5 text-start">{isAr ? 'القسم' : 'Department'}</th>
-                  <th className="px-5 py-3.5 text-center">{isAr ? 'العملاء' : 'Clients'}</th>
                   <th className="px-5 py-3.5 text-center">{isAr ? 'جارية' : 'Active'}</th>
                   <th className="px-5 py-3.5 text-center">{isAr ? 'مكتملة' : 'Completed'}</th>
                   <th className="px-5 py-3.5 text-center">{isAr ? 'متأخرة' : 'Overdue'}</th>
@@ -510,10 +451,6 @@ export default function EmployeeWorks() {
                       <span className="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 font-bold text-[11px]">
                         {getDeptLabel(row.emp.department_id)}
                       </span>
-                    </td>
-
-                    <td className="px-5 py-4 text-center font-black text-gray-800">
-                      {row.clients.length}
                     </td>
 
                     <td className="px-5 py-4 text-center">
@@ -612,11 +549,7 @@ export default function EmployeeWorks() {
             </div>
 
             {/* Quick Stats */}
-            <div className="grid grid-cols-4 gap-3 p-4 bg-gray-50 border-b border-gray-100 shrink-0">
-              <div className="bg-white p-3 rounded-xl border border-gray-100 text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase">{isAr ? 'العملاء' : 'Clients'}</p>
-                <p className="text-lg font-black text-gray-900 mt-0.5">{selectedRow.clients.length}</p>
-              </div>
+            <div className="grid grid-cols-3 gap-3 p-4 bg-gray-50 border-b border-gray-100 shrink-0">
               <div className="bg-white p-3 rounded-xl border border-gray-100 text-center">
                 <p className="text-[10px] font-bold text-gray-400 uppercase">{isAr ? 'المهام الجارية' : 'Active Tasks'}</p>
                 <p className="text-lg font-black text-blue-700 mt-0.5">{selectedRow.activeCount}</p>
@@ -647,18 +580,6 @@ export default function EmployeeWorks() {
                 >
                   <Briefcase size={14} />
                   <span>{isAr ? `المهام (${selectedRow.services.length})` : `Tasks (${selectedRow.services.length})`}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab('clients')}
-                  className={`px-4 py-2.5 text-xs font-black border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
-                    drawerTab === 'clients'
-                      ? 'border-[#800000] text-[#800000]'
-                      : 'border-transparent text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  <Building2 size={14} />
-                  <span>{isAr ? `العملاء (${selectedRow.clients.length})` : `Clients (${selectedRow.clients.length})`}</span>
                 </button>
                 <button
                   type="button"
@@ -766,40 +687,6 @@ export default function EmployeeWorks() {
                     </div>
                   )}
                 </>
-              )}
-
-              {drawerTab === 'clients' && (
-                selectedRow.clients.length === 0 ? (
-                  <div className="p-10 text-center bg-gray-50 rounded-2xl border border-gray-100 text-xs font-bold text-gray-400">
-                    {isAr ? 'لا يوجد عملاء مرتبطون بهذا الموظف.' : 'No clients linked to this employee yet.'}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {selectedRow.clients.map(c => {
-                      const clientTaskCount = selectedRow.services.filter(s => s.client_id === c.id).length;
-                      return (
-                        <div key={c.id} className="p-4 rounded-2xl border border-gray-100 bg-gray-50/70 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-black text-gray-900 truncate">
-                              {c.company_name || c.full_name || 'Client'}
-                            </p>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white border border-gray-200 text-gray-700 shrink-0">
-                              {clientTaskCount} {isAr ? 'مهام' : 'tasks'}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-gray-500 font-medium flex flex-wrap items-center gap-2">
-                            {c.cr_number && <span className="font-mono">CR: {c.cr_number}</span>}
-                            {c.civil_id && <span className="font-mono">ID: {c.civil_id}</span>}
-                            {c.industry && <span>• {c.industry}</span>}
-                          </div>
-                          {c.phone && (
-                            <p className="text-[11px] font-mono text-gray-600">{c.phone}</p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
               )}
 
               {drawerTab === 'dsr' && (

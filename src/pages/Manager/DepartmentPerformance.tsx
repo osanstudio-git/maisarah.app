@@ -353,7 +353,13 @@ const DepartmentPerformance = () => {
       const billed = dsrs.reduce((s, d) => s + Number(d.amount || 0), 0);
       const collected = dsrs.reduce((s, d) => s + dsrCollectedOf(d), 0);
       const dates = [...dsrs.map(d => d.date), ...jobs.map((j: any) => String(j.created_at || '').slice(0, 10))].filter(Boolean).sort();
-      const staffId = cl.assigned_employee_id;
+      // Who is on this client now: open tasks, plus DSR entries in the selected period
+      const working = new Map<string, string>();
+      [
+        ...deptServices.filter((s: any) => s.client_id === cl.id && s.status !== 'completed').map((s: any) => s.profiles?.full_name),
+        ...dsrs.map(d => d.employee_name),
+      ].forEach(n => { if (n?.trim()) working.set(n.trim().toLowerCase(), n.trim()); });
+      const hasWork = deptServices.some((s: any) => s.client_id === cl.id) || deptDsrs.some(d => dsrBelongsToClient(d, cl));
       return {
         id: cl.id,
         name: cl.company_name || cl.full_name || '—',
@@ -363,10 +369,13 @@ const DepartmentPerformance = () => {
         billed, collected,
         outstanding: Math.max(0, billed - collected),
         last: dates.length ? dates[dates.length - 1] : '',
-        staff: employees.find(e => e.id === staffId)?.name || ''
+        working: Array.from(working.values()).join(', '),
+        hasWork,
+        // Set when the client is added, or by choosing a supervisor in Combo Work
+        supervisor: employees.find(e => e.id === cl.assigned_employee_id)?.name || ''
       };
     });
-  }, [deptClients, periodDsrs, periodServices, employees]);
+  }, [deptClients, deptDsrs, deptServices, periodDsrs, periodServices, employees]);
 
   const filteredClientRows = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
@@ -392,7 +401,7 @@ const DepartmentPerformance = () => {
   const exportClients = () => {
     const rows = filteredClientRows.map(r => ({
       Client: r.name, CR: r.cr, 'Active jobs': r.activeJobs, 'Completed jobs': r.doneJobs,
-      Billed: r.billed, Collected: r.collected, Outstanding: r.outstanding, 'Last activity': r.last, 'Assigned staff': r.staff
+      Billed: r.billed, Collected: r.collected, Outstanding: r.outstanding, 'Last activity': r.last, 'Working on': r.working || (r.hasWork ? '' : 'No work yet'), 'Supervisor / added by': r.supervisor
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -713,7 +722,8 @@ const DepartmentPerformance = () => {
                         <th className={th}>{isAr ? 'المحصّل' : 'Collected'}</th>
                         <th className={th}>{isAr ? 'المتبقي' : 'Outstanding'}</th>
                         <th className={th}>{isAr ? 'آخر نشاط' : 'Last activity'}</th>
-                        <th className={th}>{isAr ? 'الموظف' : 'Staff'}</th>
+                        <th className={th}>{isAr ? 'يعمل عليه' : 'Working on'}</th>
+                        <th className={th}>{isAr ? 'المشرف / أضافه' : 'Supervisor / added by'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -728,7 +738,8 @@ const DepartmentPerformance = () => {
                           <td className={`${td} text-emerald-700`}>{money(r.collected)}</td>
                           <td className={`${td} ${r.outstanding > 0 ? 'text-red-700 font-semibold' : ''}`}>{money(r.outstanding)}</td>
                           <td className={td}>{r.last ? formatDMY(r.last) : '—'}</td>
-                          <td className={td}>{r.staff || '—'}</td>
+                          <td className={td}>{r.working || (r.hasWork ? '—' : <span className="text-gray-400">{isAr ? 'لا يوجد عمل بعد' : 'No work yet'}</span>)}</td>
+                          <td className={`${td} text-gray-500`}>{r.supervisor || '—'}</td>
                         </tr>
                       ))}
                     </tbody>

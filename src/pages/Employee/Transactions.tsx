@@ -364,7 +364,8 @@ export default function Transactions() {
             amount: invoiceBudget,
             tax_amount: realVat,
             total_amount: totalInvoice,
-            status: task.payment_status === 'paid' || task.payment_status === 'partially_paid' ? task.payment_status : 'unpaid',
+            // invoice_status only allows paid, unpaid or overdue
+            status: task.payment_status === 'paid' ? 'paid' : 'unpaid',
             due_date: task.due_date || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
             notes: `Auto-generated draft invoice upon work start for task: "${task.title}"`
           }]);

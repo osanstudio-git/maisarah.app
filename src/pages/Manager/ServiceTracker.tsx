@@ -1470,35 +1470,11 @@ const OperationsCenter = () => {
       {selectedEmployeeOverviewId && (() => {
         const emp = employees.find((e: any) => e.id === selectedEmployeeOverviewId);
         const empServices = services.filter((s: any) => s.employee_id === selectedEmployeeOverviewId);
-        const empClientMap = new Map<string, { id: string; name: string; cr?: string }>();
-        clients.forEach((c: any) => {
-          if (c.assigned_employee_id === selectedEmployeeOverviewId) {
-            empClientMap.set(c.id, { id: c.id, name: c.company_name || c.full_name || 'Client', cr: c.cr_number });
-          }
-        });
-        empServices.forEach((s: any) => {
-          const cid = s.client_id || s.clients?.id || s.clients?.company_name;
-          if (cid && !empClientMap.has(cid)) {
-            empClientMap.set(cid, {
-              id: cid,
-              name: s.clients?.company_name || s.clients?.full_name || 'Client',
-              cr: s.clients?.cr_number,
-            });
-          }
-        });
         const empDsrs = dsrEntries.filter((d: DSREntry) => {
           if (d.employee_id && emp?.id && d.employee_id === emp.id) return true;
           const empName = (emp?.full_name || '').trim().toLowerCase();
           return Boolean(empName && (d.employee_name || '').trim().toLowerCase() === empName);
         });
-        empDsrs.forEach((d: DSREntry) => {
-          const key = d.client_id || d.company_name;
-          if (key && !empClientMap.has(key)) {
-            empClientMap.set(key, { id: key, name: d.company_name || 'Client', cr: d.cr_number });
-          }
-        });
-        const empClients = Array.from(empClientMap.values());
-
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[88vh] shadow-2xl overflow-hidden flex flex-col border border-rose-100/80 text-start">
@@ -1510,7 +1486,7 @@ const OperationsCenter = () => {
                   <div>
                     <h3 className="text-base font-black">{emp?.full_name || (isAr ? 'الموظف' : 'Employee')}</h3>
                     <p className="text-[11px] text-rose-100/85 font-bold uppercase tracking-wider">
-                      {emp?.role || 'Staff'} • {empClients.length} {isAr ? 'عملاء' : 'Clients'} • {empServices.length} {isAr ? 'مهام' : 'Tasks'} • {empDsrs.length} {isAr ? 'سجلات DSR' : 'DSR Logs'}
+                      {emp?.role || 'Staff'} • {empServices.length} {isAr ? 'مهام' : 'Tasks'} • {empDsrs.length} {isAr ? 'سجلات DSR' : 'DSR Logs'}
                     </p>
                   </div>
                 </div>
@@ -1523,27 +1499,6 @@ const OperationsCenter = () => {
               </div>
 
               <div className="p-6 overflow-y-auto space-y-6 custom-scrollbar">
-                {/* Assigned & Active Clients */}
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
-                    {isAr ? `العملاء المرتبطون (${empClients.length})` : `Clients Handled (${empClients.length})`}
-                  </h4>
-                  {empClients.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic bg-slate-50 rounded-xl p-3 border border-slate-100">
-                      {isAr ? 'لا يوجد عملاء مرتبطون حالياً.' : 'No linked clients found yet.'}
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {empClients.map(cl => (
-                        <span key={cl.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800">
-                          <span>{cl.name}</span>
-                          {cl.cr && <span className="text-[10px] text-slate-400 font-mono">CR:{cl.cr}</span>}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
                 {/* Assigned Tasks / Deliverables */}
                 <div>
                   <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
