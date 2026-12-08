@@ -1,5 +1,6 @@
 import { getAllDepartments } from '../config/departments';
-import { normalizeDepartmentId } from './departmentScoping';
+import { isServiceMatchingDepartment, normalizeDepartmentId } from './departmentScoping';
+import { SERVICE_DEPARTMENT_IDS } from './serviceCatalog';
 
 /**
  * Best-effort guess of the department a free-text service belongs to, using the
@@ -22,5 +23,7 @@ export function guessDepartmentFromService(service?: string | null): string {
       }
     }
   }
-  return best ? normalizeDepartmentId(best) : '';
+  if (best) return normalizeDepartmentId(best);
+  // Older or hand-typed names: fall back to keywords
+  return SERVICE_DEPARTMENT_IDS.find(id => isServiceMatchingDepartment(s, id)) || '';
 }

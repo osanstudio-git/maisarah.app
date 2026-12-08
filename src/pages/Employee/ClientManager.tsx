@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { PartnerRoleChoice } from '../../components/dsr/PartnerRoleChoice';
 import { toPng } from 'html-to-image';
@@ -3150,70 +3151,18 @@ const ClientManager = () => {
                                   <label className="block text-xs font-bold text-gray-700">
                                     {isAr ? 'عنوان العمل / الخدمة *' : 'Job / Service Title *'}
                                   </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setFormMsg(null);
-                                      setInitialTaskUseCustom(prev => {
-                                        const next = !prev;
-                                        if (!next) {
-                                          const firstSvc = getAllDepartments().find(d => d.id === initialTaskDept)?.services?.[0] || '';
-                                          setInitialTaskTitle(firstSvc);
-                                        } else {
-                                          setInitialTaskTitle('');
-                                        }
-                                        return next;
-                                      });
-                                    }}
-                                    className="text-[11px] font-bold text-brand-dark hover:underline cursor-pointer"
-                                  >
-                                    {initialTaskUseCustom
-                                      ? (isAr ? '← اختيار من القائمة' : '← Choose from Catalog')
-                                      : (isAr ? '+ خدمة مخصصة' : '+ Custom Service')}
-                                  </button>
-                                </div>
-                                {!initialTaskUseCustom ? (
-                                  <select
-                                    required={createInitialTask}
-                                    value={initialTaskTitle}
-                                    onChange={e => {
-                                      setFormMsg(null);
-                                      if (e.target.value === '__custom__') {
-                                        setInitialTaskUseCustom(true);
-                                        setInitialTaskTitle('');
-                                      } else {
-                                        setInitialTaskTitle(e.target.value);
-                                      }
-                                    }}
-                                    className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium cursor-pointer"
-                                  >
-                                    {(getAllDepartments().find(d => d.id === initialTaskDept)?.services || []).map(svc => {
-                                      const deptObj = getAllDepartments().find(d => d.id === initialTaskDept);
-                                      const label = isAr ? (deptObj?.services_ar?.[svc] || svc) : svc;
-                                      return (
-                                        <option key={svc} value={svc}>
-                                          {label}
-                                        </option>
-                                      );
-                                    })}
-                                    <option value="__custom__">
-                                      {isAr ? '+ كتابة خدمة مخصصة...' : '+ Custom Service Title...'}
-                                    </option>
-                                  </select>
-                                ) : (
-                                  <input
-                                    type="text"
-                                    required={createInitialTask}
-                                    autoComplete="off"
-                                    value={initialTaskTitle}
-                                    onChange={e => {
-                                      setFormMsg(null);
-                                      setInitialTaskTitle(e.target.value);
-                                    }}
-                                    placeholder={isAr ? 'اكتب اسم الخدمة المطلوبة بدون سنة تلقائية...' : 'Type service title...'}
-                                    className="w-full p-2.5 border border-brand-dark/40 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
-                                  />
-                                )}
+                                  </div>
+                                <ServiceSelect
+                                  required={createInitialTask}
+                                  isAr={isAr}
+                                  preferDept={initialTaskDept}
+                                  value={initialTaskTitle}
+                                  onChange={(title, dept) => {
+                                    setFormMsg(null);
+                                    setInitialTaskTitle(title);
+                                    if (dept) setInitialTaskDept(dept);
+                                  }}
+                                />
                               </div>
 
                               <div>

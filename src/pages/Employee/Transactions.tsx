@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
@@ -1457,60 +1458,15 @@ export default function Transactions() {
                   <label className="block text-[11px] font-black text-gray-600 uppercase">
                     {isAr ? 'عنوان المهمة / الخدمة *' : 'Task / Service Title *'}
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTaskForm(prev => {
-                        const nextCustom = !prev.useCustomTitle;
-                        const firstSvc = getDepartmentServicesList(prev.department_id)[0] || '';
-                        return {
-                          ...prev,
-                          useCustomTitle: nextCustom,
-                          title: nextCustom ? '' : firstSvc,
-                        };
-                      });
-                    }}
-                    className="text-[11px] font-bold text-[#A11212] hover:underline cursor-pointer"
-                  >
-                    {taskForm.useCustomTitle
-                      ? (isAr ? '← اختيار من القائمة' : '← Choose from Catalog')
-                      : (isAr ? '+ خدمة مخصصة' : '+ Custom Service')}
-                  </button>
-                </div>
+                  </div>
 
-                {!taskForm.useCustomTitle ? (
-                  <select
-                    required
-                    value={taskForm.title}
-                    onChange={e => {
-                      if (e.target.value === '__custom__') {
-                        setTaskForm({ ...taskForm, useCustomTitle: true, title: '' });
-                      } else {
-                        setTaskForm({ ...taskForm, title: e.target.value });
-                      }
-                    }}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212] cursor-pointer"
-                  >
-                    {getDepartmentServicesList(taskForm.department_id).map(svcName => (
-                      <option key={svcName} value={svcName}>
-                        {svcName}
-                      </option>
-                    ))}
-                    <option value="__custom__">
-                      {isAr ? '+ كتابة خدمة مخصصة...' : '+ Custom Service Title...'}
-                    </option>
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    required
-                    autoComplete="off"
-                    value={taskForm.title}
-                    onChange={e => setTaskForm({ ...taskForm, title: e.target.value })}
-                    placeholder={isAr ? 'اكتب اسم الخدمة المطلوبة بدون سنة تلقائية...' : 'Type service title...'}
-                    className="w-full bg-gray-50 border border-[#A11212]/40 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                  />
-                )}
+                <ServiceSelect
+                  required
+                  isAr={isAr}
+                  preferDept={taskForm.department_id}
+                  value={taskForm.title}
+                  onChange={(title, dept) => setTaskForm(prev => ({ ...prev, title, useCustomTitle: true, department_id: dept || prev.department_id }))}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

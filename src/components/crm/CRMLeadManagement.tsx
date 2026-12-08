@@ -1,3 +1,5 @@
+import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
+import { departmentOfService } from '../../utils/serviceCatalog';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { debounce } from '../../utils/debounce';
 import { supabase } from '../../lib/supabaseClient';
@@ -22,7 +24,6 @@ import {
   type SalesStage,
   PIPELINE_COLUMNS,
   STAGE_CONFIG,
-  SPEC_SERVICES,
   SPEC_SOURCES,
   normalizeStage,
   parseLeadNotes,
@@ -108,15 +109,6 @@ export interface QuotationRecord {
 const formatOMR = (val: number) =>
   new Intl.NumberFormat('en-OM', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(val || 0);
 
-const SERVICE_OPTIONS = [
-  { id: 'vat_filing', en: 'VAT Return Filing & Compliance', ar: 'إقرارات وضريبة القيمة المضافة', dept: 'tax' },
-  { id: 'audit', en: 'Financial Audit', ar: 'تدقيق الحسابات والبيانات المالية', dept: 'audit' },
-  { id: 'corporate_tax', en: 'Corporate Income Tax Assessment', ar: 'ضريبة الدخل على الشركات', dept: 'tax' },
-  { id: 'bookkeeping', en: 'Bookkeeping & Monthly Accounts', ar: 'مسك الدفاتر والمحاسبة الشهرية', dept: 'accounting' },
-  { id: 'company_formation', en: 'Commercial Registration & CR Formation', ar: 'تأسيس الشركات والسجل التجاري', dept: 'legal' },
-  { id: 'business_advisory', en: 'Feasibility Study & Financial Advisory', ar: 'دراسات الجدوى والاستشارات المالية', dept: 'advisory' },
-  { id: 'tax_appeal', en: 'Tax Appeals & Dispute Resolution', ar: 'الاعتراضات والنزاعات الضريبية', dept: 'tax' }
-];
 
 const DEPARTMENTS = [
   { id: 'audit', en: 'Maisarah Audit Department', ar: 'قسم تدقيق الحسابات — ميسرة' },
@@ -162,7 +154,7 @@ export default function CRMLeadManagement() {
   const [editingRecurringJob, setEditingRecurringJob] = useState<{ leadId: string; job: RecurringJob } | null>(null);
   const [recurringForm, setRecurringForm] = useState({
     lead_id: '',
-    service: 'Bookkeeping & Monthly Accounts',
+    service: 'Monthly bookkeeping',
     frequency: 'monthly' as 'monthly' | 'quarterly' | 'half_yearly' | 'yearly',
     fee: '',
     next_due: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
@@ -1176,7 +1168,8 @@ export default function CRMLeadManagement() {
       };
 
       const primaryService = selectedServices[0] || 'Auditing';
-      const matchedDept = SERVICE_OPTIONS.find(s => s.en.toLowerCase().includes(primaryService.toLowerCase()) || primaryService.toLowerCase().includes(s.dept))?.dept || 'audit';
+      // This page uses its own short department ids
+      const matchedDept = ({ tax_vat: 'tax', income_tax: 'tax', bookkeeping: 'accounting', audit: 'audit', consultancy: 'advisory', liquidation: 'legal' } as Record<string, string>)[departmentOfService(primaryService)] || 'audit';
 
       const encodedNotes = encodeLeadNotes(leadForm.notes.trim(), meta);
       const dbStatus = leadForm.stage === 'won' ? 'accepted' : leadForm.stage === 'lost' ? 'rejected' : leadForm.stage;
@@ -3835,21 +3828,7 @@ export default function CRMLeadManagement() {
                 <label className="block text-xs font-black text-gray-700 mb-1.5">
                   {isAr ? 'الخدمة المتعاقد عليها *' : 'Contracted Service *'}
                 </label>
-                <select
-                  value={recurringForm.service}
-                  onChange={e => setRecurringForm(prev => ({ ...prev, service: e.target.value }))}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none focus:border-[#A11212]"
-                  required
-                >
-                  {recurringForm.service && !SPEC_SERVICES.some(s => s.en === recurringForm.service || s.id === recurringForm.service) && (
-                    <option value={recurringForm.service}>{recurringForm.service}</option>
-                  )}
-                  {SPEC_SERVICES.map(srv => (
-                    <option key={srv.id} value={srv.en}>
-                      {isAr ? srv.ar : srv.en}
-                    </option>
-                  ))}
-                </select>
+                <ServiceSelect isAr={isAr} value={recurringForm.service} onChange={service => setRecurringForm(prev => ({ ...prev, service }))} />
               </div>
 
               {/* Frequency & Fee */}
@@ -4416,34 +4395,7 @@ export default function CRMLeadManagement() {
                       : `${leadForm.services.length} ${isAr ? 'محددة' : 'selected'}`}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-gray-50/70 p-3 rounded-2xl border border-gray-100">
-                  {SPEC_SERVICES.map(srv => {
-                    const isChecked = leadForm.services.includes(srv.en);
-                    return (
-                      <label
-                        key={srv.id}
-                        className={`flex items-center gap-2 p-2 rounded-xl text-xs font-bold cursor-pointer transition-all border ${isChecked
-                            ? 'bg-red-50 text-[#A11212] border-red-200 shadow-2xs'
-                            : 'bg-white text-gray-700 border-gray-200/80 hover:bg-gray-100'
-                          }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={e => {
-                            if (e.target.checked) {
-                              setLeadForm({ ...leadForm, services: [...leadForm.services, srv.en] });
-                            } else {
-                              setLeadForm({ ...leadForm, services: leadForm.services.filter(s => s !== srv.en) });
-                            }
-                          }}
-                          className="rounded text-[#A11212] focus:ring-[#A11212] border-gray-300 w-3.5 h-3.5"
-                        />
-                        <span className="truncate">{isAr ? srv.ar : srv.en}</span>
-                      </label>
-                    );
-                  })}
-                </div>
+                <ServiceMultiSelect isAr={isAr} value={leadForm.services} onChange={services => setLeadForm(prev => ({ ...prev, services }))} />
               </div>
 
               {/* Section 3: Lead Source, Owner & B2B Partner */}

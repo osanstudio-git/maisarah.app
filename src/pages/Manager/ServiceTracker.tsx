@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
@@ -51,16 +52,6 @@ const DEPARTMENT_CODES: Record<string, string> = {
   management: 'MGT'
 };
 
-const POPULAR_SERVICES = [
-  'VAT Return Filing',
-  'Internal Audit Engagement',
-  'Financial Statements Preparation',
-  'Monthly Bookkeeping & Reconciliation',
-  'Tax Certificate Renewal',
-  'Feasibility Study',
-  'Corporate Advisory',
-  'KSA Audit & Compliance'
-];
 
 interface ServiceRecord {
   id: string;
@@ -1280,32 +1271,8 @@ const OperationsCenter = () => {
               <div>
                 <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center justify-between">
                   <span>{isAr ? 'عنوان المهمة / الخدمة' : 'Service Deliverable Title'}</span>
-                  <span className="text-red-900 flex items-center gap-1 font-bold text-[10px]">
-                    <Sparkles size={11} /> {isAr ? 'اقتراحات سريعة' : 'Quick templates'}
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder={isAr ? 'مثال: إعداد إقرار ضريبة القيمة المضافة للربع الثاني...' : 'e.g., VAT Return Filing Q2 2026'}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-red-900 focus:bg-white focus:ring-2 focus:ring-red-900/10 text-slate-900"
-                />
-
-                {/* Quick Service Suggestions */}
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {POPULAR_SERVICES.slice(0, 4).map(srv => (
-                    <button
-                      type="button"
-                      key={srv}
-                      onClick={() => setFormData({ ...formData, title: srv })}
-                      className="px-2.5 py-1 bg-rose-50/70 hover:bg-gradient-to-r hover:from-red-950 hover:to-rose-900 hover:text-white rounded-lg text-[10px] font-bold text-red-900 border border-rose-200/60 transition-all cursor-pointer"
-                    >
-                      + {srv}
-                    </button>
-                  ))}
-                </div>
+                  </label>
+                <ServiceSelect required isAr={isAr} value={formData.title} onChange={title => setFormData(prev => ({ ...prev, title }))} />
               </div>
 
               {/* Client & Assignee with Workload Indicators */}

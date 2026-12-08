@@ -1,3 +1,5 @@
+import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
+import { departmentOfService } from '../../utils/serviceCatalog';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -561,7 +563,7 @@ export default function CRMPortal() {
   const [convertForm, setConvertForm] = useState({
     manager: '',
     services: ['Audit'] as string[],
-    subType: 'Financial Audit',
+    subType: 'Statutory audit',
     billingAmount: '750',
     workScopeNotes: '',
     sendPortalAccess: true,
@@ -572,7 +574,7 @@ export default function CRMPortal() {
     setConvertForm({
       manager: staffList[0]?.name || MOCK_EMPLOYEES[0].name,
       services: ['Audit'],
-      subType: 'Financial Audit',
+      subType: 'Statutory audit',
       billingAmount: '750',
       workScopeNotes: lead.notes || '',
       sendPortalAccess: true,
@@ -821,7 +823,7 @@ export default function CRMPortal() {
     b2bPartnerId: '',
     b2bPartnerName: '',
     partnerRole: 'b2b' as PartnerRole,
-    services: ['Tax & VAT'] as string[],
+    services: [] as string[],
     notes: '',
     sendPortalAccess: false,
     createFolder: true,
@@ -843,7 +845,7 @@ export default function CRMPortal() {
       b2bPartnerId: partnerId || '',
       b2bPartnerName: partnerName || '',
       partnerRole: 'b2b' as PartnerRole,
-      services: ['Tax & VAT'],
+      services: [],
       notes: '',
       sendPortalAccess: false,
       createFolder: true,
@@ -1301,11 +1303,7 @@ export default function CRMPortal() {
 
         // 3. Insert into services table for immediate tracking
         for (const srv of clientForm.services) {
-          let dept = 'bookkeeping';
-          const srvLower = srv.toLowerCase();
-          if (srvLower.includes('audit')) dept = 'audit';
-          else if (srvLower.includes('vat') || srvLower.includes('tax')) dept = 'tax_vat';
-          else if (srvLower.includes('advisory')) dept = 'consultancy';
+          const dept = departmentOfService(srv) || 'bookkeeping';
           firstDeptId = dept;
 
           const { data: svcCreated } = await supabase.from('services').insert([{
@@ -1374,7 +1372,7 @@ export default function CRMPortal() {
         b2bPartnerId: '',
         b2bPartnerName: '',
         partnerRole: 'b2b' as PartnerRole,
-        services: ['Tax & VAT'],
+        services: [],
         notes: '',
         sendPortalAccess: false,
         createFolder: true,
@@ -4258,20 +4256,7 @@ export default function CRMPortal() {
                   <label className="block font-bold text-gray-700 mb-1">
                     {isAr ? 'نوع التدقيق / التفاصيل الفنية' : 'Service Sub-type / Audit Type'}
                   </label>
-                  <select
-                    value={convertForm.subType}
-                    onChange={(e) => setConvertForm(p => ({ ...p, subType: e.target.value }))}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                  >
-                    <option value="Financial Audit">{isAr ? 'تدقيق الحسابات والبيانات المالية' : 'Financial Audit'}</option>
-                    <option value="Internal Audit & Controls Review">Internal Audit & Controls</option>
-                    <option value="Tax Audit & Compliance Verification">Tax Audit & Compliance</option>
-                    <option value="VAT Return Filing & Submission">VAT Return Filing</option>
-                    <option value="Corporate Tax Advisory">Corporate Tax Advisory</option>
-                    <option value="Full-Scope Client Bookkeeping">Client Bookkeeping</option>
-                    <option value="Business Advisory & Feasibility Matrix">Business Advisory & Feasibility</option>
-                    <option value="Specialized Custom Engagement">Specialized Custom Engagement</option>
-                  </select>
+                  <ServiceSelect isAr={isAr} value={convertForm.subType} onChange={subType => setConvertForm(p => ({ ...p, subType }))} />
                 </div>
 
                 <div>
@@ -5712,22 +5697,7 @@ export default function CRMPortal() {
                 <label className="block font-bold text-gray-700 mb-1">
                   {isAr ? 'باقة الخدمات المطلوبة' : 'Services Package'}
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {['Tax & VAT', 'Audit', 'Bookkeeping', 'Business Advisory'].map(srv => (
-                    <label key={srv} className="flex items-center gap-2 bg-gray-50 border border-gray-200/80 p-2 rounded-xl cursor-pointer hover:bg-gray-100/70 transition">
-                      <input
-                        type="checkbox"
-                        checked={clientForm.services.includes(srv)}
-                        onChange={e => {
-                          if (e.target.checked) setClientForm(p => ({ ...p, services: [...p.services, srv] }));
-                          else setClientForm(p => ({ ...p, services: p.services.filter(s => s !== srv) }));
-                        }}
-                        className="rounded accent-[#800000]"
-                      />
-                      <span className="font-bold text-gray-700">{srv}</span>
-                    </label>
-                  ))}
-                </div>
+                <ServiceMultiSelect isAr={isAr} value={clientForm.services} onChange={services => setClientForm(p => ({ ...p, services }))} />
               </div>
 
               {/* Notes */}

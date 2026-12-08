@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
@@ -158,14 +159,6 @@ const INDUSTRY_OPTIONS = [
   'Agriculture & Fisheries'
 ];
 
-const INDIVIDUAL_SERVICE_OPTIONS = [
-  'Personal Tax Filing & Clearance',
-  'Freelancer Bookkeeping & Accounting',
-  'Sole Proprietorship Consulting',
-  'Expatriate Tax Compliance',
-  'Wealth & Investment Advisory',
-  'Property & Rental Income Tax'
-];
 
 const ClientManagement = () => {
   const { t, i18n } = useTranslation();
@@ -233,7 +226,7 @@ const ClientManagement = () => {
   // Direct Operation Quick Modal from Dossier
   const [showQuickOpModal, setShowQuickOpModal] = useState(false);
   const [quickOpForm, setQuickOpForm] = useState({
-    title: 'VAT Return Filing',
+    title: 'VAT filing',
     custom_title: '',
     use_custom_title: false,
     department_id: 'tax_vat',
@@ -575,7 +568,7 @@ const ClientManagement = () => {
 
       setShowQuickOpModal(false);
       setQuickOpForm({
-        title: 'VAT Return Filing',
+        title: 'VAT filing',
         custom_title: '',
         use_custom_title: false,
         department_id: 'tax_vat',
@@ -1376,7 +1369,7 @@ const ClientManagement = () => {
                         <button
                           onClick={() => {
                             setQuickOpForm({
-                              title: 'VAT Return Filing',
+                              title: 'VAT filing',
                               custom_title: '',
                               use_custom_title: false,
                               department_id: 'tax_vat',
@@ -2184,34 +2177,15 @@ const ClientManagement = () => {
               <div>
                 <div className="flex justify-between items-center mb-1">
                   <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'اسم الخدمة / العمل *' : 'Work / Service Title *'}</label>
-                  <button
-                    type="button"
-                    onClick={() => setQuickOpForm({ ...quickOpForm, use_custom_title: !quickOpForm.use_custom_title })}
-                    className="text-[10px] text-brand-dark font-bold hover:underline"
-                  >
-                    {quickOpForm.use_custom_title ? (isAr ? 'اختر من القائمة' : 'Select standard') : (isAr ? '+ كتابة خدمة مخصصة' : '+ Type custom service')}
-                  </button>
-                </div>
+                  </div>
 
-                {quickOpForm.use_custom_title ? (
-                  <input
-                    type="text"
-                    required
-                    value={quickOpForm.custom_title}
-                    onChange={(e) => setQuickOpForm({ ...quickOpForm, custom_title: e.target.value })}
-                    placeholder={isAr ? 'مثال: إعداد إقرار ضريبة القيمة المضافة Q2 2026، دراسة جدوى اقتصادية' : 'e.g., VAT Return Q2 2026, Feasibility Study'}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
-                  />
-                ) : (
-                  <input
-                    type="text"
-                    required
-                    value={quickOpForm.title}
-                    onChange={(e) => setQuickOpForm({ ...quickOpForm, title: e.target.value })}
-                    placeholder={isAr ? 'مثال: إعداد الإقرار الضريبي، تدقيق القوائم المالية' : 'e.g., Statutory Audit 2026, VAT Filing'}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
-                  />
-                )}
+                <ServiceSelect
+                  required
+                  isAr={isAr}
+                  preferDept={quickOpForm.department_id}
+                  value={quickOpForm.title}
+                  onChange={(title, dept) => setQuickOpForm(prev => ({ ...prev, title, use_custom_title: false, department_id: dept || prev.department_id }))}
+                />
               </div>
 
               {/* Separate Custom Charges & Duration Type */}

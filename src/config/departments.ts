@@ -81,15 +81,25 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
       { step_number: 5, name_en: 'Tax Certificate', name_ar: 'الشهادة الضريبية وبراءة الذمة', deadline_rule: 'One-off', requires_approval: true }
     ],
     services: [
+      'VAT registration',
       'VAT filing',
       'VAT consultancy',
       'VAT cancellation',
       'Tax certificate',
       'Renew tax certificate',
-      'Objection',
-      'Exemption',
-      'Tax calculation & fin. statement'
+      'Tax objection',
+      'Tax exemption'
     ],
+    services_ar: {
+      'VAT registration': 'التسجيل في ضريبة القيمة المضافة',
+      'VAT filing': 'إقرار ضريبة القيمة المضافة',
+      'VAT consultancy': 'استشارات القيمة المضافة',
+      'VAT cancellation': 'إلغاء التسجيل الضريبي',
+      'Tax certificate': 'الشهادة الضريبية',
+      'Renew tax certificate': 'تجديد الشهادة الضريبية',
+      'Tax objection': 'اعتراض ضريبي',
+      'Tax exemption': 'إعفاء ضريبي'
+    },
     kpis: [
       { id: 'filings_submitted_on_time', label: 'Filings submitted on time (%)', label_ar: 'نسبة تقديم الإقرارات بالموعد', type: 'percentage' },
       { id: 'penalties_avoided', label: 'Penalties avoided (count)', label_ar: 'الغرامات المتفادية', type: 'count' },
@@ -132,15 +142,21 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
       { step_number: 5, name_en: 'Objection Filing', name_ar: 'تقديم الاعتراض الضريبي', deadline_rule: 'Within 60 days', requires_approval: true }
     ],
     services: [
-      'Profit & loss account prep',
-      'Tax card renewal',
-      'Zero filing (0 filing)',
       'Income tax filing',
+      'Zero filing',
+      'Tax card renewal',
+      'Profit & loss preparation',
       'Tax calculation',
-      'Financial statement (for tax)',
-      'Tax objection',
-      'Tax exemption'
+      'Financial statements for tax'
     ],
+    services_ar: {
+      'Income tax filing': 'إقرار ضريبة الدخل',
+      'Zero filing': 'إقرار صفري',
+      'Tax card renewal': 'تجديد البطاقة الضريبية',
+      'Profit & loss preparation': 'إعداد حساب الأرباح والخسائر',
+      'Tax calculation': 'احتساب الضريبة',
+      'Financial statements for tax': 'القوائم المالية للضريبة'
+    },
     kpis: [
       { id: 'tax_returns_on_time', label: 'Tax returns filed on time (%)', label_ar: 'إقرارات ضريبة الدخل بالموعد', type: 'percentage' },
       { id: 'tax_card_renewals_pending', label: 'Tax card renewals pending', label_ar: 'تجديدات بطاقات ضريبية معلقة', type: 'count' },
@@ -184,13 +200,21 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
       { step_number: 5, name_en: 'Client delivery', name_ar: 'تسليم التقرير للعميل والاعتماد', deadline_rule: 'By 25th', requires_approval: true }
     ],
     services: [
-      'Bookkeeping (monthly)',
+      'Monthly bookkeeping',
+      'Monthly reconciliation',
+      'Financial statement preparation',
       'Financial reports (merge)',
       'Net wealth certificate',
-      'Accounting consultancy',
-      'Monthly reconciliation',
-      'Financial statement prep'
+      'Accounting consultancy'
     ],
+    services_ar: {
+      'Monthly bookkeeping': 'مسك الدفاتر الشهري',
+      'Monthly reconciliation': 'التسوية الشهرية',
+      'Financial statement preparation': 'إعداد القوائم المالية',
+      'Financial reports (merge)': 'التقارير المالية المجمعة',
+      'Net wealth certificate': 'شهادة صافي الثروة',
+      'Accounting consultancy': 'استشارات محاسبية'
+    },
     kpis: [
       { id: 'monthly_closures_on_time', label: 'Monthly closures on time (%)', label_ar: 'إغلاقات شهرية في الموعد', type: 'percentage' },
       { id: 'reconciliation_accuracy', label: 'Reconciliation accuracy (%)', label_ar: 'دقة المطابقة البنكية', type: 'percentage' },
@@ -238,13 +262,24 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
       'Statutory audit',
       'Internal audit',
       'Management audit',
-      'Fraud audit',
       'Financial report audit',
-      'KSA audit',
       'Tax audit',
       'Bank audit',
+      'Fraud audit',
+      'KSA audit',
       'Audit consultancy'
     ],
+    services_ar: {
+      'Statutory audit': 'التدقيق القانوني',
+      'Internal audit': 'التدقيق الداخلي',
+      'Management audit': 'التدقيق الإداري',
+      'Financial report audit': 'تدقيق التقارير المالية',
+      'Tax audit': 'التدقيق الضريبي',
+      'Bank audit': 'تدقيق البنوك',
+      'Fraud audit': 'تدقيق الاحتيال',
+      'KSA audit': 'تدقيق السعودية',
+      'Audit consultancy': 'استشارات التدقيق'
+    },
     kpis: [
       { id: 'audits_completed', label: 'Audits completed (monthly)', label_ar: 'عمليات التدقيق المكتملة', type: 'count' },
       { id: 'avg_turnaround_time', label: 'Avg turnaround time (days)', label_ar: 'متوسط مدة الإنجاز (أيام)', type: 'days' },
@@ -288,15 +323,25 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
       { step_number: 5, name_en: 'Client presentation', name_ar: 'العرض التقديمي للعميل والتسليم', deadline_rule: 'Delivery', requires_approval: true }
     ],
     services: [
-      'Business plan',
-      'Project evaluation',
       'Feasibility study',
+      'Business plan',
       'Market survey',
-      'Jaheez program',
-      'Business consultancy',
+      'Industry research',
       'Financial modelling',
-      'Industry research'
+      'Business consultancy',
+      'CR registration / company formation',
+      'Wealth & investment advisory'
     ],
+    services_ar: {
+      'Feasibility study': 'دراسة جدوى',
+      'Business plan': 'خطة عمل',
+      'Market survey': 'مسح السوق',
+      'Industry research': 'أبحاث القطاع',
+      'Financial modelling': 'النمذجة المالية',
+      'Business consultancy': 'استشارات الأعمال',
+      'CR registration / company formation': 'تسجيل السجل التجاري وتأسيس الشركات',
+      'Wealth & investment advisory': 'استشارات الثروة والاستثمار'
+    },
     kpis: [
       { id: 'projects_completed_monthly', label: 'Projects completed (monthly)', label_ar: 'المشاريع الاستشارية المنجزة', type: 'count' },
       { id: 'avg_delivery_time', label: 'Avg delivery time (days)', label_ar: 'متوسط زمن التسليم (أيام)', type: 'days' },
@@ -341,12 +386,15 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
     services: [
       'Business liquidation',
       'CR cancellation',
-      'Ministry approvals',
       'Tax clearance certificate',
-      'GOSI clearance',
-      'CR closure stages',
-      'Government procedure tracking'
+      'Ministry approvals'
     ],
+    services_ar: {
+      'Business liquidation': 'تصفية الأعمال',
+      'CR cancellation': 'إلغاء السجل التجاري',
+      'Tax clearance certificate': 'شهادة براءة الذمة الضريبية',
+      'Ministry approvals': 'موافقات الوزارات'
+    },
     kpis: [
       { id: 'cases_completed_monthly', label: 'Cases completed (monthly)', label_ar: 'قضايا التصفية المنجزة', type: 'count' },
       { id: 'avg_case_duration', label: 'Avg case duration (days)', label_ar: 'متوسط مدة القضية (أيام)', type: 'days' },

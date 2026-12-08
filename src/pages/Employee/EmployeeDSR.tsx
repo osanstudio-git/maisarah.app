@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -30,59 +31,6 @@ import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
-const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string }>> = {
-  bookkeeping: [
-    { title: 'Bookkeeping (Monthly)', titleAr: 'مسك الدفاتر المحاسبية (شهري)' },
-    { title: 'Monthly Reconciliation', titleAr: 'التسوية والمطابقة البنكية الشهرية' },
-    { title: 'Financial Statement Prep', titleAr: 'تجهيز وإعداد القوائم المالية' },
-    { title: 'Net Wealth Certificate', titleAr: 'شهادة صافي الثروة المعتمدة' },
-    { title: 'Accounting Consultancy', titleAr: 'استشارات محاسبية وإقفال قيود' },
-    { title: 'Financial Reports (Merge)', titleAr: 'دمج وتوحيد التقارير المالية' },
-    { title: 'Custom Operational Service', titleAr: 'خدمة مسك دفاتر مخصصة' },
-  ],
-  tax_vat: [
-    { title: 'VAT FILING 2026 Q2', titleAr: 'إقرار ضريبة القيمة المضافة Q2' },
-    { title: 'VAT FILING 2026 Q1', titleAr: 'إقرار ضريبة القيمة المضافة Q1' },
-    { title: 'Tax Certificate', titleAr: 'استخراج الشهادة الضريبية وبراءة الذمة' },
-    { title: 'Renew Tax Certificate', titleAr: 'تجديد الشهادة الضريبية' },
-    { title: 'Vat Cancellation', titleAr: 'إلغاء التسجيل في ضريبة القيمة المضافة' },
-    { title: 'Tax Objection', titleAr: 'تقديم الاعتراض الضريبي ودراسة الفروقات' },
-    { title: 'Tax Exemption', titleAr: 'طلب الإعفاء الضريبي' },
-    { title: 'Custom Operational Service', titleAr: 'خدمة ضريبية مخصصة' },
-  ],
-  audit: [
-    { title: 'Statutory Audit', titleAr: 'التدقيق القانوني السنوي' },
-    { title: 'Internal Audit', titleAr: 'التدقيق والرقابة الداخلية' },
-    { title: 'Financial Statements Audit', titleAr: 'تدقيق ومصادقة القوائم المالية' },
-    { title: 'KSA Audit', titleAr: 'تدقيق حسابات فروع السعودية' },
-    { title: 'Fraud Audit', titleAr: 'فحص الاحتيال والمراجعة الجنائية' },
-    { title: 'Bank Audit', titleAr: 'تدقيق التقارير للأغراض البنكية والتمويل' },
-    { title: 'Custom Operational Service', titleAr: 'خدمة تدقيق ومراجعة مخصصة' },
-  ],
-  income_tax: [
-    { title: 'Corporate Tax Return', titleAr: 'إقرار ضريبة الدخل السنوي للشركات' },
-    { title: 'Tax Card Renewal', titleAr: 'تجديد البطاقة الضريبية السنوية' },
-    { title: 'P&L Preparation', titleAr: 'إعداد حساب الأرباح والخسائر للضريبة' },
-    { title: 'Zero Filing (0 Filing)', titleAr: 'تقديم الإقرار الضريبي الصفري' },
-    { title: 'Custom Operational Service', titleAr: 'خدمة ضريبة دخل مخصصة' },
-  ],
-  consultancy: [
-    { title: 'Feasibility Study', titleAr: 'دراسة جدوى اقتصادية متكاملة' },
-    { title: 'Business Plan', titleAr: 'خطة عمل استراتيجية ونموذج أعمال' },
-    { title: 'Financial Modelling', titleAr: 'النمذجة والتحليل المالي الاستشاري' },
-    { title: 'Market Survey', titleAr: 'أبحاث ودراسات السوق الميدانية' },
-    { title: 'Jaheez Program Advisory', titleAr: 'استشارات برنامج جاهز لرواد الأعمال' },
-    { title: 'Custom Operational Service', titleAr: 'خدمة استشارية وتطوير أعمال مخصصة' },
-  ],
-  liquidation: [
-    { title: 'Company Liquidation', titleAr: 'تصفية وحل شركات وتعيين المصفي' },
-    { title: 'CR Cancellation', titleAr: 'إلغاء وشطب السجل التجاري نهائياً' },
-    { title: 'Tax Clearance Certificate', titleAr: 'استخراج براءة ذمة الضرائب للتصفية' },
-    { title: 'GOSI Clearance', titleAr: 'براءة ذمة التأمينات الاجتماعية' },
-    { title: 'Ministry Approvals Tracking', titleAr: 'متابعة موافقات وتصاريح الوزارات' },
-    { title: 'Custom Operational Service', titleAr: 'خدمة تصفية وإجراءات شركات مخصصة' },
-  ]
-};
 
 export default function EmployeeDSR() {
   const { t, i18n } = useTranslation();
@@ -117,29 +65,6 @@ export default function EmployeeDSR() {
     if (clean === 'advisory' || clean === 'business_advisory') return 'consultancy';
     return clean;
   }, [departmentId, user?.user_metadata?.department_id]);
-
-  // Custom services saved by user per department (persisted in localStorage)
-  const customServicesStorageKey = `maisarah_custom_dsr_services_${effectiveDeptId}`;
-  const [customCatalogServices, setCustomCatalogServices] = useState<Array<{ title: string; titleAr: string }>>([]);
-  const [saveCustomToCatalog, setSaveCustomToCatalog] = useState(true);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(customServicesStorageKey);
-      const parsed = raw ? JSON.parse(raw) : [];
-      setCustomCatalogServices(Array.isArray(parsed) ? parsed : []);
-    } catch {
-      setCustomCatalogServices([]);
-    }
-  }, [customServicesStorageKey]);
-
-  // Catalog strictly tailored to this employee's department + saved custom services
-  const activeServiceCatalog = useMemo(() => {
-    const base = DEPARTMENT_SERVICE_MAP[effectiveDeptId] || DEPARTMENT_SERVICE_MAP.bookkeeping;
-    const seen = new Set(base.map(s => s.title.toLowerCase()));
-    const extras = customCatalogServices.filter(s => s.title && !seen.has(s.title.toLowerCase()));
-    return [...base, ...extras];
-  }, [effectiveDeptId, customCatalogServices]);
 
   const [entries, setEntries] = useState<DSREntry[]>([]);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -182,9 +107,7 @@ export default function EmployeeDSR() {
   // New Entry Form State
   const [newForm, setNewForm] = useState({
     date: getLocalTodayDate(),
-    service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',
-    isCustomService: false,
-    customServiceName: '',
+    service: '',
     company_name: '',
     cr_number: '',
     b2b_partner_id: '',
@@ -204,16 +127,6 @@ export default function EmployeeDSR() {
     accountant_note: '',
     invoice_issued: false,
   });
-
-  // Keep newForm service in sync with department catalog (without auto-filling any price)
-  useEffect(() => {
-    if (activeServiceCatalog.length > 0 && !newForm.isCustomService) {
-      setNewForm(prev => ({
-        ...prev,
-        service: activeServiceCatalog[0].title,
-      }));
-    }
-  }, [activeServiceCatalog]);
 
   // Fetch client list from Supabase for instant CR autofill (Scoped to department)
   useEffect(() => {
@@ -441,24 +354,6 @@ export default function EmployeeDSR() {
     setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: nextCr(prev.cr_number, c.cr_number) }));
   };
 
-  // When service is selected in form, update deliverable title without auto-filling fixed prices
-  const handleServiceSelect = (serviceTitle: string) => {
-    if (serviceTitle === '__custom__') {
-      setNewForm(prev => ({
-        ...prev,
-        isCustomService: true,
-        service: '__custom__',
-        customServiceName: '',
-      }));
-      return;
-    }
-    setNewForm(prev => ({
-      ...prev,
-      isCustomService: false,
-      service: serviceTitle,
-    }));
-  };
-
   // Focus first invalid field inside a modal form
   const focusFirstErrorField = (formEl: HTMLFormElement, errors: Record<string, string>) => {
     const firstKey = Object.keys(errors)[0];
@@ -479,12 +374,8 @@ export default function EmployeeDSR() {
     if (!newForm.company_name.trim() && !(newForm.b2b_partner_name && newForm.cr_number.replace(/\D/g, '').length === 7)) {
       errors.company_name = isAr ? 'يرجى إدخال اسم العميل / الشركة' : 'Client / Company name is required';
     }
-    if (newForm.isCustomService) {
-      if (!newForm.customServiceName.trim()) {
-        errors.customServiceName = isAr ? 'يرجى كتابة اسم الخدمة المخصصة' : 'Please enter the custom service name';
-      }
-    } else if (!newForm.service || newForm.service === '__custom__') {
-      errors.service = isAr ? 'يرجى اختيار نوع الخدمة' : 'Please select a service deliverable';
+    if (!newForm.service.trim() || newForm.service === '__custom__') {
+      errors.service = isAr ? 'يرجى اختيار نوع الخدمة' : 'Please choose a service';
     }
 
     const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
@@ -518,7 +409,7 @@ export default function EmployeeDSR() {
     if (newForm.status !== 'Unpaid' && !confirmedNewWork.current) {
       const norm = (v?: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const company = norm(newForm.company_name);
-      const service = norm(newForm.isCustomService ? newForm.customServiceName : newForm.service);
+      const service = norm(newForm.service);
       const openEntry = entries
         .filter(x =>
           x.status === 'Unpaid' &&
@@ -538,23 +429,7 @@ export default function EmployeeDSR() {
     setIsSubmittingAdd(true);
 
     try {
-      const finalServiceName = newForm.isCustomService
-        ? newForm.customServiceName.trim()
-        : newForm.service;
-
-      // Save custom service to department catalog list for future reuse
-      if (newForm.isCustomService && finalServiceName && saveCustomToCatalog) {
-        const exists = activeServiceCatalog.some(s => s.title.toLowerCase() === finalServiceName.toLowerCase());
-        if (!exists) {
-          const updatedCustom = [...customCatalogServices, { title: finalServiceName, titleAr: finalServiceName }];
-          setCustomCatalogServices(updatedCustom);
-          try {
-            localStorage.setItem(customServicesStorageKey, JSON.stringify(updatedCustom));
-          } catch {
-            // ignore storage quota errors
-          }
-        }
-      }
+      const finalServiceName = newForm.service.trim();
 
       const cleanCR = rawCrDigits.slice(0, 7);
 
@@ -626,9 +501,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       setIsSubmittingAdd(false);
       setNewForm({
         date: getLocalTodayDate(),
-        service: activeServiceCatalog[0]?.title || 'Bookkeeping (Monthly)',
-        isCustomService: false,
-        customServiceName: '',
+        service: '',
         company_name: '',
         cr_number: '',
         b2b_partner_id: '',
@@ -725,7 +598,7 @@ Cancel = add "${finalCompanyName}" as a new client`
   // The question no longer applies once the client, service or status changes, or the form closes
   useEffect(() => {
     setUnpaidMatch(null);
-  }, [newForm.company_name, newForm.service, newForm.customServiceName, newForm.status, isAddModalOpen]);
+  }, [newForm.company_name, newForm.service, newForm.status, isAddModalOpen]);
 
   const handleSaveEdit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -1519,79 +1392,20 @@ Cancel = add "${finalCompanyName}" as a new client`
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-800 text-[10px] font-bold text-white">2</span>
                   <span className="text-[11px] font-bold uppercase tracking-wide text-gray-600">{isAr ? 'الخدمة' : 'Service'}</span>
                 </div>
-                {/* Service Catalog Auto-fill & Custom Service */}
+                {/* Service */}
                 <div className="col-span-2">
-                  <div className="flex justify-between items-center mb-1">
-                    <label className="font-semibold text-gray-700 block">
-                      {isAr ? 'نوع الخدمة / الإنجاز *' : 'Service Deliverable *'}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddFormErrors(prev => ({ ...prev, service: '', customServiceName: '' }));
-                        setNewForm(prev => ({ 
-                          ...prev, 
-                          isCustomService: !prev.isCustomService,
-                          service: !prev.isCustomService ? '__custom__' : (activeServiceCatalog[0]?.title || '')
-                        }));
-                      }}
-                      className="text-[11px] font-bold text-brand-dark hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {newForm.isCustomService 
-                        ? (isAr ? '← اختيار من قائمة القسم' : '← Choose from Catalog') 
-                        : (isAr ? '+ كتابة خدمة مخصصة' : '+ Type Custom Service')}
-                    </button>
-                  </div>
-
-                  {!newForm.isCustomService ? (
-                    <>
-                      <select
-                        data-field="service"
-                        value={newForm.service}
-                        onChange={e => {
-                          setAddFormErrors(prev => ({ ...prev, service: '' }));
-                          handleServiceSelect(e.target.value);
-                        }}
-                        className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-medium cursor-pointer ${addFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
-                      >
-                        {activeServiceCatalog.map(s => (
-                          <option key={s.title} value={s.title}>
-                            {isAr ? s.titleAr : s.title}
-                          </option>
-                        ))}
-                        <option value="__custom__">
-                          {isAr ? '✨ + خدمة مخصصة أخرى (كتابة الاسم يدويًا)' : '✨ + Other Custom Service (Type manually)'}
-                        </option>
-                      </select>
-                      {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
-                    </>
-                  ) : (
-                    <div className="space-y-1">
-                      <input
-                        type="text"
-                        data-field="customServiceName"
-                        value={newForm.customServiceName}
-                        onChange={e => {
-                          setAddFormErrors(prev => ({ ...prev, customServiceName: '' }));
-                          setNewForm({ ...newForm, customServiceName: e.target.value });
-                        }}
-                        placeholder={isAr ? 'أدخل اسم الخدمة المخصصة (مثال: دراسة جدوى استثمارية خاصة، تصفية عاجلة...)' : 'Type custom service title (e.g. Special Feasibility Study, Urgent Appeal...)'}
-                        className={`w-full p-2.5 bg-amber-50/60 border-2 rounded-xl outline-none focus:border-brand-dark font-bold text-gray-900 ${addFormErrors.customServiceName ? 'border-red-500 ring-1 ring-red-400' : 'border-brand-dark/40'}`}
-                        required={newForm.isCustomService}
-                        autoFocus
-                      />
-                      {addFormErrors.customServiceName && <p className="text-[11px] font-bold text-red-600">{addFormErrors.customServiceName}</p>}
-                      <label className="flex items-center gap-2 text-[11px] font-semibold text-gray-700 cursor-pointer select-none pt-0.5">
-                        <input
-                          type="checkbox"
-                          checked={saveCustomToCatalog}
-                          onChange={e => setSaveCustomToCatalog(e.target.checked)}
-                          className="w-3.5 h-3.5 accent-red-800 rounded cursor-pointer"
-                        />
-                        <span>{isAr ? 'حفظ هذه الخدمة في القائمة لاستخدامها لاحقاً' : 'Save this custom service to the list for future use'}</span>
-                      </label>
-                    </div>
-                  )}
+                  <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'نوع الخدمة / الإنجاز *' : 'Service *'}</label>
+                  <ServiceSelect
+                    isAr={isAr}
+                    preferDept={effectiveDeptId}
+                    value={newForm.service === '__custom__' ? '' : newForm.service}
+                    invalid={Boolean(addFormErrors.service)}
+                    onChange={service => {
+                      setAddFormErrors(prev => ({ ...prev, service: '' }));
+                      setNewForm(prev => ({ ...prev, service }));
+                    }}
+                  />
+                  {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
                 </div>
 
                 {/* Work Execution Status */}
@@ -1994,16 +1808,15 @@ Cancel = add "${finalCompanyName}" as a new client`
                   <label className="font-semibold text-gray-700 block mb-1">
                     {isAr ? 'اسم الخدمة (يمكن تعديلها وتخصيصها)' : 'Service Deliverable Name (Customizable)'}
                   </label>
-                  <input
-                    type="text"
-                    data-field="service"
+                  <ServiceSelect
+                    isAr={isAr}
+                    preferDept={effectiveDeptId}
                     value={editingEntry.service}
-                    onChange={e => {
+                    invalid={Boolean(editFormErrors.service)}
+                    onChange={service => {
                       setEditFormErrors(prev => ({ ...prev, service: '' }));
-                      setEditingEntry({ ...editingEntry, service: e.target.value });
+                      setEditingEntry(prev => (prev ? { ...prev, service } : null));
                     }}
-                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold text-gray-900 ${editFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
-                    required
                   />
                   {editFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.service}</p>}
                 </div>

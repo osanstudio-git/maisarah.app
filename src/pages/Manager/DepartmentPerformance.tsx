@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -955,14 +956,7 @@ const DepartmentPerformance = () => {
             <form onSubmit={handleAssignSubmit} className="space-y-4">
               <div>
                 <label className="block text-[10px] font-semibold text-gray-400 mb-1">{isAr ? 'عنوان المهمة / الخدمة *' : 'Service Deliverable Title *'}</label>
-                <input
-                  type="text"
-                  required
-                  value={assignForm.title}
-                  onChange={(e) => setAssignForm({ ...assignForm, title: e.target.value })}
-                  placeholder={isAr ? 'مثال: مراجعة إقرار ضريبة القيمة المضافة لشركة...' : 'e.g., VAT Return Review for Al Barakah Co.'}
-                  className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
-                />
+                <ServiceSelect required isAr={isAr} preferDept={selectedDeptId} value={assignForm.title} onChange={title => setAssignForm(prev => ({ ...prev, title }))} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

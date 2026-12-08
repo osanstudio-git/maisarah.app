@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
@@ -2036,17 +2037,15 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الخدمة' : 'Service'}</label>
-                  <input
-                    type="text"
-                    data-field="service"
+                  <ServiceSelect
+                    isAr={isAr}
+                    preferDept={newForm.department_id}
                     value={newForm.service}
-                    onChange={e => {
+                    invalid={Boolean(addFormErrors.service)}
+                    onChange={(service, dept) => {
                       setAddFormErrors(prev => ({ ...prev, service: '' }));
-                      const val = e.target.value;
-                      setNewForm(prev => ({ ...prev, service: val, department_id: prev.department_id || guessDepartmentFromService(val) }));
+                      setNewForm(prev => ({ ...prev, service, department_id: dept || prev.department_id || guessDepartmentFromService(service) }));
                     }}
-                    className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.service ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
-                    required
                   />
                   {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
                 </div>

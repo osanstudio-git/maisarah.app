@@ -1,3 +1,4 @@
+import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -833,7 +834,7 @@ const DepartmentHeadWorkspace = () => {
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   const [assignJobNotif, setAssignJobNotif] = useState<any | null>(null); // notification that triggers job assignment
   const [assignJobForm, setAssignJobForm] = useState({
-    serviceType: 'Bookkeeping',
+    serviceType: '',
     billingType: 'one_time' as 'one_time' | 'recurring' | 'advance',
     employeeId: '',
     description: '',
@@ -841,8 +842,6 @@ const DepartmentHeadWorkspace = () => {
     amount: '',
   });
   const [isAssigningJob, setIsAssigningJob] = useState(false);
-
-  const SERVICE_TYPES = ['Bookkeeping', 'Tax & VAT', 'Audit', 'Business Advisory', 'Financial Consulting', 'Company Formation'];
 
   const fetchNotifications = useCallback(async () => {
     const { data } = await supabase
@@ -880,6 +879,10 @@ const DepartmentHeadWorkspace = () => {
   const handleAssignJobSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!assignJobNotif) return;
+    if (!assignJobForm.serviceType.trim()) {
+      alert(isAr ? 'يرجى اختيار الخدمة' : 'Please choose a service');
+      return;
+    }
     setIsAssigningJob(true);
     try {
       const selectedEmp = personnel.find(p => p.id === assignJobForm.employeeId) || personnel[0];
@@ -976,7 +979,7 @@ const DepartmentHeadWorkspace = () => {
       await dismissNotification(assignJobNotif.id);
 
       setAssignJobNotif(null);
-      setAssignJobForm({ serviceType: 'Bookkeeping', billingType: 'one_time', employeeId: '', description: '', deadline: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0], amount: '' });
+      setAssignJobForm({ serviceType: '', billingType: 'one_time', employeeId: '', description: '', deadline: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0], amount: '' });
       fetchDepartmentData(true);
       alert(isAr ? 'تم إسناد المهمة للموظف وإشعاره بنجاح!' : `Job successfully assigned to ${selectedEmp?.full_name || 'employee'}!`);
     } catch (err: any) {
@@ -2663,13 +2666,7 @@ const DepartmentHeadWorkspace = () => {
                 <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
                   {isAr ? 'نوع الخدمة' : 'Service Type'}
                 </label>
-                <select
-                  value={assignJobForm.serviceType}
-                  onChange={e => setAssignJobForm(prev => ({ ...prev, serviceType: e.target.value }))}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold focus:border-brand-dark outline-none cursor-pointer"
-                >
-                  {SERVICE_TYPES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
+                <ServiceSelect required isAr={isAr} value={assignJobForm.serviceType} onChange={serviceType => setAssignJobForm(prev => ({ ...prev, serviceType }))} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
