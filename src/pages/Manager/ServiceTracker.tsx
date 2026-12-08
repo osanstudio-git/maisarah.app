@@ -315,18 +315,18 @@ const OperationsCenter = () => {
       .update({ employee_id: newEmployeeId })
       .eq('id', serviceId);
 
-    if (newEmployeeId && targetService) {
+    if (!error && newEmployeeId && targetService) {
       try {
         await supabase.from('notifications').insert([{
           user_id: newEmployeeId,
           recipient_id: newEmployeeId,
-          recipient_role: 'employee',
+          ref_id: serviceId,
+          ref_table: 'services',
           title: isAr ? 'تم إسناد مهمة جديدة إليك' : 'Task Reassigned to You',
           message: isAr
             ? `قام المدير بإسناد المهمة (${targetService.title}) للعميل (${targetService.clients?.company_name || 'العميل'}) إليك.`
             : `Manager reassigned "${targetService.title}" for ${targetService.clients?.company_name || 'Client'} to you.`,
-          type: 'task_assigned',
-          link: '/employee/services'
+          type: 'job_assigned'
         }]);
       } catch (notifErr) {
         console.warn('Notif error:', notifErr);
@@ -415,13 +415,13 @@ const OperationsCenter = () => {
             await supabase.from('notifications').insert([{
               user_id: selectedEmployeeId,
               recipient_id: selectedEmployeeId,
-              recipient_role: 'employee',
+              ref_id: createdSvc?.id || null,
+              ref_table: createdSvc?.id ? 'services' : null,
               title: isAr ? 'مهمة عمل جديدة مسندة إليك' : 'New Task Assigned',
               message: isAr
                 ? `تم إسناد مهمة (${formData.title}) للعميل (${selectedClientObj?.company_name || 'العميل'}) بتاريخ استحقاق ${formData.due_date || 'غير محدد'}.`
                 : `New task assigned: "${formData.title}" for ${selectedClientObj?.company_name || 'Client'}. Due: ${formData.due_date || 'N/A'}.`,
-              type: 'task_assigned',
-              link: '/employee/services'
+              type: 'job_assigned'
             }]);
           } catch (notifErr) {
             console.warn('Notif error:', notifErr);

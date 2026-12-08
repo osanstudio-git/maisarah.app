@@ -698,16 +698,19 @@ export default function CRMLeadManagement() {
 
       if (directMode) {
         // Direct Employee Dispatch (Flat Mode)
-        await supabase.from('notifications').insert([{
+        // Only the assigned employee. With nobody assigned, nobody is notified.
+        if (targetEmployeeId) await supabase.from('notifications').insert([{
           sender_id: user?.id || null,
-          recipient_role: 'employee',
-          recipient_id: targetEmployeeId || undefined,
+          recipient_id: targetEmployeeId,
+          user_id: targetEmployeeId,
           service_id: createdServiceId,
+          ref_id: createdServiceId || null,
+          ref_table: createdServiceId ? 'services' : null,
           title: isAr ? `مهمة جديدة مسندة إليك (${deptLabel})` : `New Task Assigned (${deptLabel})`,
           message: isAr
             ? `تم تحويل العميل "${companyOrContactName}" بقيمة OMR ${formatOMR(finalBudget)}. تم إسناد المهمة إليك مباشرة وتوليد الفاتورة لبدء العمل وسجل DSR.`
             : `Client "${companyOrContactName}" converted (OMR ${formatOMR(finalBudget)}). Assigned directly to you with pending invoice to begin execution and DSR register.`,
-          type: 'task_started'
+          type: 'job_assigned'
         }]);
 
         setToast({

@@ -871,16 +871,23 @@ export default function InvoiceManagement() {
                         if (svc?.employee_id) assignedEmpId = svc.employee_id;
                       }
 
-                      await supabase.from('notifications').insert([{
+                      if (!assignedEmpId) {
+                        throw new Error(isAr
+                          ? 'لا يوجد موظف مكلف بمهمة هذه الفاتورة، لذلك لم يُرسل التنبيه.'
+                          : 'No employee is assigned to the task of this invoice, so no alert was sent.');
+                      }
+
+                      const { error: alertErr } = await supabase.from('notifications').insert([{
                         sender_id: user?.id || null,
                         recipient_id: assignedEmpId,
-                        recipient_role: 'employee',
+                        user_id: assignedEmpId,
                         service_id: selectedInvoice.service_id || null,
                         invoice_id: selectedInvoice.id,
                         title: isAr ? 'تنبيه استحقاق من قسم المحاسبة' : 'Accounts Due Date Alert',
                         message: alertMessage,
                         type: 'due_date_alert'
                       }]);
+                      if (alertErr) throw alertErr;
 
                       setAlertModalOpen(false);
                       setNotification({

@@ -924,26 +924,26 @@ const DepartmentHeadWorkspace = () => {
       if (error) throw error;
 
       // Also create a service entry so it appears in HOD work-routing view
-      await supabase.from('services').insert([{
+      const { data: jobService } = await supabase.from('services').insert([{
         title: `${assignJobForm.serviceType} — ${assignJobNotif.message?.match(/"([^"]+)"/)?.at(1) || 'New Client'}`,
         description: assignJobForm.description || `${assignJobForm.serviceType} job assigned by HOD`,
         client_id: validClientId,
         employee_id: validEmpId,
         due_date: assignJobForm.deadline,
         status: 'ongoing',
-      }]);
+      }]).select('id').maybeSingle();
 
       // Notify assigned employee if valid user UUID
       if (validEmpId) {
         try {
           await supabase.from('notifications').insert([{
+            recipient_id: validEmpId,
             user_id: validEmpId,
-            role: 'employee',
             type: 'job_assigned',
             title: 'New Job Assigned by HOD',
             message: `You have been assigned: ${assignJobForm.serviceType}. Deadline: ${assignJobForm.deadline}. Amount: OMR ${parseFloat(assignJobForm.amount || '0').toFixed(3)}.`,
-            ref_id: validClientId || undefined,
-            ref_table: 'client_jobs',
+            ref_id: jobService?.id || null,
+            ref_table: jobService?.id ? 'services' : null,
           }]);
         } catch (notifErr) {
           console.warn('Could not insert employee notification:', notifErr);
