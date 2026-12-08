@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Printer, FileText, RotateCcw, Plus, Trash2, Check, Edit3 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, Printer, FileText, Plus, Trash2, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import NumericInput from '../common/NumericInput';
 import { getDepartmentDocBlueprint } from '../../config/departmentDocuments';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
@@ -230,8 +231,18 @@ export default function EngagementLetterModal({
 
   const displayFeeHeading = feeHeadingCustom || `OMR ${totalFeeOMR} / Total for ${yearsCovered}`;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+  const tabs = [
+    { id: 'parties', label: 'Parties & Date' },
+    { id: 'scope', label: 'Scope & Terms' },
+    { id: 'fees', label: 'Fees & Terms' },
+    { id: 'signatures', label: 'Signatures' }
+  ] as const;
+  const tabIndex = tabs.findIndex(t => t.id === activeControlTab);
+  const actionButton = 'h-10 inline-flex items-center justify-center gap-2 rounded-lg px-4 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer';
+
+  // Rendered on <body> so the app header and sidebar cannot cover it
+  return createPortal(
+    <div dir="ltr" className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-0 sm:p-3 overflow-hidden">
       {/* ── Strict A4 Print Styles (Exact 2-page printout matching attached PDF) ── */}
       <style>{`
         @media print {
@@ -262,16 +273,19 @@ export default function EngagementLetterModal({
             break-before: page !important;
             padding-top: 10mm !important;
           }
+          #printable-engagement-letter {
+            zoom: 1 !important;
+          }
           .no-print {
             display: none !important;
           }
         }
       `}</style>
 
-      <div className="bg-slate-950 rounded-3xl w-full max-w-7xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-800 text-white animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-slate-950 sm:rounded-2xl w-full h-full shadow-2xl flex flex-col overflow-hidden border border-slate-800 text-white animate-in fade-in zoom-in-95 duration-150">
 
         {/* ── Top Modal Navigation & Action Bar ── */}
-        <div className="px-6 py-4 bg-slate-900 border-b border-slate-800 flex justify-between items-center shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-[#800000]/20 border border-[#800000]/40 text-red-400 rounded-xl">
               <FileText size={22} />
@@ -295,9 +309,9 @@ export default function EngagementLetterModal({
             <button
               type="button"
               onClick={() => window.print()}
-              className="bg-[#800000] hover:bg-[#990000] text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-red-950/50 cursor-pointer"
+              className={`${actionButton} bg-[#800000] hover:bg-[#990000] text-white`}
             >
-              <Printer size={15} /> Print / Export PDF
+              <Printer size={15} /> Print / PDF
             </button>
 
             {onSave && (
@@ -319,65 +333,42 @@ export default function EngagementLetterModal({
                   });
                   onClose();
                 }}
-                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-md cursor-pointer"
+                className={`${actionButton} bg-emerald-700 hover:bg-emerald-800 text-white`}
               >
-                <Check size={15} /> Save Contract
+                <Check size={15} /> Save contract
               </button>
             )}
 
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
+              className={`${actionButton} border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white`}
             >
-              <X size={20} />
+              <X size={15} /> Close
             </button>
           </div>
         </div>
 
         {/* ── Studio Body (Split: Left Editable Controls / Right Live A4 Sheet) ── */}
-        <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
 
           {/* ── LEFT PANEL: Section Accordion & Granular Controls ── */}
-          <div className="w-full md:w-[420px] lg:w-[460px] bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 text-xs">
+          <div className="w-full max-h-[50%] md:max-h-none md:w-[380px] xl:w-[420px] bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 min-h-0 text-xs">
 
             {/* Sub-Tabs for Controls */}
-            <div className="flex bg-slate-950 border-b border-slate-800 p-1.5 gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setActiveControlTab('parties')}
-                className={`flex-1 py-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
-                  activeControlTab === 'parties' ? 'bg-[#800000] text-white shadow-xs' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Parties & Date
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveControlTab('scope')}
-                className={`flex-1 py-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
-                  activeControlTab === 'scope' ? 'bg-[#800000] text-white shadow-xs' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Scope & Terms
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveControlTab('fees')}
-                className={`flex-1 py-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
-                  activeControlTab === 'fees' ? 'bg-[#800000] text-white shadow-xs' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Fees & Terms
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveControlTab('signatures')}
-                className={`flex-1 py-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer ${
-                  activeControlTab === 'signatures' ? 'bg-[#800000] text-white shadow-xs' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Signatures
-              </button>
+            <div className="grid grid-cols-4 bg-slate-950 border-b border-slate-800 p-1.5 gap-1 shrink-0">
+              {tabs.map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveControlTab(t.id)}
+                  className={`h-10 px-1 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+                    activeControlTab === t.id ? 'bg-[#800000] text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
 
             {/* Scrollable Form Controls */}
@@ -392,7 +383,7 @@ export default function EngagementLetterModal({
                       type="text"
                       value={docTitle}
                       onChange={e => setDocTitle(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-red-500"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -402,7 +393,7 @@ export default function EngagementLetterModal({
                       type="text"
                       value={docSubtitle}
                       onChange={e => setDocSubtitle(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-red-500"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -413,7 +404,7 @@ export default function EngagementLetterModal({
                       value={letterDate}
                       onChange={e => setLetterDate(e.target.value)}
                       placeholder="e.g. 5 October 2026"
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-red-500"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -425,7 +416,7 @@ export default function EngagementLetterModal({
                         type="text"
                         value={auditorName}
                         onChange={e => setAuditorName(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                       />
                     </div>
                     <div className="space-y-1">
@@ -434,7 +425,7 @@ export default function EngagementLetterModal({
                         type="text"
                         value={auditorCr}
                         onChange={e => setAuditorCr(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-white outline-none focus:border-red-500"
                       />
                     </div>
                   </div>
@@ -447,7 +438,7 @@ export default function EngagementLetterModal({
                         type="text"
                         value={clientName}
                         onChange={e => handleClientNameChange(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -457,7 +448,7 @@ export default function EngagementLetterModal({
                           type="text"
                           value={clientCr}
                           onChange={e => setClientCr(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-white outline-none"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-white outline-none focus:border-red-500"
                         />
                       </div>
                       <div className="space-y-1">
@@ -467,7 +458,7 @@ export default function EngagementLetterModal({
                           value={yearsCovered}
                           onChange={e => handleYearsChange(e.target.value)}
                           placeholder="e.g. 2024&2025"
-                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                         />
                       </div>
                     </div>
@@ -494,7 +485,7 @@ export default function EngagementLetterModal({
                       rows={2}
                       value={sec2ScopeP1}
                       onChange={e => setSec2ScopeP1(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -504,7 +495,7 @@ export default function EngagementLetterModal({
                       rows={3}
                       value={sec2ScopeP2}
                       onChange={e => setSec2ScopeP2(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -529,7 +520,7 @@ export default function EngagementLetterModal({
                           type="text"
                           value={b}
                           onChange={e => handleUpdateBullet(setManagementBullets, idx, e.target.value)}
-                          className="flex-1 bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-1 text-xs outline-none"
+                          className="flex-1 bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-2 text-xs outline-none focus:border-red-500"
                         />
                         <button
                           type="button"
@@ -548,7 +539,7 @@ export default function EngagementLetterModal({
                       rows={2}
                       value={sec4AuditorP1}
                       onChange={e => setSec4AuditorP1(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -558,7 +549,7 @@ export default function EngagementLetterModal({
                       rows={2}
                       value={sec4AuditorP2}
                       onChange={e => setSec4AuditorP2(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
                 </div>
@@ -586,7 +577,7 @@ export default function EngagementLetterModal({
                           type="text"
                           value={b}
                           onChange={e => handleUpdateBullet(setReportingBullets, idx, e.target.value)}
-                          className="flex-1 bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-1 text-xs outline-none"
+                          className="flex-1 bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-2 text-xs outline-none focus:border-red-500"
                         />
                         <button
                           type="button"
@@ -622,7 +613,7 @@ export default function EngagementLetterModal({
                         placeholder={displayFeeHeading}
                         value={feeHeadingCustom}
                         onChange={e => setFeeHeadingCustom(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2.5 text-xs outline-none"
                       />
                     </div>
 
@@ -632,7 +623,7 @@ export default function EngagementLetterModal({
                         type="text"
                         value={feeInWords}
                         onChange={e => setFeeInWords(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2.5 text-xs outline-none"
                       />
                     </div>
 
@@ -655,7 +646,7 @@ export default function EngagementLetterModal({
                             type="text"
                             value={t}
                             onChange={e => handleUpdateBullet(setPaymentTerms, idx, e.target.value)}
-                            className="flex-1 bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-1 text-xs outline-none"
+                            className="flex-1 bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-2 text-xs outline-none focus:border-red-500"
                           />
                           <button
                             type="button"
@@ -675,7 +666,7 @@ export default function EngagementLetterModal({
                       rows={2}
                       value={sec7Confidentiality}
                       onChange={e => setSec7Confidentiality(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -685,7 +676,7 @@ export default function EngagementLetterModal({
                       rows={2}
                       value={sec8AcceptanceP1}
                       onChange={e => setSec8AcceptanceP1(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -695,7 +686,7 @@ export default function EngagementLetterModal({
                       rows={2}
                       value={sec8AcceptanceP2}
                       onChange={e => setSec8AcceptanceP2(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white outline-none focus:border-red-500"
                     />
                   </div>
                 </div>
@@ -715,7 +706,7 @@ export default function EngagementLetterModal({
                         placeholder="Leave blank for physical signature or e.g. Salim Al-Abri"
                         value={auditorSignName}
                         onChange={e => setAuditorSignName(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-red-500"
                       />
                     </div>
                     <div className="space-y-1">
@@ -725,7 +716,7 @@ export default function EngagementLetterModal({
                         placeholder="Leave blank or e.g. Managing Partner"
                         value={auditorSignDesignation}
                         onChange={e => setAuditorSignDesignation(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-red-500"
                       />
                     </div>
                   </div>
@@ -741,7 +732,7 @@ export default function EngagementLetterModal({
                         placeholder="Leave blank for client to fill"
                         value={clientSignName}
                         onChange={e => setClientSignName(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-red-500"
                       />
                     </div>
                     <div className="space-y-1">
@@ -751,7 +742,7 @@ export default function EngagementLetterModal({
                         placeholder="Leave blank or e.g. General Manager"
                         value={clientSignDesignation}
                         onChange={e => setClientSignDesignation(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-red-500"
                       />
                     </div>
                     <div className="space-y-1">
@@ -761,7 +752,7 @@ export default function EngagementLetterModal({
                         placeholder="Leave blank or specific date"
                         value={signDate}
                         onChange={e => setSignDate(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-red-500"
                       />
                     </div>
                   </div>
@@ -769,14 +760,34 @@ export default function EngagementLetterModal({
               )}
 
             </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-slate-800 bg-slate-950 p-3 shrink-0">
+              <button
+                type="button"
+                disabled={tabIndex === 0}
+                onClick={() => setActiveControlTab(tabs[tabIndex - 1].id)}
+                className={`${actionButton} border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-30 disabled:cursor-default`}
+              >
+                <ChevronLeft size={15} /> Back
+              </button>
+              <span className="text-[11px] text-slate-500">Step {tabIndex + 1} of {tabs.length}</span>
+              <button
+                type="button"
+                disabled={tabIndex === tabs.length - 1}
+                onClick={() => setActiveControlTab(tabs[tabIndex + 1].id)}
+                className={`${actionButton} bg-slate-800 text-white hover:bg-slate-700 disabled:opacity-30 disabled:cursor-default`}
+              >
+                Next <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
 
           {/* ── RIGHT PANEL: Live Document Preview (Exact Replica of Attached PDF) ── */}
-          <div className="flex-1 bg-slate-800 p-3 sm:p-6 lg:p-8 overflow-y-auto flex justify-center items-start scrollbar-thin scrollbar-thumb-slate-600">
+          <div className="flex-1 min-w-0 bg-slate-800 p-3 sm:p-6 overflow-auto flex justify-center items-start scrollbar-thin scrollbar-thumb-slate-600">
 
             <div
               id="printable-engagement-letter"
-              className="bg-white text-slate-900 shadow-2xl rounded-sm w-full max-w-[210mm] text-[12px] font-serif leading-relaxed select-text border border-slate-200"
+              className="bg-white text-slate-900 shadow-2xl rounded-sm w-full max-w-[210mm] shrink-0 min-[1500px]:[zoom:1.2] min-[1850px]:[zoom:1.4] text-[12px] font-serif leading-relaxed select-text border border-slate-200"
             >
 
               {/* ══════════════════════════════════════════════════════════════
@@ -1106,6 +1117,7 @@ export default function EngagementLetterModal({
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
