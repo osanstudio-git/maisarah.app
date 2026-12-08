@@ -66,6 +66,8 @@ import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { debounce, runInBackground } from '../../utils/debounce';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 import NumericInput from '../../components/common/NumericInput';
+import BillingCycleOptions from '../../components/common/BillingCycleOptions';
+import { cycleLabel, type BillingCycle } from '../../utils/billing';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -547,10 +549,7 @@ const ClientDetail = ({
                                 {isAr ? 'مدة ونوع العمل:' : 'Duration & Period:'}
                               </span>
                               <span className="text-[10px] font-bold text-gray-700">
-                                {svcDuration === 'quarterly' ? (isAr ? 'عمل ربعي دوري (٤ فترات)' : 'Quarterly Cycles (Q1 - Q4)') :
-                                  svcDuration === 'annual' ? (isAr ? 'عقد سنوي (سنة كاملة)' : 'Annual (1-Year)') :
-                                    svcDuration === 'monthly' ? (isAr ? 'اشتراك شهري' : 'Monthly Retainer') :
-                                      (isAr ? 'مشروع لمرة واحدة' : 'One-Time Project')}
+                                {cycleLabel(svcDuration, isAr)}
                               </span>
                             </div>
 
@@ -839,10 +838,7 @@ const ClientDetail = ({
                     onChange={(e) => setNewJobForm({ ...newJobForm, duration_type: e.target.value as any })}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
                   >
-                    <option value="quarterly">{isAr ? 'عمل ربعي دوري (Q1 - Q4)' : 'Quarterly Cycles (Q1 - Q4)'}</option>
-                    <option value="annual">{isAr ? 'عقد سنوي (1 سنة كاملة)' : 'Annual (1-Year Contract)'}</option>
-                    <option value="one_time">{isAr ? 'مشروع لمرة واحدة' : 'One-Time Project'}</option>
-                    <option value="monthly">{isAr ? 'اشتراك شهري' : 'Monthly Retainer'}</option>
+                    <BillingCycleOptions isAr={isAr} />
                   </select>
                 </div>
 
@@ -1151,7 +1147,7 @@ const ClientManager = () => {
   const [initialTaskUseCustom, setInitialTaskUseCustom] = useState(false);
   const [initialTaskPeriod, setInitialTaskPeriod] = useState('');
   const [initialTaskCharge, setInitialTaskCharge] = useState('');
-  const [initialTaskDuration, setInitialTaskDuration] = useState<'one_time' | 'quarterly' | 'annual' | 'monthly'>('quarterly');
+  const [initialTaskDuration, setInitialTaskDuration] = useState<BillingCycle>('quarterly');
   const [initialTaskDept, setInitialTaskDept] = useState(effectiveDeptId || 'audit');
 
   // Client work counts map
@@ -3238,13 +3234,10 @@ const ClientManager = () => {
                                 </label>
                                 <select
                                   value={initialTaskDuration}
-                                  onChange={e => setInitialTaskDuration(e.target.value as 'one_time' | 'quarterly' | 'annual' | 'monthly')}
+                                  onChange={e => setInitialTaskDuration(e.target.value as BillingCycle)}
                                   className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-semibold text-gray-800"
                                 >
-                                  <option value="quarterly">{isAr ? 'ربع سنوي (Quarterly Q1-Q4)' : 'Quarterly (Q1 - Q4 Statuses)'}</option>
-                                  <option value="annual">{isAr ? 'سنوي (1 Year / Annual)' : 'Annual (1-Year Retainer)'}</option>
-                                  <option value="one_time">{isAr ? 'مرة واحدة (1-Time Service)' : 'One-Time Service'}</option>
-                                  <option value="monthly">{isAr ? 'شهري (Monthly)' : 'Monthly'}</option>
+                                  <BillingCycleOptions isAr={isAr} />
                                 </select>
                                 <p className="text-[10px] text-gray-500 mt-1">
                                   {isAr ? 'تتبع الإنجاز والدفع بناءً على المدة المختارة' : 'Execution & payment tracked per duration'}

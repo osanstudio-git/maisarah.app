@@ -39,6 +39,8 @@ import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServic
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
+import BillingCycleOptions from '../../components/common/BillingCycleOptions';
+import { cycleLabel, dsrPayment, paymentInfo } from '../../utils/billing';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -362,7 +364,7 @@ export default function Transactions() {
             amount: invoiceBudget,
             tax_amount: realVat,
             total_amount: totalInvoice,
-            status: 'unpaid',
+            status: task.payment_status === 'paid' || task.payment_status === 'partially_paid' ? task.payment_status : 'unpaid',
             due_date: task.due_date || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
             notes: `Auto-generated draft invoice upon work start for task: "${task.title}"`
           }]);
@@ -388,8 +390,9 @@ export default function Transactions() {
         addDSREntry({
           id: `dsr-task-${task.id}`,
           date: new Date().toISOString().split('T')[0],
-          payment_date: new Date().toISOString().split('T')[0],
-          payment_method: 'Bank transfer',
+          // The employee fills in how it was paid; nothing is assumed for unpaid work
+          payment_date: dsrPayment(task.payment_status, invoiceBudget).paid_amount > 0 ? new Date().toISOString().split('T')[0] : '',
+          payment_method: '',
           employee_name: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member',
           employee_id: user?.id,
           department_id: effectiveDeptId,
@@ -399,7 +402,8 @@ export default function Transactions() {
           cr_number: (task.clients as any)?.cr_number || '',
           amount: invoiceBudget,
           gov_fee: 0,
-          status: 'Unpaid',
+          ...dsrPayment(task.payment_status, invoiceBudget),
+          payment_terms: task.duration_type === 'split_50' ? 'Advance Payment' : 'Full Upfront',
           accountant_note: `Auto-created on task start: ${task.title}`,
           invoice_issued: false,
           invoice_number: invoiceNumber || undefined,
@@ -960,6 +964,9 @@ export default function Transactions() {
                             <p className="font-black text-sm text-gray-900 group-hover:text-[#A11212] transition-colors">
                               {task.title}
                             </p>
+                            <span className={`inline-block font-bold px-1.5 py-0.5 rounded text-[10px] border ${paymentInfo(task.payment_status).tone}`}>
+                              {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
+                            </span>
                             {task.duration_type === 'quarterly' && (
                               <div className="flex items-center gap-1 flex-wrap">
                                 {(['q1', 'q2', 'q3', 'q4'] as const).map(q => {
@@ -1216,11 +1223,12 @@ export default function Transactions() {
                               </span>
                               {task.duration_type && (
                                 <span className="font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded text-[10px] border border-purple-200">
-                                  {task.duration_type === 'quarterly' ? (isAr ? 'ربع سنوي' : 'Quarterly') :
-                                   task.duration_type === 'annual' ? (isAr ? 'سنوي' : 'Annual') :
-                                   task.duration_type === 'one_time' ? (isAr ? 'مرة واحدة' : '1-Time') : (isAr ? 'شهري' : 'Monthly')}
+                                  {cycleLabel(task.duration_type, isAr)}
                                 </span>
                               )}
+                              <span className={`font-bold px-1.5 py-0.5 rounded text-[10px] border ${paymentInfo(task.payment_status).tone}`}>
+                                {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => handleToggleTallyInvoice(task)}
@@ -1582,10 +1590,7 @@ export default function Transactions() {
                     onChange={e => setTaskForm({ ...taskForm, duration_type: e.target.value as any })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
                   >
-                    <option value="one_time">{isAr ? 'مرة واحدة' : '1-Time'}</option>
-                    <option value="quarterly">{isAr ? 'ربع سنوي (Q1-Q4)' : 'Quarterly'}</option>
-                    <option value="monthly">{isAr ? 'شهري' : 'Monthly'}</option>
-                    <option value="annual">{isAr ? 'سنوي' : 'Annual'}</option>
+                    <BillingCycleOptions isAr={isAr} />
                   </select>
                 </div>
 

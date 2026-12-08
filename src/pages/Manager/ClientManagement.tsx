@@ -63,6 +63,8 @@ import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { PartnerRoleChoice, type PartnerRole } from '../../components/dsr/PartnerRoleChoice';
+import BillingCycleOptions from '../../components/common/BillingCycleOptions';
+import { cycleLabel } from '../../utils/billing';
 
 const NO_PARTNER = { b2b_partner_id: '', b2b_partner_name: '', partner_role: 'b2b' as PartnerRole };
 
@@ -1460,10 +1462,7 @@ const ClientManagement = () => {
                                       {isAr ? 'مدة ونوع العمل:' : 'Duration & Period:'}
                                     </span>
                                     <span className="text-[10px] font-bold text-gray-700">
-                                      {svcDuration === 'quarterly' ? (isAr ? 'عمل ربعي دوري (٤ فترات)' : 'Quarterly Cycles (Q1 - Q4)') :
-                                       svcDuration === 'annual' ? (isAr ? 'عقد سنوي (سنة كاملة)' : 'Annual (1-Year)') :
-                                       svcDuration === 'monthly' ? (isAr ? 'اشتراك شهري' : 'Monthly Retainer') :
-                                       (isAr ? 'مشروع لمرة واحدة' : 'One-Time Project')}
+                                      {cycleLabel(svcDuration, isAr)}
                                     </span>
                                   </div>
 
@@ -2218,10 +2217,7 @@ const ClientManagement = () => {
                     onChange={(e) => setQuickOpForm({ ...quickOpForm, duration_type: e.target.value as any })}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark cursor-pointer"
                   >
-                    <option value="quarterly">{isAr ? 'عمل ربع سنوي (Q1-Q4)' : 'Quarterly Cycles (Q1-Q4)'}</option>
-                    <option value="annual">{isAr ? 'سنة واحدة (عقد سنوي)' : 'Annual (1-Year)'}</option>
-                    <option value="one_time">{isAr ? 'مشروع لمرة واحدة' : 'One-Time Project'}</option>
-                    <option value="monthly">{isAr ? 'اشتراك شهري' : 'Monthly Retainer'}</option>
+                    <BillingCycleOptions isAr={isAr} />
                   </select>
                 </div>
               </div>

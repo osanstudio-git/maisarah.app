@@ -59,6 +59,8 @@ import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import { sendWorkNotices } from '../../utils/assignWork';
 import { getLocalRecruits, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
 import { addDSREntry, getDSREntries, saveDSREntries } from '../../utils/dsrSync';
+import BillingCycleOptions from '../../components/common/BillingCycleOptions';
+import type { BillingCycle } from '../../utils/billing';
 
 const isValidUUID = (val?: string | null): boolean => {
   if (!val) return false;
@@ -852,7 +854,7 @@ const DepartmentHeadWorkspace = () => {
   const [assignJobNotif, setAssignJobNotif] = useState<any | null>(null); // notification that triggers job assignment
   const [assignJobForm, setAssignJobForm] = useState({
     serviceType: '',
-    billingType: 'one_time' as 'one_time' | 'recurring' | 'advance',
+    billingType: 'one_time' as BillingCycle,
     employeeId: '',
     description: '',
     deadline: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
@@ -931,6 +933,7 @@ const DepartmentHeadWorkspace = () => {
         employee_id: validEmpId,
         due_date: assignJobForm.deadline,
         status: 'ongoing',
+        duration_type: assignJobForm.billingType,
       }]).select('id').maybeSingle();
 
       // Notify assigned employee if valid user UUID
@@ -2700,9 +2703,7 @@ const DepartmentHeadWorkspace = () => {
                     onChange={e => setAssignJobForm(prev => ({ ...prev, billingType: e.target.value as any }))}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold focus:border-brand-dark outline-none cursor-pointer"
                   >
-                    <option value="one_time">One-Time</option>
-                    <option value="recurring">Monthly Recurring</option>
-                    <option value="advance">Advance Payment</option>
+                    <BillingCycleOptions isAr={isAr} />
                   </select>
                 </div>
 
