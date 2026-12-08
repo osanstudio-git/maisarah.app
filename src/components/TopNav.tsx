@@ -5,6 +5,7 @@ import {
   KeyRound, Lock, Eye, EyeOff
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -22,7 +23,9 @@ export interface AppNotification {
   receipt_id?: string | null;
   title: string;
   message: string;
-  type: 'due_date_alert' | 'task_started' | 'payment_logged' | 'receipt_verified' | 'invoice_created' | 'general';
+  type: 'due_date_alert' | 'task_started' | 'payment_logged' | 'receipt_verified' | 'invoice_created' | 'job_assigned' | 'general';
+  ref_id?: string | null;
+  ref_table?: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -31,6 +34,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   const { t, i18n } = useTranslation();
   const { signOut, user, role, secondaryRoles, switchPortal } = useAuth();
   const isAr = i18n.language === 'ar';
+  const navigate = useNavigate();
   const isClient = role === 'client';
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -189,6 +193,14 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     try {
       await supabase.from('notifications').update({ is_read: true }).eq('id', notifId);
     } catch { }
+  };
+
+  // A notice about a work opens that work
+  const handleOpenNotification = (n: AppNotification) => {
+    handleMarkAsRead(n.id);
+    if (n.type !== 'job_assigned') return;
+    if (role === 'department_head') navigate('/hod/work-routing');
+    else if (role === 'employee' && n.ref_table === 'services' && n.ref_id) navigate(`/employee/tasks?task=${n.ref_id}`);
   };
 
   // Mark all as read
@@ -370,7 +382,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
                   notifications.map(n => (
                     <div
                       key={n.id}
-                      onClick={() => handleMarkAsRead(n.id)}
+                      onClick={() => handleOpenNotification(n)}
                       className={`p-3.5 hover:bg-gray-50 transition-colors cursor-pointer flex items-start gap-3 ${
                         !n.is_read ? 'bg-red-50/30' : ''
                       }`}

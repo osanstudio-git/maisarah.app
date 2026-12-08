@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import {
   Briefcase,
   Clock,
@@ -131,6 +132,15 @@ export default function Transactions() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
 
+  // Opened from a notification: show that task
+  const [searchParams] = useSearchParams();
+  const linkedTaskId = searchParams.get('task');
+  useEffect(() => {
+    if (!linkedTaskId) return;
+    setStatusFilter('all');
+    setPriorityFilter('all');
+  }, [linkedTaskId]);
+
   // Create / Edit Task & Service Modal State
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ServiceTask | null>(null);
@@ -240,7 +250,11 @@ export default function Transactions() {
           if (task.status === 'cancelled' || clientObj?.is_archived) return false;
           if (role === 'manager' || role === 'admin') return true;
           if (task.employee_id && user?.id && task.employee_id === user.id) return true;
-          if (!task.employee_id) return true; // Available for staff in this department to claim/start
+          // Not given to anyone yet: only that department can see it
+          if (!task.employee_id) {
+            if (task.department_id) return normalizeDepartmentId(task.department_id) === effectiveDeptId;
+            return isServiceMatchingDepartment(task.title, effectiveDeptId);
+          }
           if (task.department_id && normalizeDepartmentId(task.department_id) === effectiveDeptId) return true;
           if (isServiceMatchingDepartment(task.title, effectiveDeptId)) return true;
           return false;
@@ -294,6 +308,15 @@ export default function Transactions() {
       supabase.removeChannel(channel);
     };
   }, [fetchTasks]);
+
+  const linkedTaskLoaded = !!linkedTaskId && tasks.some(task => task.id === linkedTaskId);
+  useEffect(() => {
+    if (!linkedTaskLoaded) return;
+    const timer = setTimeout(() => {
+      document.querySelector(`[data-task-id="${linkedTaskId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [linkedTaskId, linkedTaskLoaded]);
 
   // ── Task Start Action & Idempotent Auto-Invoicing ──────────────────────────
   const handleStartTask = async (task: ServiceTask) => {
@@ -930,7 +953,7 @@ export default function Transactions() {
                     }) || COLUMNS[0];
 
                     return (
-                      <tr key={task.id} className="hover:bg-gray-50/70 transition-colors group">
+                      <tr key={task.id} data-task-id={task.id} className={`hover:bg-gray-50/70 transition-colors group ${task.id === linkedTaskId ? 'bg-red-50' : ''}`}>
                         {/* Title, Duration, Q1-Q4 & Desc */}
                         <td className="py-4 px-5">
                           <div className="space-y-1.5">
@@ -1153,7 +1176,8 @@ export default function Transactions() {
                       return (
                         <div
                           key={task.id}
-                          className={`bg-white rounded-2xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition-all border-s-4 ${col.borderAccent} space-y-3`}
+                          data-task-id={task.id}
+                          className={`bg-white rounded-2xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition-all border-s-4 ${col.borderAccent} space-y-3 ${task.id === linkedTaskId ? 'ring-2 ring-[#A11212]' : ''}`}
                         >
                           {/* Title & Priority */}
                           <div className="flex items-start justify-between gap-2">

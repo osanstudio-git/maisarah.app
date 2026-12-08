@@ -16,7 +16,8 @@ export interface ScopedDepartmentInfo {
  */
 export function normalizeDepartmentId(rawDept?: string | null): string {
   if (!rawDept) return 'bookkeeping';
-  const clean = rawDept.toLowerCase().trim();
+  // Display names too: "Tax & VAT" -> tax_vat, "Income Tax" -> income_tax
+  const clean = rawDept.toLowerCase().trim().replace(/[s&-]+/g, '_');
 
   // Bookkeeping / Accounting
   if (clean === 'accounting' || clean === 'bookkeeping' || clean === 'accounts' || clean === 'finance') {
@@ -39,7 +40,7 @@ export function normalizeDepartmentId(rawDept?: string | null): string {
     return 'consultancy';
   }
   // Liquidation / Legal
-  if (clean === 'liquidation' || clean === 'legal' || clean === 'closure') {
+  if (clean === 'liquidation' || clean === 'liquidation_legal' || clean === 'legal' || clean === 'closure') {
     return 'liquidation';
   }
 

@@ -55,6 +55,8 @@ import {
   Phone
 } from 'lucide-react';
 import { getDepartmentById, getAllDepartments } from '../../config/departments';
+import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { sendWorkNotices } from '../../utils/assignWork';
 import { getLocalRecruits, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
 import { addDSREntry, getDSREntries, saveDSREntries } from '../../utils/dsrSync';
 
@@ -81,7 +83,7 @@ interface ServiceDeliverable {
   id: string;
   title: string;
   description?: string | null;
-  status: 'ongoing' | 'completed' | 'delayed' | 'under_review';
+  status: 'pending' | 'ongoing' | 'completed' | 'delayed' | 'under_review';
   created_at: string;
   due_date: string | null;
   client_id?: string | null;
@@ -181,7 +183,8 @@ const DepartmentHeadWorkspace = () => {
         const deptValue = prof?.department_id || prof?.department || emp?.dept || emp?.department_id || recruit?.dept || recruit?.department_id || user.user_metadata?.department_id || (user.email?.includes('crm') ? 'client_success' : null);
         if (deptValue) {
           let dept = deptValue.trim().toLowerCase();
-          if (dept.includes('tax') || dept.includes('vat')) dept = 'tax_vat';
+          if (dept.includes('income')) dept = 'income_tax';
+          else if (dept.includes('tax') || dept.includes('vat')) dept = 'tax_vat';
           else if (dept.includes('book') || dept.includes('account') || dept.includes('ledger')) dept = 'bookkeeping';
           else if (dept.includes('advis') || dept.includes('consult')) dept = 'business_advisory';
           else if (dept.includes('success') || dept.includes('client') || dept.includes('operat') || dept.includes('crm') || dept.includes('sales')) dept = 'client_success';
@@ -297,6 +300,7 @@ const DepartmentHeadWorkspace = () => {
             due_date,
             client_id,
             employee_id,
+            department_id,
             clients (
               id,
               company_name,
@@ -327,6 +331,7 @@ const DepartmentHeadWorkspace = () => {
       const normalizeDept = (d?: string | null) => {
         if (!d) return '';
         const val = d.trim().toLowerCase();
+        if (val.includes('income')) return 'income_tax';
         if (val.includes('tax') || val.includes('vat')) return 'tax_vat';
         if (val.includes('book') || val.includes('account') || val.includes('ledger')) return 'bookkeeping';
         if (val.includes('advis') || val.includes('consult')) return 'business_advisory';
@@ -459,7 +464,10 @@ const DepartmentHeadWorkspace = () => {
         const empDept = normalizeDept(emp?.department_id);
         const matchesEmp = emp && (empDept === currentDeptId || empDept.includes(currentDeptId) || currentDeptId.includes(empDept));
         const matchesTitle = deptConfig?.services.some(srv => s.title.toLowerCase().includes(srv.toLowerCase()));
-        return matchesEmp || matchesTitle;
+        // Sent to this department with no employee yet ("Department head will decide")
+        const waiting = !s.employee_id && !!(s as any).department_id
+          && normalizeDepartmentId((s as any).department_id) === normalizeDepartmentId(currentDeptId);
+        return matchesEmp || matchesTitle || waiting;
       });
 
       // Calculate real workload & stats per employee strictly within this department
@@ -709,6 +717,15 @@ const DepartmentHeadWorkspace = () => {
       console.error('Failed to reassign:', error);
       fetchDepartmentData(true);
     } else {
+      const task = services.find(s => s.id === serviceId);
+      if (isValidUUID(newEmployeeId)) {
+        await sendWorkNotices([{
+          recipientId: newEmployeeId,
+          serviceId,
+          title: isAr ? 'تم تكليفك بعمل جديد' : 'New work assigned to you',
+          message: [task?.title, task?.clients?.company_name, task?.due_date && `${isAr ? 'الموعد' : 'due'} ${task.due_date}`].filter(Boolean).join(' — '),
+        }]);
+      }
       await logActivity(
         user?.id || '',
         user?.user_metadata?.full_name || user?.email || 'Department Head',
@@ -1740,7 +1757,7 @@ const DepartmentHeadWorkspace = () => {
 
   // 4. Quality Control & Live Kanban Intervention
   const renderQualityView = () => {
-    const statuses: Array<'ongoing' | 'under_review' | 'delayed' | 'completed'> = ['ongoing', 'under_review', 'delayed', 'completed'];
+    const statuses = ['pending', 'ongoing', 'under_review', 'delayed', 'completed'] as const;
 
     const filteredServices = services.filter(s => {
       if (!searchQuery.trim()) return true;
@@ -1775,15 +1792,17 @@ const DepartmentHeadWorkspace = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 overflow-x-auto pb-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 overflow-x-auto pb-4">
           {statuses.map(st => {
             const list = filteredServices.filter(s => {
               if (st === 'delayed') return s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed');
+              if (st === 'pending') return s.status === 'pending' && !(s.due_date && new Date(s.due_date) < new Date());
               if (st === 'ongoing') return s.status === 'ongoing' && !(s.due_date && new Date(s.due_date) < new Date());
               return s.status === st;
             });
 
             const titles: Record<string, string> = {
+              pending: isAr ? 'لم تبدأ' : 'Not Started',
               ongoing: isAr ? 'قيد التنفيذ' : 'In Progress',
               under_review: isAr ? 'تحت المراجعة' : 'Under Review',
               delayed: isAr ? 'متأخرة / متعثرة' : 'Delayed / Action',
@@ -1791,6 +1810,7 @@ const DepartmentHeadWorkspace = () => {
             };
 
             const headerColors: Record<string, string> = {
+              pending: 'text-gray-600',
               ongoing: 'text-blue-600',
               under_review: 'text-amber-600',
               delayed: 'text-red-600',

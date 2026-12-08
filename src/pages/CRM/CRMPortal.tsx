@@ -29,7 +29,7 @@ import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { addDSREntry, autoCreateDSREntryFromTask } from '../../utils/dsrSync';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
-import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import ComboWork from '../../components/crm/ComboWork';
 import { debounce } from '../../utils/debounce';
 import ClientDetailView from '../../components/crm/ClientDetailView';
 import { formatDateDMY } from '../../components/common/DateDMYInput';
@@ -115,50 +115,12 @@ interface Reminder {
   completed: boolean;
 }
 
-// --- Authoritative Employee & Department Mappings ---
-const KNOWN_STAFF_MAP: Record<string, string> = {
-  '2b71648c-86a0-454a-8c46-ad0a69cf8664': 'Ali Al-Harthy',
-  'e8fbb851-713d-473a-83f3-dd1da4aa81b4': 'Afrah Khan',
-  'emp_01': 'Ali Al-Harthy',
-  'emp_02': 'Khalfan Al-Abri',
-  'emp_03': 'Fatma Al-Busaidi',
-  'emp_04': 'Zahra Al-Lawati',
-  'emp_05': 'Dr. Salim Al-Maskari',
-};
-
-const DEPT_STAFF_FALLBACK: Record<string, string> = {
-  audit: 'Ali Al-Harthy',
-  bookkeeping: 'Zahra Al-Lawati',
-  accounting: 'Zahra Al-Lawati',
-  tax: 'Afrah Khan',
-  tax_vat: 'Afrah Khan',
-  vat: 'Afrah Khan',
-  income_tax: 'Khalfan Al-Abri',
-  consultancy: 'Dr. Salim Al-Maskari',
-  advisory: 'Dr. Salim Al-Maskari',
-  legal: 'Khalfan Al-Abri',
-};
-
 const DEFAULT_STAFF = [
   { id: '2b71648c-86a0-454a-8c46-ad0a69cf8664', name: 'Ali Al-Harthy', dept: 'Audit' },
   { id: 'e8fbb851-713d-473a-83f3-dd1da4aa81b4', name: 'Afrah Khan', dept: 'Tax & VAT' }
 ];
 
 const MOCK_EMPLOYEES = DEFAULT_STAFF;
-
-const DEPARTMENTS = [
-  'Tax & VAT',
-  'Audit',
-  'Bookkeeping',
-  'Income Tax',
-  'Business Advisory',
-  'Liquidation & Legal'
-];
-
-const isValidUUID = (str?: string | null): boolean => {
-  if (!str) return false;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
-};
 
 export default function CRMPortal() {
   const { i18n } = useTranslation();
@@ -398,17 +360,15 @@ export default function CRMPortal() {
             if (!list.includes(cleanTitle)) list.push(cleanTitle);
             clientServicesMap.set(s.client_id, list);
           }
-          if (!clientManagerMap.has(s.client_id)) {
-            let managerName = '';
-            if (s.employee_id) {
-              managerName = KNOWN_STAFF_MAP[s.employee_id] || '';
-            }
-            if (!managerName && s.department_id) {
-              managerName = DEPT_STAFF_FALLBACK[s.department_id.toLowerCase()] || '';
-            }
-            if (managerName) clientManagerMap.set(s.client_id, managerName);
-          }
         }
+      }
+
+      const staffNames = new Map<string, string>(
+        (profilesRes.data || []).map((p: any) => [p.id, p.full_name || p.email])
+      );
+      for (const c of clientsRes.data || []) {
+        const name = staffNames.get(c.assigned_employee_id);
+        if (name) clientManagerMap.set(c.id, name);
       }
 
       if (clientJobsRes.data) {
@@ -436,7 +396,7 @@ export default function CRMPortal() {
         setB2bPartnersList(b2bPartnersRes.data.filter((p: any) => !p.id?.startsWith('b2b-0')));
       }
       if (profilesRes.data && profilesRes.data.length > 0) {
-        const fetchedStaff = profilesRes.data.map(p => ({
+        const fetchedStaff = profilesRes.data.filter(p => p.role !== 'client').map(p => ({
           id: p.id,
           name: p.full_name || p.email,
           dept: p.role === 'department_head' ? 'Department Head' : p.role.toUpperCase()
@@ -645,21 +605,8 @@ export default function CRMPortal() {
     openNewClientModal('b2b', partnerId, partnerName);
   };
 
-  // Custom pricing per client scope & timeline (no fixed service rates)
+  // Client opened on the Combo Work tab
   const [selectedClientForCombo, setSelectedClientForCombo] = useState<string>('');
-  const [comboSetup, setComboSetup] = useState({
-    overallManager: DEFAULT_STAFF[0].name,
-    services: ['Tax & VAT'] as string[],
-    delegation: { 'Tax & VAT': DEFAULT_STAFF[1]?.name || DEFAULT_STAFF[0].name } as Record<string, string>,
-    prices: {} as Record<string, number>,
-    cycles: { 'Tax & VAT': 'quarterly' } as Record<string, string>,
-    deadlines: { 'Tax & VAT': new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0] } as Record<string, string>,
-    notes: {} as Record<string, string>,
-    customTitles: {} as Record<string, string>,
-    priorities: {} as Record<string, string>
-  });
-  const [isSavingCombo, setIsSavingCombo] = useState(false);
-  const [comboSuccessMsg, setComboSuccessMsg] = useState<string | null>(null);
 
   // --- Export & Approval States ---
   const [isVpSignedOff, setIsVpSignedOff] = useState(false);
@@ -1861,136 +1808,6 @@ export default function CRMPortal() {
   };
 
   // --- Update Combo Work Settings (Real Database & Real-Time Sync) ---
-  const handleUpdateCombo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedClientForCombo) {
-      alert(isAr ? 'يرجى اختيار العميل أولاً' : 'Please select an active client first');
-      return;
-    }
-
-    const targetClient = clients.find(c => c.id === selectedClientForCombo);
-    if (!targetClient) return;
-
-    setIsSavingCombo(true);
-    try {
-      const clientName = targetClient.companyName || targetClient.name;
-
-      // 1. Find overall manager profile ID if available
-      const managerStaff = staffList.find(s => s.name === comboSetup.overallManager);
-      if (managerStaff?.id && isValidUUID(managerStaff.id)) {
-        await supabase
-          .from('clients')
-          .update({
-            assigned_employee_id: managerStaff.id,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', selectedClientForCombo);
-      }
-
-      // 2. Loop through each active department/service and save real tasks & services
-      for (const dept of comboSetup.services) {
-        const assigneeName = comboSetup.delegation[dept];
-        const assignedStaff = staffList.find(s => s.name === assigneeName) || staffList[0];
-        const assignedId = assignedStaff?.id && isValidUUID(assignedStaff.id) ? assignedStaff.id : null;
-        const price = Number(comboSetup.prices[dept]) || 0;
-        const cycle = comboSetup.cycles[dept] || 'monthly';
-        const deadline = comboSetup.deadlines[dept] || new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
-        const notes = comboSetup.notes[dept] || `${dept} deliverable for ${clientName}`;
-        const taskTitle = comboSetup.customTitles?.[dept]?.trim() || `${dept} - ${clientName}`;
-        const priority = comboSetup.priorities?.[dept] || 'Medium';
-
-        // Insert / Update in client_jobs
-        const { error: jobErr } = await supabase
-          .from('client_jobs')
-          .insert([{
-            client_id: selectedClientForCombo,
-            service_type: dept,
-            billing_type: cycle,
-            status: 'in_progress',
-            assigned_employee: assignedId,
-            amount: price,
-            vat_amount: +(price * 0.05).toFixed(3),
-            description: notes,
-            deadline: deadline
-          }]);
-
-        if (jobErr) console.warn('client_jobs insert notice:', jobErr.message);
-
-        // Insert / Update in services table for employee workspace scoping
-        const svcPayload: any = {
-          title: taskTitle,
-          description: notes,
-          client_id: selectedClientForCombo,
-          employee_id: assignedId,
-          department_id: normalizeDepartmentId(dept),
-          due_date: deadline,
-          status: 'ongoing',
-          priority: priority,
-          charge_amount: price,
-          budget: price,
-          duration_type: cycle === 'one_time' ? 'one_time' : cycle === 'quarterly' ? 'quarterly' : cycle === 'yearly' ? 'annual' : 'monthly',
-          payment_status: 'unpaid'
-        };
-
-        let { error: svcErr } = await supabase.from('services').insert([svcPayload]);
-        if (svcErr && (svcErr.message?.includes('charge_amount') || svcErr.message?.includes('duration_type'))) {
-          delete svcPayload.charge_amount;
-          delete svcPayload.duration_type;
-          delete svcPayload.payment_status;
-          await supabase.from('services').insert([svcPayload]);
-        }
-
-        // Send targeted real-time notification to assigned staff with task details & notes
-        if (assignedId) {
-          try {
-            await supabase.from('notifications').insert([{
-              recipient_id: assignedId,
-              user_id: assignedId,
-              recipient_role: 'employee',
-              role: 'employee',
-              type: 'job_assigned',
-              title: isAr ? 'تكليف بمهمة جديدة من CRM' : 'New Task Assigned from CRM',
-              message: isAr
-                ? `تم تكليفك بمهمة "${taskTitle}" للعميل "${clientName}". الأتعاب: OMR ${price}. الموعد: ${deadline}. التفاصيل: ${notes.slice(0, 120)}`
-                : `You have been assigned "${taskTitle}" for client "${clientName}". Fee: OMR ${price}. Deadline: ${deadline}. Notes: ${notes.slice(0, 120)}`,
-              ref_id: selectedClientForCombo,
-              ref_table: 'clients'
-            }]);
-          } catch (notifErr) {
-            console.warn('Notification insert notice:', notifErr);
-          }
-        }
-      }
-
-      // Update local state
-      setClients(prevClients => prevClients.map(c => {
-        if (c.id === selectedClientForCombo) {
-          return {
-            ...c,
-            overallManager: comboSetup.overallManager,
-            servicesPackage: comboSetup.services,
-            delegatedServices: comboSetup.delegation
-          };
-        }
-        return c;
-      }));
-
-      setComboSuccessMsg(
-        isAr
-          ? `تم حفظ التعيينات والأتعاب بنجاح في قاعدة البيانات وتنبيه الموظفين في الوقت الفعلي!`
-          : `Tasks, custom pricing, and staff assignments saved to database & notified in real-time!`
-      );
-
-      fetchAll(false);
-      setTimeout(() => setComboSuccessMsg(null), 5000);
-
-    } catch (err: any) {
-      alert(err.message || 'Error updating assignments');
-    } finally {
-      setIsSavingCombo(false);
-    }
-  };
-
   // --- Approve Quotation (Supabase) ---
   const handleApproveQuotation = async (quotation: Quotation) => {
     const { error } = await supabase
@@ -2251,17 +2068,6 @@ export default function CRMPortal() {
 
   const openAssignTasksForClient = (client: Client) => {
     setSelectedClientForCombo(client.id);
-    setComboSetup({
-      overallManager: client.overallManager || (staffList[0]?.name || ''),
-      services: client.servicesPackage && client.servicesPackage.length > 0 ? client.servicesPackage : ['Tax & VAT'],
-      delegation: client.delegatedServices || {},
-      prices: {},
-      cycles: {},
-      deadlines: {},
-      notes: {},
-      customTitles: {},
-      priorities: {}
-    });
     handleTabChange('combo_work');
   };
 
@@ -2599,375 +2405,13 @@ export default function CRMPortal() {
 
       {/* 4. COMBO WORK TAB */}
       {activeTab === 'combo_work' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left panel: Account Configuration Form */}
-          <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide">
-                  {isAr ? 'إدارة مهام وتكليفات الأقسام المتعددة' : 'Multi-Department Client Tasks & Staff Assignment'}
-                </h3>
-                <p className="text-xs text-gray-500 font-bold">
-                  {isAr ? 'تعيين موظفي الأقسام وتحديد أتعاب مرنة وحقيقية لكل خدمة مع التنبيه الفوري' : 'Assign specialized department staff, custom negotiated fees, and real-time alerts'}
-                </p>
-              </div>
-
-              {comboSuccessMsg && (
-                <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-2xl text-xs font-black flex items-center gap-1.5 shadow-xs">
-                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                  <span>{comboSuccessMsg}</span>
-                </div>
-              )}
-            </div>
-
-            <form onSubmit={handleUpdateCombo} className="space-y-4">
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'اختر العميل النشط *' : 'Select Active Client *'}
-                </label>
-                <select
-                  value={selectedClientForCombo}
-                  onChange={(e) => {
-                    const cId = e.target.value;
-                    setSelectedClientForCombo(cId);
-                    const targetClient = clients.find(c => c.id === cId);
-                    if (targetClient) {
-                      setComboSetup({
-                        overallManager: targetClient.overallManager || (staffList[0]?.name || ''),
-                        services: targetClient.servicesPackage && targetClient.servicesPackage.length > 0 ? targetClient.servicesPackage : ['Tax & VAT'],
-                        delegation: targetClient.delegatedServices || {},
-                        prices: {},
-                        cycles: {},
-                        deadlines: {},
-                        notes: {},
-                        customTitles: {},
-                        priorities: {}
-                      });
-                    }
-                  }}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                >
-                  <option value="">{isAr ? '-- اختر العميل --' : '-- Select Client --'}</option>
-                  {clients.map(c => (
-                    <option key={c.id} value={c.id}>{c.companyName || c.name} ({c.type})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Account Lead Owner */}
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'المدير المشرف العام على الحساب' : 'Overall Account Supervisor'}
-                  </label>
-                  <select
-                    value={comboSetup.overallManager}
-                    onChange={(e) => setComboSetup({ ...comboSetup, overallManager: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                  >
-                    {staffList.map(emp => (
-                      <option key={emp.id} value={emp.name}>{emp.name} ({emp.dept})</option>
-                    ))}
-                  </select>
-                  <p className="text-[9px] text-gray-400 mt-1 font-bold">
-                    {isAr ? 'المسؤول الرئيسي عن متابعة متطلبات العميل عبر الأقسام.' : 'Supervises overall client deliverables and client communication.'}
-                  </p>
-                </div>
-
-                {/* Sub services checkboxes */}
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'الأقسام والخدمات المطلوبة' : 'Active Service Departments'}
-                  </label>
-                  <div className="grid grid-cols-2 gap-2 mt-1.5 max-h-36 overflow-y-auto p-2 bg-gray-50 rounded-xl border border-gray-200">
-                    {DEPARTMENTS.map(dept => {
-                      const active = comboSetup.services.includes(dept);
-                      return (
-                        <label key={dept} className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={active}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              let nextServices = [...comboSetup.services];
-                              let nextDelegation = { ...comboSetup.delegation };
-
-                              if (checked) {
-                                nextServices.push(dept);
-                                const defaultEmp = staffList.find(emp => emp.dept.toLowerCase().includes(dept.toLowerCase())) || staffList[0];
-                                nextDelegation[dept] = defaultEmp ? defaultEmp.name : '';
-                              } else {
-                                nextServices = nextServices.filter(s => s !== dept);
-                                delete nextDelegation[dept];
-                              }
-
-                              setComboSetup({
-                                ...comboSetup,
-                                services: nextServices,
-                                delegation: nextDelegation
-                              });
-                            }}
-                            className="w-4 h-4 rounded text-[#A11212] accent-[#A11212]"
-                          />
-                          <span className="truncate">{dept}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Department Personnel Delegation grid */}
-              {comboSetup.services.length > 0 && (
-                <div className="border-t border-gray-100 pt-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-[10px] font-black text-[#A11212] uppercase tracking-wider">
-                      {isAr ? 'تكليف الموظفين وتحديد الأتعاب المرنة لكل قسم' : 'Staff Delegation & Flexible Department Pricing'}
-                    </h4>
-                    <span className="text-[10px] font-bold text-gray-400">
-                      {isAr ? 'أتعاب حقيقية مخصصة بدون أسعار ثابتة' : 'Custom negotiated fee per service'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {comboSetup.services.map(dept => {
-                      const assignedVal = comboSetup.delegation[dept] || '';
-                      const priceVal = comboSetup.prices[dept] !== undefined ? comboSetup.prices[dept] : 120;
-                      const cycleVal = comboSetup.cycles[dept] || 'monthly';
-                      const deadlineVal = comboSetup.deadlines[dept] || new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
-                      const notesVal = comboSetup.notes[dept] || '';
-
-                      return (
-                        <div key={dept} className="bg-gray-50/80 p-4 rounded-2xl border border-gray-200 space-y-3 shadow-xs">
-                          <div className="flex items-center justify-between border-b border-gray-200/60 pb-2">
-                            <span className="text-xs font-black text-gray-900">{dept}</span>
-                            <span className="text-[9px] font-black uppercase bg-red-50 text-[#A11212] border border-red-100 px-2 py-0.5 rounded-md">
-                              Active Task
-                            </span>
-                          </div>
-
-                          {/* Staff Assignee */}
-                          <div>
-                            <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                              {isAr ? 'الموظف المسؤول المكلّف' : 'Assigned Staff Specialist'}
-                            </label>
-                            <select
-                              value={assignedVal}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setComboSetup(prev => ({
-                                  ...prev,
-                                  delegation: { ...prev.delegation, [dept]: val }
-                                }));
-                              }}
-                              className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-[#A11212]"
-                            >
-                              <option value="">{isAr ? '-- اختر الموظف --' : '-- Select Employee --'}</option>
-                              {staffList.map(emp => (
-                                <option key={emp.id} value={emp.name}>{emp.name} ({emp.dept})</option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {/* Custom Price & Billing Frequency */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                                {isAr ? 'الأتعاب المتفق عليها (OMR)' : 'Agreed Fee (OMR)'}
-                              </label>
-                              <NumericInput
-                                min="0"
-                                step="5"
-                                placeholder="0.000"
-                                value={priceVal}
-                                onValueChange={(num) => {
-                                  setComboSetup(prev => ({
-                                    ...prev,
-                                    prices: { ...prev.prices, [dept]: num }
-                                  }));
-                                }}
-                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold outline-none focus:border-[#A11212]"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                                {isAr ? 'دورة الفوترة' : 'Billing Cycle'}
-                              </label>
-                              <select
-                                value={cycleVal}
-                                onChange={(e) => {
-                                  const c = e.target.value;
-                                  setComboSetup(prev => ({
-                                    ...prev,
-                                    cycles: { ...prev.cycles, [dept]: c }
-                                  }));
-                                }}
-                                className="w-full bg-white border border-gray-200 rounded-xl px-2.5 py-2 text-xs font-bold outline-none focus:border-[#A11212]"
-                              >
-                                <option value="one_time">{isAr ? 'دفعة واحدة' : 'One-Time'}</option>
-                                <option value="monthly">{isAr ? 'شهرياً' : 'Monthly'}</option>
-                                <option value="quarterly">{isAr ? 'ربع سنوي' : 'Quarterly'}</option>
-                                <option value="yearly">{isAr ? 'سنوياً' : 'Yearly'}</option>
-                              </select>
-                            </div>
-                          </div>
-
-                          {/* Specific Task Title / Deliverable Name */}
-                          <div>
-                            <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                              {isAr ? 'عنوان المهمة / المخرج المحدد' : 'Specific Task / Deliverable Title'}
-                            </label>
-                            <input
-                              type="text"
-                              placeholder={isAr ? `مثال: ${dept} - إقرار الربع الأول 2026` : `e.g. ${dept} Delivery`}
-                              value={comboSetup.customTitles?.[dept] || ''}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setComboSetup(prev => ({
-                                  ...prev,
-                                  customTitles: { ...(prev.customTitles || {}), [dept]: v }
-                                }));
-                              }}
-                              className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-[#A11212]"
-                            />
-                          </div>
-
-                          {/* Deadline & Priority */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                                {isAr ? 'الموعد النهائي (Deadline)' : 'Target Deadline'}
-                              </label>
-                              <input
-                                type="date"
-                                value={deadlineVal}
-                                onChange={(e) => {
-                                  const d = e.target.value;
-                                  setComboSetup(prev => ({
-                                    ...prev,
-                                    deadlines: { ...prev.deadlines, [dept]: d }
-                                  }));
-                                }}
-                                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                                {isAr ? 'الأولوية (Priority)' : 'Priority'}
-                              </label>
-                              <select
-                                value={comboSetup.priorities?.[dept] || 'Medium'}
-                                onChange={(e) => {
-                                  const p = e.target.value;
-                                  setComboSetup(prev => ({
-                                    ...prev,
-                                    priorities: { ...(prev.priorities || {}), [dept]: p }
-                                  }));
-                                }}
-                                className="w-full bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                              >
-                                <option value="Low">{isAr ? 'منخفضة (Low)' : 'Low'}</option>
-                                <option value="Medium">{isAr ? 'عادية (Medium)' : 'Medium'}</option>
-                                <option value="High">{isAr ? 'عالية (High)' : 'High'}</option>
-                                <option value="Urgent">{isAr ? 'طارئة وعاجلة (Urgent)' : 'Urgent'}</option>
-                              </select>
-                            </div>
-                          </div>
-
-                          {/* Task Details & Notes Textarea */}
-                          <div>
-                            <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">
-                              {isAr ? 'تفاصيل وملاحظات المهمة للموظف (Task Details & Notes)' : 'Task Details, Notes & Scope'}
-                            </label>
-                            <textarea
-                              rows={2}
-                              placeholder={isAr ? 'اكتب تعليمات وملاحظات ومخرجات العمل للموظف المكلف...' : 'Instructions, required deliverables and notes for the assigned employee...'}
-                              value={notesVal}
-                              onChange={(e) => {
-                                const t = e.target.value;
-                                setComboSetup(prev => ({
-                                  ...prev,
-                                  notes: { ...prev.notes, [dept]: t }
-                                }));
-                              }}
-                              className="w-full bg-white border border-gray-200 rounded-xl p-2.5 text-xs font-medium outline-none focus:border-[#A11212] resize-none"
-                            />
-                          </div>
-
-                          <p className="text-[9px] text-gray-400 font-bold">
-                            +5% VAT: OMR {(priceVal * 0.05).toFixed(3)} • Total: OMR {(priceVal * 1.05).toFixed(3)}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isSavingCombo}
-                className="w-full bg-[#A11212] hover:bg-[#800e0e] text-white text-xs font-black uppercase tracking-wider py-4 rounded-xl transition-all shadow-md shadow-[#A11212]/20 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isSavingCombo ? (
-                  <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <Check size={16} />
-                    <span>{isAr ? 'حفظ وتوزيع المهام على الموظفين فوراً' : 'Save & Dispatch Tasks to Staff in Real-Time'}</span>
-                  </>
-                )}
-              </button>
-
-            </form>
-          </div>
-
-          {/* Right panel: Current Delegation Overview */}
-          <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-            <h4 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Account Matrix View</h4>
-            {(() => {
-              const selectedC = clients.find(c => c.id === selectedClientForCombo);
-              if (!selectedC) return <p className="text-xs text-gray-400">Select a client to preview account matrix.</p>;
-              return (
-                <div className="space-y-4">
-                  <div className="p-4 bg-gray-50 rounded-2xl border border-gray-150">
-                    <p className="text-[9px] text-gray-400 font-bold uppercase">Corporate Client</p>
-                    <h5 className="font-black text-sm text-gray-900 mt-1">{selectedC.companyName || selectedC.name}</h5>
-                    <p className="text-[10px] text-gray-400 font-bold">ID: {selectedC.id}</p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Account Manager (Supervisor)</p>
-                    <div className="flex items-center gap-2 p-3 bg-red-50/30 border border-red-100 rounded-xl">
-                      <Award className="text-[#A11212]" size={16} />
-                      <span className="text-xs font-black text-gray-800">{selectedC.overallManager}</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Sub-Service Assignments</p>
-                    <div className="space-y-2">
-                      {selectedC.servicesPackage.map(service => {
-                        const assignee = selectedC.delegatedServices?.[service] || 'Not Assigned';
-                        return (
-                          <div key={service} className="flex justify-between items-center bg-gray-50 px-3.5 py-2.5 rounded-xl border border-gray-150">
-                            <div>
-                              <p className="text-[9px] text-gray-400 font-bold uppercase">{service}</p>
-                              <p className="text-xs font-black text-gray-900">{assignee}</p>
-                            </div>
-                            <span className="text-[9px] bg-green-50 text-green-700 border border-green-150 px-2 py-0.5 rounded">Active</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        </div>
+        <ComboWork
+          clients={clients}
+          clientId={selectedClientForCombo}
+          onClientChange={setSelectedClientForCombo}
+          onChanged={() => fetchAll(false)}
+          isAr={isAr}
+        />
       )}
 
       {/* 4.5. QUOTATIONS STUDIO TAB */}
