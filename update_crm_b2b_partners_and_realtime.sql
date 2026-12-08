@@ -61,9 +61,9 @@ DROP POLICY IF EXISTS "Allow all access to b2b_partners" ON public.b2b_partners;
 CREATE POLICY "Allow all access to b2b_partners"
     ON public.b2b_partners
     FOR ALL
-    TO anon, authenticated
-    USING (true)
-    WITH CHECK (true);
+    TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.profiles pr WHERE pr.id = auth.uid() AND pr.role::text <> 'client'))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.profiles pr WHERE pr.id = auth.uid() AND pr.role::text <> 'client'));
 
 -- 4. Enable Supabase Realtime Broadcasting
 -- (Ensures live updates appear on other users' screens without refreshing)

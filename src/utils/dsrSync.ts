@@ -652,6 +652,11 @@ function applyLocalDSRUpdate(
   if (patch.company_name !== undefined) cloudUpdate.company_name = patch.company_name;
   if (patch.service !== undefined) cloudUpdate.service_name = patch.service;
   if (patch.employee_name !== undefined) cloudUpdate.employee_name = patch.employee_name;
+  if (patch.b2b_partner_name !== undefined) {
+    cloudUpdate.b2b_partner_id = patch.b2b_partner_id || null;
+    cloudUpdate.b2b_partner_name = patch.b2b_partner_name || null;
+    cloudUpdate.partner_contact = patch.partner_contact || null;
+  }
 
   return { updatedEntry, cloudUpdate };
 }
@@ -897,8 +902,8 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
     if (isUUID(entry.employee_id)) fullPayload.employee_id = entry.employee_id;
     if (isUUID(extractedServiceId)) fullPayload.service_id = extractedServiceId;
     if (entry.department_id) fullPayload.department_id = entry.department_id;
-    if (entry.b2b_partner_id) {
-      fullPayload.b2b_partner_id = entry.b2b_partner_id;
+    if (entry.b2b_partner_name) {
+      fullPayload.b2b_partner_id = entry.b2b_partner_id || null;
       fullPayload.b2b_partner_name = entry.b2b_partner_name || null;
       fullPayload.partner_contact = entry.partner_contact || null;
     }

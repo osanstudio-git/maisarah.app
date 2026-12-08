@@ -61,6 +61,7 @@ export default function DSRRegister() {
 
   // Inline edit state for note & gov fee & date
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [editPartner, setEditPartner] = useState({ b2b_partner_id: '', b2b_partner_name: '', partner_contact: '' });
   const [editDate, setEditDate] = useState<string>('');
   const [editGovFee, setEditGovFee] = useState<number>(0);
   const [editNote, setEditNote] = useState<string>('');
@@ -363,11 +364,22 @@ export default function DSRRegister() {
     setEditStatus(e.status);
     setEditPayMethod(e.payment_method);
     setEditPayDate(e.payment_date || getLocalTodayDate());
+    setEditPartner({
+      b2b_partner_id: e.b2b_partner_id || '',
+      b2b_partner_name: e.b2b_partner_name || '',
+      partner_contact: e.partner_contact || '',
+    });
   };
 
   // Save inline editing
   const saveInlineEdit = (id: string) => {
+    const before = entries.find(x => x.id === id);
+    const partnerChanged =
+      (before?.b2b_partner_id || '') !== editPartner.b2b_partner_id ||
+      (before?.b2b_partner_name || '') !== editPartner.b2b_partner_name ||
+      (before?.partner_contact || '') !== editPartner.partner_contact;
     updateDSREntry(id, {
+      ...(partnerChanged ? editPartner : {}),
       date: editDate,
       gov_fee: editGovFee,
       accountant_note: editNote,
@@ -498,7 +510,7 @@ export default function DSRRegister() {
     if (!newForm.employee_name.trim()) {
       errors.employee_name = isAr ? 'يرجى اختيار الموظف المنفذ' : 'Please select an employee';
     }
-    if (!newForm.company_name.trim() && !(newForm.b2b_partner_id && newForm.cr_number.replace(/\D/g, '').length === 7)) {
+    if (!newForm.company_name.trim() && !(newForm.b2b_partner_name && newForm.cr_number.replace(/\D/g, '').length === 7)) {
       errors.company_name = isAr ? 'يرجى إدخال اسم الشركة / العميل' : 'Company / Customer name is required';
     }
     if (!newForm.service.trim()) {
@@ -1309,7 +1321,18 @@ Cancel = add "${finalCompanyName}" as a new client`
                     {/* Company Name */}
                     <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
                       {e.company_name}
-                      {e.b2b_partner_name && (
+                      {editingRowId === e.id ? (
+                        <div className="mt-1.5 w-56 space-y-1.5 text-xs font-normal">
+                          <PartnerFields
+                            inline
+                            isAr={isAr}
+                            partnerId={editPartner.b2b_partner_id}
+                            partnerName={editPartner.b2b_partner_name}
+                            contact={editPartner.partner_contact}
+                            onChange={setEditPartner}
+                          />
+                        </div>
+                      ) : e.b2b_partner_name && (
                         <span className="block text-[10px] font-semibold text-purple-700">
                           via {e.b2b_partner_name}{e.partner_contact ? ` · ${e.partner_contact}` : ''}
                         </span>
@@ -1994,6 +2017,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                 <PartnerFields
                   isAr={isAr}
                   partnerId={newForm.b2b_partner_id}
+                  partnerName={newForm.b2b_partner_name}
                   contact={newForm.partner_contact}
                   onChange={value => {
                     setAddFormErrors(prev => ({ ...prev, company_name: '' }));

@@ -473,7 +473,7 @@ export default function EmployeeDSR() {
     if (!newForm.date) {
       errors.date = isAr ? 'يرجى تحديد تاريخ الخدمة' : 'Service date is required';
     }
-    if (!newForm.company_name.trim() && !(newForm.b2b_partner_id && newForm.cr_number.replace(/\D/g, '').length === 7)) {
+    if (!newForm.company_name.trim() && !(newForm.b2b_partner_name && newForm.cr_number.replace(/\D/g, '').length === 7)) {
       errors.company_name = isAr ? 'يرجى إدخال اسم العميل / الشركة' : 'Client / Company name is required';
     }
     if (newForm.isCustomService) {
@@ -1435,6 +1435,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                 <PartnerFields
                   isAr={isAr}
                   partnerId={newForm.b2b_partner_id}
+                  partnerName={newForm.b2b_partner_name}
                   contact={newForm.partner_contact}
                   onChange={value => {
                     setAddFormErrors(prev => ({ ...prev, company_name: '' }));
@@ -2062,6 +2063,15 @@ Cancel = add "${finalCompanyName}" as a new client`
                     </div>
                   </div>
                 </div>
+
+                <PartnerFields
+                  isAr={isAr}
+                  disabled={Boolean(editingEntry.verified_by_accountant)}
+                  partnerId={editingEntry.b2b_partner_id || ''}
+                  partnerName={editingEntry.b2b_partner_name || ''}
+                  contact={editingEntry.partner_contact || ''}
+                  onChange={value => setEditingEntry(prev => prev ? { ...prev, ...value } : null)}
+                />
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">

@@ -139,9 +139,9 @@ export async function createClientFromDSR(
     monthly_billing: 0,
   };
   if (employeeId) payload.assigned_employee_id = employeeId;
-  if (partner?.id) {
+  if (partner?.id || partner?.name) {
     payload.source = 'b2b';
-    payload.b2b_partner_id = partner.id;
+    payload.b2b_partner_id = partner.id || null;
     payload.b2b_partner_name = partner.name || null;
   }
 

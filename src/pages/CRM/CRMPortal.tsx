@@ -20,6 +20,7 @@ import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import CRMLeadManagement from '../../components/crm/CRMLeadManagement';
 import BusinessClubAdmin from '../../components/crm/BusinessClubAdmin';
 import CRMB2BPartners from '../../components/crm/CRMB2BPartners';
+import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { addDSREntry, autoCreateDSREntryFromTask } from '../../utils/dsrSync';
@@ -804,7 +805,8 @@ export default function CRMPortal() {
 
     // ── Unified Client Onboarding Modal State (Normal & B2B) ──────────────────
   const [showClientModal, setShowClientModal] = useState(false);
-  const [clientCategory, setClientCategory] = useState<'normal' | 'b2b'>('normal');
+  const [clientCategory, setClientCategory] = useState<'normal' | 'b2b' | 'partner'>('normal');
+  const [partnersVersion, setPartnersVersion] = useState(0);
   const [isSubmittingClient, setIsSubmittingClient] = useState(false);
   const [clientForm, setClientForm] = useState({
     name: '',
@@ -824,7 +826,7 @@ export default function CRMPortal() {
     dsrPaymentMethod: 'Bank transfer' as 'Bank transfer' | 'Mobile Payment' | 'POS' | 'Cash',
   });
 
-  const openNewClientModal = (category: 'normal' | 'b2b' = 'normal', partnerId?: string, partnerName?: string) => {
+  const openNewClientModal = (category: 'normal' | 'b2b' | 'partner' = 'normal', partnerId?: string, partnerName?: string) => {
     setClientCategory(category);
     setClientForm({
       name: '',
@@ -1267,7 +1269,7 @@ export default function CRMPortal() {
 
       // 1b. Create company document folder if requested
       if (clientForm.createFolder && newClient?.id) {
-        await ensureCompanyDocumentFolder(newClient.id, company);
+        void Promise.resolve(ensureCompanyDocumentFolder(newClient.id, company)).catch(err => console.warn('Company folder notice:', err));
       }
 
       // 2. Create tasks/jobs only if requested
@@ -2365,19 +2367,11 @@ export default function CRMPortal() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => { setClientHubView('b2b_partners'); navigate('/crm/b2b'); }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
-                >
-                  <Building2 size={15} />
-                  {isAr ? 'شريك B2B جديد' : 'New B2B partner'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openNewClientModal('normal')}
+                  onClick={() => openNewClientModal(isPartnersTab ? 'partner' : 'normal')}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] transition-colors cursor-pointer"
                 >
-                  <UserPlus size={15} />
-                  {isAr ? 'إضافة عميل' : 'Add client'}
+                  {isPartnersTab ? <Building2 size={15} /> : <UserPlus size={15} />}
+                  {isPartnersTab ? (isAr ? 'إضافة شريك' : 'Add partner') : (isAr ? 'إضافة عميل' : 'Add client')}
                 </button>
               </div>
             </div>
@@ -2407,6 +2401,7 @@ export default function CRMPortal() {
             {/* VIEW: B2B Partners Network Component */}
             {hubView === 'b2b_partners' ? (
               <CRMB2BPartners
+                key={partnersVersion}
                 clients={clients}
                 staffList={staffList}
                 onOpenOnboardModal={handleOpenOnboardWithPartner}
@@ -5487,10 +5482,12 @@ export default function CRMPortal() {
               <div>
                 <h3 className="font-black text-gray-900 text-lg flex items-center gap-2">
                   <UserPlus className="text-[#800000]" size={20} />
-                  {isAr ? 'إضافة وتسجيل عميل جديد' : 'New Client Onboarding'}
+                  {clientCategory === 'partner' ? (isAr ? 'إضافة شريك B2B' : 'New B2B Partner') : (isAr ? 'إضافة وتسجيل عميل جديد' : 'New Client')}
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  {isAr ? 'اختر نوع العميل وأدخل البيانات الأساسية' : 'Select client category and fill core details'}
+                  {clientCategory === 'partner'
+                    ? (isAr ? 'جهة ترسل لكم العمل وتدفع عنه' : 'A company or agent that sends you work and pays for it')
+                    : (isAr ? 'اختر نوع العميل وأدخل البيانات الأساسية' : 'Select the type and fill core details')}
                 </p>
               </div>
               <button 
@@ -5527,10 +5524,37 @@ export default function CRMPortal() {
                 }`}
               >
                 <Building2 size={15} />
-                <span>{isAr ? 'شركة / شريك B2B' : 'Company / B2B'}</span>
+                <span>{isAr ? 'شركة' : 'Company'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setClientCategory('partner')}
+                className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  clientCategory === 'partner'
+                    ? 'bg-[#800000] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Briefcase size={15} />
+                <span>{isAr ? 'شريك B2B' : 'B2B Partner'}</span>
               </button>
             </div>
 
+            {clientCategory === 'partner' ? (
+              <B2BPartnerForm
+                isAr={isAr}
+                existing={b2bPartnersList}
+                onCancel={() => setShowClientModal(false)}
+                onSaved={partner => {
+                  setB2bPartnersList(prev => [partner, ...prev.filter(x => x.id !== partner.id)]);
+                  setPartnersVersion(v => v + 1);
+                  setShowClientModal(false);
+                  setClientHubView('b2b_partners');
+                  navigate('/crm/b2b');
+                }}
+              />
+            ) : (
             <form onSubmit={handleClientSubmit} className="space-y-4 text-xs">
               
               {/* Category-specific fields */}
@@ -5839,6 +5863,7 @@ export default function CRMPortal() {
               </div>
 
             </form>
+            )}
           </div>
         </div>
       )}
