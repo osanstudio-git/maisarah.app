@@ -20,6 +20,8 @@ import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import CRMLeadManagement from '../../components/crm/CRMLeadManagement';
 import BusinessClubAdmin from '../../components/crm/BusinessClubAdmin';
 import CRMB2BPartners from '../../components/crm/CRMB2BPartners';
+import { PartnerFields } from '../../components/dsr/PartnerFields';
+import { PartnerRoleChoice, type PartnerRole } from '../../components/dsr/PartnerRoleChoice';
 import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
@@ -68,6 +70,7 @@ interface Client {
   registrationNumber?: string;
   b2b_partner_id?: string;
   b2b_partner_name?: string;
+  partner_role?: string;
   servicesPackage: string[];
   overallManager: string; // The Account Owner
   delegatedServices: Record<string, string>; // e.g. {"Tax & VAT": "Khalfan Al-Abri", "Audit": "Ali Al-Harthy"}
@@ -300,6 +303,7 @@ export default function CRMPortal() {
       registrationNumber: row.cr_number ?? row.registration_number ?? undefined,
       b2b_partner_id: row.b2b_partner_id ?? undefined,
       b2b_partner_name: row.b2b_partner_name ?? undefined,
+      partner_role: row.partner_role ?? undefined,
       servicesPackage: combinedServices,
       overallManager: computedManager,
       delegatedServices: row.delegated_services ?? {},
@@ -815,6 +819,8 @@ export default function CRMPortal() {
     email: '',
     phone: '',
     b2bPartnerId: '',
+    b2bPartnerName: '',
+    partnerRole: 'b2b' as PartnerRole,
     services: ['Tax & VAT'] as string[],
     notes: '',
     sendPortalAccess: false,
@@ -835,8 +841,10 @@ export default function CRMPortal() {
       email: '',
       phone: '',
       b2bPartnerId: partnerId || '',
+      b2bPartnerName: partnerName || '',
+      partnerRole: 'b2b' as PartnerRole,
       services: ['Tax & VAT'],
-      notes: partnerName ? `Referred by B2B Partner: ${partnerName}` : '',
+      notes: '',
       sendPortalAccess: false,
       createFolder: true,
       createTask: false,
@@ -1228,7 +1236,9 @@ export default function CRMPortal() {
         throw new Error(isAr ? 'يرجى إدخال اسم العميل أو اسم المنشأة' : 'Please enter contact person or company name');
       }
 
-      const selectedPartner = b2bPartnersList.find(p => p.id === clientForm.b2bPartnerId);
+      const selectedPartner = clientForm.b2bPartnerName
+        ? { id: clientForm.b2bPartnerId || null, name: clientForm.b2bPartnerName }
+        : null;
       const expiryDate = new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0];
 
       // 1. Insert into clients table with automatic missing-column fallback
@@ -1244,6 +1254,7 @@ export default function CRMPortal() {
         client_type: isCorporate ? 'B2B' : 'B2C',
         b2b_partner_id: selectedPartner ? selectedPartner.id : null,
         b2b_partner_name: selectedPartner ? selectedPartner.name : null,
+        ...(selectedPartner ? { partner_role: clientForm.partnerRole } : {}),
         notes: clientForm.notes || null,
       };
 
@@ -1361,6 +1372,8 @@ export default function CRMPortal() {
         email: '',
         phone: '',
         b2bPartnerId: '',
+        b2bPartnerName: '',
+        partnerRole: 'b2b' as PartnerRole,
         services: ['Tax & VAT'],
         notes: '',
         sendPortalAccess: false,
@@ -5676,24 +5689,23 @@ export default function CRMPortal() {
                         className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
                       />
                     </div>
-                    <div>
-                      <label className="block font-bold text-gray-700 mb-1">
-                        {isAr ? 'شريك وقناة B2B (اختياري)' : 'B2B Partner Channel (Optional)'}
-                      </label>
-                      <select
-                        value={clientForm.b2bPartnerId}
-                        onChange={e => setClientForm(p => ({ ...p, b2bPartnerId: e.target.value }))}
-                        className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold cursor-pointer focus:border-[#800000]"
-                      >
-                        <option value="">{isAr ? 'مباشر (بدون شريك محيل)' : 'Direct (No Referral Partner)'}</option>
-                        {b2bPartnersList.map(p => (
-                          <option key={p.id} value={p.id}>{p.name} ({p.partner_type || (isAr ? 'شريك' : 'Partner')})</option>
-                        ))}
-                      </select>
-                    </div>
                   </div>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <PartnerFields
+                  hideContact
+                  isAr={isAr}
+                  partnerId={clientForm.b2bPartnerId}
+                  partnerName={clientForm.b2bPartnerName}
+                  contact=""
+                  onChange={value => setClientForm(p => ({ ...p, b2bPartnerId: value.b2b_partner_id, b2bPartnerName: value.b2b_partner_name }))}
+                />
+                {clientForm.b2bPartnerName && (
+                  <PartnerRoleChoice isAr={isAr} value={clientForm.partnerRole} onChange={partnerRole => setClientForm(p => ({ ...p, partnerRole }))} />
+                )}
+              </div>
 
               {/* Services Package Checkboxes */}
               <div>

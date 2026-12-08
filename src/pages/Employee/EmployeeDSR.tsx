@@ -25,6 +25,7 @@ import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { useFormDraft } from '../../hooks/useFormDraft';
 import { DraftBanner } from '../../components/common/DraftBanner';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
+import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
@@ -219,7 +220,7 @@ export default function EmployeeDSR() {
     async function fetchClients() {
       try {
         const [clientsRes, servicesRes] = await Promise.all([
-          supabase.from('clients').select('id, company_name, cr_number, assigned_employee_id').order('company_name'),
+          supabase.from('clients').select('*').order('company_name'),
           supabase.from('services').select('client_id, title, employee_id, department_id')
         ]);
         const all = (clientsRes.data || []);
@@ -428,6 +429,8 @@ export default function EmployeeDSR() {
     return filled;
   };
 
+  const referredBy = usePartnerFromClient(newForm, setNewForm, allClients);
+
   const handleClientSelect = (clientName: string) => {
     const matched = findOnlyClientByName(clientName, allClients);
     setNewForm(prev => ({ ...prev, company_name: clientName, cr_number: nextCr(prev.cr_number, matched?.cr_number) }));
@@ -596,9 +599,9 @@ Cancel = add "${finalCompanyName}" as a new client`
           company_name: finalCompanyName,
           client_id: matchedClient?.id,
           cr_number: cleanCR,
-          b2b_partner_id: newForm.b2b_partner_id || undefined,
-          b2b_partner_name: newForm.b2b_partner_name || undefined,
-          partner_contact: newForm.partner_contact.trim() || undefined,
+          b2b_partner_id: referredBy ? undefined : newForm.b2b_partner_id || undefined,
+          b2b_partner_name: referredBy ? undefined : newForm.b2b_partner_name || undefined,
+          partner_contact: referredBy ? undefined : newForm.partner_contact.trim() || undefined,
           amount: Number(newForm.amount),
           gov_fee: Number(newForm.gov_fee),
           status: newForm.status,
@@ -1432,16 +1435,22 @@ Cancel = add "${finalCompanyName}" as a new client`
                     onPick={handleClientPick}
                   />
                 </div>
-                <PartnerFields
-                  isAr={isAr}
-                  partnerId={newForm.b2b_partner_id}
-                  partnerName={newForm.b2b_partner_name}
-                  contact={newForm.partner_contact}
-                  onChange={value => {
-                    setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-                    setNewForm(prev => ({ ...prev, ...value }));
-                  }}
-                />
+                {referredBy ? (
+                  <p className="sm:col-span-2 self-center rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                    {isAr ? `عميل محال من ${referredBy}` : `Referred by ${referredBy}. Listed under their Referrals.`}
+                  </p>
+                ) : (
+                  <PartnerFields
+                    isAr={isAr}
+                    partnerId={newForm.b2b_partner_id}
+                    partnerName={newForm.b2b_partner_name}
+                    contact={newForm.partner_contact}
+                    onChange={value => {
+                      setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                      setNewForm(prev => ({ ...prev, ...value }));
+                    }}
+                  />
+                )}
                 {/* Fixed 7-digit CR Box */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">

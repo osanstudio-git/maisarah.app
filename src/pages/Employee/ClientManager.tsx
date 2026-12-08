@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { PartnerRoleChoice } from '../../components/dsr/PartnerRoleChoice';
 import { toPng } from 'html-to-image';
 import { createClient } from '@supabase/supabase-js';
 import { supabase, timedFetch } from '../../lib/supabaseClient';
@@ -99,6 +100,7 @@ interface Client {
   portal_user_id?: string | null;
   b2b_partner_id?: string | null;
   b2b_partner_name?: string | null;
+  partner_role?: string | null;
   source?: string | null;
   representative_name?: string | null;
   representative_phone?: string | null;
@@ -1132,6 +1134,7 @@ const ClientManager = () => {
     phone: '',
     b2b_partner_id: '',
     b2b_partner_name: '',
+    partner_role: 'b2b',
     industry: '',
     representative_name: '',
     representative_phone: '',
@@ -1382,7 +1385,7 @@ const ClientManager = () => {
       const [clientsRes, servicesRes] = await Promise.all([
         supabase
           .from('clients')
-          .select('id, company_name, cr_number, vat_number, activity, compliance_status, email, phone, created_at, assigned_employee_id, portal_access_sent, portal_sent_at, portal_user_id, b2b_partner_id, b2b_partner_name, source, representative_name, representative_phone, representative_email, industry, contact_person')
+          .select('*')
           .eq('is_archived', false)
           .order('created_at', { ascending: false }),
         supabase
@@ -1505,6 +1508,7 @@ const ClientManager = () => {
       phone: '',
       b2b_partner_id: '',
       b2b_partner_name: '',
+      partner_role: 'b2b',
       industry: '',
       representative_name: '',
       representative_phone: '',
@@ -1542,6 +1546,7 @@ const ClientManager = () => {
       phone: client.phone || '',
       b2b_partner_id: client.b2b_partner_id || '',
       b2b_partner_name: client.b2b_partner_name || '',
+      partner_role: client.partner_role || 'b2b',
       industry: client.industry || client.activity || '',
       representative_name: client.representative_name || client.contact_person || '',
       representative_phone: client.representative_phone || client.phone || '',
@@ -1578,6 +1583,7 @@ const ClientManager = () => {
       phone: '',
       b2b_partner_id: '',
       b2b_partner_name: '',
+      partner_role: 'b2b',
       industry: '',
       representative_name: '',
       representative_phone: '',
@@ -1692,6 +1698,7 @@ const ClientManager = () => {
           b2b_partner_id: formData.b2b_partner_id || null,
           b2b_partner_name: formData.b2b_partner_name || null,
           source: formData.b2b_partner_id ? 'b2b' : 'direct',
+          ...(formData.b2b_partner_id ? { partner_role: formData.partner_role || 'b2b' } : {}),
           industry: indVal,
           representative_name: formData.representative_name?.trim() || null,
           representative_phone: formData.representative_phone?.trim() || primaryPhone,
@@ -1778,6 +1785,7 @@ const ClientManager = () => {
           b2b_partner_id: formData.b2b_partner_id || null,
           b2b_partner_name: formData.b2b_partner_name || null,
           source: formData.b2b_partner_id ? 'b2b' : 'direct',
+          ...(formData.b2b_partner_id ? { partner_role: formData.partner_role || 'b2b' } : {}),
           industry: indVal,
           representative_name: formData.representative_name?.trim() || null,
           representative_phone: formData.representative_phone?.trim() || primaryPhone,
@@ -2882,7 +2890,7 @@ const ClientManager = () => {
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
                             <Building2 size={14} className="text-indigo-600" />
-                            <span>{isAr ? 'جهة الإحالة / شريك الأعمال (B2B Partner)' : 'Referral Source / B2B Partner'}</span>
+                            <span>{isAr ? 'من شريك B2B (اختياري)' : 'From B2B partner (optional)'}</span>
                           </label>
                           <button
                             type="button"
@@ -2913,11 +2921,12 @@ const ClientManager = () => {
                             </option>
                           ))}
                         </select>
-                        {formData.b2b_partner_name && (
-                          <p className="text-[11px] text-indigo-700 font-medium flex items-center gap-1">
-                            <CheckCircle2 size={12} />
-                            {isAr ? `سيتم ربط العميل وسجل أعماله مع الشريك: ${formData.b2b_partner_name}` : `Client & jobs will be attributed to: ${formData.b2b_partner_name}`}
-                          </p>
+                        {formData.b2b_partner_id && (
+                          <PartnerRoleChoice
+                            isAr={isAr}
+                            value={formData.partner_role === 'referral' ? 'referral' : 'b2b'}
+                            onChange={partner_role => setFormData(prev => ({ ...prev, partner_role }))}
+                          />
                         )}
                       </div>
                     )}

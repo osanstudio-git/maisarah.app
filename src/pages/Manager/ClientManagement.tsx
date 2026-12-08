@@ -60,6 +60,10 @@ import CompanyDocumentManager, { type CompanyDocument } from '../../components/c
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
+import { PartnerFields } from '../../components/dsr/PartnerFields';
+import { PartnerRoleChoice, type PartnerRole } from '../../components/dsr/PartnerRoleChoice';
+
+const NO_PARTNER = { b2b_partner_id: '', b2b_partner_name: '', partner_role: 'b2b' as PartnerRole };
 
 export interface Client {
   id: string;
@@ -199,6 +203,7 @@ const ClientManagement = () => {
   // New Client Modal State
   const [showAddClientModal, setShowAddClientModal] = useState(false);
   const [newClientType, setNewClientType] = useState<'b2b' | 'individual'>('b2b');
+  const [newPartner, setNewPartner] = useState(NO_PARTNER);
   const [newClientForm, setNewClientForm] = useState({
     company_name: '',
     full_name: '',
@@ -420,6 +425,14 @@ const ClientManagement = () => {
         status: 'active',
         is_archived: false
       };
+      if (newPartner.b2b_partner_name) {
+        Object.assign(payload, {
+          b2b_partner_id: newPartner.b2b_partner_id || null,
+          b2b_partner_name: newPartner.b2b_partner_name,
+          partner_role: newPartner.partner_role,
+          source: 'b2b'
+        });
+      }
 
       let { data, error } = await supabase.from('clients').insert([payload]).select();
       
@@ -456,6 +469,7 @@ const ClientManagement = () => {
       }
 
       setShowAddClientModal(false);
+      setNewPartner(NO_PARTNER);
       setNewClientForm({
         company_name: '',
         full_name: '',
@@ -2093,6 +2107,20 @@ const ClientManagement = () => {
                 <label htmlFor="managerSendPortalCheck" className="text-xs font-black text-emerald-950 cursor-pointer select-none">
                   {isAr ? '🔑 إنشاء بيانات دخول البوابة وإرسالها للممثل' : '🔑 Enable Client Portal & Send Access to Representative'}
                 </label>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <PartnerFields
+                  hideContact
+                  isAr={isAr}
+                  partnerId={newPartner.b2b_partner_id}
+                  partnerName={newPartner.b2b_partner_name}
+                  contact=""
+                  onChange={({ b2b_partner_id, b2b_partner_name }) => setNewPartner(prev => ({ ...prev, b2b_partner_id, b2b_partner_name }))}
+                />
+                {newPartner.b2b_partner_name && (
+                  <PartnerRoleChoice isAr={isAr} value={newPartner.partner_role} onChange={partner_role => setNewPartner(prev => ({ ...prev, partner_role }))} />
+                )}
               </div>
 
               <div className="pt-2 flex gap-3">

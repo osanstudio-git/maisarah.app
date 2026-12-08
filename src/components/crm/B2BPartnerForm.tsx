@@ -8,6 +8,8 @@ interface Props {
   /** Existing partners, to stop the same partner being added twice */
   existing: { name?: string }[];
   onCancel: () => void;
+  /** Set to edit this partner instead of adding one */
+  partner?: any;
   onSaved: (partner: any) => void;
 }
 
@@ -23,8 +25,12 @@ const EMPTY = {
 };
 
 /** Registers a B2B partner. The form only closes once the database has confirmed the save. */
-export function B2BPartnerForm({ isAr, existing, onCancel, onSaved }: Props) {
-  const [form, setForm] = useState(EMPTY);
+export function B2BPartnerForm({ isAr, existing, partner, onCancel, onSaved }: Props) {
+  const [form, setForm] = useState(() =>
+    partner
+      ? (Object.fromEntries(Object.entries(EMPTY).map(([k, v]) => [k, partner[k] ?? (k === 'partner_type' ? v : '')])) as typeof EMPTY)
+      : EMPTY
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   // Reused on retry, so a slow first attempt cannot create the partner twice
@@ -57,6 +63,22 @@ export function B2BPartnerForm({ isAr, existing, onCancel, onSaved }: Props) {
       notes: form.notes.trim() || null
     };
     try {
+      if (partner) {
+        const { id: _unused, ...changes } = payload;
+        const { data, error: dbError } = await supabase.from('b2b_partners').update(changes).eq('id', partner.id).select().maybeSingle();
+        if (dbError) throw dbError;
+        if (!data) throw new Error(isAr ? 'لا توجد صلاحية' : 'No permission to edit this partner');
+        // Clients and DSR entries keep a copy of the partner's name
+        if (name !== partner.name) {
+          for (const table of ['clients', 'dsr_entries']) {
+            const link = { b2b_partner_id: partner.id, b2b_partner_name: name };
+            await supabase.from(table).update(link).eq('b2b_partner_id', partner.id);
+            await supabase.from(table).update(link).eq('b2b_partner_name', partner.name);
+          }
+        }
+        onSaved(data);
+        return;
+      }
       const { data, error: dbError } = await supabase.from('b2b_partners').insert([payload]).select().maybeSingle();
       // 23505 = an earlier attempt with this ID already reached the database
       if (dbError && (dbError as any).code !== '23505') throw dbError;
@@ -91,12 +113,12 @@ export function B2BPartnerForm({ isAr, existing, onCancel, onSaved }: Props) {
         </div>
         <div>
           <label className={label}>{isAr ? 'الشخص المسؤول *' : 'Contact Person *'}</label>
-          <input className={input} required value={form.contact_person} onChange={e => set({ contact_person: e.target.value })} />
+          <input className={input} required={!partner} value={form.contact_person} onChange={e => set({ contact_person: e.target.value })} />
         </div>
         <div>
           <label className={label}>{isAr ? 'الهاتف / واتساب *' : 'Phone / WhatsApp *'}</label>
           <PhoneInputWithCode
-            required
+            required={!partner}
             value={form.phone}
             onChange={val => set({ phone: val })}
             selectClassName="px-2 py-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-[#800000] shrink-0 cursor-pointer"

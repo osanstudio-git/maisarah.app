@@ -22,6 +22,7 @@ import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
+import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { getAllDepartments } from '../../config/departments';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
@@ -33,7 +34,7 @@ export default function DSRRegister() {
   const { user } = useAuth();
   const [allClients, setAllClients] = useState<ClientLite[]>([]);
   useEffect(() => {
-    supabase.from('clients').select('id, company_name, cr_number').order('company_name')
+    supabase.from('clients').select('*').order('company_name')
       .then(({ data }) => setAllClients((data as ClientLite[]) || []));
   }, []);
 
@@ -499,6 +500,8 @@ export default function DSRRegister() {
   };
 
   // Submit New Entry Form
+  const referredBy = usePartnerFromClient(newForm, setNewForm, allClients);
+
   const handleAddSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSubmittingAdd) return;
@@ -587,9 +590,9 @@ Cancel = add "${finalCompanyName}" as a new client`
           company_name: finalCompanyName,
           client_id: matchedClient?.id,
           cr_number: cleanCR,
-          b2b_partner_id: newForm.b2b_partner_id || undefined,
-          b2b_partner_name: newForm.b2b_partner_name || undefined,
-          partner_contact: newForm.partner_contact.trim() || undefined,
+          b2b_partner_id: referredBy ? undefined : newForm.b2b_partner_id || undefined,
+          b2b_partner_name: referredBy ? undefined : newForm.b2b_partner_name || undefined,
+          partner_contact: referredBy ? undefined : newForm.partner_contact.trim() || undefined,
           amount: Number(newForm.amount),
           gov_fee: Number(newForm.gov_fee),
           status: newForm.status,
@@ -2014,16 +2017,22 @@ Cancel = add "${finalCompanyName}" as a new client`
                   />
                 </div>
 
-                <PartnerFields
-                  isAr={isAr}
-                  partnerId={newForm.b2b_partner_id}
-                  partnerName={newForm.b2b_partner_name}
-                  contact={newForm.partner_contact}
-                  onChange={value => {
-                    setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-                    setNewForm(prev => ({ ...prev, ...value }));
-                  }}
-                />
+                {referredBy ? (
+                  <p className="sm:col-span-2 self-center rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                    {isAr ? `عميل محال من ${referredBy}` : `Referred by ${referredBy}. Listed under their Referrals.`}
+                  </p>
+                ) : (
+                  <PartnerFields
+                    isAr={isAr}
+                    partnerId={newForm.b2b_partner_id}
+                    partnerName={newForm.b2b_partner_name}
+                    contact={newForm.partner_contact}
+                    onChange={value => {
+                      setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                      setNewForm(prev => ({ ...prev, ...value }));
+                    }}
+                  />
+                )}
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الخدمة' : 'Service'}</label>

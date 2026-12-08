@@ -22,6 +22,8 @@ interface Props {
   disabled?: boolean;
   /** Show the list below the box instead of floating (for table cells that clip). */
   inline?: boolean;
+  /** Client forms have no "contact at partner" */
+  hideContact?: boolean;
   onChange: (value: PartnerValue) => void;
 }
 
@@ -36,7 +38,7 @@ const normalize = (name: string) => {
  * B2B partner that referred the work (and pays for it): search the list, or add a new one in place.
  * A typed name is always kept on the entry, even if adding it to the partner list fails.
  */
-export function PartnerFields({ partnerId, partnerName, contact, isAr, disabled, inline, onChange }: Props) {
+export function PartnerFields({ partnerId, partnerName, contact, isAr, disabled, inline, hideContact, onChange }: Props) {
   const [partners, setPartners] = useState<PartnerLite[]>([]);
   const [query, setQueryState] = useState<string | null>(null); // null = not typing
   // Read by onBlur, which can run before React has re-rendered after a pick
@@ -131,14 +133,14 @@ export function PartnerFields({ partnerId, partnerName, contact, isAr, disabled,
   return (
     <>
       <div className="relative">
-        <label className={label}>{isAr ? 'عن طريق شريك B2B (اختياري)' : 'Referred by B2B partner (optional)'}</label>
+        <label className={label}>{isAr ? 'من شريك B2B (اختياري)' : 'From B2B partner (optional)'}</label>
         <div className="relative">
           <input
             type="text"
             autoComplete="off"
             disabled={disabled}
             value={query ?? partnerName}
-            placeholder={isAr ? 'اتركه فارغاً للعميل المباشر' : 'Leave empty for a direct client'}
+            placeholder={isAr ? 'ابحث أو أضف، أو اتركه فارغاً' : 'Search or add, or leave empty'}
             onChange={e => setQuery(e.target.value)}
             onFocus={e => { setQuery(partnerName); e.target.select(); }}
             onBlur={commit}
@@ -212,7 +214,7 @@ export function PartnerFields({ partnerId, partnerName, contact, isAr, disabled,
             <p className="mt-1 text-[11px] font-semibold text-gray-500">{isAr ? 'جارٍ إضافة الشريك…' : 'Adding partner…'}</p>
           ) : listed ? (
             <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-              <Check size={12} /> {isAr ? 'سيُحاسب الشريك' : 'The partner is billed'}
+              <Check size={12} /> {isAr ? 'شريك مسجل' : 'Saved partner'}
             </p>
           ) : !disabled && (
             <p className="mt-1 text-[11px] font-semibold text-amber-700">
@@ -227,7 +229,7 @@ export function PartnerFields({ partnerId, partnerName, contact, isAr, disabled,
         )}
       </div>
 
-      {partnerName && (
+      {partnerName && !hideContact && (
         <div>
           <label className={label}>{isAr ? 'الشخص لدى الشريك' : 'Contact at partner'}</label>
           <input

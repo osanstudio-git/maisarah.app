@@ -4,6 +4,9 @@ export interface ClientLite {
   id: string;
   company_name: string;
   cr_number?: string | null;
+  b2b_partner_id?: string | null;
+  b2b_partner_name?: string | null;
+  partner_role?: string | null;
 }
 
 const NOISE = new Set([
@@ -143,6 +146,7 @@ export async function createClientFromDSR(
     payload.source = 'b2b';
     payload.b2b_partner_id = partner.id || null;
     payload.b2b_partner_name = partner.name || null;
+    payload.partner_role = 'b2b';
   }
 
   // Never let client auto-creation block saving the DSR: give up after 8 seconds.
