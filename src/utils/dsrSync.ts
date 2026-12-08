@@ -12,6 +12,10 @@ export interface DSREntry {
   company_name: string;
   client_id?: string;
   cr_number: string;
+  /** B2B partner that referred the work and pays for it */
+  b2b_partner_id?: string;
+  b2b_partner_name?: string;
+  partner_contact?: string;
   amount: number;
   gov_fee: number;
   profit: number;
@@ -405,6 +409,9 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             service_id: row.service_id || matchedLocal?.service_id,
             company_name: parsedCompany,
             client_id: row.client_id || matchedLocal?.client_id,
+            b2b_partner_id: row.b2b_partner_id || matchedLocal?.b2b_partner_id,
+            b2b_partner_name: row.b2b_partner_name || matchedLocal?.b2b_partner_name,
+            partner_contact: row.partner_contact || matchedLocal?.partner_contact,
             cr_number: row.cr_number ?? matchedLocal?.cr_number ?? '',
             amount: Number(parsedAmt || 0),
             gov_fee: govFee,
@@ -516,6 +523,9 @@ export function addDSREntry(
     company_name: entry.company_name || 'Valued Client',
     client_id: entry.client_id,
     cr_number: entry.cr_number || '',
+    b2b_partner_id: entry.b2b_partner_id,
+    b2b_partner_name: entry.b2b_partner_name,
+    partner_contact: entry.partner_contact,
     amount: amt,
     gov_fee: gov,
     profit: profit,
@@ -887,6 +897,11 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
     if (isUUID(entry.employee_id)) fullPayload.employee_id = entry.employee_id;
     if (isUUID(extractedServiceId)) fullPayload.service_id = extractedServiceId;
     if (entry.department_id) fullPayload.department_id = entry.department_id;
+    if (entry.b2b_partner_id) {
+      fullPayload.b2b_partner_id = entry.b2b_partner_id;
+      fullPayload.b2b_partner_name = entry.b2b_partner_name || null;
+      fullPayload.partner_contact = entry.partner_contact || null;
+    }
 
     // If linked to a service_id (from task creation -> payment update), update existing row if found
     let dsrData: { id: string } | null = null;
@@ -902,7 +917,7 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
       if (existingRows && existingRows.length > 0) {
         const updatePayload = { ...fullPayload };
         delete updatePayload.id;
-        for (let attempt = 0; attempt < 6; attempt++) {
+        for (let attempt = 0; attempt < 10; attempt++) {
           const { data: updatedRow, error: updErr } = await supabase
             .from('dsr_entries')
             .update(updatePayload)
@@ -923,7 +938,7 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
 
     if (!dsrData && !dsrErr) {
       const insertPayload = { ...fullPayload };
-      for (let attempt = 0; attempt < 6; attempt++) {
+      for (let attempt = 0; attempt < 10; attempt++) {
         const insertRes = await supabase
           .from('dsr_entries')
           .insert([insertPayload])
@@ -1031,19 +1046,26 @@ export async function deleteDSREntry(id: string): Promise<boolean> {
 export async function deleteDSRsByClientId(
   clientId: string,
   clientCompanyName?: string,
-  options?: { unpaidOnly?: boolean }
+  options?: { unpaidOnly?: boolean; crNumber?: string | null }
 ): Promise<number> {
   if (!clientId && !clientCompanyName) return 0;
 
   const unpaidOnly = options?.unpaidOnly ?? false;
   const current = getDSREntries();
   const cNameLower = (clientCompanyName || '').trim().toLowerCase();
+  const clientCr = (options?.crNumber || '').replace(/D/g, '');
+
+  // A linked entry belongs to its linked client only. An unlinked one matches by name,
+  // but never when it carries a different CR (same name, different company).
+  const isThisClients = (e: { client_id?: string | null; company_name?: string | null; cr_number?: string | null }) => {
+    if (e.client_id) return e.client_id === clientId;
+    const cr = (e.cr_number || '').replace(/D/g, '');
+    if (cr) return cr === clientCr;
+    return !!cNameLower && (e.company_name || '').trim().toLowerCase() === cNameLower;
+  };
 
   const toRemove = current.filter(e => {
-    const matchesClient =
-      (clientId && e.client_id === clientId) ||
-      (cNameLower && e.company_name.toLowerCase() === cNameLower);
-    if (!matchesClient) return false;
+    if (!isThisClients(e)) return false;
     if (unpaidOnly) {
       return e.status === 'Unpaid' && !e.verified_by_accountant;
     }
@@ -1068,11 +1090,17 @@ export async function deleteDSRsByClientId(
       await q;
     }
     if (cNameLower && clientCompanyName) {
-      let q = supabase.from('dsr_entries').delete().eq('company_name', clientCompanyName);
+      let find = supabase
+        .from('dsr_entries')
+        .select('id, client_id, company_name, cr_number')
+        .is('client_id', null)
+        .eq('company_name', clientCompanyName);
       if (unpaidOnly) {
-        q = q.eq('status', 'Unpaid').eq('verified_by_accountant', false);
+        find = find.eq('status', 'Unpaid').eq('verified_by_accountant', false);
       }
-      await q;
+      const { data } = await find;
+      const ids = (data || []).filter(isThisClients).map(row => row.id);
+      if (ids.length > 0) await supabase.from('dsr_entries').delete().in('id', ids);
     }
   } catch (err) {
     console.warn('deleteDSRsByClientId Supabase notice:', err);

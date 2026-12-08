@@ -46,6 +46,7 @@ const FinancialControl = () => {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
+  const [partners, setPartners] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -63,14 +64,16 @@ const FinancialControl = () => {
     else setRefreshing(true);
     try {
       // select('*') everywhere: a column missing in the database can no longer break the page
-      const [inv, rcp, tx, srv, cli, dsr] = await Promise.all([
+      const [inv, rcp, tx, srv, cli, dsr, b2b] = await Promise.all([
         supabase.from('invoices').select('*, clients(id, company_name, cr_number, phone, email)').order('created_at', { ascending: false }),
         supabase.from('receipts').select('*').order('created_at', { ascending: false }),
         supabase.from('transactions').select('*').order('created_at', { ascending: false }),
         supabase.from('services').select('id, department_id'),
         supabase.from('clients').select('id, company_name, cr_number, phone, email'),
-        fetchCloudDSREntries()
+        fetchCloudDSREntries(),
+        supabase.from('b2b_partners').select('*')
       ]);
+      setPartners(b2b.data || []);
       if (inv.error) console.warn('invoices:', inv.error.message);
       if (rcp.error) console.warn('receipts:', rcp.error.message);
       setInvoices(inv.data || []);
@@ -230,9 +233,10 @@ const FinancialControl = () => {
         id: `dsr-${d.id}`,
         source: 'DSR',
         docNumber: d.invoice_number || 'DSR',
-        clientName: d.company_name || cl?.company_name || '—',
-        cr: d.cr_number || cl?.cr_number || '',
-        phone: cl?.phone || '',
+        clientName: d.b2b_partner_name || d.company_name || cl?.company_name || '—',
+        forCompany: d.b2b_partner_name ? `${d.company_name}${d.cr_number ? ` · CR ${d.cr_number}` : ''}` : '',
+        cr: d.b2b_partner_name ? '' : d.cr_number || cl?.cr_number || '',
+        phone: d.b2b_partner_name ? partners.find(p => p.id === d.b2b_partner_id)?.phone || '' : cl?.phone || '',
         amount: remaining,
         date: d.date,
         status: ageDays > 30 ? 'overdue' : 'pending'
@@ -240,7 +244,7 @@ const FinancialControl = () => {
     });
 
     return rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-  }, [invoices, dsrEntries, clients, isAr]);
+  }, [invoices, dsrEntries, clients, partners, isAr]);
 
   const counts = useMemo(() => ({
     all: receivables.length,
@@ -256,7 +260,7 @@ const FinancialControl = () => {
       if (pipelineTab === 'pending' && r.status !== 'pending') return false;
       if (pipelineTab === 'settled' && r.status !== 'paid') return false;
       if (pipelineTab === 'all' && r.status === 'paid') return false;
-      return !q || r.clientName.toLowerCase().includes(q) || r.docNumber.toLowerCase().includes(q) || r.cr.includes(q);
+      return !q || r.clientName.toLowerCase().includes(q) || (r.forCompany || '').toLowerCase().includes(q) || r.docNumber.toLowerCase().includes(q) || r.cr.includes(q);
     });
   }, [receivables, pipelineTab, pipelineSearch]);
 
@@ -495,6 +499,7 @@ const FinancialControl = () => {
                     <td className={td}>
                       <p className="font-medium text-gray-900">{r.clientName}</p>
                       {r.cr && <p className="text-xs text-gray-400 font-mono">CR {r.cr}</p>}
+                      {r.forCompany && <p className="text-xs text-gray-400">{isAr ? 'عن:' : 'for'} {r.forCompany}</p>}
                     </td>
                     <td className={`${td} font-semibold text-gray-900`}>{money(r.amount)}</td>
                     <td className={td}>{r.date ? formatDateDMY(String(r.date)) : '—'}</td>

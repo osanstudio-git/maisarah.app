@@ -8,6 +8,7 @@ import { getAllDepartments, getDepartmentById } from '../../config/departments';
 import { isDirectEmployeeMode } from '../../utils/workflowConfig';
 import { autoCreateDSREntryFromTask, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { dsrBelongsToClient } from '../../utils/clientMatch';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
 import {
   Layers,
@@ -346,7 +347,7 @@ const DepartmentPerformance = () => {
   const clientRows = useMemo(() => {
     return deptClients.map((cl: any) => {
       const name = (cl.company_name || cl.full_name || '').trim().toLowerCase();
-      const dsrs = periodDsrs.filter(d => (d.client_id && d.client_id === cl.id) || (name && (d.company_name || '').trim().toLowerCase() === name));
+      const dsrs = periodDsrs.filter(d => dsrBelongsToClient(d, cl));
       const jobs = periodServices.filter((s: any) => s.client_id === cl.id);
       const billed = dsrs.reduce((s, d) => s + Number(d.amount || 0), 0);
       const collected = dsrs.reduce((s, d) => s + dsrCollectedOf(d), 0);

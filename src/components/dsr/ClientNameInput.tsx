@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Check, Plus, Sparkles } from 'lucide-react';
-import { type ClientLite, findClientMatches, findExactClient } from '../../utils/clientMatch';
+import { type ClientLite, crConflicts, findClientMatches, findExactClient } from '../../utils/clientMatch';
 
 interface Props {
   value: string;
@@ -28,7 +28,7 @@ export function ClientNameInput({ value, cr, clients, isAr, error, onChange, onP
   const matches = useMemo(() => findClientMatches(value, clients), [value, clients]);
   const exact = useMemo(() => findExactClient(value, cr, clients), [value, cr, clients]);
   const trimmed = value.trim();
-  const near = !exact ? matches.find(m => m.score >= 0.8) : undefined;
+  const near = !exact ? matches.find(m => m.score >= 0.8 && !crConflicts(cr, m.client)) : undefined;
 
   const pick = (c: ClientLite) => { onPick(c); setOpen(false); };
 
@@ -47,7 +47,7 @@ export function ClientNameInput({ value, cr, clients, isAr, error, onChange, onP
             if (!open || matches.length === 0) return;
             if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(a + 1, matches.length - 1)); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(a - 1, 0)); }
-            else if (e.key === 'Enter' && !exact) { e.preventDefault(); e.stopPropagation(); pick(matches[active].client); }
+            else if (e.key === 'Enter' && !exact && !crConflicts(cr, matches[active].client)) { e.preventDefault(); e.stopPropagation(); pick(matches[active].client); }
             else if (e.key === 'Escape') setOpen(false);
           }}
           placeholder={isAr ? 'ابحث عن عميل أو اكتب اسماً جديداً' : 'Search an existing client or type a new name'}

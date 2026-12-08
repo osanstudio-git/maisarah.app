@@ -1973,7 +1973,7 @@ const ClientManager = () => {
 
       // 2. If requested, remove only Unpaid/unverified draft DSRs (Paid & verified records stay protected)
       if (deleteClientDSRAlso) {
-        await deleteDSRsByClientId(clientToDelete.id, clientToDelete.company_name, { unpaidOnly: true });
+        await deleteDSRsByClientId(clientToDelete.id, clientToDelete.company_name, { unpaidOnly: true, crNumber: clientToDelete.cr_number });
       }
 
       // 3. Archive client in database

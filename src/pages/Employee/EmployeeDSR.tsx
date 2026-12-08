@@ -24,8 +24,9 @@ import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInpu
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { useFormDraft } from '../../hooks/useFormDraft';
 import { DraftBanner } from '../../components/common/DraftBanner';
+import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
-import { type ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
+import { type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
 const DEPARTMENT_SERVICE_MAP: Record<string, Array<{ title: string; titleAr: string }>> = {
@@ -185,6 +186,9 @@ export default function EmployeeDSR() {
     customServiceName: '',
     company_name: '',
     cr_number: '',
+    b2b_partner_id: '',
+    b2b_partner_name: '',
+    partner_contact: '',
     total_agreed_amount: 0,
     amount: 0,
     gov_fee: 0,
@@ -332,6 +336,7 @@ export default function EmployeeDSR() {
         !q ||
         e.company_name.toLowerCase().includes(q) ||
         e.cr_number.toLowerCase().includes(q) ||
+        `${e.b2b_partner_name || ''} ${e.partner_contact || ''}`.toLowerCase().includes(q) ||
         e.service.toLowerCase().includes(q) ||
         (e.accountant_note && e.accountant_note.toLowerCase().includes(q));
 
@@ -414,22 +419,23 @@ export default function EmployeeDSR() {
   }, [filteredEntries]);
 
   // When client is selected in the form, auto-fill standard CR
+  // Remembers a CR we filled in ourselves, so only that one may be replaced
+  const autoFilledCr = React.useRef('');
+  const nextCr = (typed: string, fromClient?: string | null) => {
+    if (typed && typed !== autoFilledCr.current) return typed;
+    const filled = (fromClient || '').replace(/\D/g, '').slice(0, 7);
+    autoFilledCr.current = filled;
+    return filled;
+  };
+
   const handleClientSelect = (clientName: string) => {
-    const matched = findExactClient(clientName, '', allClients);
-    setNewForm(prev => ({
-      ...prev,
-      company_name: clientName,
-      cr_number: matched?.cr_number ? matched.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number
-    }));
+    const matched = findOnlyClientByName(clientName, allClients);
+    setNewForm(prev => ({ ...prev, company_name: clientName, cr_number: nextCr(prev.cr_number, matched?.cr_number) }));
   };
 
   const handleClientPick = (c: ClientLite) => {
     setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-    setNewForm(prev => ({
-      ...prev,
-      company_name: c.company_name,
-      cr_number: c.cr_number ? c.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number,
-    }));
+    setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: nextCr(prev.cr_number, c.cr_number) }));
   };
 
   // When service is selected in form, update deliverable title without auto-filling fixed prices
@@ -467,7 +473,7 @@ export default function EmployeeDSR() {
     if (!newForm.date) {
       errors.date = isAr ? 'يرجى تحديد تاريخ الخدمة' : 'Service date is required';
     }
-    if (!newForm.company_name.trim()) {
+    if (!newForm.company_name.trim() && !(newForm.b2b_partner_id && newForm.cr_number.replace(/\D/g, '').length === 7)) {
       errors.company_name = isAr ? 'يرجى إدخال اسم العميل / الشركة' : 'Client / Company name is required';
     }
     if (newForm.isCustomService) {
@@ -515,7 +521,9 @@ export default function EmployeeDSR() {
           x.status === 'Unpaid' &&
           !x.verified_by_accountant &&
           norm(x.service) === service &&
-          (norm(x.company_name) === company || (rawCrDigits.length === 7 && x.cr_number === rawCrDigits)))
+          (rawCrDigits || x.cr_number
+            ? x.cr_number === rawCrDigits
+            : norm(x.company_name) === company))
         .sort((x, y) => String(x.date).localeCompare(String(y.date)))[0];
       if (openEntry) {
         setUnpaidMatch(openEntry);
@@ -548,13 +556,14 @@ export default function EmployeeDSR() {
       const cleanCR = rawCrDigits.slice(0, 7);
 
       // Look up client ID if available
-      let finalCompanyName = newForm.company_name.trim();
+      let finalCompanyName =
+        newForm.company_name.trim() || `${newForm.b2b_partner_name} - CR ${cleanCR}`;
       let matchedClient: ClientLite | null = findExactClient(finalCompanyName, cleanCR, allClients);
 
       if (!matchedClient) {
         // Possible typo of an existing client? Ask before creating a duplicate.
         const near = findClientMatches(finalCompanyName, allClients, 1)[0];
-        if (near && near.score >= 0.8) {
+        if (near && near.score >= 0.8 && !crConflicts(cleanCR, near.client)) {
           const useExisting = window.confirm(
             isAr
               ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
@@ -587,6 +596,9 @@ Cancel = add "${finalCompanyName}" as a new client`
           company_name: finalCompanyName,
           client_id: matchedClient?.id,
           cr_number: cleanCR,
+          b2b_partner_id: newForm.b2b_partner_id || undefined,
+          b2b_partner_name: newForm.b2b_partner_name || undefined,
+          partner_contact: newForm.partner_contact.trim() || undefined,
           amount: Number(newForm.amount),
           gov_fee: Number(newForm.gov_fee),
           status: newForm.status,
@@ -616,6 +628,9 @@ Cancel = add "${finalCompanyName}" as a new client`
         customServiceName: '',
         company_name: '',
         cr_number: '',
+        b2b_partner_id: '',
+        b2b_partner_name: '',
+        partner_contact: '',
         total_agreed_amount: 0,
         amount: 0,
         gov_fee: 0,
@@ -633,7 +648,7 @@ Cancel = add "${finalCompanyName}" as a new client`
 
       // Like a Tally ledger: first use of a name creates the client so it appears in Clients.
       if (!matchedClient && finalCompanyName) {
-        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id);
+        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id, { id: added.b2b_partner_id, name: added.b2b_partner_name });
         if (created) {
           matchedClient = created;
           setAllClients(prev => [...prev, created]);
@@ -1204,6 +1219,11 @@ Cancel = add "${finalCompanyName}" as a new client`
                   {/* Company Name */}
                   <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
                     {e.company_name}
+                    {e.b2b_partner_name && (
+                      <span className="block text-[10px] font-semibold text-purple-700">
+                        via {e.b2b_partner_name}{e.partner_contact ? ` · ${e.partner_contact}` : ''}
+                      </span>
+                    )}
                     {e.pending_sync && (
                       <button
                         type="button"
@@ -1412,6 +1432,15 @@ Cancel = add "${finalCompanyName}" as a new client`
                     onPick={handleClientPick}
                   />
                 </div>
+                <PartnerFields
+                  isAr={isAr}
+                  partnerId={newForm.b2b_partner_id}
+                  contact={newForm.partner_contact}
+                  onChange={value => {
+                    setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                    setNewForm(prev => ({ ...prev, ...value }));
+                  }}
+                />
                 {/* Fixed 7-digit CR Box */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">

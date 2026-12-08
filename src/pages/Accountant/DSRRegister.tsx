@@ -21,10 +21,11 @@ import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
+import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { getAllDepartments } from '../../config/departments';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
-import { type ClientLite, createClientFromDSR, findClientMatches, findExactClient } from '../../utils/clientMatch';
+import { type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
@@ -43,6 +44,7 @@ export default function DSRRegister() {
   const [invoiceFilter, setInvoiceFilter] = useState('all');
   const [verificationFilter, setVerificationFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
+  const [partnerFilter, setPartnerFilter] = useState('all');
 
   // Date Filter State
   const [datePreset, setDatePreset] = useState<'all' | 'today' | 'yesterday' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'custom'>('all');
@@ -87,6 +89,9 @@ export default function DSRRegister() {
     employee_name: '',
     service: '',
     department_id: '',
+    b2b_partner_id: '',
+    b2b_partner_name: '',
+    partner_contact: '',
     company_name: '',
     cr_number: '',
     amount: 0,
@@ -262,6 +267,7 @@ export default function DSRRegister() {
         !q ||
         (e.company_name || '').toLowerCase().includes(q) ||
         (e.cr_number || '').toLowerCase().includes(q) ||
+        `${e.b2b_partner_name || ''} ${e.partner_contact || ''}`.toLowerCase().includes(q) ||
         (e.service || '').toLowerCase().includes(q) ||
         (e.employee_name || '').toLowerCase().includes(q) ||
         (e.accountant_note || '').toLowerCase().includes(q);
@@ -277,6 +283,9 @@ export default function DSRRegister() {
         (verificationFilter === 'verified' && e.verified_by_accountant) ||
         (verificationFilter === 'unverified' && !e.verified_by_accountant);
       const matchSvc = serviceFilter === 'all' || e.service === serviceFilter;
+      const matchPartner =
+        partnerFilter === 'all' ||
+        (partnerFilter === 'direct' ? !e.b2b_partner_name : e.b2b_partner_name === partnerFilter);
 
       // Date check
       let matchDate = true;
@@ -290,10 +299,11 @@ export default function DSRRegister() {
         }
       }
 
-      return matchSearch && matchEmp && matchStatus && matchInvoice && matchVerification && matchSvc && matchDate;
+      return matchSearch && matchEmp && matchStatus && matchInvoice && matchVerification && matchSvc && matchPartner && matchDate;
     });
   }, [
     entries,
+    partnerFilter,
     searchTerm,
     employeeFilter,
     statusFilter,
@@ -386,6 +396,14 @@ export default function DSRRegister() {
     setIsInvoiceGeneratorOpen(true);
   };
 
+  // Work referred by a B2B partner is billed to the partner, naming the company it was done for
+  const billTo = (x: DSREntry) =>
+    x.b2b_partner_name
+      ? { clientName: x.b2b_partner_name, companyName: x.b2b_partner_name, registrationNumber: '' }
+      : { clientName: x.company_name, companyName: x.company_name, registrationNumber: x.cr_number };
+  const describeService = (x: DSREntry) =>
+    x.b2b_partner_name ? `${x.service} - ${x.company_name}${x.cr_number ? ` (CR ${x.cr_number})` : ''}` : x.service;
+
   // Confirm Invoice Issuance & Receipt
   const handleIssueOfficialDocuments = async () => {
     if (!selectedEntryForInvoice) return;
@@ -434,13 +452,11 @@ export default function DSRRegister() {
 
     // Setup client data for modals
     setModalClientData({
-      clientName: selectedEntryForInvoice.company_name,
-      companyName: selectedEntryForInvoice.company_name,
-      registrationNumber: selectedEntryForInvoice.cr_number,
+      ...billTo(selectedEntryForInvoice),
       totalAmount: selectedEntryForInvoice.amount,
       subtotal: selectedEntryForInvoice.amount,
       quoteNumber: invNum,
-      serviceName: selectedEntryForInvoice.service,
+      serviceName: describeService(selectedEntryForInvoice),
     });
 
     // Prompt to view
@@ -450,26 +466,22 @@ export default function DSRRegister() {
   // View existing Tax Invoice / Receipt
   const handleViewInvoice = (entry: DSREntry) => {
     setModalClientData({
-      clientName: entry.company_name,
-      companyName: entry.company_name,
-      registrationNumber: entry.cr_number,
+      ...billTo(entry),
       totalAmount: entry.amount,
       subtotal: entry.amount,
       quoteNumber: entry.invoice_number || `INV-2026-8801`,
-      serviceName: entry.service,
+      serviceName: describeService(entry),
     });
     setShowTaxInvoiceModal(true);
   };
 
   const handleViewReceipt = (entry: DSREntry) => {
     setModalClientData({
-      clientName: entry.company_name,
-      companyName: entry.company_name,
-      registrationNumber: entry.cr_number,
+      ...billTo(entry),
       totalAmount: entry.amount,
       subtotal: entry.amount,
       quoteNumber: entry.receipt_number || `REC-2026-8801`,
-      serviceName: entry.service,
+      serviceName: describeService(entry),
     });
     setShowReceiptModal(true);
   };
@@ -486,7 +498,7 @@ export default function DSRRegister() {
     if (!newForm.employee_name.trim()) {
       errors.employee_name = isAr ? 'يرجى اختيار الموظف المنفذ' : 'Please select an employee';
     }
-    if (!newForm.company_name.trim()) {
+    if (!newForm.company_name.trim() && !(newForm.b2b_partner_id && newForm.cr_number.replace(/\D/g, '').length === 7)) {
       errors.company_name = isAr ? 'يرجى إدخال اسم الشركة / العميل' : 'Company / Customer name is required';
     }
     if (!newForm.service.trim()) {
@@ -527,11 +539,12 @@ export default function DSRRegister() {
     try {
       const cleanCR = rawCrDigits ? rawCrDigits.slice(0, 7) : '';
 
-      let finalCompanyName = newForm.company_name.trim();
+      let finalCompanyName =
+        newForm.company_name.trim() || `${newForm.b2b_partner_name} - CR ${cleanCR}`;
       let matchedClient: ClientLite | null = findExactClient(finalCompanyName, cleanCR, allClients);
       if (!matchedClient) {
         const near = findClientMatches(finalCompanyName, allClients, 1)[0];
-        if (near && near.score >= 0.8) {
+        if (near && near.score >= 0.8 && !crConflicts(cleanCR, near.client)) {
           const useExisting = window.confirm(
             isAr
               ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
@@ -546,7 +559,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       if (matchedClient) {
         finalCompanyName = matchedClient.company_name;
       } else if (finalCompanyName) {
-        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id);
+        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id, { id: newForm.b2b_partner_id, name: newForm.b2b_partner_name });
         if (created) {
           matchedClient = created;
           setAllClients(prev => [...prev, created]);
@@ -562,6 +575,9 @@ Cancel = add "${finalCompanyName}" as a new client`
           company_name: finalCompanyName,
           client_id: matchedClient?.id,
           cr_number: cleanCR,
+          b2b_partner_id: newForm.b2b_partner_id || undefined,
+          b2b_partner_name: newForm.b2b_partner_name || undefined,
+          partner_contact: newForm.partner_contact.trim() || undefined,
           amount: Number(newForm.amount),
           gov_fee: Number(newForm.gov_fee),
           status: newForm.status,
@@ -590,6 +606,9 @@ Cancel = add "${finalCompanyName}" as a new client`
         employee_name: '',
         service: '',
         department_id: '',
+        b2b_partner_id: '',
+        b2b_partner_name: '',
+        partner_contact: '',
         company_name: '',
         cr_number: '',
         amount: 0,
@@ -747,6 +766,8 @@ Cancel = add "${finalCompanyName}" as a new client`
       'Service': e.service,
       'Company (customer)': e.company_name,
       'CR': e.cr_number,
+      'B2B partner': e.b2b_partner_name || '',
+      'Partner contact': e.partner_contact || '',
       'Amount (OMR)': Number(e.amount || 0).toFixed(3),
       'Gov (OMR)': Number(e.gov_fee || 0).toFixed(3),
       'Profit (OMR)': Number(e.profit || 0).toFixed(3),
@@ -1138,6 +1159,19 @@ Cancel = add "${finalCompanyName}" as a new client`
           ))}
         </select>
 
+        {/* B2B Partner Filter */}
+        <select
+          value={partnerFilter}
+          onChange={e => setPartnerFilter(e.target.value)}
+          className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
+        >
+          <option value="all">{isAr ? 'جميع الشركاء' : 'All partners'}</option>
+          <option value="direct">{isAr ? 'عملاء مباشرون' : 'Direct clients'}</option>
+          {Array.from(new Set(entries.map(x => x.b2b_partner_name).filter(Boolean))).map(name => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+
         {/* Payment Status Filter */}
         <select
           value={statusFilter}
@@ -1180,6 +1214,7 @@ Cancel = add "${finalCompanyName}" as a new client`
             setInvoiceFilter('all');
             setVerificationFilter('all');
             setServiceFilter('all');
+            setPartnerFilter('all');
             setDatePreset('all');
             setCustomStartDate('');
             setCustomEndDate('');
@@ -1274,6 +1309,11 @@ Cancel = add "${finalCompanyName}" as a new client`
                     {/* Company Name */}
                     <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
                       {e.company_name}
+                      {e.b2b_partner_name && (
+                        <span className="block text-[10px] font-semibold text-purple-700">
+                          via {e.b2b_partner_name}{e.partner_contact ? ` · ${e.partner_contact}` : ''}
+                        </span>
+                      )}
                     </td>
 
                     {/* CR */}
@@ -1940,16 +1980,26 @@ Cancel = add "${finalCompanyName}" as a new client`
                     onChange={name => {
                       setAddFormErrors(prev => ({ ...prev, company_name: '' }));
                       setNewForm(prev => {
-                        const m = findExactClient(name, '', allClients);
-                        return { ...prev, company_name: name, cr_number: m?.cr_number ? m.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number };
+                        const m = findOnlyClientByName(name, allClients);
+                        return { ...prev, company_name: name, cr_number: prev.cr_number || (m?.cr_number || '').replace(/\D/g, '').slice(0, 7) };
                       });
                     }}
                     onPick={c => {
                       setAddFormErrors(prev => ({ ...prev, company_name: '' }));
-                      setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: c.cr_number ? c.cr_number.replace(/\D/g, '').slice(0, 7) : prev.cr_number }));
+                      setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: prev.cr_number || (c.cr_number || '').replace(/\D/g, '').slice(0, 7) }));
                     }}
                   />
                 </div>
+
+                <PartnerFields
+                  isAr={isAr}
+                  partnerId={newForm.b2b_partner_id}
+                  contact={newForm.partner_contact}
+                  onChange={value => {
+                    setAddFormErrors(prev => ({ ...prev, company_name: '' }));
+                    setNewForm(prev => ({ ...prev, ...value }));
+                  }}
+                />
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الخدمة' : 'Service'}</label>

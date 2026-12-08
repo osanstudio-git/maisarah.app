@@ -53,6 +53,7 @@ import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import { autoCreateDSREntryFromTask, deleteDSRsByClientId, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { dsrBelongsToClient } from '../../utils/clientMatch';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import { getAllDepartments } from '../../config/departments';
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
@@ -349,9 +350,7 @@ const ClientManagement = () => {
       const invs = invoicesRes.data || [];
       const companyKey = (client.company_name || client.full_name || '').trim().toLowerCase();
       const matchedDsrs = (cloudDsrs || []).filter((d) => {
-        if (d.client_id && d.client_id === client.id) return true;
-        if (client.cr_number && d.cr_number && d.cr_number.trim() === client.cr_number.trim()) return true;
-        return Boolean(companyKey && (d.company_name || '').trim().toLowerCase() === companyKey);
+        return dsrBelongsToClient(d, client);
       });
 
       setClientServices(svcs);
@@ -696,7 +695,7 @@ const ClientManagement = () => {
         .in('status', ['pending', 'started', 'ongoing', 'under_review', 'delayed']);
 
       // 2. Clean up only Unpaid/unverified draft DSRs
-      await deleteDSRsByClientId(id, targetClient?.company_name || targetClient?.full_name, { unpaidOnly: true });
+      await deleteDSRsByClientId(id, targetClient?.company_name || targetClient?.full_name, { unpaidOnly: true, crNumber: targetClient?.cr_number });
 
       // 3. Archive client
       const { error } = await supabase
@@ -771,7 +770,7 @@ const ClientManagement = () => {
     }
 
     try {
-      await deleteDSRsByClientId(client.id, client.company_name || client.full_name, { unpaidOnly: true });
+      await deleteDSRsByClientId(client.id, client.company_name || client.full_name, { unpaidOnly: true, crNumber: client.cr_number });
       await supabase.from('services').delete().eq('client_id', client.id);
       const { error } = await supabase.from('clients').delete().eq('id', client.id);
       if (error) throw error;
@@ -863,9 +862,7 @@ const ClientManagement = () => {
       const clientActiveServices = clientAllSvcs.filter(s => s.status !== 'completed');
       const clientNameKey = (c.company_name || c.full_name || '').trim().toLowerCase();
       const clientMatchingDsrs = allDsrs.filter(d => {
-        if (d.client_id && d.client_id === c.id) return true;
-        if (c.cr_number && d.cr_number && d.cr_number.trim() === c.cr_number.trim()) return true;
-        return Boolean(clientNameKey && (d.company_name || '').trim().toLowerCase() === clientNameKey);
+        return dsrBelongsToClient(d, c);
       });
 
       if (employeeFilter !== 'all') {
@@ -1110,9 +1107,7 @@ const ClientManagement = () => {
                   const clientSvcs = allServices.filter(s => s.client_id === client.id);
                   const clientNameKey = (client.company_name || client.full_name || '').trim().toLowerCase();
                   const clientRowDsrs = allDsrs.filter(d => {
-                    if (d.client_id && d.client_id === client.id) return true;
-                    if (client.cr_number && d.cr_number && d.cr_number.trim() === client.cr_number.trim()) return true;
-                    return Boolean(clientNameKey && (d.company_name || '').trim().toLowerCase() === clientNameKey);
+                    return dsrBelongsToClient(d, client);
                   });
                   const assignedStaffName =
                     client.assigned_employee?.full_name ||

@@ -77,16 +77,49 @@ export function findClientMatches(typed: string, clients: ClientLite[], limit = 
   return out.sort((x, y) => y.score - x.score).slice(0, limit);
 }
 
-/** Exact (normalized) match, or a CR-number match. */
+const digitsOnly = (v?: string | null) => (v || '').replace(/\D/g, '');
+const plainName = (v?: string | null) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** True when the typed CR rules this client out: both have a CR and they differ. */
+export function crConflicts(cr: string | null | undefined, client: ClientLite): boolean {
+  const a = digitsOnly(cr);
+  const b = digitsOnly(client.cr_number);
+  return a.length === 7 && b.length > 0 && a !== b;
+}
+
+/**
+ * CR number first. A client with the same name but a different CR is a different company.
+ */
 export function findExactClient(name: string, cr: string, clients: ClientLite[]): ClientLite | null {
   const key = coreName(name);
-  const crDigits = (cr || '').replace(/\D/g, '');
-  if (crDigits.length === 7) {
-    const byCr = clients.find(c => (c.cr_number || '').replace(/\D/g, '') === crDigits);
+  const typedCr = digitsOnly(cr);
+  if (typedCr.length === 7) {
+    const byCr = clients.find(c => digitsOnly(c.cr_number) === typedCr);
     if (byCr) return byCr;
   }
   if (!key) return null;
-  return clients.find(c => coreName(c.company_name) === key) || null;
+  return clients.find(c => coreName(c.company_name) === key && !crConflicts(cr, c)) || null;
+}
+
+/** The only client with this name, used to auto-fill the CR. Null when several share the name. */
+export function findOnlyClientByName(name: string, clients: ClientLite[]): ClientLite | null {
+  const key = coreName(name);
+  if (!key) return null;
+  const same = clients.filter(c => coreName(c.company_name) === key);
+  return same.length === 1 ? same[0] : null;
+}
+
+/** Whether a DSR belongs to a client. CR decides whenever both sides have one. */
+export function dsrBelongsToClient(
+  d: { client_id?: string | null; cr_number?: string | null; company_name?: string | null },
+  client: { id: string; company_name?: string | null; full_name?: string | null; cr_number?: string | null },
+): boolean {
+  const a = digitsOnly(d.cr_number);
+  const b = digitsOnly(client.cr_number);
+  if (a && b) return a === b;
+  if (d.client_id) return d.client_id === client.id;
+  const name = plainName(client.company_name || client.full_name);
+  return Boolean(name) && plainName(d.company_name) === name;
 }
 
 /**
@@ -97,6 +130,7 @@ export async function createClientFromDSR(
   name: string,
   cr: string,
   employeeId?: string | null,
+  partner?: { id?: string; name?: string },
 ): Promise<ClientLite | null> {
   const payload: Record<string, unknown> = {
     company_name: name.trim(),
@@ -105,11 +139,16 @@ export async function createClientFromDSR(
     monthly_billing: 0,
   };
   if (employeeId) payload.assigned_employee_id = employeeId;
+  if (partner?.id) {
+    payload.source = 'b2b';
+    payload.b2b_partner_id = partner.id;
+    payload.b2b_partner_name = partner.name || null;
+  }
 
   // Never let client auto-creation block saving the DSR: give up after 8 seconds.
   const deadline = Date.now() + 8000;
   const attempt = async (): Promise<ClientLite | null> => {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       if (Date.now() > deadline) return null;
       const { data, error } = await supabase.from('clients').insert([payload]).select('id, company_name, cr_number').maybeSingle();
       if (!error) return (data as ClientLite) || null;
