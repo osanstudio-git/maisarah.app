@@ -15,7 +15,6 @@ import { provisionClientOrMemberAuth, type ProvisionResult } from '../../utils/c
 import { isDirectEmployeeMode } from '../../utils/workflowConfig';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAccessCredentialModal';
 import EngagementLetterModal from './EngagementLetterModal';
-import ModernCRMDashboard from './ModernCRMDashboard';
 import NumericInput from '../common/NumericInput';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
@@ -25,7 +24,6 @@ import {
   STAGE_CONFIG,
   SPEC_SERVICES,
   SPEC_SOURCES,
-  DEFAULT_B2B_PARTNERS,
   normalizeStage,
   parseLeadNotes,
   encodeLeadNotes,
@@ -145,10 +143,8 @@ export default function CRMLeadManagement() {
   const [leads, setLeads] = useState<CRMLead[]>([]);
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
   const [loading, setLoading] = useState(true);
-  // CRM Navigation Tabs: Dashboard, Pipeline (board), All leads (table), Delivery & payments, Recurring work, B2B partners
-  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'delivery' | 'recurring' | 'dashboard' | 'partners'>('pipeline');
-  const viewMode = activeTab === 'table' ? 'table' : 'kanban';
-  const setViewMode = (mode: 'kanban' | 'table') => setActiveTab(mode === 'table' ? 'table' : 'pipeline');
+  // 'pipeline' and 'table' are the two views of the Leads tab
+  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'delivery' | 'recurring'>('pipeline');
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -176,39 +172,23 @@ export default function CRMLeadManagement() {
   const [isSavingRecurring, setIsSavingRecurring] = useState(false);
   const [recurringError, setRecurringError] = useState<string | null>(null);
 
-  // Dashboard Interactive Filters (Step 5)
-  const [dashPeriodFilter, setDashPeriodFilter] = useState<'all' | 'this_month' | 'this_quarter' | 'this_year'>('all');
-  const [dashOwnerFilter, setDashOwnerFilter] = useState('all');
-  const [dashDeptFilter, setDashDeptFilter] = useState('all');
-
-  // B2B Partners & Filters (Step 6)
+  // B2B partner filter
   const [partnerFilter, setPartnerFilter] = useState('all');
-  const [partnerSearchQuery, setPartnerSearchQuery] = useState('');
-  const [customPartners, setCustomPartners] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('maisarah_crm_custom_partners');
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [isAddPartnerModalOpen, setIsAddPartnerModalOpen] = useState(false);
-  const [newPartnerName, setNewPartnerName] = useState('');
-  const [newPartnerCommission, setNewPartnerCommission] = useState(10);
-  const [partnerCommissionMap, setPartnerCommissionMap] = useState<Record<string, number>>(() => {
-    try {
-      const stored = localStorage.getItem('maisarah_crm_partner_commissions');
-      return stored ? JSON.parse(stored) : {
-        'ODB - Oman Development Bank (بنك التنمية العماني)': 10,
-        'Sanad Services Centers Group (مراكز سند للخدمات)': 15,
-        'Riyada - SME Development Authority (هيئة تنمية المؤسسات الصغيرة والمتوسطة)': 10,
-        'Partner Law & Corporate Chambers (مكاتب المحاماة والاستشارات القانونية)': 12,
-        'None, direct client': 0
-      };
-    } catch {
-      return {};
-    }
-  });
+  const [registeredPartners, setRegisteredPartners] = useState<string[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    supabase
+      .from('b2b_partners')
+      .select('name')
+      .order('name')
+      .then(({ data }) => {
+        if (mounted && data) setRegisteredPartners(data.map(p => p.name));
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Add / Edit Lead Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -2128,243 +2108,14 @@ export default function CRMLeadManagement() {
     };
   }, [allRecurringJobs]);
 
-  // ── Step 5: Executive Sales Dashboard Analytics (17 KPIs & 6 Chart Datasets) ──
-  const dashboardData = useMemo(() => {
-    const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfQuarter = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
-    const startOfYear = new Date(now.getFullYear(), 0, 1);
-
-    const filtered = leads.filter(l => {
-      if (dashOwnerFilter !== 'all' && l.owner !== dashOwnerFilter) return false;
-      if (dashDeptFilter !== 'all' && l.department_id !== dashDeptFilter) return false;
-
-      if (dashPeriodFilter !== 'all') {
-        const leadDate = new Date(l.created_at);
-        if (dashPeriodFilter === 'this_month' && leadDate < startOfMonth) return false;
-        if (dashPeriodFilter === 'this_quarter' && leadDate < startOfQuarter) return false;
-        if (dashPeriodFilter === 'this_year' && leadDate < startOfYear) return false;
-      }
-      return true;
-    });
-
-    // 17 Executive KPIs
-    const totalLeads = filtered.length;
-    const wonLeadsList = filtered.filter(l => l.status === 'won');
-    const lostLeadsList = filtered.filter(l => l.status === 'lost');
-    const openLeadsList = filtered.filter(l => l.status !== 'won' && l.status !== 'lost');
-
-    const totalOpenPipeline = openLeadsList.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-    const weightedForecast = openLeadsList.reduce((acc, l) => {
-      const val = Number(l.estimated_value) || 0;
-      const prob = typeof l.probability === 'number' ? l.probability : (STAGE_CONFIG[l.status]?.probability ?? 10);
-      return acc + (val * prob) / 100;
-    }, 0);
-    const wonRevenue = wonLeadsList.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-    const avgDealSize = wonLeadsList.length > 0
-      ? wonRevenue / wonLeadsList.length
-      : (totalLeads > 0 ? (totalOpenPipeline + wonRevenue) / totalLeads : 0);
-
-    const closedCount = wonLeadsList.length + lostLeadsList.length;
-    const winRate = closedCount > 0
-      ? Math.round((wonLeadsList.length / closedCount) * 100)
-      : (totalLeads > 0 ? Math.round((wonLeadsList.length / totalLeads) * 100) : 0);
-
-    const collectedCash = wonLeadsList.reduce((acc, l) => acc + (Number(l.total_paid) || 0), 0);
-    const pendingReceivables = Math.max(0, wonRevenue - collectedCash);
-    const collectionEfficiency = wonRevenue > 0 ? Math.round((collectedCash / wonRevenue) * 100) : 0;
-    const fullyPaidCount = wonLeadsList.filter(l => l.payment_status === 'fully_paid').length;
-    const withBalanceCount = wonLeadsList.length - fullyPaidCount;
-
-    const overdueFollowups = openLeadsList.filter(l => isFollowUpOverdue(l.next_followup)).length;
-
-    let mrr = 0;
-    let overdueRetainers = 0;
-    const todayStr = new Date().toISOString().split('T')[0];
-    filtered.forEach(l => {
-      if (Array.isArray(l.recurring_jobs)) {
-        l.recurring_jobs.forEach(job => {
-          mrr += calculateMRR(job.fee, job.frequency);
-          if (job.status !== 'completed' && job.next_due && job.next_due < todayStr) {
-            overdueRetainers++;
-          }
-        });
-      }
-    });
-    const arr = mrr * 12;
-
-    // ── CHART 1: Funnel by 7 Stages ──────────────────────────────
-    const funnelStages = PIPELINE_COLUMNS.map(col => {
-      const stageLeads = filtered.filter(l => l.status === col.id);
-      const stageValue = stageLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-      return {
-        id: col.id,
-        labelEn: col.labelEn,
-        labelAr: col.labelAr,
-        count: stageLeads.length,
-        value: stageValue,
-        probability: col.probability,
-        color: col.color,
-        bg: col.bg,
-        border: col.border
-      };
-    });
-
-    // ── CHART 2: Weighted vs Nominal Value by Stage ──────────────
-    const weightedComparison = PIPELINE_COLUMNS.map(col => {
-      const stageLeads = filtered.filter(l => l.status === col.id);
-      const nominal = stageLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-      const weighted = (nominal * col.probability) / 100;
-      return {
-        stage: col.id,
-        labelEn: col.labelEn,
-        labelAr: col.labelAr,
-        nominal,
-        weighted,
-        probability: col.probability
-      };
-    });
-
-    // ── CHART 3: Service Demand & Revenue Distribution ───────────
-    const serviceMap: Record<string, { count: number; value: number }> = {};
-    filtered.forEach(l => {
-      const srvList = l.services && l.services.length > 0 ? l.services : [l.interested_service || 'Other'];
-      const leadVal = (Number(l.estimated_value) || 0) / srvList.length;
-      srvList.forEach(s => {
-        if (!serviceMap[s]) serviceMap[s] = { count: 0, value: 0 };
-        serviceMap[s].count++;
-        serviceMap[s].value += leadVal;
-      });
-    });
-    const serviceDistribution = Object.entries(serviceMap)
-      .map(([service, data]) => ({ service, count: data.count, value: data.value }))
-      .sort((a, b) => b.value - a.value);
-
-    // ── CHART 4: B2B Partner Referral Performance ────────────────
-    const partnerMap: Record<string, { totalLeads: number; wonLeads: number; revenue: number }> = {};
-    DEFAULT_B2B_PARTNERS.forEach(p => {
-      partnerMap[p] = { totalLeads: 0, wonLeads: 0, revenue: 0 };
-    });
-    filtered.forEach(l => {
-      const partner = l.b2b_partner || 'None, direct client';
-      if (!partnerMap[partner]) {
-        partnerMap[partner] = { totalLeads: 0, wonLeads: 0, revenue: 0 };
-      }
-      partnerMap[partner].totalLeads++;
-      if (l.status === 'won') {
-        partnerMap[partner].wonLeads++;
-        partnerMap[partner].revenue += Number(l.estimated_value) || 0;
-      }
-    });
-    const partnerPerformance = Object.entries(partnerMap)
-      .map(([partner, data]) => ({
-        partner,
-        totalLeads: data.totalLeads,
-        wonLeads: data.wonLeads,
-        conversionRate: data.totalLeads > 0 ? Math.round((data.wonLeads / data.totalLeads) * 100) : 0,
-        revenue: data.revenue
-      }))
-      .filter(p => p.totalLeads > 0 || p.partner !== 'None, direct client')
-      .sort((a, b) => b.revenue - a.revenue);
-
-    // ── CHART 5: Delivery Fulfillment Status ──────────────────────
-    const deliveryNotStarted = wonLeadsList.filter(l => !l.delivery_status || l.delivery_status === 'not_started').length;
-    const deliveryInProgress = wonLeadsList.filter(l => l.delivery_status === 'in_progress').length;
-    const deliveryCompleted = wonLeadsList.filter(l => l.delivery_status === 'completed').length;
-
-    // ── CHART 6: Cash Collection vs Receivables Breakdown ─────────
-    const cashRatio = {
-      wonRevenue,
-      collectedCash,
-      pendingReceivables,
-      collectionEfficiency
-    };
-
-    return {
-      kpis: {
-        totalLeads,
-        openLeads: openLeadsList.length,
-        wonCount: wonLeadsList.length,
-        lostCount: lostLeadsList.length,
-        totalOpenPipeline,
-        weightedForecast,
-        wonRevenue,
-        avgDealSize,
-        winRate,
-        collectedCash,
-        pendingReceivables,
-        collectionEfficiency,
-        fullyPaidCount,
-        withBalanceCount,
-        mrr,
-        arr,
-        overdueFollowups,
-        overdueRetainers
-      },
-      charts: {
-        funnelStages,
-        weightedComparison,
-        serviceDistribution,
-        partnerPerformance,
-        deliveryBreakdown: {
-          notStarted: deliveryNotStarted,
-          inProgress: deliveryInProgress,
-          completed: deliveryCompleted,
-          total: wonLeadsList.length
-        },
-        cashRatio
-      }
-    };
-  }, [leads, dashOwnerFilter, dashDeptFilter, dashPeriodFilter]);
-
-  // ── Step 6: B2B Partners Directory & Export Handlers ───────────────────────
+  // Registered B2B partners, plus any name already saved on a lead
   const allAvailablePartners = useMemo(() => {
-    const set = new Set<string>(DEFAULT_B2B_PARTNERS);
-    customPartners.forEach(p => set.add(p));
+    const set = new Set<string>(['None, direct client', ...registeredPartners]);
     leads.forEach(l => {
       if (l.b2b_partner) set.add(l.b2b_partner);
     });
     return Array.from(set);
-  }, [customPartners, leads]);
-
-  const b2bPartnersData = useMemo(() => {
-    const list = allAvailablePartners.map(partnerName => {
-      const partnerLeads = leads.filter(l => (l.b2b_partner || 'None, direct client') === partnerName);
-      const wonDeals = partnerLeads.filter(l => l.status === 'won');
-      const totalVolume = partnerLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-      const wonRevenue = wonDeals.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-      const conversionRate = partnerLeads.length > 0 ? Math.round((wonDeals.length / partnerLeads.length) * 100) : 0;
-      const commissionRate = partnerCommissionMap[partnerName] ?? (partnerName.includes('None') ? 0 : 10);
-      const estimatedCommission = (wonRevenue * commissionRate) / 100;
-
-      return {
-        name: partnerName,
-        totalLeads: partnerLeads.length,
-        wonCount: wonDeals.length,
-        totalVolume,
-        wonRevenue,
-        conversionRate,
-        commissionRate,
-        estimatedCommission,
-        recentLeads: partnerLeads.slice(0, 5)
-      };
-    });
-
-    const filtered = list.filter(p => !partnerSearchQuery || p.name.toLowerCase().includes(partnerSearchQuery.toLowerCase()));
-    const institutionalPartners = list.filter(p => p.name !== 'None, direct client');
-    const totalPartnersCount = institutionalPartners.length;
-    const totalReferredLeads = institutionalPartners.reduce((acc, p) => acc + p.totalLeads, 0);
-    const totalReferredWonRevenue = institutionalPartners.reduce((acc, p) => acc + p.wonRevenue, 0);
-    const totalCommissionPayable = list.reduce((acc, p) => acc + p.estimatedCommission, 0);
-
-    return {
-      partners: filtered.sort((a, b) => b.wonRevenue - a.wonRevenue),
-      totalPartnersCount,
-      totalReferredLeads,
-      totalReferredWonRevenue,
-      totalCommissionPayable
-    };
-  }, [allAvailablePartners, leads, partnerCommissionMap, partnerSearchQuery]);
+  }, [registeredPartners, leads]);
 
   const handleExportCSV = (targetLeads = leads, filenamePrefix = 'maisarah-crm-deals') => {
     const headers = [
@@ -2459,50 +2210,6 @@ export default function CRMLeadManagement() {
     });
   };
 
-  const handleSaveNewPartner = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = newPartnerName.trim();
-    if (!cleanName) return;
-
-    if (!customPartners.includes(cleanName) && !DEFAULT_B2B_PARTNERS.includes(cleanName)) {
-      const updated = [...customPartners, cleanName];
-      setCustomPartners(updated);
-      try {
-        localStorage.setItem('maisarah_crm_custom_partners', JSON.stringify(updated));
-      } catch { }
-    }
-
-    const updatedCommissions = {
-      ...partnerCommissionMap,
-      [cleanName]: Number(newPartnerCommission) || 10
-    };
-    setPartnerCommissionMap(updatedCommissions);
-    try {
-      localStorage.setItem('maisarah_crm_partner_commissions', JSON.stringify(updatedCommissions));
-    } catch { }
-
-    setToast({
-      show: true,
-      title: isAr ? 'تمت إضافة الشريك بنجاح' : 'Partner Added Successfully',
-      message: isAr ? `تم تسجيل "${cleanName}" بعمولة إحالة ${newPartnerCommission}%.` : `Registered "${cleanName}" with ${newPartnerCommission}% commission.`,
-      type: 'success'
-    });
-
-    setNewPartnerName('');
-    setIsAddPartnerModalOpen(false);
-  };
-
-  const handleUpdatePartnerCommission = (partnerName: string, rate: number) => {
-    const updated = {
-      ...partnerCommissionMap,
-      [partnerName]: rate
-    };
-    setPartnerCommissionMap(updated);
-    try {
-      localStorage.setItem('maisarah_crm_partner_commissions', JSON.stringify(updated));
-    } catch { }
-  };
-
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
 
@@ -2529,216 +2236,86 @@ export default function CRMLeadManagement() {
         </div>
       )}
 
-      {/* ── Header Banner ──────────────────────────────────────────────── */}
-      <div className="bg-gradient-to-br from-white to-gray-50/80 p-6 lg:p-8 rounded-3xl border border-gray-100 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-3 py-1 bg-[#A11212]/10 text-[#A11212] text-[10px] font-black uppercase tracking-widest rounded-full">
-                {isAr ? 'إدارة المبيعات والفرص (Sales CRM)' : 'Sales CRM Pipeline & Forecast'}
-              </span>
-              <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                <ShieldCheck size={14} />
-                {isAr ? 'قواعد الإغلاق الذكية والتقدير الموزون' : 'Weighted Forecast & Strict Rules'}
-              </span>
-            </div>
-            <h1 className="text-2xl lg:text-3xl font-black text-gray-900 tracking-tight">
-              {isAr ? 'خط أنابيب المبيعات والصفقات' : 'Sales Pipeline & Deal Flow'}
-            </h1>
-            <p className="text-sm font-medium text-gray-500 mt-1 max-w-2xl">
-              {isAr
-                ? 'تابع مسار الفرص عبر المراحل الـ 7 مع احتساب احتمالية الفوز التلقائية والتقدير المالي الموزون، وقواعد العمل الصارمة قبل اعتماد الصفقات الناجحة (Won).'
-                : 'Manage prospective deals across 7 structured stages with automated probability weighting, weighted forecasts, and strict closing validation rules.'}
-            </p>
-          </div>
+      {/* ── Page header ─────────────────────────────────────────────────── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">{isAr ? 'الفرص والصفقات' : 'Lead Pipeline'}</h1>
+          <p className="text-sm text-gray-500">{isAr ? 'من أول تواصل حتى التنفيذ والتحصيل' : 'From first contact to delivery and payment'}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fetchLeads()}
+            title={isAr ? 'تحديث' : 'Refresh'}
+            className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-600 hover:bg-gray-50 cursor-pointer"
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExportCSV()}
+            className="h-10 inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
+          >
+            <Download size={15} />
+            <span className="hidden sm:inline">{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            className="h-10 inline-flex items-center gap-2 rounded-lg bg-[#A11212] px-4 text-sm font-medium text-white hover:bg-[#850e0e] cursor-pointer"
+          >
+            <Plus size={15} />
+            {isAr ? 'إضافة صفقة' : 'Add lead'}
+          </button>
+        </div>
+      </div>
 
-          <div className="flex items-center gap-3">
+      {/* ── Tabs ────────────────────────────────────────────────────────── */}
+      <div className="flex gap-1 overflow-x-auto border-b border-gray-200">
+        {([
+          { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: leads.length },
+          { id: 'delivery', label: isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments', count: stats.wonCount },
+          { id: 'recurring', label: isAr ? 'الأعمال الدورية' : 'Recurring work', count: recurringStats.activeCount },
+        ] as const).map(t => {
+          const active = activeTab === t.id || (t.id === 'pipeline' && activeTab === 'table');
+          return (
             <button
-              onClick={() => fetchLeads()}
-              className="p-3 bg-white hover:bg-gray-50 text-gray-700 rounded-2xl border border-gray-200 shadow-xs transition-colors cursor-pointer"
-              title={isAr ? 'تحديث' : 'Refresh'}
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <button
+              key={t.id}
               type="button"
-              onClick={() => handleExportCSV()}
-              className="flex items-center gap-2 bg-white hover:bg-gray-50 text-gray-700 px-4 py-3 rounded-2xl font-black text-xs border border-gray-200 shadow-xs hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
-              title={isAr ? 'تصدير كامل بيانات الصفقات بصيغة CSV' : 'Export deals to CSV'}
+              onClick={() => setActiveTab(t.id)}
+              className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium cursor-pointer ${
+                active ? 'border-[#A11212] text-[#A11212]' : 'border-transparent text-gray-500 hover:text-gray-800'
+              }`}
             >
-              <Download size={16} className="text-gray-600" />
-              <span className="hidden sm:inline">{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
+              {t.label}
+              <span className="rounded-full bg-gray-100 px-2 text-xs text-gray-600">{t.count}</span>
             </button>
-            <button
-              onClick={handleOpenAddModal}
-              className="flex items-center gap-2 bg-[#A11212] hover:bg-[#850e0e] text-white px-5 py-3 rounded-2xl font-black text-xs shadow-md shadow-[#A11212]/20 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
-            >
-              <Plus size={16} />
-              <span>{isAr ? 'إضافة صفقة جديدة' : 'Add Lead'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Pipeline KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5 mt-8 pt-6 border-t border-gray-100">
-          <div className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-xs">
-            <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-              {isAr ? 'قيمة خط الأنابيب المفتوح' : 'Open Pipeline'}
-            </p>
-            <div className="flex items-baseline justify-between mt-1">
-              <p className="text-xl font-black text-gray-900">OMR {formatOMR(stats.totalOpenPipeline)}</p>
-            </div>
-            <p className="text-[10px] text-gray-400 mt-1">
-              {stats.tbdCount > 0 ? (isAr ? `${stats.tbdCount} صفقات قيد التسعير` : `${stats.tbdCount} Price TBD`) : (isAr ? 'جميع الصفقات مسعرة' : 'All deals priced')}
-            </p>
-          </div>
-
-          <div className="bg-white p-3.5 rounded-2xl border border-purple-100 shadow-xs bg-purple-50/20">
-            <p className="text-[10px] font-black uppercase tracking-widest text-purple-700">
-              {isAr ? 'التوقع الموزون (Weighted)' : 'Weighted Forecast'}
-            </p>
-            <div className="flex items-baseline justify-between mt-1">
-              <p className="text-xl font-black text-purple-900">OMR {formatOMR(stats.weightedForecast)}</p>
-            </div>
-            <p className="text-[10px] text-purple-600 font-semibold mt-1">
-              {isAr ? 'القيمة × نسبة الاحتمالية' : 'Value × Probability %'}
-            </p>
-          </div>
-
-          <div className="bg-white p-3.5 rounded-2xl border border-emerald-100 shadow-xs bg-emerald-50/20">
-            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-              {isAr ? 'الصفقات الناجحة (Won)' : 'Won Revenue'}
-            </p>
-            <div className="flex items-baseline justify-between mt-1">
-              <p className="text-xl font-black text-emerald-800">OMR {formatOMR(stats.wonTotalValue)}</p>
-              <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                {stats.wonCount} {isAr ? 'صفقة' : 'deals'}
-              </span>
-            </div>
-          </div>
-
-          <div className="bg-white p-3.5 rounded-2xl border border-blue-100 shadow-xs">
-            <p className="text-[10px] font-black uppercase tracking-widest text-blue-700">
-              {isAr ? 'معدل النجاح (Win Rate)' : 'Win Rate'}
-            </p>
-            <div className="flex items-baseline justify-between mt-1">
-              <p className="text-xl font-black text-blue-900">{stats.winRate}%</p>
-              <span className="text-[10px] font-bold text-gray-400">
-                {stats.wonCount}/{stats.wonCount + stats.lostCount} {isAr ? 'مغلقة' : 'closed'}
-              </span>
-            </div>
-          </div>
-
-          <div className={`p-3.5 rounded-2xl border shadow-xs ${stats.overdueFollowups > 0 ? 'bg-rose-50/80 border-rose-200' : 'bg-white border-gray-100'
-            }`}>
-            <p className={`text-[10px] font-black uppercase tracking-widest ${stats.overdueFollowups > 0 ? 'text-rose-700' : 'text-gray-400'
-              }`}>
-              {isAr ? 'المتابعات المتأخرة' : 'Overdue Follow-ups'}
-            </p>
-            <div className="flex items-baseline justify-between mt-1">
-              <p className={`text-xl font-black ${stats.overdueFollowups > 0 ? 'text-rose-700' : 'text-gray-900'
-                }`}>
-                {stats.overdueFollowups}
-              </p>
-              {stats.overdueFollowups > 0 && (
-                <span className="text-[10px] font-black text-rose-700 animate-pulse">
-                  {isAr ? 'تحتاج إجراء ⚠️' : 'Action Due ⚠️'}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
+          );
+        })}
       </div>
 
-      {/* ── Master CRM Tabs Navigation (User Blueprint) ────────────────── */}
-      <div className="flex items-center gap-2 p-1.5 bg-gray-100/90 rounded-2xl overflow-x-auto border border-gray-200/60 shadow-2xs">
-        {/* Tab 1: Dashboard (Step 5) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('dashboard')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${activeTab === 'dashboard'
-              ? 'bg-white text-gray-900 shadow-xs'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60'
-            }`}
-        >
-          <TrendingUp size={15} className={activeTab === 'dashboard' ? 'text-[#A11212]' : 'text-gray-400'} />
-          <span>{isAr ? 'لوحة المؤشرات' : 'Dashboard'}</span>
-        </button>
-
-        {/* Tab 2: Pipeline (board) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('pipeline')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${activeTab === 'pipeline'
-              ? 'bg-white text-gray-900 shadow-xs'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60'
-            }`}
-        >
-          <Layers size={15} className={activeTab === 'pipeline' ? 'text-[#A11212]' : 'text-gray-400'} />
-          <span>{isAr ? 'لوحة خط الأنابيب' : 'Pipeline (board)'}</span>
-          <span className="bg-gray-100 text-gray-700 px-1.5 py-0.2 rounded-full text-[10px] font-mono">
-            {leads.length}
-          </span>
-        </button>
-
-        {/* Tab 3: All leads (table) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('table')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${activeTab === 'table'
-              ? 'bg-white text-gray-900 shadow-xs'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60'
-            }`}
-        >
-          <Users size={15} className={activeTab === 'table' ? 'text-[#A11212]' : 'text-gray-400'} />
-          <span>{isAr ? 'جميع الصفقات (جدول)' : 'All leads (table)'}</span>
-        </button>
-
-        {/* Tab 4: Delivery & payments (Step 3) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('delivery')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${activeTab === 'delivery'
-              ? 'bg-white text-emerald-900 shadow-xs ring-1 ring-emerald-500/30'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60'
-            }`}
-        >
-          <CheckSquare size={15} className={activeTab === 'delivery' ? 'text-emerald-600' : 'text-gray-400'} />
-          <span>{isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments'}</span>
-          <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full text-[10px] font-mono font-black">
-            {stats.wonCount} {isAr ? 'صفقة' : 'won'}
-          </span>
-        </button>
-
-        {/* Tab 5: Recurring work (Step 4) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('recurring')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${activeTab === 'recurring'
-              ? 'bg-white text-gray-900 shadow-xs ring-1 ring-[#A11212]/30'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60'
-            }`}
-        >
-          <RefreshCw size={15} className={activeTab === 'recurring' ? 'text-[#A11212]' : 'text-gray-400'} />
-          <span>{isAr ? 'الأعمال الدورية' : 'Recurring work'}</span>
-          <span className="bg-red-50 text-[#A11212] px-2 py-0.5 rounded-full text-[10px] font-mono font-black">
-            {recurringStats.activeCount}
-          </span>
-        </button>
-
-        {/* Tab 6: B2B partners (Step 6) */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('partners')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${activeTab === 'partners'
-              ? 'bg-white text-gray-900 shadow-xs'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/60'
-            }`}
-        >
-          <Briefcase size={15} className={activeTab === 'partners' ? 'text-purple-600' : 'text-gray-400'} />
-          <span>{isAr ? 'شركاء الأعمال' : 'B2B partners'}</span>
-        </button>
-      </div>
+      {/* ── Pipeline figures (the other tabs have their own) ───────────── */}
+      {(activeTab === 'pipeline' || activeTab === 'table') && (
+        <div className="grid grid-cols-2 lg:grid-cols-5 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
+          {[
+            {
+              label: isAr ? 'الصفقات المفتوحة' : 'Open pipeline',
+              value: `OMR ${formatOMR(stats.totalOpenPipeline)}`,
+              note: stats.tbdCount > 0 ? (isAr ? `${stats.tbdCount} قيد التسعير` : `${stats.tbdCount} without a price`) : ''
+            },
+            { label: isAr ? 'التوقع الموزون' : 'Weighted forecast', value: `OMR ${formatOMR(stats.weightedForecast)}`, note: isAr ? 'القيمة × الاحتمالية' : 'Value × win chance' },
+            { label: isAr ? 'الإيراد المكسوب' : 'Won', value: `OMR ${formatOMR(stats.wonTotalValue)}`, note: `${stats.wonCount} ${isAr ? 'صفقة' : 'deals'}` },
+            { label: isAr ? 'معدل النجاح' : 'Win rate', value: `${stats.winRate}%`, note: `${stats.wonCount}/${stats.wonCount + stats.lostCount} ${isAr ? 'مغلقة' : 'closed'}` },
+            { label: isAr ? 'متابعات متأخرة' : 'Overdue follow-ups', value: String(stats.overdueFollowups), note: '', alert: stats.overdueFollowups > 0 },
+          ].map(k => (
+            <div key={k.label} className="px-4 py-3">
+              <p className="text-xs text-gray-500">{k.label}</p>
+              <p className={`mt-1 text-lg font-semibold ${k.alert ? 'text-[#A11212]' : 'text-gray-900'}`}>{k.value}</p>
+              {k.note && <p className="text-xs text-gray-400">{k.note}</p>}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* ── Search & Filter Controls (Pipeline & Table views) ──────────── */}
       {(activeTab === 'pipeline' || activeTab === 'table') && (
@@ -4376,937 +3953,6 @@ export default function CRMLeadManagement() {
         </div>
       )}
 
-      {/* ── STEP 5: SALES EXECUTIVE DASHBOARD ──────────────────────────── */}
-      {activeTab === 'dashboard' && (
-        <div className="space-y-6">
-          {/* Executive Visual Dashboard (Matching Reference Layout in Maisarah Colors) */}
-          <ModernCRMDashboard
-            isAr={isAr}
-            leads={leads}
-            clients={[]}
-            onOpenAddDeal={() => setIsAddModalOpen(true)}
-            onViewAllDeals={() => setActiveTab('pipeline')}
-          />
-          {/* Dashboard Filter Bar */}
-          <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-gray-400 ms-1 me-2">{isAr ? 'الفترة الزمنية:' : 'Period:'}</span>
-              {(['all', 'this_month', 'this_quarter', 'this_year'] as const).map(p => {
-                const isActive = dashPeriodFilter === p;
-                const labels = {
-                  all: isAr ? 'كل الفترات' : 'All Time',
-                  this_month: isAr ? 'هذا الشهر' : 'This Month',
-                  this_quarter: isAr ? 'هذا الربع' : 'This Quarter',
-                  this_year: isAr ? 'هذا العام' : 'This Year'
-                };
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setDashPeriodFilter(p)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
-                        ? 'bg-[#A11212] text-white shadow-xs'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }`}
-                  >
-                    {labels[p]}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              {/* Owner / Rep Filter */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-gray-400">{isAr ? 'المسؤول:' : 'Owner:'}</span>
-                <select
-                  value={dashOwnerFilter}
-                  onChange={e => setDashOwnerFilter(e.target.value)}
-                  className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-[#A11212]"
-                >
-                  <option value="all">{isAr ? 'جميع المسؤولين' : 'All Owners'}</option>
-                  {existingOwners.map(o => (
-                    <option key={o} value={o}>{o}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Department Filter */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-gray-400">{isAr ? 'القسم:' : 'Dept:'}</span>
-                <select
-                  value={dashDeptFilter}
-                  onChange={e => setDashDeptFilter(e.target.value)}
-                  className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-bold text-gray-800 focus:outline-none focus:border-[#A11212]"
-                >
-                  <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
-                  {DEPARTMENTS.map(d => (
-                    <option key={d.id} value={d.id}>{isAr ? d.ar : d.en}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* 17 Executive KPIs Grid */}
-          <div className="space-y-4">
-            {/* Category A: Pipeline & Revenue (5 KPIs) */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-purple-600" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-gray-700">
-                  {isAr ? 'المسار المالي وإيرادات الصفقات' : 'Pipeline & Deal Flow Financials'}
-                </h3>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-                    {isAr ? 'إجمالي خط الأنابيب' : 'Total Open Pipeline'}
-                  </p>
-                  <p className="text-lg font-black text-gray-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.totalOpenPipeline)}
-                  </p>
-                  <p className="text-[10px] font-semibold text-gray-400 mt-0.5">
-                    {dashboardData.kpis.openLeads} {isAr ? 'صفقة مفتوحة' : 'open deals'}
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-xs bg-purple-50/20">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-purple-700">
-                    {isAr ? 'التوقع المالي الموزون' : 'Weighted Forecast'}
-                  </p>
-                  <p className="text-lg font-black text-purple-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.weightedForecast)}
-                  </p>
-                  <p className="text-[10px] font-semibold text-purple-600 mt-0.5">
-                    {isAr ? 'القيمة × نسبة الاحتمالية' : 'Adjusted for Win %'}
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-emerald-100 shadow-xs bg-emerald-50/20">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                    {isAr ? 'إيرادات الصفقات المنجزة' : 'Won Revenue'}
-                  </p>
-                  <p className="text-lg font-black text-emerald-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.wonRevenue)}
-                  </p>
-                  <p className="text-[10px] font-semibold text-emerald-600 mt-0.5">
-                    {dashboardData.kpis.wonCount} {isAr ? 'صفقة ناجحة' : 'won deals'}
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-blue-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-blue-700">
-                    {isAr ? 'متوسط قيمة الصفقة' : 'Average Deal Size'}
-                  </p>
-                  <p className="text-lg font-black text-blue-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.avgDealSize)}
-                  </p>
-                  <p className="text-[10px] font-semibold text-blue-600 mt-0.5">
-                    {isAr ? 'للصفقات الناجحة' : 'Across won deals'}
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-indigo-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-indigo-700">
-                    {isAr ? 'معدل النجاح (Win Rate)' : 'Win Rate'}
-                  </p>
-                  <p className="text-lg font-black text-indigo-900 mt-1">
-                    {dashboardData.kpis.winRate}%
-                  </p>
-                  <p className="text-[10px] font-semibold text-indigo-600 mt-0.5">
-                    {dashboardData.kpis.wonCount}/{dashboardData.kpis.wonCount + dashboardData.kpis.lostCount} {isAr ? 'مغلقة' : 'closed'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Category B: Volume & Conversion (4 KPIs) */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-blue-600" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-gray-700">
-                  {isAr ? 'أحجام الصفقات وحركة المراحل' : 'Deal Volume & Pipeline Status'}
-                </h3>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-                    {isAr ? 'إجمالي الصفقات والفرص' : 'Total Leads'}
-                  </p>
-                  <p className="text-xl font-black text-gray-900 mt-1">{dashboardData.kpis.totalLeads}</p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-blue-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-blue-700">
-                    {isAr ? 'الصفقات قيد التفاوض' : 'Open Active Deals'}
-                  </p>
-                  <p className="text-xl font-black text-blue-900 mt-1">{dashboardData.kpis.openLeads}</p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-emerald-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                    {isAr ? 'الصفقات الرابحة (Won)' : 'Won Deals'}
-                  </p>
-                  <p className="text-xl font-black text-emerald-900 mt-1">{dashboardData.kpis.wonCount}</p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-rose-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-rose-700">
-                    {isAr ? 'الصفقات الخاسرة (Lost)' : 'Lost Deals'}
-                  </p>
-                  <p className="text-xl font-black text-rose-900 mt-1">{dashboardData.kpis.lostCount}</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Category C: Cash Flow & Receivables (4 KPIs) */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-gray-700">
-                  {isAr ? 'المقبوضات والتدفق النقدي والذمم' : 'Cash Collection & Receivables'}
-                </h3>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-4 rounded-2xl border border-emerald-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                    {isAr ? 'إجمالي المحصّل نقداً' : 'Collected Cash'}
-                  </p>
-                  <p className="text-xl font-black text-emerald-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.collectedCash)}
-                  </p>
-                </div>
-
-                <div className={`p-4 rounded-2xl border shadow-xs ${dashboardData.kpis.pendingReceivables > 0 ? 'bg-amber-50/40 border-amber-200' : 'bg-white border-gray-100'
-                  }`}>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-amber-800">
-                    {isAr ? 'الذمم والمبالغ المتبقية' : 'Outstanding Receivables'}
-                  </p>
-                  <p className="text-xl font-black text-amber-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.pendingReceivables)}
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-blue-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-blue-700">
-                    {isAr ? 'كفاءة التحصيل' : 'Collection Efficiency'}
-                  </p>
-                  <p className="text-xl font-black text-blue-900 mt-1">
-                    {dashboardData.kpis.collectionEfficiency}%
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">
-                    {isAr ? 'سداد كامل / بذمتهم' : 'Fully Paid / With Balance'}
-                  </p>
-                  <p className="text-xl font-black text-gray-900 mt-1">
-                    {dashboardData.kpis.fullyPaidCount} <span className="text-xs font-bold text-gray-400">/ {dashboardData.kpis.withBalanceCount}</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Category D: Retainers & Operational Risk (4 KPIs) */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-[#A11212]" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-gray-700">
-                  {isAr ? 'الاشتراكات المتكررة ومؤشرات المخاطر' : 'Recurring Work & Operational Urgency'}
-                </h3>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-4 rounded-2xl border border-red-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-[#A11212]">
-                    {isAr ? 'الإيراد الشهري (MRR)' : 'Monthly Recurring (MRR)'}
-                  </p>
-                  <p className="text-xl font-black text-gray-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.mrr)}
-                  </p>
-                </div>
-
-                <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-xs">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-purple-700">
-                    {isAr ? 'الإيراد السنوي (ARR)' : 'Annualized Run-Rate (ARR)'}
-                  </p>
-                  <p className="text-xl font-black text-purple-900 mt-1">
-                    OMR {formatOMR(dashboardData.kpis.arr)}
-                  </p>
-                </div>
-
-                <div className={`p-4 rounded-2xl border shadow-xs ${dashboardData.kpis.overdueFollowups > 0 ? 'bg-rose-50 border-rose-200' : 'bg-white border-gray-100'
-                  }`}>
-                  <p className={`text-[10px] font-black uppercase tracking-widest ${dashboardData.kpis.overdueFollowups > 0 ? 'text-rose-700' : 'text-gray-400'
-                    }`}>
-                    {isAr ? 'متابعات متأخرة' : 'Overdue Follow-ups'}
-                  </p>
-                  <p className={`text-xl font-black ${dashboardData.kpis.overdueFollowups > 0 ? 'text-rose-700' : 'text-gray-900'
-                    } mt-1`}>
-                    {dashboardData.kpis.overdueFollowups}
-                  </p>
-                </div>
-
-                <div className={`p-4 rounded-2xl border shadow-xs ${dashboardData.kpis.overdueRetainers > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-100'
-                  }`}>
-                  <p className={`text-[10px] font-black uppercase tracking-widest ${dashboardData.kpis.overdueRetainers > 0 ? 'text-amber-800' : 'text-gray-400'
-                    }`}>
-                    {isAr ? 'اشتراكات مستحقة' : 'Due Retainer Cycles'}
-                  </p>
-                  <p className={`text-xl font-black ${dashboardData.kpis.overdueRetainers > 0 ? 'text-amber-900' : 'text-gray-900'
-                    } mt-1`}>
-                    {dashboardData.kpis.overdueRetainers}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 6 Specialized Visual Charts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* ── CHART 1: Sales Conversion Funnel & Stage Drop-off ── */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900">
-                      {isAr ? '1. مسار التحويل عبر المراحل الـ 7' : '1. Sales Conversion Funnel (7 Stages)'}
-                    </h4>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">
-                      {isAr ? 'تدرج الفرص من البداية حتى الإغلاق مع القيمة المالية' : 'Deal volume & stage drop-off through the pipeline'}
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-1 bg-purple-50 text-purple-700 rounded-full text-xs font-black">
-                    {dashboardData.kpis.totalLeads} {isAr ? 'صفقة' : 'deals'}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {dashboardData.charts.funnelStages.map((st, idx) => {
-                    const maxVal = Math.max(1, ...dashboardData.charts.funnelStages.map(s => s.value));
-                    const widthPct = Math.max(12, Math.round((st.value / maxVal) * 100));
-
-                    return (
-                      <div key={st.id} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-gray-800 flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
-                            {isAr ? st.labelAr : st.labelEn}
-                            <span className="text-[10px] font-mono text-gray-400 font-normal">
-                              ({st.probability}%)
-                            </span>
-                          </span>
-                          <span className="font-mono font-bold text-gray-900">
-                            {st.count} {isAr ? 'صفقة' : 'deals'} • OMR {formatOMR(st.value)}
-                          </span>
-                        </div>
-                        <div className="w-full bg-gray-100 h-3 rounded-full overflow-hidden p-0.5">
-                          <div
-                            className={`h-full rounded-full transition-all duration-500 ${st.id === 'won'
-                                ? 'bg-emerald-500'
-                                : st.id === 'lost'
-                                  ? 'bg-rose-400'
-                                  : 'bg-gradient-to-r from-purple-500 to-indigo-600'
-                              }`}
-                            style={{ width: `${widthPct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* ── CHART 2: Weighted vs Nominal Pipeline Forecast ── */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900">
-                      {isAr ? '2. التوقع الموزون مقابل القيمة الاسمية' : '2. Nominal vs. Weighted Forecast'}
-                    </h4>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">
-                      {isAr ? 'مقارنة القيمة العقدية الكاملة بالقيمة المرجحة باحتمالية الفوز' : 'Face contract value vs. win-probability adjusted value'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {dashboardData.charts.weightedComparison.map(item => {
-                    const maxVal = Math.max(1, ...dashboardData.charts.weightedComparison.map(s => s.nominal));
-                    const nomPct = Math.max(4, Math.round((item.nominal / maxVal) * 100));
-                    const wgtPct = Math.max(2, Math.round((item.weighted / maxVal) * 100));
-
-                    return (
-                      <div key={item.stage} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-gray-700">
-                            {isAr ? item.labelAr : item.labelEn} ({item.probability}%)
-                          </span>
-                          <span className="text-[11px] font-semibold text-gray-500">
-                            {isAr ? 'موزون:' : 'Weighted:'} <strong className="text-purple-700">OMR {formatOMR(item.weighted)}</strong> / {isAr ? 'اسمي:' : 'Nom:'} OMR {formatOMR(item.nominal)}
-                          </span>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                            <div className="bg-gray-400 h-full rounded-full" style={{ width: `${nomPct}%` }} />
-                          </div>
-                          <div className="w-full bg-purple-50 h-2 rounded-full overflow-hidden">
-                            <div className="bg-purple-600 h-full rounded-full" style={{ width: `${wgtPct}%` }} />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-4 text-[10px] font-bold text-gray-400 mt-4 pt-3 border-t border-gray-100">
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-gray-400" /> {isAr ? 'القيمة الاسمية' : 'Nominal Face Value'}</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-purple-600" /> {isAr ? 'القيمة المرجحة' : 'Weighted Forecast'}</span>
-              </div>
-            </div>
-
-            {/* ── CHART 3: Service Demand & Revenue Distribution ── */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900">
-                      {isAr ? '3. توزيع الإيرادات والطلب حسب الخدمات' : '3. Revenue & Demand by Service (11 Scopes)'}
-                    </h4>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">
-                      {isAr ? 'الخدمات الأكثر طلباً ومساهمتها في إجمالي الصفقات' : 'Top requested services and their revenue contribution'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 max-h-[300px] overflow-y-auto pe-1">
-                  {dashboardData.charts.serviceDistribution.slice(0, 7).map(item => {
-                    const totalServiceVal = dashboardData.charts.serviceDistribution.reduce((acc, s) => acc + s.value, 0) || 1;
-                    const sharePct = Math.round((item.value / totalServiceVal) * 100);
-
-                    return (
-                      <div key={item.service} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-gray-800 truncate max-w-[240px]">
-                            {item.service}
-                          </span>
-                          <span className="font-mono text-gray-600 font-bold">
-                            {item.count} {isAr ? 'عقود' : 'deals'} • OMR {formatOMR(item.value)} ({sharePct}%)
-                          </span>
-                        </div>
-                        <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                          <div className="bg-[#A11212] h-full rounded-full" style={{ width: `${Math.max(5, sharePct)}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* ── CHART 4: B2B Referral Partner Leaderboard ── */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900">
-                      {isAr ? '4. أداء شركاء الأعمال والإحالات (B2B Partners)' : '4. B2B Partner Referral Performance'}
-                    </h4>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">
-                      {isAr ? 'بنك التنمية العماني، مراكز سند، ريادة، والمكاتب الشريكة' : 'Referral volume, conversion rate, and revenue by partner'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {dashboardData.charts.partnerPerformance.map(p => (
-                    <div key={p.partner} className="p-3 bg-gray-50 rounded-2xl border border-gray-100 flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-black text-gray-900 text-xs">{p.partner}</p>
-                        <p className="text-[10px] text-gray-400 font-bold mt-0.5">
-                          {p.totalLeads} {isAr ? 'إحالة' : 'leads'} • {p.wonLeads} {isAr ? 'صفقة ناجحة' : 'won'}
-                        </p>
-                      </div>
-                      <div className="text-end">
-                        <p className="font-black text-emerald-700 text-xs">OMR {formatOMR(p.revenue)}</p>
-                        <span className="inline-block px-1.5 py-0.5 bg-purple-100 text-purple-800 rounded text-[9px] font-black mt-0.5">
-                          {p.conversionRate}% {isAr ? 'تحويل' : 'conv.'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* ── CHART 5: Delivery Fulfillment Status ── */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900">
-                      {isAr ? '5. حالة تسليم وإنجاز العقود المعتمدة' : '5. Won Contracts Delivery Fulfillment'}
-                    </h4>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">
-                      {isAr ? 'توزيع الصفقات المنجزة، قيد التنفيذ، والتي لم تبدأ بعد' : 'Breakdown of delivery progress for all won contracts'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  {/* Segmented Progress Bar */}
-                  <div className="w-full h-4 bg-gray-100 rounded-full overflow-hidden flex">
-                    <div
-                      className="bg-emerald-500 h-full transition-all"
-                      style={{
-                        width: `${dashboardData.charts.deliveryBreakdown.total > 0
-                          ? (dashboardData.charts.deliveryBreakdown.completed / dashboardData.charts.deliveryBreakdown.total) * 100
-                          : 0}%`
-                      }}
-                      title="Completed"
-                    />
-                    <div
-                      className="bg-blue-500 h-full transition-all"
-                      style={{
-                        width: `${dashboardData.charts.deliveryBreakdown.total > 0
-                          ? (dashboardData.charts.deliveryBreakdown.inProgress / dashboardData.charts.deliveryBreakdown.total) * 100
-                          : 0}%`
-                      }}
-                      title="In Progress"
-                    />
-                    <div
-                      className="bg-gray-300 h-full transition-all"
-                      style={{
-                        width: `${dashboardData.charts.deliveryBreakdown.total > 0
-                          ? (dashboardData.charts.deliveryBreakdown.notStarted / dashboardData.charts.deliveryBreakdown.total) * 100
-                          : 0}%`
-                      }}
-                      title="Not Started"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-3 text-center">
-                    <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-100">
-                      <p className="text-xs font-black text-emerald-800">{dashboardData.charts.deliveryBreakdown.completed}</p>
-                      <p className="text-[10px] font-bold text-emerald-600 mt-0.5">{isAr ? 'مكتمل' : 'Completed'}</p>
-                    </div>
-                    <div className="p-3 bg-blue-50 rounded-2xl border border-blue-100">
-                      <p className="text-xs font-black text-blue-800">{dashboardData.charts.deliveryBreakdown.inProgress}</p>
-                      <p className="text-[10px] font-bold text-blue-600 mt-0.5">{isAr ? 'قيد التنفيذ' : 'In Progress'}</p>
-                    </div>
-                    <div className="p-3 bg-gray-50 rounded-2xl border border-gray-200">
-                      <p className="text-xs font-black text-gray-700">{dashboardData.charts.deliveryBreakdown.notStarted}</p>
-                      <p className="text-[10px] font-bold text-gray-500 mt-0.5">{isAr ? 'لم يبدأ' : 'Not Started'}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* ── CHART 6: Cash Collection vs Receivables Breakdown ── */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h4 className="text-sm font-black text-gray-900">
-                      {isAr ? '6. نسبة التحصيل الفعلي مقابل الذمم المستحقة' : '6. Cash Collection vs. Outstanding Ratio'}
-                    </h4>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">
-                      {isAr ? 'مقارنة المبالغ المحصلة في البنك بالذمم المدينة لصفقات Won' : 'Collected cash vs. pending balance across won deals'}
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-black">
-                    {dashboardData.kpis.collectionEfficiency}% {isAr ? 'كفاءة التحصيل' : 'collected'}
-                  </span>
-                </div>
-
-                <div className="space-y-4">
-                  {/* Gauge Progress Bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="text-emerald-700">{isAr ? 'المحصّل:' : 'Collected:'} OMR {formatOMR(dashboardData.kpis.collectedCash)}</span>
-                      <span className="text-amber-800">{isAr ? 'المتبقي:' : 'Pending:'} OMR {formatOMR(dashboardData.kpis.pendingReceivables)}</span>
-                    </div>
-                    <div className="w-full h-4 bg-amber-100 rounded-full overflow-hidden flex">
-                      <div
-                        className="bg-emerald-600 h-full rounded-full transition-all duration-700"
-                        style={{ width: `${Math.min(100, dashboardData.kpis.collectionEfficiency)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-                        {isAr ? 'إجمالي قيمة العقود الرابحة' : 'Total Won Contracts Value'}
-                      </p>
-                      <p className="text-base font-black text-gray-900 mt-0.5">
-                        OMR {formatOMR(dashboardData.kpis.wonRevenue)}
-                      </p>
-                    </div>
-                    <div className="text-end">
-                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-                        {isAr ? 'الصفقات المسددة بالكامل' : 'Fully Settled Contracts'}
-                      </p>
-                      <p className="text-base font-black text-emerald-700 mt-0.5">
-                        {dashboardData.kpis.fullyPaidCount} <span className="text-xs text-gray-400 font-bold">/ {dashboardData.kpis.wonCount}</span>
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── STEP 6: B2B PARTNERS DIRECTORY TAB ───────────────────────── */}
-      {activeTab === 'partners' && (
-        <div className="space-y-6">
-          {/* Summary Strip (4 KPI Cards: Partners, Volume, Revenue, Commissions) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-3xl border border-purple-100 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-purple-700">
-                  {isAr ? 'الجهات والمكاتب الشريكة' : 'Active Partner Entities'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
-                  <Briefcase size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className="text-2xl font-black text-purple-900">{b2bPartnersData.totalPartnersCount}</p>
-                <p className="text-[10px] font-semibold text-purple-600 mt-1">
-                  {isAr ? 'بنوك تنمية، مراكز سند، ومكاتب محاماة' : 'ODB, Sanad, Riyada, Law firms'}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-blue-700">
-                  {isAr ? 'إجمالي الصفقات المحالة' : 'Total Referred Deals'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                  <Users size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className="text-2xl font-black text-blue-900">{b2bPartnersData.totalReferredLeads}</p>
-                <p className="text-[10px] font-semibold text-gray-500 mt-1">
-                  {isAr ? 'فرص وردت عبر الشركاء' : 'Leads sourced via B2B channels'}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                  {isAr ? 'إيرادات الإحالات الناجحة' : 'Referred Won Revenue'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-                  <Award size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className="text-2xl font-black text-emerald-900">OMR {formatOMR(b2bPartnersData.totalReferredWonRevenue)}</p>
-                <p className="text-[10px] font-semibold text-emerald-600 mt-1">
-                  {isAr ? 'عقود معتمدة وناجحة من الشركاء' : 'Confirmed contracts closed'}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl border border-amber-100 shadow-xs flex flex-col justify-between bg-amber-50/20">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-800">
-                  {isAr ? 'عمولات الإحالة التقديرية' : 'Estimated Commissions'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
-                  <DollarSign size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className="text-2xl font-black text-amber-900">OMR {formatOMR(b2bPartnersData.totalCommissionPayable)}</p>
-                <p className="text-[10px] font-semibold text-amber-700 mt-1">
-                  {isAr ? 'بناءً على النسب المتفق عليها' : 'Based on agreed referral rates'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Partner Controls & Actions Bar */}
-          <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="relative w-full md:w-80">
-              <Search size={16} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                type="text"
-                value={partnerSearchQuery}
-                onChange={e => setPartnerSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث عن شريك أو جهة...' : 'Search partner name...'}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl ps-10 pe-4 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-              <button
-                type="button"
-                onClick={() => handleExportCSV()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold border border-gray-200 shadow-xs transition-all cursor-pointer"
-                title={isAr ? 'تصدير كافة الصفقات إلى CSV' : 'Export all deals to CSV'}
-              >
-                <Download size={14} className="text-gray-500" />
-                <span>{isAr ? 'تصدير الصفقات (CSV)' : 'Export CSV'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setNewPartnerName('');
-                  setNewPartnerCommission(10);
-                  setIsAddPartnerModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#A11212] hover:bg-[#850e0e] text-white rounded-xl text-xs font-black shadow-sm transition-all cursor-pointer"
-              >
-                <Plus size={14} />
-                <span>{isAr ? 'إضافة جهة شريكة' : 'Add Partner'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Partners Directory Table */}
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-start">
-                <thead className="bg-gray-50/80 text-gray-400 font-black uppercase tracking-wider border-b border-gray-100">
-                  <tr>
-                    <th className="py-4 px-4 text-start">{isAr ? 'الجهة الشريكة' : 'Partner Entity'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'الصفقات والإحالات' : 'Referrals & Won'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'معدل التحويل' : 'Win Rate'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'الإيرادات المحققة' : 'Won Revenue'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'نسبة العمولة' : 'Commission %'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'العمولة المستحقة' : 'Est. Commission'}</th>
-                    <th className="py-4 px-4 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 font-semibold text-gray-800">
-                  {b2bPartnersData.partners.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-16 text-center text-gray-400">
-                        <Briefcase size={36} className="mx-auto mb-2 opacity-30 text-[#A11212]" />
-                        <p className="font-bold text-gray-700 text-sm">
-                          {isAr ? 'لا توجد جهات شريكة تطابق البحث' : 'No partner organizations found'}
-                        </p>
-                      </td>
-                    </tr>
-                  ) : (
-                    b2bPartnersData.partners.map(p => {
-                      const isDirect = p.name === 'None, direct client';
-
-                      return (
-                        <tr key={p.name} className="hover:bg-gray-50/60 transition-colors">
-                          {/* 1. Partner Entity */}
-                          <td className="py-3.5 px-4">
-                            <div>
-                              <p className="font-black text-gray-900 text-sm flex items-center gap-1.5">
-                                <Briefcase size={14} className={isDirect ? 'text-gray-400' : 'text-purple-600'} />
-                                <span>{p.name}</span>
-                              </p>
-                              {p.recentLeads.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {p.recentLeads.map(l => (
-                                    <span key={l.id} className="text-[10px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.2 rounded">
-                                      {l.contact_name}
-                                    </span>
-                                  ))}
-                                  {p.totalLeads > p.recentLeads.length && (
-                                    <span className="text-[10px] font-bold text-gray-400">
-                                      +{p.totalLeads - p.recentLeads.length}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* 2. Referrals & Won */}
-                          <td className="py-3.5 px-4">
-                            <div>
-                              <p className="font-bold text-gray-900">
-                                {p.wonCount} <span className="text-gray-400 font-normal">/ {p.totalLeads} {isAr ? 'صفقة' : 'deals'}</span>
-                              </p>
-                              <p className="text-[10px] font-semibold text-gray-400 mt-0.5">
-                                {isAr ? 'إجمالي الحجم:' : 'Vol:'} OMR {formatOMR(p.totalVolume)}
-                              </p>
-                            </div>
-                          </td>
-
-                          {/* 3. Win Rate */}
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className={`px-2 py-0.5 rounded-full text-xs font-black ${p.conversionRate >= 50
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : p.conversionRate > 0
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-gray-100 text-gray-600'
-                                }`}>
-                                {p.conversionRate}%
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* 4. Won Revenue */}
-                          <td className="py-3.5 px-4">
-                            <p className="font-black text-emerald-700 text-sm">
-                              OMR {formatOMR(p.wonRevenue)}
-                            </p>
-                          </td>
-
-                          {/* 5. Commission % */}
-                          <td className="py-3.5 px-4">
-                            {isDirect ? (
-                              <span className="text-[11px] font-bold text-gray-400">—</span>
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <NumericInput
-                                  min="0"
-                                  max="100"
-                                  value={p.commissionRate}
-                                  onValueChange={val => handleUpdatePartnerCommission(p.name, val)}
-                                  className="w-14 text-center text-xs font-black bg-gray-50 border border-gray-200 rounded-lg py-1 focus:outline-none focus:border-[#A11212]"
-                                />
-                                <span className="font-bold text-gray-500">%</span>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* 6. Est. Commission */}
-                          <td className="py-3.5 px-4">
-                            <p className="font-black text-amber-900 text-sm">
-                              OMR {formatOMR(p.estimatedCommission)}
-                            </p>
-                          </td>
-
-                          {/* 7. Actions */}
-                          <td className="py-3.5 px-4 text-end">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* 1-Click Filter to Table View */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPartnerFilter(p.name);
-                                  setActiveTab('table');
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-black transition-colors cursor-pointer"
-                                title={isAr ? 'عرض صفقات هذا الشريك في الجدول' : 'View deals in table'}
-                              >
-                                <span>{isAr ? 'عرض الصفقات' : 'View Deals'}</span>
-                                <ArrowRight size={12} className={isAr ? 'rotate-180' : ''} />
-                              </button>
-
-                              {/* Partner-specific CSV Export */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const partnerLeads = leads.filter(l => (l.b2b_partner || 'None, direct client') === p.name);
-                                  handleExportCSV(partnerLeads, `partner-${p.name.replace(/\s+/g, '-').toLowerCase()}`);
-                                }}
-                                className="p-1.5 hover:bg-gray-100 text-gray-500 rounded-xl transition-colors cursor-pointer"
-                                title={isAr ? 'تصدير صفقات هذا الشريك كـ CSV' : 'Export partner deals to CSV'}
-                              >
-                                <Download size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL: ADD CUSTOM B2B PARTNER (STEP 6) ──────────────────────── */}
-      {isAddPartnerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-gray-100 overflow-hidden my-8" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-purple-50 to-indigo-50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center font-black shadow-md shadow-purple-600/20">
-                  <Briefcase size={20} />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-gray-900">
-                    {isAr ? 'إضافة جهة أو شريك أعمال جديد' : 'Add New B2B Partner'}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium">
-                    {isAr ? 'بنك تنمية، مركز سند، جهة حكومية أو مكتب محاماة' : 'Institutional or referral partner'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAddPartnerModalOpen(false)}
-                className="p-2 hover:bg-gray-200 rounded-full transition-colors text-gray-400 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveNewPartner} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-black text-gray-700 mb-1.5">
-                  {isAr ? 'اسم الجهة أو الشريك *' : 'Partner Organization Name *'}
-                </label>
-                <input
-                  type="text"
-                  value={newPartnerName}
-                  onChange={e => setNewPartnerName(e.target.value)}
-                  placeholder={isAr ? 'مثال: صندوق الرفد / مركز سند مسقط' : 'e.g. Muscat Sanad Center'}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-purple-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black text-gray-700 mb-1.5">
-                  {isAr ? 'نسبة عمولة الإحالة المتفق عليها (%)' : 'Agreed Referral Commission Rate (%)'}
-                </label>
-                <NumericInput
-                  min="0"
-                  max="100"
-                  value={newPartnerCommission}
-                  onValueChange={val => setNewPartnerCommission(val)}
-                  placeholder="10"
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-purple-600"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddPartnerModalOpen(false)}
-                  className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-black shadow-md transition-all cursor-pointer"
-                >
-                  {isAr ? 'حفظ الشريك' : 'Save Partner'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* ── MODAL: PROVISION PORTAL ACCESS & CLUB INVITE (PHASE 4 STEP 2) ─── */}
       {isProvisionModalOpen && selectedLeadForProvision && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4 overflow-y-auto">
@@ -5850,8 +4496,8 @@ export default function CRMLeadManagement() {
                       onChange={e => setLeadForm({ ...leadForm, b2b_partner: e.target.value })}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
                     >
-                      {DEFAULT_B2B_PARTNERS.map((partner, idx) => (
-                        <option key={idx} value={partner}>
+                      {allAvailablePartners.map(partner => (
+                        <option key={partner} value={partner}>
                           {partner === 'None, direct client' ? (isAr ? 'لا يوجد (عميل مباشر)' : 'None, direct client') : partner}
                         </option>
                       ))}
