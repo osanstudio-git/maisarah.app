@@ -1179,6 +1179,18 @@ export default function CRMPortal() {
     }
   };
 
+  const handleDeleteQuote = async (quotation: Quotation) => {
+    const label = (quotation as any).quote_number || (quotation as any).quoteNumber || 'this quotation';
+    if (!window.confirm(isAr ? 'حذف عرض السعر نهائياً؟' : 'Delete ' + label + ' permanently? This cannot be undone.')) return;
+    try {
+      const { error } = await supabase.from('quotations').delete().eq('id', quotation.id);
+      if (error) throw error;
+      fetchAll();
+    } catch (err: any) {
+      alert(err.message || 'Could not delete the quotation');
+    }
+  };
+
   const handleClientSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingClient) return;
@@ -2683,6 +2695,15 @@ export default function CRMPortal() {
                         >
                           <Edit size={13} />
                           {isAr ? 'تعديل' : 'Edit'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteQuote(q)}
+                          title={isAr ? 'حذف' : 'Delete'}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={13} />
                         </button>
 
                         {/* Documents menu */}
