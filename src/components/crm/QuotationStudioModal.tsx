@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import {
   Users, Target, Clock, PlusCircle, AlertCircle, FileText, CheckCircle2,
   ChevronRight, XCircle, ArrowUpRight, BarChart2, ShieldCheck, Download,
@@ -117,28 +118,51 @@ export default function QuotationStudioModal(props: Props) {
   } = props;
   const [newNote, setNewNote] = React.useState('');
   if (!showQuotationModal) return null;
-  return (
-      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+  return createPortal(
+      <div className="el-print-portal fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
         {/* Printable CSS style override */}
         <style>{`
           @media print {
-            body * { visibility: hidden !important; }
-            #printable-quotation-studio, #printable-quotation-studio * { visibility: visible !important; }
-            #printable-quotation-studio {
-              position: fixed !important;
-              left: 0 !important;
-              top: 0 !important;
-              width: 100% !important;
-              height: 100% !important;
-              margin: 0 !important;
-              padding: 20px !important;
-              box-shadow: none !important;
-              border: none !important;
-              background: white !important;
-              color: black !important;
-              z-index: 999999 !important;
-            }
+          @page { size: A4 portrait; margin: 0; }
+          html, body { background: white !important; height: auto !important; overflow: visible !important; }
+          body > *:not(.el-print-portal) { display: none !important; }
+          .el-print-portal,
+          .el-print-portal div:has(#printable-quotation-studio) {
+            position: static !important;
+            display: block !important;
+            overflow: visible !important;
+            height: auto !important;
+            max-height: none !important;
+            width: auto !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: white !important;
+            backdrop-filter: none !important;
+            animation: none !important;
           }
+          #printable-quotation-studio {
+            position: static !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            zoom: 1 !important;
+            background: white !important;
+            color: #1a1a1a !important;
+          }
+          /* Print the colours and lines exactly as on screen */
+          #printable-quotation-studio, #printable-quotation-studio * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .no-print { display: none !important; }
+          .el-page { min-height: 295mm !important; padding: 14mm 16mm !important; box-sizing: border-box !important; }
+          .el-page-break { break-before: page !important; page-break-before: always !important; }
+          #printable-quotation-studio tr, #printable-quotation-studio li { break-inside: avoid; }
+        }
         `}</style>
 
         <div className="bg-slate-950 rounded-3xl w-full max-w-7xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-800 animate-in fade-in zoom-in duration-200 text-white">
@@ -911,6 +935,7 @@ export default function QuotationStudioModal(props: Props) {
           </div>
 
         </div>
-      </div>
+      </div>,
+    document.body
   );
 }

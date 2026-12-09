@@ -242,43 +242,49 @@ export default function EngagementLetterModal({
 
   // Rendered on <body> so the app header and sidebar cannot cover it
   return createPortal(
-    <div dir="ltr" className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-0 sm:p-3 overflow-hidden">
+    <div dir="ltr" className="el-print-portal fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-0 sm:p-3 overflow-hidden">
       {/* ── Strict A4 Print Styles (Exact 2-page printout matching attached PDF) ── */}
       <style>{`
         @media print {
-          @page {
-            size: A4 portrait;
-            margin: 12mm 15mm 12mm 15mm;
-          }
-          body * {
-            visibility: hidden !important;
-          }
-          #printable-engagement-letter, #printable-engagement-letter * {
-            visibility: visible !important;
-          }
-          #printable-engagement-letter {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
+          @page { size: A4 portrait; margin: 0; }
+          html, body { background: white !important; height: auto !important; overflow: visible !important; }
+          body > *:not(.el-print-portal) { display: none !important; }
+          .el-print-portal,
+          .el-print-portal div:has(#printable-engagement-letter) {
+            position: static !important;
+            display: block !important;
+            overflow: visible !important;
+            height: auto !important;
+            max-height: none !important;
+            width: auto !important;
+            max-width: none !important;
             margin: 0 !important;
             padding: 0 !important;
-            box-shadow: none !important;
             border: none !important;
+            box-shadow: none !important;
+            background: white !important;
+            backdrop-filter: none !important;
+            animation: none !important;
+          }
+          #printable-engagement-letter {
+            position: static !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            zoom: 1 !important;
             background: white !important;
             color: #1a1a1a !important;
           }
-          .el-page-break {
-            page-break-before: always !important;
-            break-before: page !important;
-            padding-top: 10mm !important;
+          /* Print the colours and lines exactly as on screen */
+          #printable-engagement-letter, #printable-engagement-letter * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
-          #printable-engagement-letter {
-            zoom: 1 !important;
-          }
-          .no-print {
-            display: none !important;
-          }
+          .no-print { display: none !important; }
+          .el-page { min-height: 295mm !important; padding: 14mm 16mm !important; box-sizing: border-box !important; }
+          .el-page-break { break-before: page !important; page-break-before: always !important; }
+          #printable-engagement-letter tr, #printable-engagement-letter li { break-inside: avoid; }
         }
       `}</style>
 
@@ -793,7 +799,7 @@ export default function EngagementLetterModal({
               {/* ══════════════════════════════════════════════════════════════
                   PAGE 1
                   ══════════════════════════════════════════════════════════════ */}
-              <div className="p-8 sm:p-12 min-h-[297mm] flex flex-col justify-between">
+              <div className="el-page p-8 sm:p-12 min-h-[297mm] flex flex-col justify-between">
                 <div>
 
                   {/* Top Header Bar */}
@@ -928,7 +934,7 @@ export default function EngagementLetterModal({
               {/* ══════════════════════════════════════════════════════════════
                   PAGE 2
                   ══════════════════════════════════════════════════════════════ */}
-              <div className="el-page-break p-8 sm:p-12 min-h-[297mm] flex flex-col justify-between border-t-8 border-slate-100 sm:border-t-0">
+              <div className="el-page el-page-break p-8 sm:p-12 min-h-[297mm] flex flex-col justify-between border-t-8 border-slate-100 sm:border-t-0">
                 <div>
 
                   {/* Top Header Page 2 (Exact Duplicate) */}
