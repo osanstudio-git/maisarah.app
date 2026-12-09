@@ -4336,11 +4336,11 @@ export default function CRMLeadManagement() {
                 </div>
               )}
 
-              {/* Section 5: Dates & Priority */}
+              {/* Section 5: Dates */}
               <div className="space-y-3 pt-2 border-t border-gray-100">
                 <div className="text-[11px] font-black uppercase text-gray-400 tracking-wider flex items-center gap-1.5">
                   <Calendar size={13} className="text-gray-500" />
-                  <span>{isAr ? 'المواعيد والأولوية' : 'Dates & Priority'}</span>
+                  <span>{isAr ? 'المواعيد' : 'Dates'}</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {editingLead && (
@@ -4369,21 +4369,6 @@ export default function CRMLeadManagement() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      {isAr ? 'الأولوية' : 'Priority'}
-                    </label>
-                    <select
-                      value={leadForm.priority}
-                      onChange={e => setLeadForm({ ...leadForm, priority: e.target.value as LeadPriority })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                    >
-                      <option value="low">{isAr ? 'منخفضة' : 'Low'}</option>
-                      <option value="medium">{isAr ? 'متوسطة' : 'Medium'}</option>
-                      <option value="high">{isAr ? 'عالية' : 'High'}</option>
-                      <option value="urgent">{isAr ? 'عاجلة' : 'Urgent'}</option>
-                    </select>
-                  </div>
                 </div>
               </div>
 
