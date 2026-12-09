@@ -19,6 +19,8 @@ import { isDirectEmployeeMode } from '../../utils/workflowConfig';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAccessCredentialModal';
 import EngagementLetterModal from './EngagementLetterModal';
 import LeadsTable from './LeadsTable';
+import ConvertLeadModal, { type ConvertChoice } from './ConvertLeadModal';
+import { sendWorkNotices } from '../../utils/assignWork';
 import NumericInput from '../common/NumericInput';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
@@ -134,6 +136,7 @@ export default function CRMLeadManagement() {
   const { user } = useAuth();
   const isAr = i18n.language === 'ar';
   const navigate = useNavigate();
+  const [convertLead, setConvertLead] = useState<CRMLead | null>(null);
 
   const [leads, setLeads] = useState<CRMLead[]>([]);
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
@@ -556,8 +559,11 @@ export default function CRMLeadManagement() {
       total_amount?: number;
       department_id?: string;
       valid_until?: string;
+      employee_id?: string;
+      create_invoice?: boolean;
+      existing_client_id?: string | 'new';
     }
-  ) => {
+  ): Promise<string | null> => {
     const finalTitle = overrides?.title || quote.title || lead.interested_service;
     const finalDetails = overrides?.service_details || quote.service_details || `Engagement for ${finalTitle}`;
     const finalBudget = overrides?.total_amount || quote.total_amount || lead.estimated_value;
@@ -570,7 +576,8 @@ export default function CRMLeadManagement() {
 
       // 1. Idempotency Check & Client Creation
       if (!clientId) {
-        const { data: existingClient } = await supabase
+        const forced = overrides?.existing_client_id;
+        const { data: existingClient } = forced === 'new' ? { data: null } : forced ? { data: { id: forced } } : await supabase
           .from('clients')
           .select('id')
           .or(`company_name.eq."${companyOrContactName}",email.eq."${lead.email || ''}"`)
@@ -619,7 +626,7 @@ export default function CRMLeadManagement() {
 
       // 3. Generate Service Deliverable Task with Hierarchy-aware routing
       const directMode = isDirectEmployeeMode();
-      let targetEmployeeId: string | null = lead.assigned_to || null;
+      let targetEmployeeId: string | null = overrides?.employee_id || lead.assigned_to || null;
 
       // In Direct Mode, if not already assigned, pick staff member for that department
       if (directMode && !targetEmployeeId) {
@@ -676,7 +683,7 @@ export default function CRMLeadManagement() {
           .eq('service_id', createdServiceId)
           .maybeSingle();
 
-        if (!existingInv) {
+        if (!existingInv && overrides?.create_invoice !== false) {
           await supabase.from('invoices').insert([{
             invoice_number: invoiceNum,
             client_id: clientId,
@@ -700,7 +707,20 @@ export default function CRMLeadManagement() {
       const deptConfig = DEPARTMENTS.find(d => d.id === finalDept);
       const deptLabel = isAr ? (deptConfig?.ar || finalDept) : (deptConfig?.en || finalDept);
 
-      if (directMode) {
+      if (overrides?.employee_id) {
+        await sendWorkNotices([{
+          recipientId: overrides.employee_id,
+          serviceId: createdServiceId || undefined,
+          title: isAr ? `مهمة جديدة مسندة إليك (${deptLabel})` : `New Task Assigned (${deptLabel})`,
+          message: [finalTitle, companyOrContactName].filter(Boolean).join(' — '),
+        }]);
+        setToast({
+          show: true,
+          title: isAr ? 'تم التحويل وتكليف الموظف' : 'Converted and assigned',
+          message: isAr ? `تم إنشاء العميل (${companyOrContactName}) وتكليف الموظف.` : `Client (${companyOrContactName}) is ready and the work is assigned.`,
+          type: 'success'
+        });
+      } else if (directMode) {
         // Direct Employee Dispatch (Flat Mode)
         // Only the assigned employee. With nobody assigned, nobody is notified.
         if (targetEmployeeId) await supabase.from('notifications').insert([{
@@ -749,6 +769,7 @@ export default function CRMLeadManagement() {
       }
 
       fetchLeads(true);
+      return clientId || null;
     } catch (err: any) {
       console.error('Conversion error:', err);
       setToast({
@@ -757,6 +778,7 @@ export default function CRMLeadManagement() {
         message: err.message || 'Failed to complete client conversion and routing',
         type: 'error'
       });
+      return null;
     }
   };
 
@@ -772,21 +794,28 @@ export default function CRMLeadManagement() {
       return;
     }
 
-    const confirmMsg = isAr
-      ? `هل تريد تحويل الفرصة "${lead.contact_name}" مباشرة إلى عميل وتكليف مهمة العمل للقسم المختص؟`
-      : `Convert lead "${lead.contact_name}" directly to an Active Client and generate a deliverable task?`;
-    if (!window.confirm(confirmMsg)) return;
+    setConvertLead(lead);
+  };
 
+  const confirmConvert = async (choice: ConvertChoice): Promise<string | null> => {
+    const lead = convertLead;
+    if (!lead) return null;
     try {
-      const quote = await ensureDraftQuotationForLead(lead);
-      await executeConversionToClientAndTask(lead, quote, {
-        title: lead.interested_service || 'Corporate Services',
-        total_amount: Number(lead.estimated_value) || 0,
-        department_id: lead.department_id || 'audit'
+      let quote = await ensureDraftQuotationForLead(lead);
+      const vatAmount = +(choice.fee * 0.05).toFixed(3);
+      quote = { ...quote, subtotal: choice.fee, vat_amount: vatAmount, total_amount: +(choice.fee + vatAmount).toFixed(3) } as QuotationRecord;
+      await supabase.from('quotations').update({ subtotal: quote.subtotal, vat_amount: quote.vat_amount, total_amount: quote.total_amount }).eq('id', quote.id);
+      return await executeConversionToClientAndTask(lead, quote, {
+        title: choice.title,
+        total_amount: choice.fee,
+        department_id: choice.department_id,
+        employee_id: choice.employee_id,
+        create_invoice: choice.create_invoice,
+        existing_client_id: choice.existing_client_id,
       });
-      fetchLeads(true);
     } catch (err: any) {
-      alert(err.message || 'Direct conversion failed');
+      setToast({ show: true, title: isAr ? 'خطأ في عملية التحويل' : 'Conversion Error', message: err.message || 'Direct conversion failed', type: 'error' });
+      return null;
     }
   };
 
@@ -2735,6 +2764,16 @@ export default function CRMLeadManagement() {
           onConvert={handleDirectConvertLead}
           onPortal={handleOpenProvisionModal}
           onAssign={lead => navigate(`/crm/combo/${lead.converted_client_id}`)}
+        />
+      )}
+
+      {convertLead && (
+        <ConvertLeadModal
+          lead={convertLead}
+          isAr={isAr}
+          onClose={() => { setConvertLead(null); fetchLeads(true); }}
+          onConfirm={confirmConvert}
+          onAssignMore={clientId => { setConvertLead(null); navigate(`/crm/combo/${clientId}`); }}
         />
       )}
 
