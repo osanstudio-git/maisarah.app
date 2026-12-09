@@ -561,6 +561,7 @@ export default function CRMLeadManagement() {
       valid_until?: string;
       employee_id?: string;
       create_invoice?: boolean;
+      request_date?: string;
       existing_client_id?: string | 'new';
     }
   ): Promise<string | null> => {
@@ -651,22 +652,29 @@ export default function CRMLeadManagement() {
       let createdServiceId: string | null = existingTask?.id || null;
 
       if (!existingTask) {
-        const { data: newService, error: serviceErr } = await supabase
-          .from('services')
-          .insert([{
-            client_id: clientId,
-            title: finalTitle,
-            description: `${finalDetails} | Contract Fee: OMR ${Number(finalBudget) || 0}`,
-            department_id: finalDept,
-            status: 'pending',
-            priority: lead.priority || 'medium',
-            employee_id: targetEmployeeId
-          }])
-          .select('id')
-          .single();
+        const serviceRow: Record<string, any> = {
+          client_id: clientId,
+          title: finalTitle,
+          description: `${finalDetails} | Contract Fee: OMR ${Number(finalBudget) || 0}`,
+          department_id: finalDept,
+          status: 'pending',
+          priority: lead.priority || 'medium',
+          employee_id: targetEmployeeId
+        };
+        if (overrides?.request_date) {
+          serviceRow.request_date = overrides.request_date;
+          serviceRow.charge_amount = Number(finalBudget) || 0;
+          serviceRow.budget = Number(finalBudget) || 0;
+        }
+        let { data: newService, error: serviceErr } = await supabase.from('services').insert([serviceRow]).select('id').single();
+        if (serviceErr && /request_date/i.test(serviceErr.message || '')) {
+          // The request_date column is not in the database yet: save the work without it
+          delete serviceRow.request_date;
+          ({ data: newService, error: serviceErr } = await supabase.from('services').insert([serviceRow]).select('id').single());
+        }
 
         if (serviceErr) throw serviceErr;
-        createdServiceId = newService.id;
+        createdServiceId = newService?.id || null;
       }
 
       // 3b. Generate Official Tax Invoice against the Service & Client
@@ -802,15 +810,15 @@ export default function CRMLeadManagement() {
     if (!lead) return null;
     try {
       let quote = await ensureDraftQuotationForLead(lead);
-      const vatAmount = +(choice.fee * 0.05).toFixed(3);
-      quote = { ...quote, subtotal: choice.fee, vat_amount: vatAmount, total_amount: +(choice.fee + vatAmount).toFixed(3) } as QuotationRecord;
+      quote = { ...quote, subtotal: choice.fee, vat_amount: 0, total_amount: choice.fee } as QuotationRecord;
       await supabase.from('quotations').update({ subtotal: quote.subtotal, vat_amount: quote.vat_amount, total_amount: quote.total_amount }).eq('id', quote.id);
       return await executeConversionToClientAndTask(lead, quote, {
         title: choice.title,
         total_amount: choice.fee,
         department_id: choice.department_id,
         employee_id: choice.employee_id,
-        create_invoice: choice.create_invoice,
+        create_invoice: false,
+        request_date: choice.request_date,
         existing_client_id: choice.existing_client_id,
       });
     } catch (err: any) {

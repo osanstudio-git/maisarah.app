@@ -123,28 +123,40 @@ export async function parseDSRExcelFile(
 ): Promise<ParsedDSRExcelResult> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
-  const sheetName = workbook.SheetNames[0];
-
-  if (!sheetName) {
+  if (workbook.SheetNames.length === 0) {
     return { sheetName: '', rows: [], skippedBlankCount: 0, duplicateCount: 0, error: 'No worksheets found in file.' };
   }
 
-  const sheet = workbook.Sheets[sheetName];
-  const matrix = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, raw: true, defval: '' });
+  // Clean a header cell: remove hidden characters (non-breaking spaces, zero-width marks), extra spaces, case
+  const cleanHeader = (c: unknown) =>
+    String(c ?? '').replace(new RegExp('['+'\u200B-\u200F'+'\u202A-\u202E'+'\u2060'+'\uFEFF'+']','g'), '').replace(new RegExp('[\\s\\u00A0]+','g'), ' ').trim().toLowerCase();
 
-  // Scan up to first 15 rows to locate the header row
+  const looksLikeHeader = (row: any[]) => {
+    const cells = row.map(cleanHeader);
+    const hasDate = cells.some(h => h === 'date' || h.includes('service date') || h === 'التاريخ');
+    const hasService = cells.some(h => h.includes('service') || h === 'الخدمة');
+    const hasCompany = cells.some(h => h.includes('company') || h.includes('customer') || h.includes('client') || h.includes('الشركة'));
+    return (hasDate && hasService) || (hasService && hasCompany) || (hasDate && hasCompany);
+  };
+
+  // The header can be on any sheet (not only the first) and up to row 30
+  let sheetName = workbook.SheetNames[0];
+  let matrix: any[][] = [];
   let headerRowIdx = -1;
-  let colMap: Record<string, number> = {};
+  const colMap: Record<string, number> = {};
+  let normalizedCells: string[] = [];
 
-  for (let r = 0; r < Math.min(matrix.length, 15); r++) {
-    const row = matrix[r] || [];
-    const normalizedCells = row.map(c => String(c ?? '').trim().toLowerCase());
-    const hasDate = normalizedCells.some(h => h === 'date' || h.includes('service date') || h === 'التاريخ');
-    const hasService = normalizedCells.some(h => h === 'service' || h.includes('service') || h === 'الخدمة');
-    const hasCompany = normalizedCells.some(h => h.includes('company') || h.includes('customer') || h.includes('client') || h.includes('الشركة'));
+  for (const name of workbook.SheetNames) {
+    const m = XLSX.utils.sheet_to_json<any[]>(workbook.Sheets[name], { header: 1, raw: true, defval: '' });
+    for (let r = 0; r < Math.min(m.length, 30); r++) {
+      if (looksLikeHeader(m[r] || [])) { sheetName = name; matrix = m; headerRowIdx = r; break; }
+    }
+    if (headerRowIdx !== -1) break;
+  }
 
-    if ((hasDate && hasService) || (hasService && hasCompany) || (hasDate && hasCompany)) {
-      headerRowIdx = r;
+  if (headerRowIdx !== -1) {
+    const row = matrix[headerRowIdx] || [];
+    normalizedCells = row.map(cleanHeader);
       normalizedCells.forEach((h, idx) => {
         if (!h) return;
         if (colMap.date === undefined && (h === 'date' || h === 'service date' || h === 'التاريخ')) colMap.date = idx;
@@ -163,8 +175,6 @@ export async function parseDSRExcelFile(
           colMap.invoice_issued = idx;
         }
       });
-      break;
-    }
   }
 
   if (headerRowIdx === -1) {
@@ -173,7 +183,7 @@ export async function parseDSRExcelFile(
       rows: [],
       skippedBlankCount: 0,
       duplicateCount: 0,
-      error: 'Could not detect DSR column headers (Date, Service, Company).',
+      error: `Could not detect DSR column headers (Date, Service, Company) in any sheet (${workbook.SheetNames.join(', ')}).`,
     };
   }
 

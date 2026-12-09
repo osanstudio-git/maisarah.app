@@ -13,7 +13,7 @@ export interface ConvertChoice {
   department_id: string;
   employee_id: string;
   fee: number;
-  create_invoice: boolean;
+  request_date: string;
   existing_client_id: string | 'new';
 }
 
@@ -50,7 +50,8 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
   const [department, setDepartment] = useState(serviceDepartment(lead.department_id) || '');
   const [employeeId, setEmployeeId] = useState(lead.assigned_to || '');
   const [fee, setFee] = useState(lead.estimated_value ? String(lead.estimated_value) : '');
-  const [createInvoice, setCreateInvoice] = useState(true);
+  const today = new Date().toISOString().split('T')[0];
+  const [requestDate, setRequestDate] = useState(today);
   const [taxYear, setTaxYear] = useState(taxServiceKind(firstService) ? defaultTaxYear(taxServiceKind(firstService)) : '');
   const [quarters, setQuarters] = useState<string[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -80,8 +81,6 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
   }, [staff, department]);
 
   const feeNum = Number(fee) || 0;
-  const vat = +(feeNum * 0.05).toFixed(3);
-  const total = +(feeNum + vat).toFixed(3);
   const kind = taxServiceKind(service);
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
 
@@ -99,7 +98,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
         department_id: department,
         employee_id: employeeId,
         fee: feeNum,
-        create_invoice: createInvoice && feeNum > 0,
+        request_date: requestDate || today,
         existing_client_id: existing && useExisting ? existing.id : 'new',
       });
       if (id) setDoneClientId(id);
@@ -182,11 +181,9 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
                 <label className={LABEL}>{t('Fee (OMR)', 'الأتعاب (ر.ع)')}</label>
                 <input type="number" min="0" step="0.001" inputMode="decimal" value={fee} placeholder="0.000" onChange={e => setFee(e.target.value)} onWheel={e => e.currentTarget.blur()} className={FIELD} />
               </div>
-              <div className="flex items-end">
-                <label className="flex items-center gap-2 font-bold text-gray-700 cursor-pointer pb-2.5">
-                  <input type="checkbox" checked={createInvoice && feeNum > 0} disabled={feeNum <= 0} onChange={e => setCreateInvoice(e.target.checked)} />
-                  {t('Create invoice', 'إنشاء فاتورة')}
-                </label>
+              <div>
+                <label className={LABEL}>{t('Client approached on', 'تاريخ تواصل العميل')}</label>
+                <input type="date" max={today} value={requestDate} onChange={e => setRequestDate(e.target.value)} className={FIELD} />
               </div>
             </div>
 
@@ -194,9 +191,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
               <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">{t('What will be created', 'ما الذي سيتم إنشاؤه')}</p>
               <p>• {t('Work', 'عمل')}: {(service || '—') + taxPeriodSuffix(service, taxYear, quarters)} ({t('status: pending', 'الحالة: قيد الانتظار')})</p>
               <p>• {t('Employee gets a notification and starts it from Transactions', 'يصل الموظف إشعار ويبدأ العمل من صفحة المعاملات')}</p>
-              {createInvoice && feeNum > 0
-                ? <p>• {t('Unpaid invoice', 'فاتورة غير مدفوعة')}: OMR {feeNum.toFixed(3)} + VAT {vat.toFixed(3)} = <strong>OMR {total.toFixed(3)}</strong></p>
-                : <p>• {t('No invoice will be created', 'لن يتم إنشاء فاتورة')}{feeNum <= 0 ? t(' (no fee entered)', ' (لم يتم إدخال أتعاب)') : ''}</p>}
+              <p>• {t('Agreed fee', 'الأتعاب المتفق عليها')}: OMR {feeNum.toFixed(3)} ({t('no invoice now; it is created when the employee starts the work', 'بدون فاتورة الآن؛ تُنشأ عند بدء الموظف للعمل')})</p>
             </div>
 
             {error && <p className="p-2.5 rounded-xl bg-red-50 border border-red-100 text-red-700 font-bold">{error}</p>}

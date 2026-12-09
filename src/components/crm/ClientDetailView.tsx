@@ -308,13 +308,14 @@ export default function ClientDetailView({
                   <Empty text={L('No works created for this client yet.', 'لا توجد أعمال لهذا العميل بعد.')} />
                 ) : (
                   <Table
-                    head={[L('Work', 'العمل'), L('Department', 'القسم'), L('Status', 'الحالة'), L('Fee (OMR)', 'الأتعاب')]}
+                    head={[L('Work', 'العمل'), L('Department', 'القسم'), L('Status', 'الحالة'), L('Requested', 'تاريخ الطلب'), L('Fee (OMR)', 'الأتعاب')]}
                     rows={works.map(w => {
                       const st = WORK_STATUS[w.status] || WORK_STATUS.pending;
                       return [
                         <span className="font-medium text-gray-900">{w.title}</span>,
                         <span className="text-gray-600">{(w.department_id || '').replace(/_/g, ' ') || '—'}</span>,
                         <Badge cls={st.cls}>{isAr ? st.ar : st.en}</Badge>,
+                        formatDateDMY(w.request_date || w.created_at),
                         <span className="tabular-nums">{omr(w.charge_amount ?? w.budget)}</span>,
                       ];
                     })}

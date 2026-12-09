@@ -62,6 +62,7 @@ export interface ServiceTask {
   started_at: string | null;
   completed_at: string | null;
   created_at: string;
+  request_date?: string | null;
   client_id: string | null;
   employee_id: string | null;
   department_id?: string | null;
@@ -954,6 +955,9 @@ export default function Transactions() {
                             <p className="font-black text-sm text-gray-900 group-hover:text-[#A11212] transition-colors">
                               {task.title}
                             </p>
+                            {task.request_date && (
+                              <p className="text-[10px] font-bold text-gray-400">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</p>
+                            )}
                             <span className={`inline-block font-bold px-1.5 py-0.5 rounded text-[10px] border ${paymentInfo(task.payment_status).tone}`}>
                               {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
                             </span>
@@ -1167,6 +1171,7 @@ export default function Transactions() {
                           <div className="flex items-start justify-between gap-2">
                             <h4 className="font-black text-sm text-gray-900 leading-snug">
                               {task.title}
+                              {task.request_date && <span className="block text-[10px] font-bold text-gray-400 mt-0.5">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</span>}
                             </h4>
                             <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shrink-0 ${
                               task.priority === 'urgent' || task.priority === 'high'
