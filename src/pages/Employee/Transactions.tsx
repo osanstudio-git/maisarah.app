@@ -36,7 +36,7 @@ import {
   Trash2,
   Plus
 } from 'lucide-react';
-import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate } from '../../utils/dsrSync';
+import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate, getDSREntries, updateDSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
@@ -55,6 +55,7 @@ export interface ServiceTask {
   description: string | null;
   budget: number;
   charge_amount?: number | null;
+  gov_fee?: number | null;
   duration_type?: string | null;
   quarterly_status?: { q1: string; q2: string; q3: string; q4: string } | null;
   payment_status?: string | null;
@@ -157,6 +158,7 @@ export default function Transactions() {
     client_id: '',
     department_id: effectiveDeptId || 'bookkeeping',
     charge_amount: 0,
+    gov_fee: 0,
     duration_type: 'one_time' as 'one_time' | 'quarterly' | 'monthly' | 'annual',
     description: '',
   });
@@ -398,7 +400,7 @@ export default function Transactions() {
           client_id: task.client_id || undefined,
           cr_number: (task.clients as any)?.cr_number || '',
           amount: invoiceBudget,
-          gov_fee: 0,
+          gov_fee: Number(task.gov_fee) || 0,
           ...dsrPayment(task.payment_status, invoiceBudget),
           payment_terms: task.duration_type === 'split_50' ? 'Advance Payment' : 'Full Upfront',
           accountant_note: `Auto-created on task start: ${task.title}`,
@@ -477,6 +479,7 @@ export default function Transactions() {
       client_id: clientsList[0]?.id || '',
       department_id: defaultDept,
       charge_amount: 0,
+      gov_fee: 0,
       duration_type: 'one_time',
       description: '',
     });
@@ -497,6 +500,7 @@ export default function Transactions() {
       client_id: task.client_id || '',
       department_id: dept,
       charge_amount: Number(task.charge_amount) || Number(task.budget) || 0,
+      gov_fee: Number(task.gov_fee) || 0,
       duration_type: (task.duration_type as any) || 'one_time',
       description: task.description || '',
     });
@@ -529,6 +533,7 @@ export default function Transactions() {
         department_id: normalizeDepartmentId(taskForm.department_id),
         charge_amount: chargeVal,
         budget: chargeVal,
+        gov_fee: Number(taskForm.gov_fee) || 0,
         duration_type: taskForm.duration_type,
         description: taskForm.description.trim() || null,
       };
@@ -541,12 +546,17 @@ export default function Transactions() {
         let { error } = await supabase.from('services').update(basePayload).eq('id', editingTask.id);
         if (error && error.message?.includes('column')) {
           delete basePayload.charge_amount;
+          delete basePayload.gov_fee;
           delete basePayload.duration_type;
           delete basePayload.quarterly_status;
           const retry = await supabase.from('services').update(basePayload).eq('id', editingTask.id);
           error = retry.error;
         }
         if (error) throw error;
+
+        // Keep the linked DSR entry's government fee in step (profit follows)
+        const linkedDsr = getDSREntries().find(d => d.service_id === editingTask.id || d.id === `dsr-task-${editingTask.id}`);
+        if (linkedDsr) updateDSREntry(linkedDsr.id, { gov_fee: Number(taskForm.gov_fee) || 0 });
 
         setNotification({
           show: true,
@@ -561,6 +571,7 @@ export default function Transactions() {
         let { data: insertedSvc, error } = await supabase.from('services').insert([basePayload]).select('id').maybeSingle();
         if (error && error.message?.includes('column')) {
           delete basePayload.charge_amount;
+          delete basePayload.gov_fee;
           delete basePayload.duration_type;
           delete basePayload.quarterly_status;
           const retry = await supabase.from('services').insert([basePayload]).select('id').maybeSingle();
@@ -581,6 +592,7 @@ export default function Transactions() {
           employeeId: user?.id,
           departmentId: normalizeDepartmentId(taskForm.department_id),
           amount: chargeVal,
+          govFee: Number(taskForm.gov_fee) || 0,
           paymentStatus: 'Unpaid',
         });
 
@@ -1538,6 +1550,20 @@ export default function Transactions() {
                   >
                     <BillingCycleOptions isAr={isAr} />
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
+                    {isAr ? 'الرسوم الحكومية (ر.ع)' : 'Gov. Fee (OMR)'}
+                  </label>
+                  <NumericInput
+                    step="0.001"
+                    min="0"
+                    value={taskForm.gov_fee}
+                    onValueChange={val => setTaskForm({ ...taskForm, gov_fee: val })}
+                    placeholder="0.000"
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  />
                 </div>
 
               </div>
