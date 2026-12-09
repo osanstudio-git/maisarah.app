@@ -18,7 +18,9 @@ export default function PeriodPicker({ isAr, service, year, quarters, custom, on
   const kind = taxServiceKind(service);
   const [useCustom, setUseCustom] = useState(Boolean(custom));
   const now = new Date().getFullYear();
-  const years = Array.from({ length: 7 }, (_, i) => String(now + 1 - i));
+  const [otherYear, setOtherYear] = useState(false);
+  const years = Array.from({ length: now + 3 - 2015 + 1 }, (_, i) => String(now + 3 - i));
+  if (year && !years.includes(year) && !otherYear) years.push(year);
 
   const set = (patch: Partial<{ period_year: string; period_quarters: string[]; period_custom: string }>) =>
     onChange({ period_year: year, period_quarters: quarters, period_custom: custom, ...patch });
@@ -37,7 +39,7 @@ export default function PeriodPicker({ isAr, service, year, quarters, custom, on
           onClick={() => { const next = !useCustom; setUseCustom(next); set(next ? { period_year: '', period_quarters: [] } : { period_custom: '' }); }}
           className="text-[11px] font-black text-[#A11212] hover:underline cursor-pointer"
         >
-          {useCustom ? t('Use year / quarters', 'استخدام سنة / أرباع') : t('Other period…', 'فترة أخرى…')}
+          {useCustom ? t('← Back to year / quarters', 'العودة إلى سنة / أرباع') : t('Custom text period…', 'فترة نصية مخصصة…')}
         </button>
       </div>
 
@@ -46,15 +48,41 @@ export default function PeriodPicker({ isAr, service, year, quarters, custom, on
           type="text"
           value={custom}
           onChange={e => set({ period_custom: e.target.value })}
-          placeholder={t('e.g. Jan–Mar 2026, FY 2025/26, Apr 2026', 'مثال: يناير–مارس 2026، سنة مالية 2025/26')}
+          placeholder={t('free text, e.g. Jan–Mar 2026, FY 2025/26, Apr 2026 (for a plain year with quarters use the year list)', 'مثال: يناير–مارس 2026، سنة مالية 2025/26')}
           className={FIELD}
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <select value={year} onChange={e => set({ period_year: e.target.value, ...(e.target.value ? {} : { period_quarters: [] }) })} className={FIELD}>
-            <option value="">{t('No year', 'بدون سنة')}</option>
-            {years.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
+          {otherYear ? (
+            <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={year}
+                autoFocus
+                onChange={e => { const y = e.target.value.replace(/[^0-9]/g, ''); set({ period_year: y, ...(y ? {} : { period_quarters: [] }) }); }}
+                placeholder={t('Type year, e.g. 2031', 'اكتب السنة مثال 2031')}
+                className={FIELD}
+              />
+              <button type="button" onClick={() => { setOtherYear(false); if (year.length !== 4) set({ period_year: '', period_quarters: [] }); }} className="text-[11px] font-black text-[#A11212] hover:underline cursor-pointer whitespace-nowrap">
+                {t('List', 'القائمة')}
+              </button>
+            </div>
+          ) : (
+            <select
+              value={year}
+              onChange={e => {
+                if (e.target.value === '__other') { setOtherYear(true); set({ period_year: '' }); return; }
+                set({ period_year: e.target.value, ...(e.target.value ? {} : { period_quarters: [] }) });
+              }}
+              className={FIELD}
+            >
+              <option value="">{t('No year', 'بدون سنة')}</option>
+              {years.map(y => <option key={y} value={y}>{y}</option>)}
+              <option value="__other">{t('Other year…', 'سنة أخرى…')}</option>
+            </select>
+          )}
           <div className="flex gap-2">
             {['1', '2', '3', '4'].map(q => (
               <button
@@ -69,6 +97,9 @@ export default function PeriodPicker({ isAr, service, year, quarters, custom, on
             ))}
           </div>
         </div>
+      )}
+      {!useCustom && !year && (
+        <p className="text-[10px] font-bold text-gray-400">{t('Pick a year (or choose Other year…) to enable the quarters.', 'اختر سنة (أو سنة أخرى…) لتفعيل الأرباع.')}</p>
       )}
       {!useCustom && year && (
         <p className="text-[10px] font-bold text-gray-400">{t('Select one or more quarters, or none for the full year.', 'اختر ربعاً أو أكثر، أو اتركها فارغة للسنة كاملة.')}</p>
