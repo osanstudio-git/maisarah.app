@@ -45,6 +45,8 @@ export interface LeadMetadata {
   services?: string[];
   owner?: string;
   b2b_partner?: string;
+  /** Who referred this lead (only when the source is Referral). */
+  referred_by?: { type: 'client' | 'partner' | 'person'; name: string; client_id?: string; phone?: string };
   expected_close?: string;
   next_followup?: string;
   closed_at?: string | null;

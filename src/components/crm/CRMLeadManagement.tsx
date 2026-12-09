@@ -73,6 +73,7 @@ export interface CRMLead {
   services: string[];
   owner: string;
   b2b_partner: string;
+  referred_by?: LeadMetadata['referred_by'];
   expected_close?: string;
   next_followup?: string;
   closed_at?: string | null;
@@ -175,6 +176,13 @@ export default function CRMLeadManagement() {
   // Set by clicking the "Overdue follow-ups" card
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [registeredPartners, setRegisteredPartners] = useState<string[]>([]);
+  const [referralClients, setReferralClients] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    let mounted = true;
+    supabase.from('clients').select('id, company_name').eq('is_archived', false).order('company_name')
+      .then(({ data }) => { if (mounted && data) setReferralClients(data.filter((c: any) => c.company_name).map((c: any) => ({ id: c.id, name: c.company_name }))); });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -205,6 +213,10 @@ export default function CRMLeadManagement() {
     services: ['VAT filing'] as string[],
     owner: '',
     b2b_partner: 'None, direct client',
+    ref_type: 'client' as 'client' | 'partner' | 'person',
+    ref_name: '',
+    ref_client_id: '',
+    ref_phone: '',
     stage: 'new' as SalesStage,
     estimated_value: '',
     probability: 10,
@@ -322,6 +334,7 @@ export default function CRMLeadManagement() {
             services: servs,
             owner: meta.owner || raw.assigned_profile?.full_name || 'Direct Sales',
             b2b_partner: meta.b2b_partner || 'None, direct client',
+            referred_by: meta.referred_by,
             expected_close: meta.expected_close || '',
             next_followup: meta.next_followup || '',
             closed_at: meta.closed_at || null,
@@ -922,6 +935,7 @@ export default function CRMLeadManagement() {
       services: targetLead.services,
       owner: targetLead.owner,
       b2b_partner: targetLead.b2b_partner,
+      referred_by: targetLead.referred_by,
       expected_close: targetLead.expected_close,
       next_followup: targetLead.next_followup,
       closed_at: updatedClosedAt,
@@ -1108,6 +1122,10 @@ export default function CRMLeadManagement() {
       services: ['VAT filing'],
       owner: user?.user_metadata?.full_name || 'Staff Member',
       b2b_partner: 'None, direct client',
+      ref_type: 'client',
+      ref_name: '',
+      ref_client_id: '',
+      ref_phone: '',
       stage: 'new',
       estimated_value: '',
       probability: 10,
@@ -1135,6 +1153,10 @@ export default function CRMLeadManagement() {
       services: servs,
       owner: lead.owner || user?.user_metadata?.full_name || 'Staff Member',
       b2b_partner: lead.b2b_partner || 'None, direct client',
+      ref_type: lead.referred_by?.type || 'client',
+      ref_name: lead.referred_by?.name || '',
+      ref_client_id: lead.referred_by?.client_id || '',
+      ref_phone: lead.referred_by?.phone || '',
       stage: normalizeStage(lead.status),
       estimated_value: lead.estimated_value > 0 ? String(lead.estimated_value) : '',
       probability: typeof lead.probability === 'number' ? lead.probability : (STAGE_CONFIG[lead.status]?.probability ?? 10),
@@ -1203,6 +1225,14 @@ export default function CRMLeadManagement() {
         services: selectedServices,
         owner: leadForm.owner || user?.user_metadata?.full_name || 'Direct Sales',
         b2b_partner: leadForm.b2b_partner || 'None, direct client',
+        referred_by: leadForm.source === 'Referral' && leadForm.ref_name.trim()
+          ? {
+              type: leadForm.ref_type,
+              name: leadForm.ref_name.trim(),
+              ...(leadForm.ref_type === 'client' && leadForm.ref_client_id ? { client_id: leadForm.ref_client_id } : {}),
+              ...(leadForm.ref_type === 'person' && leadForm.ref_phone.trim() ? { phone: leadForm.ref_phone.trim() } : {}),
+            }
+          : undefined,
         expected_close: leadForm.expected_close || '',
         next_followup: leadForm.next_followup || '',
         closed_at: closedAt,
@@ -2615,6 +2645,11 @@ export default function CRMLeadManagement() {
                               <span className="bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded flex items-center gap-1">
                                 <User size={10} className="text-gray-400" />
                                 <span className="truncate max-w-[100px]">{lead.owner}</span>
+                              </span>
+                            )}
+                            {lead.referred_by?.name && (
+                              <span className="bg-amber-50 text-amber-700 border border-amber-200/60 px-1.5 py-0.5 rounded truncate max-w-[130px]" title={isAr ? 'أحيل بواسطة' : 'Referred by'}>
+                                ↗ {lead.referred_by.name}
                               </span>
                             )}
                             {lead.b2b_partner && lead.b2b_partner !== 'None, direct client' && (
@@ -4252,6 +4287,81 @@ export default function CRMLeadManagement() {
                     </select>
                   </div>
                 </div>
+
+                {leadForm.source === 'Referral' && (
+                  <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 space-y-3">
+                    <p className="text-[11px] font-black text-gray-700 uppercase">{isAr ? 'من أحال هذه الفرصة؟' : 'Referred by'}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {([
+                        { id: 'client', en: 'Existing client', ar: 'عميل حالي' },
+                        { id: 'partner', en: 'B2B partner', ar: 'شريك B2B' },
+                        { id: 'person', en: 'Other person', ar: 'شخص آخر' },
+                      ] as const).map(o => (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => setLeadForm({ ...leadForm, ref_type: o.id, ref_name: '', ref_client_id: '', ref_phone: '' })}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${leadForm.ref_type === o.id ? 'bg-[#A11212] text-white border-[#A11212]' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'}`}
+                        >
+                          {isAr ? o.ar : o.en}
+                        </button>
+                      ))}
+                    </div>
+
+                    {leadForm.ref_type === 'client' && (
+                      <div>
+                        <input
+                          type="text"
+                          list="referral-clients-list"
+                          value={leadForm.ref_name}
+                          onChange={e => {
+                            const name = e.target.value;
+                            const found = referralClients.find(c => c.name === name);
+                            setLeadForm({ ...leadForm, ref_name: name, ref_client_id: found?.id || '' });
+                          }}
+                          placeholder={isAr ? 'ابحث عن عميل...' : 'Search a client...'}
+                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                        />
+                        <datalist id="referral-clients-list">
+                          {referralClients.map(c => <option key={c.id} value={c.name} />)}
+                        </datalist>
+                        {leadForm.ref_name && !leadForm.ref_client_id && (
+                          <p className="text-[10px] text-amber-600 mt-1">{isAr ? 'لم يتم ربطه بعميل مسجل، سيُحفظ كاسم فقط.' : 'Not matched to a registered client. It will be saved as a name only.'}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {leadForm.ref_type === 'partner' && (
+                      <select
+                        value={leadForm.ref_name}
+                        onChange={e => setLeadForm({ ...leadForm, ref_name: e.target.value, b2b_partner: e.target.value || 'None, direct client' })}
+                        className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                      >
+                        <option value="">{isAr ? '— اختر الشريك —' : '— Select partner —'}</option>
+                        {allAvailablePartners.filter(p => p !== 'None, direct client').map(p => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    )}
+
+                    {leadForm.ref_type === 'person' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={leadForm.ref_name}
+                          onChange={e => setLeadForm({ ...leadForm, ref_name: e.target.value })}
+                          placeholder={isAr ? 'اسم الشخص' : 'Person name'}
+                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                        />
+                        <input
+                          type="text"
+                          value={leadForm.ref_phone}
+                          onChange={e => setLeadForm({ ...leadForm, ref_phone: e.target.value })}
+                          placeholder={isAr ? 'الهاتف (اختياري)' : 'Phone (optional)'}
+                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Section 4: Stage, Deal Value & Win Probability (Shown when editing an established deal) */}
