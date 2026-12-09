@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { formatDateDMY } from '../common/DateDMYInput';
+import { quoteBelongsToClient } from '../../utils/clientMatch';
 
 export interface ClientDetailClient {
   id: string;
@@ -94,7 +95,7 @@ export default function ClientDetailView({
         supabase.from('services').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
         supabase.from('invoices').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
         supabase.from('receipts').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
-        supabase.from('quotations').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
+        supabase.from('quotations').select('*').order('created_at', { ascending: false }).limit(1000),
       ]);
       if (cancelled) return;
       if (worksRes.error) notes.push(`Works: ${worksRes.error.message}`);
@@ -105,7 +106,7 @@ export default function ClientDetailView({
       setWorks(worksRes.data || []);
       setInvoices(invRes.data || []);
       setReceipts(rcptRes.data || []);
-      setQuotes(quoteRes.data || []);
+      setQuotes((quoteRes.data || []).filter((q: any) => quoteBelongsToClient(q, { id: client.id, company_name: client.companyName || client.name || '' })));
       setLoadNotes(notes);
       setLoading(false);
     })();

@@ -28,6 +28,7 @@ import { PartnerRoleChoice, type PartnerRole } from '../../components/dsr/Partne
 import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
+import { clientIdForQuoteName } from '../../utils/clientMatch';
 import { addDSREntry } from '../../utils/dsrSync';
 import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
@@ -1039,6 +1040,7 @@ export default function CRMPortal() {
 
         const { error } = await supabase.from('quotations').insert([{
           quote_number: quoteNum,
+          client_id: clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))),
           lead_id: quoteForm.leadId || null,
           client_name: finalClientName,
           notes: quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Service Proposal',
@@ -1085,6 +1087,14 @@ export default function CRMPortal() {
   };
 
   const handleClientAcceptsQuote = async (quotation: Quotation) => {
+    const who = quotation.companyName || quotation.clientName;
+    const ok = window.confirm(isAr
+      ? `تأكيد قبول العميل "${who}"؟
+سيتم إنشاء العميل ومهمة وقيد DSR وإشعار رئيس القسم والمحاسب.`
+      : `Confirm that "${who}" accepted this quotation?
+
+This will create the client, a job task and an unpaid DSR entry, and notify the department head and the accountant.`);
+    if (!ok) return;
     try {
       await supabase.from('quotations').update({ status: 'approved' }).eq('id', quotation.id);
 
@@ -1840,32 +1850,6 @@ export default function CRMPortal() {
 
   // --- Update Combo Work Settings (Real Database & Real-Time Sync) ---
   // --- Approve Quotation (Supabase) ---
-  const handleApproveQuotation = async (quotation: Quotation) => {
-    const { error } = await supabase
-      .from('quotations')
-      .update({ status: 'approved' })
-      .eq('id', quotation.id);
-
-    if (error) {
-      alert('Error approving quotation: ' + error.message);
-      return;
-    }
-
-    // Notify accountant role that a quotation is ready for invoicing
-    await supabase.from('notifications').insert([{
-      role: 'accountant',
-      type: 'invoice_ready',
-      title: 'Quotation Approved — Ready to Invoice',
-      message: `Quotation for "${quotation.clientName}" (${quotation.serviceType}) approved. Amount: OMR ${quotation.budget.toFixed(3)}. Please create the invoice.`,
-      ref_id: quotation.id,
-      ref_table: 'quotations',
-    }]);
-
-    // Optimistic update
-    setQuotations(prev => prev.map(q => q.id === quotation.id ? { ...q, status: 'invoiced' } : q));
-    alert(`✅ Quotation Approved! Accountant notified to create invoice for OMR ${quotation.budget.toFixed(3)}.`);
-  };
-
   // --- Trigger Lead Export ---
   const handleExportData = () => {
     if (!isVpSignedOff) {
@@ -2544,6 +2528,48 @@ export default function CRMPortal() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenQuoteMenuId(openQuoteMenuId === '__top' ? null : '__top')}
+                    aria-haspopup="menu"
+                    aria-expanded={openQuoteMenuId === '__top'}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                  >
+                    <FileText size={15} />
+                    {isAr ? 'المستندات' : 'Documents'}
+                  </button>
+                  {openQuoteMenuId === '__top' && (
+                    <>
+                      <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setOpenQuoteMenuId(null)} />
+                      <div role="menu" className="absolute end-0 top-full z-20 mt-1 w-56 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+                        {([
+                          { kind: 'engagement', en: 'Engagement Letter', ar: 'خطاب ارتباط' },
+                          { kind: 'bookkeeping', en: 'Bookkeeping Proposal', ar: 'عرض مسك الدفاتر' },
+                          { kind: 'invoice', en: 'Tax Invoice', ar: 'فاتورة ضريبية' },
+                          { kind: 'receipt', en: 'Payment Receipt', ar: 'إيصال دفع' },
+                        ] as const).map(d => (
+                          <button
+                            key={d.kind}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenQuoteMenuId(null);
+                              if (d.kind === 'engagement') { handleOpenCreateEngagementLetter(); return; }
+                              setActiveDocumentClient({ clientName: '', companyName: '', serviceType: '', totalAmount: 0, subtotal: 0, vatAmount: 0, quoteNumber: '' });
+                              if (d.kind === 'bookkeeping') setBookkeepingProposalModalOpen(true);
+                              else if (d.kind === 'invoice') setTaxInvoiceModalOpen(true);
+                              else setPaymentReceiptModalOpen(true);
+                            }}
+                            className="block w-full px-3.5 py-2 text-start text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
+                          >
+                            {isAr ? d.ar : d.en}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => handleOpenCreateEngagementLetter()}
@@ -2667,14 +2693,6 @@ export default function CRMPortal() {
                               title={isAr ? 'قبول العميل وإنشاء مهمة لرئيس القسم' : 'Client accepted: onboard and create HOD task'}
                             >
                               {isAr ? 'قبول العميل' : 'Client accepted'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleApproveQuotation(q)}
-                              className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-black transition-colors cursor-pointer"
-                              title={isAr ? 'اعتماد وإصدار فاتورة' : 'Approve and create invoice'}
-                            >
-                              {isAr ? 'اعتماد وفوترة' : 'Approve & bill'}
                             </button>
                           </>
                         )}
@@ -2829,12 +2847,6 @@ export default function CRMPortal() {
                           className="bg-green-700 hover:bg-green-800 text-white text-[10px] font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all flex items-center gap-1 shadow-sm"
                         >
                           <CheckCircle2 size={12} /> Client Accepted (Onboard & HOD Task)
-                        </button>
-                        <button
-                          onClick={() => handleApproveQuotation(q)}
-                          className="bg-gray-800 hover:bg-gray-900 text-white text-[10px] font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all"
-                        >
-                          Approve & Bill
                         </button>
                       </>
                     ) : (

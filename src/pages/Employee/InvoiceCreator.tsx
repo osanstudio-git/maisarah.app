@@ -1,3 +1,4 @@
+import { clientIdForQuoteName } from '../../utils/clientMatch';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FileSignature, Plus, Search, Pencil, RefreshCw, X, Loader2 } from 'lucide-react';
@@ -150,6 +151,7 @@ export default function InvoiceCreator() {
         ? (quoteForm.clientName && quoteForm.clientName !== quoteForm.companyName ? `${quoteForm.companyName} (${quoteForm.clientName})` : quoteForm.companyName)
         : (quoteForm.clientName || 'Valued Client');
       const row = {
+        client_id: clientIdForQuoteName(clientName, clients),
         client_name: clientName,
         notes: `Proposal for ${quoteForm.companyName || quoteForm.clientName || 'Client'}`,
         client_type: quoteForm.clientType,
@@ -210,6 +212,7 @@ export default function InvoiceCreator() {
       const fee = Number(letter.totalFeeOMR) || 0;
       const { error } = await supabase.from('quotations').insert({
         quote_number: letterClient?.quoteNumber || null,
+        client_id: clientIdForQuoteName(letter.clientName || letterClient?.companyName || '', clients),
         client_name: letter.clientName || letterClient?.companyName || 'Client',
         client_type: 'B2B',
         subtotal: fee,
