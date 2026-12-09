@@ -28,7 +28,7 @@ import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { getAllDepartments } from '../../config/departments';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
-import { askReplaceClientCr, saveClientCr, crHint, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
+import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
@@ -270,7 +270,7 @@ export default function DSRRegister() {
       const matchSearch =
         !q ||
         (e.company_name || '').toLowerCase().includes(q) ||
-        (e.cr_number || '').toLowerCase().includes(q) ||
+        crOfEntry(e, allClients).includes(q) ||
         `${e.b2b_partner_name || ''} ${e.partner_contact || ''}`.toLowerCase().includes(q) ||
         (e.service || '').toLowerCase().includes(q) ||
         (e.employee_name || '').toLowerCase().includes(q) ||
@@ -307,6 +307,7 @@ export default function DSRRegister() {
     });
   }, [
     entries,
+    allClients,
     partnerFilter,
     searchTerm,
     employeeFilter,
@@ -789,7 +790,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       'Employee': e.employee_name,
       'Service': e.service,
       'Company (customer)': e.company_name,
-      'CR': e.cr_number,
+      'CR': crOfEntry(e, allClients),
       'B2B partner': e.b2b_partner_name || '',
       'Partner contact': e.partner_contact || '',
       'Amount (OMR)': Number(e.amount || 0).toFixed(3),
@@ -1353,7 +1354,7 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                     {/* CR */}
                     <td className="px-3 py-2.5 font-mono text-gray-600 border-e border-gray-200">
-                      {e.cr_number || <span className="text-gray-300">—</span>}
+                      {crOfEntry(e, allClients) || <span className="text-gray-300">—</span>}
                     </td>
 
                     {/* Amount */}

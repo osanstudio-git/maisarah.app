@@ -31,7 +31,7 @@ import { DraftBanner } from '../../components/common/DraftBanner';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
-import { askReplaceClientCr, saveClientCr, crHint, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
+import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, syncCrAfterEdit, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
 
@@ -254,7 +254,7 @@ export default function EmployeeDSR() {
       const matchSearch =
         !q ||
         e.company_name.toLowerCase().includes(q) ||
-        e.cr_number.toLowerCase().includes(q) ||
+        crOfEntry(e, allClients).includes(q) ||
         `${e.b2b_partner_name || ''} ${e.partner_contact || ''}`.toLowerCase().includes(q) ||
         e.service.toLowerCase().includes(q) ||
         (e.accountant_note && e.accountant_note.toLowerCase().includes(q));
@@ -284,6 +284,7 @@ export default function EmployeeDSR() {
     });
   }, [
     entries,
+    allClients,
     searchTerm,
     statusFilter,
     workStatusFilter,
@@ -665,6 +666,20 @@ Cancel = add "${finalCompanyName}" as a new client`
       };
 
       const { error: syncErr } = await updateDSREntryAsync(editingEntry.id, patch);
+
+      // A CR added later: save it on the client and offer to fill the client's other entries
+      const crSaved = await syncCrAfterEdit({
+        entry: editingEntry,
+        cr: cleanCR,
+        clients: allClients,
+        entries,
+        isAr,
+        fillEntry: (id, cr) => { updateDSREntry(id, { cr_number: cr }); },
+      });
+      if (crSaved) {
+        setAllClients(prev => prev.map(c => (c.id === crSaved.clientId ? { ...c, cr_number: crSaved.cr } : c)));
+        setClientsList(prev => prev.map(c => (c.id === crSaved.clientId ? { ...c, cr_number: crSaved.cr } : c)));
+      }
       if (syncErr) {
         console.error('DSR edit cloud sync failed:', syncErr);
         alert(
@@ -712,7 +727,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       'Employee': e.employee_name,
       'Service': e.service,
       'Company (Customer)': e.company_name,
-      'CR (7-Digits)': e.cr_number,
+      'CR (7-Digits)': crOfEntry(e, allClients),
       'Work Status': e.work_status || 'In Progress',
       'Amount (OMR)': e.amount.toFixed(3),
       'Gov (OMR)': e.gov_fee.toFixed(3),
@@ -1132,9 +1147,9 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                   {/* CR Number (7 Digits) */}
                   <td className="px-3 py-2.5 font-mono text-gray-700 border-e border-gray-200 whitespace-nowrap">
-                    {e.cr_number ? (
+                    {crOfEntry(e, allClients) ? (
                       <span className="bg-gray-100 px-2 py-0.5 rounded font-bold text-gray-900 border border-gray-200">
-                        {e.cr_number}
+                        {crOfEntry(e, allClients)}
                       </span>
                     ) : (
                       <span className="text-gray-300 italic">—</span>

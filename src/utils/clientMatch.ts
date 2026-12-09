@@ -217,3 +217,61 @@ export function crHint(name: string, typedCr: string, clients: ClientLite[], isA
   if (!saved && !typed) return { text: isAr ? 'لا يوجد سجل تجاري محفوظ لهذا العميل. أدخله ليُحفظ' : 'This client has no CR saved. Enter it to save it', tone: 'blue' };
   return null;
 }
+
+/** Client of a DSR entry: by its client link, otherwise the only client with the same name. */
+export function entryClient(e: { client_id?: string; company_name?: string }, clients: ClientLite[]): ClientLite | null {
+  if (e.client_id) {
+    const byId = clients.find(c => c.id === e.client_id);
+    if (byId) return byId;
+  }
+  return findOnlyClientByName(e.company_name || '', clients);
+}
+
+/** CR to show for a DSR entry: its own, or the client's current CR when the entry has none. */
+export function crOfEntry(e: { cr_number?: string; client_id?: string; company_name?: string }, clients: ClientLite[]): string {
+  const own = digitsOnly(e.cr_number);
+  if (own) return own;
+  return digitsOnly(entryClient(e, clients)?.cr_number);
+}
+
+/**
+ * After a DSR entry gets a CR later: save it on the client, then offer to fill the client's other
+ * entries that have no CR. Returns the CR saved on the client ('' when nothing was saved).
+ */
+export async function syncCrAfterEdit(opts: {
+  entry: { id: string; client_id?: string; company_name?: string };
+  cr: string;
+  clients: ClientLite[];
+  entries: Array<{ id: string; cr_number?: string; client_id?: string; company_name?: string }>;
+  isAr: boolean;
+  fillEntry: (id: string, cr: string) => void;
+}): Promise<{ clientId: string; cr: string } | null> {
+  const { entry, clients, entries, isAr, fillEntry } = opts;
+  const cr = digitsOnly(opts.cr);
+  if (cr.length !== 7) return null;
+  const client = entryClient(entry, clients);
+  if (!client) return null;
+  const saved = digitsOnly(client.cr_number);
+  let replace = false;
+  if (saved && saved !== cr) {
+    const ok = window.confirm(
+      isAr
+        ? `العميل "${client.company_name}" لديه سجل تجاري محفوظ: ${saved}.\nالسجل الجديد: ${cr}.\n\nموافق = استبدال السجل المحفوظ\nإلغاء = إبقاء المحفوظ (يتغير هذا السجل فقط)`
+        : `Client "${client.company_name}" has CR ${saved} saved.\nNew CR: ${cr}.\n\nOK = replace the saved CR\nCancel = keep the saved one (only this entry changes)`,
+    );
+    if (!ok) return null;
+    replace = true;
+  }
+  const savedNow = saved === cr ? cr : await saveClientCr(client, cr, replace);
+  if (!savedNow) return null;
+  const blanks = entries.filter(x => x.id !== entry.id && !digitsOnly(x.cr_number) && entryClient(x, clients)?.id === client.id);
+  if (blanks.length > 0) {
+    const ok = window.confirm(
+      isAr
+        ? `تعبئة السجل التجاري ${cr} في ${blanks.length} سجل DSR آخر لهذا العميل بدون سجل تجاري؟`
+        : `Fill CR ${cr} on ${blanks.length} other DSR entr${blanks.length === 1 ? 'y' : 'ies'} of this client that have no CR?`,
+    );
+    if (ok) blanks.forEach(b => fillEntry(b.id, cr));
+  }
+  return { clientId: client.id, cr: savedNow };
+}
