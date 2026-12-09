@@ -119,7 +119,7 @@ export default function QuotationStudioModal(props: Props) {
   const [newNote, setNewNote] = React.useState('');
   if (!showQuotationModal) return null;
   return createPortal(
-      <div className="el-print-portal fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+      <div dir="ltr" className="el-print-portal fixed inset-0 z-[100] bg-slate-900/70 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
         {/* Printable CSS style override */}
         <style>{`
           @media print {
@@ -165,39 +165,39 @@ export default function QuotationStudioModal(props: Props) {
         }
         `}</style>
 
-        <div className="bg-slate-950 rounded-3xl w-full max-w-7xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-800 animate-in fade-in zoom-in duration-200 text-white">
+        <div className="bg-slate-100 rounded-xl w-full max-w-7xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-300 text-slate-900">
 
           {/* Studio Header Bar */}
-          <div className="px-6 py-4 bg-slate-900 border-b border-slate-800 flex flex-wrap justify-between items-center gap-4 flex-shrink-0">
+          <div className="no-print px-5 py-3 bg-white border-b border-slate-300 flex flex-wrap justify-between items-center gap-4 flex-shrink-0">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-red-600/20 border border-red-500/30 text-red-400 rounded-xl">
+              <div className="p-2.5 bg-slate-100 border border-slate-300 text-slate-700 rounded-md">
                 <DollarSign size={22} />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-black text-white text-base tracking-wide">
+                  <h3 className="font-bold text-slate-900 text-base">
                     {isAr ? 'استوديو عروض الأسعار التفاعلي' : 'Interactive Quotation Builder'}
                   </h3>
                   {quoteForm.leadId && !editingQuoteId && (
-                    <span className="text-[10px] bg-red-500/20 text-red-300 border border-red-500/30 px-2.5 py-0.5 rounded-full font-bold">
+                    <span className="text-[10px] bg-slate-100 text-slate-600 border border-slate-300 px-2.5 py-0.5 rounded-full font-semibold">
                       Pre-filled from Lead #{quoteForm.leadId}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500">
                   {isAr ? 'تعديل المعلمات وتوليد مستند طباعة A4 المباشر لشركة ميسرة' : 'Edit parameters to generate a live Maisarah A4 proposal document'}
                 </p>
               </div>
             </div>
 
             {/* Center Mode Switcher */}
-            <div className="flex bg-slate-800 p-1 rounded-xl border border-slate-700">
+            <div className="flex bg-slate-100 p-0.5 rounded-md border border-slate-300">
               <button
                 type="button"
                 onClick={() => setQuotePresentationMode('detailed')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${quotePresentationMode === 'detailed'
-                  ? 'bg-[#A11212] text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                className={`px-3 py-1.5 rounded text-xs font-semibold transition-all cursor-pointer ${quotePresentationMode === 'detailed'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
                 Detailed View
@@ -205,9 +205,9 @@ export default function QuotationStudioModal(props: Props) {
               <button
                 type="button"
                 onClick={() => setQuotePresentationMode('simple')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${quotePresentationMode === 'simple'
-                  ? 'bg-[#A11212] text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                className={`px-3 py-1.5 rounded text-xs font-semibold transition-all cursor-pointer ${quotePresentationMode === 'simple'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
                   }`}
               >
                 Simple Summary
@@ -218,28 +218,8 @@ export default function QuotationStudioModal(props: Props) {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setShowQuotationModal(false);
-                  handleOpenCreateEngagementLetter({
-                    clientName: quoteForm.clientName,
-                    companyName: quoteForm.companyName || quoteForm.clientName,
-                    email: quoteForm.email,
-                    phone: quoteForm.phone,
-                    budget: quoteForm.baseAmount ? parseFloat(quoteForm.baseAmount) : 450,
-                    subtotal: quoteForm.baseAmount ? parseFloat(quoteForm.baseAmount) : 450,
-                  });
-                }}
-                className="bg-amber-600/90 hover:bg-amber-600 text-amber-50 border border-amber-500/40 text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
-                title="Switch to Audit Engagement Letter Studio"
-              >
-                <Award size={15} className="text-amber-300" />
-                <span className="hidden sm:inline">2-Page Engagement Letter</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => window.print()}
-                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+                className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-semibold px-3.5 py-2 rounded-md transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer size={15} /> Print / PDF
               </button>
@@ -248,7 +228,7 @@ export default function QuotationStudioModal(props: Props) {
                 type="button"
                 onClick={() => handleSaveQuotationSubmit()}
                 disabled={isSubmittingQuotation}
-                className="bg-[#A11212] hover:bg-[#800e0e] text-white text-xs font-black uppercase tracking-wider px-4 py-2 rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-md shadow-[#A11212]/30 cursor-pointer"
+                className="bg-slate-900 hover:bg-black text-white text-xs font-semibold px-4 py-2 rounded-md transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
               >
                 {isSubmittingQuotation ? (
                   <Loader2 size={15} className="animate-spin" />
@@ -260,7 +240,7 @@ export default function QuotationStudioModal(props: Props) {
 
               <button
                 onClick={() => setShowQuotationModal(false)}
-                className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
+                className="p-2 hover:bg-slate-100 text-slate-500 hover:text-slate-900 rounded-md transition-colors cursor-pointer"
               >
                 <X size={20} />
               </button>
@@ -271,17 +251,17 @@ export default function QuotationStudioModal(props: Props) {
           <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
 
             {/* LEFT PANEL: Interactive Control Panel (50% Width) */}
-            <div className="w-full md:w-1/2 p-6 overflow-y-auto space-y-6 bg-slate-900 border-r border-slate-800 text-xs scrollbar-thin scrollbar-thumb-slate-700">
+            <div className="no-print w-full md:w-1/2 p-5 overflow-y-auto space-y-4 bg-white border-r border-slate-300 text-xs">
 
               {/* 1. Recipient Selection */}
-              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
+              <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                   <Users size={15} /> Select Recipient & Client Info
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Choose Existing Lead or Client</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Choose Existing Lead or Client</label>
                     <select
                       onChange={(e) => {
                         const val = e.target.value;
@@ -312,7 +292,7 @@ export default function QuotationStudioModal(props: Props) {
                           }));
                         }
                       }}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                     >
                       <option value="">-- Choose Client or Lead --</option>
                       <optgroup label="Leads Pipeline">
@@ -329,34 +309,34 @@ export default function QuotationStudioModal(props: Props) {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Client Name *</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Client Name *</label>
                     <input
                       type="text"
                       required
                       value={quoteForm.clientName}
                       onChange={e => setQuoteForm(p => ({ ...p, clientName: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                       placeholder="e.g. Al Farsi"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Company Name</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Company Name</label>
                     <input
                       type="text"
                       value={quoteForm.companyName}
                       onChange={e => setQuoteForm(p => ({ ...p, companyName: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                       placeholder="e.g. Al Farsi LLC / Company"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Client Type</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Client Type</label>
                     <select
                       value={quoteForm.clientType}
                       onChange={e => setQuoteForm(p => ({ ...p, clientType: e.target.value as any }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                     >
                       <option value="B2B">B2B (Corporate)</option>
                       <option value="B2C">B2C (Individual)</option>
@@ -364,78 +344,60 @@ export default function QuotationStudioModal(props: Props) {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Phone Number</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Phone Number</label>
                     <PhoneInputWithCode
                       value={quoteForm.phone}
                       onChange={val => setQuoteForm(p => ({ ...p, phone: val }))}
-                      selectClassName="px-2 py-2 bg-slate-900 border border-slate-700 text-white rounded-xl text-xs font-bold outline-none focus:border-red-500 shrink-0 cursor-pointer"
-                      inputClassName="flex-1 min-w-0 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs outline-none focus:border-red-500"
+                      selectClassName="px-2 py-2 bg-white border border-slate-300 text-slate-900 rounded-md text-xs font-bold outline-none focus:border-slate-700 shrink-0 cursor-pointer"
+                      inputClassName="flex-1 min-w-0 bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs outline-none focus:border-slate-700"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Email Address</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Email Address</label>
                     <input
                       type="email"
                       value={quoteForm.email}
                       onChange={e => setQuoteForm(p => ({ ...p, email: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs outline-none focus:border-slate-700"
                       placeholder="contact@company.om"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Activity / Business Scope</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Activity / Business Scope</label>
                     <input
                       type="text"
                       value={quoteForm.activity}
                       onChange={e => setQuoteForm(p => ({ ...p, activity: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                       placeholder="e.g. Corporate Business Advisory"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Prepared By</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Prepared By</label>
                     <input
                       type="text"
                       value={quoteForm.preparedBy}
                       onChange={e => setQuoteForm(p => ({ ...p, preparedBy: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                       placeholder="e.g. Maisarah Corporate Team"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* 2. Document Settings & Toggles */}
-              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
-                  <FileCheck size={15} /> Document Settings & Toggles
-                </h4>
-
-                <div>
-                  <label className="flex items-center gap-2.5 bg-slate-900 border border-slate-800 p-3 rounded-xl cursor-pointer hover:border-slate-700 transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={quoteShowQty}
-                      onChange={e => setQuoteShowQty(e.target.checked)}
-                      className="accent-[#A11212] rounded w-4 h-4"
-                    />
-                    <div>
-                      <p className="font-bold text-slate-200">Show Quantity</p>
-                      <p className="text-[10px] text-slate-400">Display Qty column on quote</p>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
               {/* 3. Service Fee Line Items */}
-              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+              <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
                 <div className="flex justify-between items-center">
-                  <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                     <DollarSign size={15} /> Service Fee Items
                   </h4>
+                  <label className="ms-auto me-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                    <input type="checkbox" checked={quoteShowQty} onChange={e => setQuoteShowQty(e.target.checked)} className="accent-[#A11212] w-3.5 h-3.5" />
+                    Show quantity
+                  </label>
                   <button
                     type="button"
                     onClick={() => {
@@ -444,7 +406,7 @@ export default function QuotationStudioModal(props: Props) {
                         { id: `item_${Date.now()}`, description: 'Additional Consultancy Line Item', qty: 1, rate: 100 }
                       ]);
                     }}
-                    className="bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-300 text-[10px] font-black uppercase px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                    className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-semibold px-2.5 py-1 rounded-md flex items-center gap-1 cursor-pointer"
                   >
                     <Plus size={12} /> Add Line Item
                   </button>
@@ -452,7 +414,7 @@ export default function QuotationStudioModal(props: Props) {
 
                 <div className="space-y-2">
                   {quoteLineItems.map((item, idx) => (
-                    <div key={item.id} className="flex items-center gap-2 bg-slate-900 p-2.5 rounded-xl border border-slate-800">
+                    <div key={item.id} className="flex items-center gap-2 bg-white p-2 rounded-md border border-slate-200">
                       <input
                         type="text"
                         value={item.description}
@@ -461,7 +423,7 @@ export default function QuotationStudioModal(props: Props) {
                           setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, description: val } : i));
                         }}
                         placeholder="Line item title..."
-                        className="flex-1 bg-slate-950 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-red-500"
+                        className="flex-1 bg-white border border-slate-300 text-slate-900 rounded-md px-2.5 py-1.5 text-xs outline-none focus:border-slate-700"
                       />
 
                       {quoteShowQty && (
@@ -473,7 +435,7 @@ export default function QuotationStudioModal(props: Props) {
                           onValueChange={(val) => {
                             setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, qty: val } : i));
                           }}
-                          className="w-14 bg-slate-950 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-xs text-center outline-none"
+                          className="w-14 bg-white border border-slate-300 text-slate-900 rounded-md px-2 py-1.5 text-xs text-center outline-none"
                         />
                       )}
 
@@ -485,7 +447,7 @@ export default function QuotationStudioModal(props: Props) {
                           onValueChange={(val) => {
                             setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, rate: val } : i));
                           }}
-                          className="w-24 bg-slate-950 border border-slate-700 text-red-300 font-bold rounded-lg px-2 py-1.5 text-xs text-end outline-none focus:border-red-500"
+                          className="w-24 bg-white border border-slate-300 text-slate-900 font-bold rounded-md px-2 py-1.5 text-xs text-end outline-none focus:border-slate-700"
                         />
                         <span className="text-[10px] text-slate-400 font-bold">OMR</span>
                       </div>
@@ -494,7 +456,7 @@ export default function QuotationStudioModal(props: Props) {
                         <button
                           type="button"
                           onClick={() => setQuoteLineItems(prev => prev.filter(i => i.id !== item.id))}
-                          className="p-1 text-red-400 hover:text-red-300 hover:bg-slate-800 rounded-lg cursor-pointer"
+                          className="p-1 text-slate-400 hover:text-red-600 hover:bg-slate-100 rounded-md cursor-pointer"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -504,19 +466,19 @@ export default function QuotationStudioModal(props: Props) {
                 </div>
 
                 {/* Financial Adjustments: Discount & VAT */}
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Discount (OMR)</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Discount (OMR)</label>
                     <NumericInput
                       min="0"
                       placeholder="0.000"
                       value={quoteDiscount}
                       onValueChange={val => setQuoteDiscount(val)}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs font-bold outline-none"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs font-bold outline-none"
                     />
                   </div>
                   <div className="flex items-center pt-4">
-                    <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-200">
+                    <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
                       <input
                         type="checkbox"
                         checked={quoteForm.includeVat}
@@ -530,31 +492,22 @@ export default function QuotationStudioModal(props: Props) {
               </div>
 
               {/* 4. Documents Required Checklist */}
-              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
+              <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                   <FileText size={15} /> Documents Required Checklist
                 </h4>
 
                 <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
                   {quoteDocsRequired.map((doc, idx) => (
-                    <div key={idx} className="flex items-center justify-between bg-slate-900 p-2 rounded-xl border border-slate-850">
-                      <label className="flex items-center gap-2 cursor-pointer text-[11px] text-slate-200 font-medium">
-                        <input
-                          type="checkbox"
-                          defaultChecked
-                          onChange={(e) => {
-                            if (!e.target.checked) {
-                              setQuoteDocsRequired(prev => prev.filter(d => d !== doc));
-                            }
-                          }}
-                          className="accent-[#A11212] rounded"
-                        />
+                    <div key={idx} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200">
+                      <label className="flex items-center gap-2 cursor-pointer text-[11px] text-slate-800 font-medium">
+                        <span className="text-slate-400">•</span>
                         <span>{doc}</span>
                       </label>
                       <button
                         type="button"
                         onClick={() => setQuoteDocsRequired(prev => prev.filter(d => d !== doc))}
-                        className="text-slate-500 hover:text-red-400 p-1 cursor-pointer"
+                        className="text-slate-400 hover:text-red-600 p-1 cursor-pointer"
                       >
                         <X size={12} />
                       </button>
@@ -568,7 +521,7 @@ export default function QuotationStudioModal(props: Props) {
                     placeholder="Add custom required document..."
                     value={customDocInput}
                     onChange={e => setCustomDocInput(e.target.value)}
-                    className="flex-1 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500"
+                    className="flex-1 bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs outline-none focus:border-slate-700"
                   />
                   <button
                     type="button"
@@ -577,7 +530,7 @@ export default function QuotationStudioModal(props: Props) {
                       setQuoteDocsRequired(prev => [...prev, customDocInput.trim().toUpperCase()]);
                       setCustomDocInput('');
                     }}
-                    className="bg-[#A11212] hover:bg-red-700 text-white text-xs font-black uppercase px-3 py-1.5 rounded-xl cursor-pointer"
+                    className="bg-slate-900 hover:bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                   >
                     + Add
                   </button>
@@ -585,8 +538,8 @@ export default function QuotationStudioModal(props: Props) {
               </div>
 
               {/* Important Notes (add, edit, remove) */}
-              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
+              <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                   <FileText size={15} /> Important Notes
                 </h4>
 
@@ -600,12 +553,12 @@ export default function QuotationStudioModal(props: Props) {
                         rows={2}
                         value={note}
                         onChange={e => setQuoteImportantNotes(prev => prev.map((n, i) => (i === idx ? e.target.value : n)))}
-                        className="flex-1 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500 resize-none"
+                        className="flex-1 bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs outline-none focus:border-slate-700 resize-none"
                       />
                       <button
                         type="button"
                         onClick={() => setQuoteImportantNotes(prev => prev.filter((_, i) => i !== idx))}
-                        className="text-slate-500 hover:text-red-400 p-1.5 cursor-pointer"
+                        className="text-slate-400 hover:text-red-600 p-1.5 cursor-pointer"
                         title="Remove note"
                       >
                         <X size={14} />
@@ -628,7 +581,7 @@ export default function QuotationStudioModal(props: Props) {
                         setNewNote('');
                       }
                     }}
-                    className="flex-1 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500"
+                    className="flex-1 bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs outline-none focus:border-slate-700"
                   />
                   <button
                     type="button"
@@ -637,7 +590,7 @@ export default function QuotationStudioModal(props: Props) {
                       setQuoteImportantNotes(prev => [...prev, newNote.trim()]);
                       setNewNote('');
                     }}
-                    className="bg-[#A11212] hover:bg-red-700 text-white text-xs font-black uppercase px-3 py-1.5 rounded-xl cursor-pointer"
+                    className="bg-slate-900 hover:bg-black text-white text-xs font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                   >
                     + Add
                   </button>
@@ -645,13 +598,13 @@ export default function QuotationStudioModal(props: Props) {
               </div>
 
               {/* 5. Payment Schedule Terms */}
-              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
+              <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                   <ShieldCheck size={15} /> Payment Schedule Terms
                 </h4>
 
                 <div>
-                  <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Payment Schedule Option</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Payment Schedule Option</label>
                   <select
                     value={quotePaymentSchedule.preset}
                     onChange={(e) => {
@@ -678,7 +631,7 @@ export default function QuotationStudioModal(props: Props) {
                         setQuotePaymentSchedule(p => ({ ...p, preset: 'custom' }));
                       }
                     }}
-                    className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                    className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-2 text-xs font-bold outline-none focus:border-slate-700"
                   >
                     <option value="50_50">50% Advance / 50% Balance</option>
                     <option value="full_advance">100% Full Advance Payment</option>
@@ -689,21 +642,21 @@ export default function QuotationStudioModal(props: Props) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Advance Payment Terms</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Advance Payment Terms</label>
                     <input
                       type="text"
                       value={quotePaymentSchedule.advanceTerms}
                       onChange={e => setQuotePaymentSchedule(p => ({ ...p, preset: 'custom', advanceTerms: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs outline-none focus:border-slate-700"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Balance Payment Terms</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Balance Payment Terms</label>
                     <input
                       type="text"
                       value={quotePaymentSchedule.balanceTerms}
                       onChange={e => setQuotePaymentSchedule(p => ({ ...p, preset: 'custom', balanceTerms: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500"
+                      className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs outline-none focus:border-slate-700"
                     />
                   </div>
                 </div>
@@ -712,7 +665,7 @@ export default function QuotationStudioModal(props: Props) {
             </div>
 
             {/* RIGHT PANEL: Live Document Preview Studio (A4 Styled Printable Sheet) */}
-            <div className="w-full md:w-1/2 bg-slate-800 p-4 sm:p-8 overflow-y-auto flex justify-center items-start scrollbar-thin scrollbar-thumb-slate-600">
+            <div className="w-full md:w-1/2 bg-slate-200 p-4 sm:p-8 overflow-y-auto flex justify-center items-start">
 
               {/* A4 Paper Document Container */}
               <div
