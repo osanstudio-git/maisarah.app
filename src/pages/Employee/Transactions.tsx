@@ -1,3 +1,5 @@
+import PeriodPicker from '../../components/common/PeriodPicker';
+import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
@@ -49,7 +51,7 @@ export interface ServiceTask {
   id: string;
   title: string;
   status: 'pending' | 'started' | 'ongoing' | 'under_review' | 'completed' | 'delayed' | 'cancelled';
-  priority: 'low' | 'medium' | 'high' | 'urgent';
+  priority?: 'low' | 'medium' | 'high' | 'urgent';
   description: string | null;
   budget: number;
   charge_amount?: number | null;
@@ -131,7 +133,6 @@ export default function Transactions() {
   const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
 
@@ -141,7 +142,6 @@ export default function Transactions() {
   useEffect(() => {
     if (!linkedTaskId) return;
     setStatusFilter('all');
-    setPriorityFilter('all');
   }, [linkedTaskId]);
 
   // Create / Edit Task & Service Modal State
@@ -151,12 +151,13 @@ export default function Transactions() {
   const [taskForm, setTaskForm] = useState({
     title: '',
     useCustomTitle: false,
-    period: '',
+    period_year: '',
+    period_quarters: [] as string[],
+    period_custom: '',
     client_id: '',
     department_id: effectiveDeptId || 'bookkeeping',
     charge_amount: 0,
     duration_type: 'one_time' as 'one_time' | 'quarterly' | 'monthly' | 'annual',
-    priority: 'medium' as 'low' | 'medium' | 'high' | 'urgent',
     description: '',
   });
 
@@ -470,12 +471,13 @@ export default function Transactions() {
     setTaskForm({
       title: firstCatalogSvc,
       useCustomTitle: !firstCatalogSvc,
-      period: '',
+      period_year: '',
+      period_quarters: [],
+      period_custom: '',
       client_id: clientsList[0]?.id || '',
       department_id: defaultDept,
       charge_amount: 0,
       duration_type: 'one_time',
-      priority: 'medium',
       description: '',
     });
     setIsTaskModalOpen(true);
@@ -489,12 +491,13 @@ export default function Transactions() {
     setTaskForm({
       title: task.title,
       useCustomTitle: !inCatalog,
-      period: '',
+      period_year: '',
+      period_quarters: [],
+      period_custom: '',
       client_id: task.client_id || '',
       department_id: dept,
       charge_amount: Number(task.charge_amount) || Number(task.budget) || 0,
       duration_type: (task.duration_type as any) || 'one_time',
-      priority: task.priority || 'medium',
       description: task.description || '',
     });
     setIsTaskModalOpen(true);
@@ -507,7 +510,18 @@ export default function Transactions() {
     setIsSavingTask(true);
     try {
       const baseTitle = taskForm.title.trim();
-      const finalTitle = taskForm.period ? `${baseTitle} (${taskForm.period})` : baseTitle;
+      const kind = taxServiceKind(baseTitle);
+      if (!editingTask && kind && !taskForm.period_custom.trim() && !taskForm.period_year) {
+        alert(isAr ? 'يرجى اختيار السنة' : 'Please choose the year');
+        setIsSavingTask(false);
+        return;
+      }
+      if (!editingTask && kind === 'vat' && !taskForm.period_custom.trim() && taskForm.period_quarters.length === 0) {
+        alert(isAr ? 'يرجى اختيار ربع واحد على الأقل' : 'Please choose at least one quarter');
+        setIsSavingTask(false);
+        return;
+      }
+      const finalTitle = editingTask ? baseTitle : baseTitle + periodSuffix(taskForm.period_year, taskForm.period_quarters, taskForm.period_custom);
       const chargeVal = Number(taskForm.charge_amount) || 0;
       const basePayload: Record<string, any> = {
         title: finalTitle,
@@ -516,7 +530,6 @@ export default function Transactions() {
         charge_amount: chargeVal,
         budget: chargeVal,
         duration_type: taskForm.duration_type,
-        priority: taskForm.priority,
         description: taskForm.description.trim() || null,
       };
 
@@ -751,11 +764,10 @@ export default function Transactions() {
       task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (task.clients?.company_name || '').toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesPriority = priorityFilter === 'all' || task.priority === priorityFilter;
     const matchesStatus = statusFilter === 'all' || 
       (statusFilter === 'started' ? (task.status === 'started' || task.status === 'ongoing') : task.status === statusFilter);
 
-    return matchesSearch && matchesPriority && matchesStatus;
+    return matchesSearch && matchesStatus;
   });
 
   const handleToggleTallyInvoice = async (task: ServiceTask) => {
@@ -855,19 +867,6 @@ export default function Transactions() {
               <option value="completed">{isAr ? 'مكتملة' : 'Completed'}</option>
             </select>
 
-            {/* Priority Filter */}
-            <select
-              value={priorityFilter}
-              onChange={e => setPriorityFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#A11212]"
-            >
-              <option value="all">{isAr ? 'جميع درجات الأولوية' : 'All Priorities'}</option>
-              <option value="urgent">{isAr ? 'طوارئ / عاجل' : 'Urgent'}</option>
-              <option value="high">{isAr ? 'أولوية عالية' : 'High'}</option>
-              <option value="medium">{isAr ? 'أولوية متوسطة' : 'Medium'}</option>
-              <option value="low">{isAr ? 'أولوية منخفضة' : 'Low'}</option>
-            </select>
-
             {/* View Mode Toggle */}
             <div className="flex bg-gray-100 p-1 rounded-2xl border border-gray-200">
               <button
@@ -932,7 +931,6 @@ export default function Transactions() {
                     <th className="py-3.5 px-5 text-start">{isAr ? 'المعاملة والخدمة' : 'Task / Service'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'العميل المستفيد' : 'Client Company'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'المرحلة الحالية' : 'Stage / Status'}</th>
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'الأولوية' : 'Priority'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'الرسوم (ر.ع)' : 'Fee (OMR)'}</th>
                     <th className="py-3.5 px-5 text-center">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
                     <th className="py-3.5 px-5 text-end">{isAr ? 'إجراءات الإنجاز' : 'Actions'}</th>
@@ -1009,19 +1007,6 @@ export default function Transactions() {
                           <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black ${colInfo.badgeCls}`}>
                             <span className={`w-1.5 h-1.5 rounded-full ${colInfo.color}`} />
                             {isAr ? colInfo.label_ar : colInfo.label_en}
-                          </span>
-                        </td>
-
-                        {/* Priority */}
-                        <td className="py-4 px-5">
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
-                            task.priority === 'urgent' || task.priority === 'high'
-                              ? 'bg-red-100 text-red-700'
-                              : task.priority === 'medium'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'bg-gray-100 text-gray-600'
-                          }`}>
-                            {task.priority || 'medium'}
                           </span>
                         </td>
 
@@ -1173,13 +1158,6 @@ export default function Transactions() {
                               {task.title}
                               {task.request_date && <span className="block text-[10px] font-bold text-gray-400 mt-0.5">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</span>}
                             </h4>
-                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shrink-0 ${
-                              task.priority === 'urgent' || task.priority === 'high'
-                                ? 'bg-red-100 text-red-700'
-                                : 'bg-gray-100 text-gray-600'
-                            }`}>
-                              {task.priority || 'medium'}
-                            </span>
                           </div>
 
                           {/* Client Name */}
@@ -1473,11 +1451,11 @@ export default function Transactions() {
                   isAr={isAr}
                   preferDept={taskForm.department_id}
                   value={taskForm.title}
-                  onChange={(title, dept) => setTaskForm(prev => ({ ...prev, title, useCustomTitle: true, department_id: dept || prev.department_id }))}
+                  onChange={(title, dept) => setTaskForm(prev => ({ ...prev, title, useCustomTitle: true, department_id: dept || prev.department_id, period_year: taxServiceKind(title) ? (prev.period_year || defaultTaxYear(taxServiceKind(title))) : prev.period_year, period_quarters: taxServiceKind(title) === 'vat' || prev.period_year ? prev.period_quarters : [] }))}
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
                     {isAr ? 'الشركة / العميل' : 'Client Company'}
@@ -1521,26 +1499,18 @@ export default function Transactions() {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'السنة / الفترة (اختياري)' : 'Period / Year (Opt.)'}
-                  </label>
-                  <select
-                    value={taskForm.period}
-                    onChange={e => setTaskForm({ ...taskForm, period: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                  >
-                    <option value="">{isAr ? 'بدون سنة / فترة' : 'None (No Year)'}</option>
-                    <option value="2025">2025</option>
-                    <option value="2026">2026</option>
-                    <option value="2027">2027</option>
-                    <option value="Q1">Q1</option>
-                    <option value="Q2">Q2</option>
-                    <option value="Q3">Q3</option>
-                    <option value="Q4">Q4</option>
-                  </select>
-                </div>
               </div>
+
+              {!editingTask && (
+                <PeriodPicker
+                  isAr={isAr}
+                  service={taskForm.title}
+                  year={taskForm.period_year}
+                  quarters={taskForm.period_quarters}
+                  custom={taskForm.period_custom}
+                  onChange={v => setTaskForm(prev => ({ ...prev, ...v }))}
+                />
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -1573,22 +1543,6 @@ export default function Transactions() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'الأولوية' : 'Priority'}
-                  </label>
-                  <select
-                    value={taskForm.priority}
-                    onChange={e => setTaskForm({ ...taskForm, priority: e.target.value as any })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                  >
-                    <option value="low">{isAr ? 'منخفضة' : 'Low'}</option>
-                    <option value="medium">{isAr ? 'متوسطة' : 'Medium'}</option>
-                    <option value="high">{isAr ? 'عالية' : 'High'}</option>
-                    <option value="urgent">{isAr ? 'عاجلة' : 'Urgent'}</option>
-                  </select>
-                </div>
-
                 <div>
                   <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
                     {isAr ? 'ملاحظات / تفاصيل' : 'Description'}

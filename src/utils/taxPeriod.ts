@@ -32,3 +32,15 @@ export function taxPeriodSuffix(service: string, year: string, quarters: string[
   }
   return ` — ${year}`;
 }
+
+/**
+ * Period text for any task: a custom period, or year (+ quarters). Empty when nothing is chosen.
+ * Examples: " — Q1 + Q2 2026", " — 2025", " — Jan–Mar 2026"
+ */
+export function periodSuffix(year: string, quarters: string[], custom: string): string {
+  const c = custom.trim();
+  if (c) return ` — ${c}`;
+  if (!year) return '';
+  const q = quartersLabel(quarters);
+  return q ? ` — ${q} ${year}` : ` — ${year}`;
+}

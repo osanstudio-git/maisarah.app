@@ -686,6 +686,19 @@ function applyLocalDSRUpdate(
   return { updatedEntry, cloudUpdate };
 }
 
+/** Update a DSR row in the cloud; a column that does not exist yet is skipped instead of failing the whole save. */
+async function updateCloudRow(id: string, payload: Record<string, any>): Promise<{ message: string } | null> {
+  const body = { ...payload };
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const { error } = await supabase.from('dsr_entries').update(body).eq('id', id);
+    if (!error) return null;
+    const badCol = extractMissingColumnName(error.message);
+    if (badCol && badCol in body) { delete body[badCol]; continue; }
+    return { message: error.message };
+  }
+  return { message: 'Too many missing columns' };
+}
+
 /**
  * Update an existing DSR entry locally and sync all updated fields to Supabase
  */
@@ -694,13 +707,8 @@ export function updateDSREntry(id: string, patch: Partial<DSREntry>): DSREntry |
   if (!result) return null;
 
   if (isUUID(id)) {
-    Promise.resolve(
-      supabase
-        .from('dsr_entries')
-        .update(result.cloudUpdate)
-        .eq('id', id)
-    )
-      .then(({ error }) => {
+    updateCloudRow(id, result.cloudUpdate)
+      .then(error => {
         if (error) console.warn('Supabase DSR update notice:', error.message);
       })
       .catch(() => {});
@@ -721,10 +729,7 @@ export async function updateDSREntryAsync(
 
   if (isUUID(id)) {
     try {
-      const { error } = await supabase
-        .from('dsr_entries')
-        .update(result.cloudUpdate)
-        .eq('id', id);
+      const error = await updateCloudRow(id, result.cloudUpdate);
 
       if (error) {
         console.warn('Supabase DSR update error:', error.message);
