@@ -7,7 +7,7 @@ import { formatDateDMY as formatDMY } from '../../components/common/DateDMYInput
 import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById } from '../../config/departments';
 import { isDirectEmployeeMode } from '../../utils/workflowConfig';
-import { autoCreateDSREntryFromTask, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
+import { autoCreateDSREntryFromTask, fetchCloudDSREntries, getLocalTodayDate, dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit, type DSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import { dsrBelongsToClient } from '../../utils/clientMatch';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
@@ -282,12 +282,14 @@ const DepartmentPerformance = () => {
   }, [periodRange]);
 
   const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
-  const dsrCollectedOf = (d: DSREntry) =>
-    d.status === 'Paid' ? Number(d.paid_amount ?? d.amount ?? 0) : d.status === 'Partial' ? Number(d.paid_amount ?? 0) : 0;
+  const dsrCollectedOf = (d: DSREntry) => dsrCollectedAmount(d);
   const isOverdue = (s: any) =>
     s.status === 'delayed';
 
-  const periodDsrs = useMemo(() => deptDsrs.filter(d => inPeriod(d.date)), [deptDsrs, inPeriod]);
+  // Work done in the period (by work date) and money received in the period (by payment date)
+  const workDsrs = useMemo(() => deptDsrs.filter(d => inPeriod(d.date)), [deptDsrs, inPeriod]);
+  const paidDsrs = useMemo(() => deptDsrs.filter(d => inPeriod(dsrCollectedDate(d))), [deptDsrs, inPeriod]);
+  const periodDsrs = useMemo(() => deptDsrs.filter(d => inPeriod(d.date) || inPeriod(dsrCollectedDate(d))), [deptDsrs, inPeriod]);
   const periodServices = useMemo(() => deptServices.filter(s => inPeriod(s.created_at) || isOverdue(s)), [deptServices, inPeriod]);
 
   // ── Real Calculated Department Performance Metrics ─────────────────────────
@@ -298,15 +300,16 @@ const DepartmentPerformance = () => {
     const overdueOps = periodServices.filter(isOverdue).length;
     const successRate = totalOps > 0 ? Math.round((completedOps / totalOps) * 100) : 0;
 
-    const revenue = periodDsrs.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-    const collected = periodDsrs.reduce((sum, d) => sum + dsrCollectedOf(d), 0);
-    const outstanding = Math.max(0, revenue - collected);
+    const revenue = workDsrs.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+    const collected = paidDsrs.reduce((sum, d) => sum + dsrCollectedOf(d), 0);
+    const profit = paidDsrs.reduce((sum, d) => sum + dsrCollectedProfit(d), 0);
+    const outstanding = workDsrs.reduce((sum, d) => sum + (d.status === 'Unpaid' ? Number(d.amount || 0) : d.status === 'Partial' ? Number(d.remaining_balance || 0) : 0), 0);
 
     const svcAgg = new Map<string, { name: string; revenue: number; count: number }>();
-    periodDsrs.forEach(d => {
+    paidDsrs.forEach(d => {
       const key = d.service || 'General Service';
       const cur = svcAgg.get(key) || { name: key, revenue: 0, count: 0 };
-      cur.revenue += Number(d.amount || 0);
+      cur.revenue += dsrCollectedOf(d);
       cur.count += 1;
       svcAgg.set(key, cur);
     });
@@ -329,18 +332,20 @@ const DepartmentPerformance = () => {
       });
     }
     deptDsrs.forEach(d => {
-      const mo = months.find(x => x.key === String(d.date || '').slice(0, 7));
-      if (mo) { mo.revenue += Number(d.amount || 0); mo.collected += dsrCollectedOf(d); }
+      const wm = months.find(x => x.key === String(d.date || '').slice(0, 7));
+      if (wm) wm.revenue += Number(d.amount || 0);
+      const pm = months.find(x => x.key === dsrCollectedDate(d).slice(0, 7));
+      if (pm) pm.collected += dsrCollectedOf(d);
     });
 
     return {
       totalOps, activeOps, completedOps, overdueOps, successRate,
-      revenue, collected, outstanding,
-      txCount: periodDsrs.length,
+      revenue, collected, profit, outstanding,
+      txCount: workDsrs.length,
       teamSize: employees.length,
       serviceBreakdown, months
     };
-  }, [periodServices, periodDsrs, deptDsrs, employees, isAr]);
+  }, [periodServices, workDsrs, paidDsrs, deptDsrs, employees, isAr]);
 
   // ── Clients of this department with their own numbers ──────────────────────
   const clientRows = useMemo(() => {
@@ -348,8 +353,8 @@ const DepartmentPerformance = () => {
       const name = (cl.company_name || cl.full_name || '').trim().toLowerCase();
       const dsrs = periodDsrs.filter(d => dsrBelongsToClient(d, cl));
       const jobs = periodServices.filter((s: any) => s.client_id === cl.id);
-      const billed = dsrs.reduce((s, d) => s + Number(d.amount || 0), 0);
-      const collected = dsrs.reduce((s, d) => s + dsrCollectedOf(d), 0);
+      const billed = dsrs.filter(d => inPeriod(d.date)).reduce((s, d) => s + Number(d.amount || 0), 0);
+      const collected = dsrs.filter(d => inPeriod(dsrCollectedDate(d))).reduce((s, d) => s + dsrCollectedOf(d), 0);
       const dates = [...dsrs.map(d => d.date), ...jobs.map((j: any) => String(j.created_at || '').slice(0, 10))].filter(Boolean).sort();
       // Who is on this client now: open tasks, plus DSR entries in the selected period
       const working = new Map<string, string>();
@@ -365,7 +370,7 @@ const DepartmentPerformance = () => {
         activeJobs: jobs.filter((j: any) => j.status === 'ongoing' || j.status === 'under_review').length,
         doneJobs: jobs.filter((j: any) => j.status === 'completed').length,
         billed, collected,
-        outstanding: Math.max(0, billed - collected),
+        outstanding: dsrs.filter(d => inPeriod(d.date)).reduce((s, d) => s + (d.status === 'Unpaid' ? Number(d.amount || 0) : d.status === 'Partial' ? Number(d.remaining_balance || 0) : 0), 0),
         last: dates.length ? dates[dates.length - 1] : '',
         working: Array.from(working.values()).join(', '),
         hasWork,
@@ -373,7 +378,7 @@ const DepartmentPerformance = () => {
         supervisor: employees.find(e => e.id === cl.assigned_employee_id)?.name || ''
       };
     });
-  }, [deptClients, deptDsrs, deptServices, periodDsrs, periodServices, employees]);
+  }, [deptClients, deptDsrs, deptServices, periodDsrs, periodServices, employees, inPeriod]);
 
   const filteredClientRows = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
@@ -589,8 +594,8 @@ const DepartmentPerformance = () => {
       {/* ── KPI strip ────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-200 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-x divide-y xl:divide-y-0 divide-gray-100 rtl:divide-x-reverse">
         {[
-          { l: isAr ? 'الإيرادات' : 'Revenue', v: `${money(deptMetrics.revenue)}`, u: 'OMR', c: 'text-gray-900', s: `${deptMetrics.txCount} ${isAr ? 'سجل DSR' : 'DSR entries'}` },
-          { l: isAr ? 'المحصّل' : 'Collected', v: money(deptMetrics.collected), u: 'OMR', c: 'text-emerald-700', s: deptMetrics.revenue > 0 ? `${Math.round((deptMetrics.collected / deptMetrics.revenue) * 100)}%` : '—' },
+          { l: isAr ? 'المبيعات (المحصّل)' : 'Sales (collected)', v: money(deptMetrics.collected), u: 'OMR', c: 'text-emerald-700', s: `${isAr ? 'الربح' : 'Profit'} ${money(deptMetrics.profit)} OMR` },
+          { l: isAr ? 'عمل منجز (مفوتر)' : 'Work done (billed)', v: `${money(deptMetrics.revenue)}`, u: 'OMR', c: 'text-gray-900', s: `${deptMetrics.txCount} ${isAr ? 'سجل DSR' : 'DSR entries'}` },
           { l: isAr ? 'المتبقي' : 'Outstanding', v: money(deptMetrics.outstanding), u: 'OMR', c: deptMetrics.outstanding > 0 ? 'text-red-700' : 'text-gray-900', s: `${unpaidDsrs.length} ${isAr ? 'غير مسدد' : 'unpaid entries'}` },
           { l: isAr ? 'أعمال نشطة' : 'Active jobs', v: String(deptMetrics.activeOps), u: '', c: 'text-blue-700', s: `${deptMetrics.completedOps} ${isAr ? 'مكتمل' : 'completed'}` },
           { l: isAr ? 'متأخرة' : 'Overdue', v: String(deptMetrics.overdueOps), u: '', c: deptMetrics.overdueOps > 0 ? 'text-red-700' : 'text-gray-900', s: `${deptMetrics.successRate}% ${isAr ? 'إنجاز' : 'completion'}` },
@@ -876,6 +881,7 @@ const DepartmentPerformance = () => {
                       <th className={th}>{isAr ? 'الموظف' : 'Employee'}</th>
                       <th className={th}>{isAr ? 'المبلغ' : 'Amount'}</th>
                       <th className={th}>{isAr ? 'المحصّل' : 'Collected'}</th>
+                      <th className={th}>{isAr ? 'تاريخ الدفع' : 'Paid on'}</th>
                       <th className={th}>{isAr ? 'الحالة' : 'Status'}</th>
                     </tr>
                   </thead>
@@ -888,6 +894,7 @@ const DepartmentPerformance = () => {
                         <td className={td}>{d.employee_name || '—'}</td>
                         <td className={td}>{money(Number(d.amount || 0))}</td>
                         <td className={`${td} text-emerald-700`}>{money(dsrCollectedOf(d))}</td>
+                        <td className={td}>{dsrCollectedDate(d) ? formatDMY(dsrCollectedDate(d)) : '—'}</td>
                         <td className={td}><span className={`px-2 py-0.5 rounded border text-xs font-medium ${dsrPill(d.status)}`}>{d.status}</span></td>
                       </tr>
                     ))}

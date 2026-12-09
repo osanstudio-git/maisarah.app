@@ -16,6 +16,7 @@ import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
+import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import {
   isClientRelevantToDepartment,
@@ -82,7 +83,7 @@ export default function EmployeeDSR() {
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getLocalTodayDate().slice(0, 7));
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
-  const [dateFieldTarget, setDateFieldTarget] = useState<'date' | 'payment_date'>('date');
+  const [dateFieldTarget, setDateFieldTarget] = useState<'date' | 'payment_date'>('payment_date');
 
   // Client database from CRM for 1-click autocomplete
   const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string }>>([]);
@@ -270,7 +271,7 @@ export default function EmployeeDSR() {
 
       let matchDate = true;
       if (datePreset !== 'all') {
-        const targetDate = dateFieldTarget === 'payment_date' ? (e.payment_date || '') : (e.date || '');
+        const targetDate = dateFieldTarget === 'payment_date' ? (dsrCollectedDate(e) || e.date || '') : (e.date || '');
         if (!targetDate) {
           matchDate = false;
         } else {
@@ -315,9 +316,8 @@ export default function EmployeeDSR() {
       const contractAmt = e.total_agreed_amount || e.amount || 0;
       totalGross += contractAmt;
       totalGov += e.gov_fee || 0;
-      totalProfit += e.profit || 0;
-      const paid = e.status === 'Paid' ? (e.paid_amount || e.amount) : (e.paid_amount || 0);
-      totalPaidAmt += paid;
+      totalProfit += dsrCollectedProfit(e);
+      totalPaidAmt += dsrCollectedAmount(e);
       const bal = e.remaining_balance !== undefined ? e.remaining_balance : (e.status === 'Paid' ? 0 : e.amount);
       totalReceivables += bal;
       if (e.status === 'Unpaid' || (e.remaining_balance && e.remaining_balance > 0)) unpaidCount += 1;

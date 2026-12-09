@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabaseClient';
 import {
   fetchCloudDSREntries,
   getDSRDateRange,
+  dsrCollectedAmount,
+  dsrCollectedDate,
   type DSREntry,
 } from '../../utils/dsrSync';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
@@ -181,13 +183,14 @@ export default function EmployeeWorks() {
           (d.employee_id && d.employee_id === emp.id) ||
           Boolean(empNameLow && (d.employee_name || '').trim().toLowerCase() === empNameLow);
         if (!isEmp) return false;
-        return matchesPeriod(d.date);
+        return matchesPeriod(d.date) || matchesPeriod(dsrCollectedDate(d));
       });
 
-      const dsrRevenue = empDsrs.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-      const dsrPaid = empDsrs
-        .filter(d => d.status === 'Paid')
-        .reduce((sum, d) => sum + Number(d.amount || 0), 0);
+      // Sales are counted in the period the money was received (payment date)
+      const dsrRevenue = empDsrs
+        .filter(d => matchesPeriod(dsrCollectedDate(d)))
+        .reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
+      const dsrPaid = dsrRevenue;
 
       return {
         emp,

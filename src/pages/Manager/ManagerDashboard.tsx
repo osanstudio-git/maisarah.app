@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { getHierarchyMode, subscribeHierarchyMode, type HierarchyMode } from '../../utils/workflowConfig';
-import { getDSREntries, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
+import { getDSREntries, fetchCloudDSREntries, getLocalTodayDate, dsrCollectedAmount, dsrCollectedDate, type DSREntry } from '../../utils/dsrSync';
 import { useAuth } from '../../hooks/useAuth';
 
 const TASKS_STORAGE_KEY = 'maisarah_manager_tasks_v1';
@@ -225,8 +225,8 @@ export default function ManagerDashboard() {
       });
       const todayInvoicesSum = invoicesToday.reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
       const todayDsrsPaidSum = currentDsrs
-        .filter(d => d.date === todayStr && d.status === 'Paid')
-        .reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+        .filter(d => dsrCollectedDate(d) === todayStr)
+        .reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
       const salesToday = todayInvoicesSum + todayDsrsPaidSum;
       const totalInvoiced = (invoices || []).reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
 
@@ -297,11 +297,14 @@ export default function ManagerDashboard() {
       'Oct': 40
     };
     dsrList.forEach(d => {
-      if (d.date) {
-        if (d.date.startsWith('2026-07')) monthAgg['Jul'] += d.amount;
-        else if (d.date.startsWith('2026-08')) monthAgg['Aug'] += d.amount;
-        else if (d.date.startsWith('2026-09')) monthAgg['Sep'] += d.amount;
-        else if (d.date.startsWith('2026-10')) monthAgg['Oct'] += d.amount;
+      // Sales are counted in the month the money was received (payment date)
+      const paidOn = dsrCollectedDate(d);
+      if (paidOn) {
+        const paid = dsrCollectedAmount(d);
+        if (paidOn.startsWith('2026-07')) monthAgg['Jul'] += paid;
+        else if (paidOn.startsWith('2026-08')) monthAgg['Aug'] += paid;
+        else if (paidOn.startsWith('2026-09')) monthAgg['Sep'] += paid;
+        else if (paidOn.startsWith('2026-10')) monthAgg['Oct'] += paid;
       }
     });
 

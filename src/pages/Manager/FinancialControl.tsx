@@ -20,7 +20,7 @@ import {
   Area
 } from 'recharts';
 import { getAllDepartments } from '../../config/departments';
-import { fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { fetchCloudDSREntries, dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit, type DSREntry } from '../../utils/dsrSync';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import { formatDateDMY } from '../../components/common/DateDMYInput';
@@ -31,8 +31,7 @@ type Period = 'month' | 'quarter' | 'year' | 'all';
 type PipelineTab = 'all' | 'overdue' | 'pending' | 'settled';
 
 const invAmount = (i: any) => Number(i.total_amount) || Number(i.total) || Number(i.amount) || 0;
-const dsrCollected = (d: DSREntry) =>
-  d.status === 'Paid' ? Number(d.paid_amount ?? d.amount ?? 0) : d.status === 'Partial' ? Number(d.paid_amount ?? 0) : 0;
+const dsrCollected = (d: DSREntry) => dsrCollectedAmount(d);
 const isExpenseTx = (t: any) => t.type === 'expense' || t.type === 'debit' || String(t.amount).startsWith('-');
 const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
 
@@ -124,7 +123,10 @@ const FinancialControl = () => {
   const totals = useMemo(() => {
     const dsrP = dsrEntries.filter(d => inRange(d.date));
     const billed = dsrP.reduce((s, d) => s + Number(d.amount || 0), 0);
-    const dsrColl = dsrP.reduce((s, d) => s + dsrCollected(d), 0);
+    // Sales and profit are counted in the month the money was received, not the work date
+    const dsrPaidIn = dsrEntries.filter(d => inRange(dsrCollectedDate(d)));
+    const dsrColl = dsrPaidIn.reduce((s, d) => s + dsrCollected(d), 0);
+    const profit = dsrPaidIn.reduce((s, d) => s + dsrCollectedProfit(d), 0);
     const invPaid = invoices
       .filter(i => (i.status || '').toLowerCase() === 'paid' && inRange(i.created_at))
       .reduce((s, i) => s + invAmount(i), 0);
@@ -145,7 +147,7 @@ const FinancialControl = () => {
     const expenses = transactions.filter(t => isExpenseTx(t) && inRange(t.created_at)).reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
     const net = collected - expenses;
     return {
-      billed, collected, pending,
+      billed, collected, profit, pending,
       pendingCount: Math.max(dsrOpen.length, openInv.length),
       overdue: overdueInv.reduce((s, i) => s + invAmount(i), 0),
       overdueCount: overdueInv.length,
@@ -158,25 +160,27 @@ const FinancialControl = () => {
   // ── Department contribution (from the DSR's own department) ────────────────
   const deptRows = useMemo(() => {
     const map = new Map<string, { billed: number; collected: number; count: number }>();
-    dsrEntries.filter(d => inRange(d.date)).forEach(d => {
+    dsrEntries.forEach(d => {
+      const workIn = inRange(d.date);
+      const paidIn = inRange(dsrCollectedDate(d));
+      if (!workIn && !paidIn) return;
       const id = d.department_id
         ? normalizeDepartmentId(d.department_id)
         : (guessDepartmentFromService(d.service) || 'unassigned');
       const cur = map.get(id) || { billed: 0, collected: 0, count: 0 };
-      cur.billed += Number(d.amount || 0);
-      cur.collected += dsrCollected(d);
-      cur.count += 1;
+      if (workIn) { cur.billed += Number(d.amount || 0); cur.count += 1; }
+      if (paidIn) cur.collected += dsrCollected(d);
       map.set(id, cur);
     });
-    const total = Array.from(map.values()).reduce((s, v) => s + v.billed, 0);
+    const total = Array.from(map.values()).reduce((s, v) => s + v.collected, 0);
     const depts = getAllDepartments();
     const rows = depts.map(dp => {
       const v = map.get(normalizeDepartmentId(dp.id)) || { billed: 0, collected: 0, count: 0 };
-      return { id: dp.id, name: isAr ? (dp.name_ar || dp.nameAr || dp.name) : dp.name, ...v, share: total > 0 ? Math.round((v.billed / total) * 100) : 0 };
+      return { id: dp.id, name: isAr ? (dp.name_ar || dp.nameAr || dp.name) : dp.name, ...v, share: total > 0 ? Math.round((v.collected / total) * 100) : 0 };
     });
     const un = map.get('unassigned');
-    if (un) rows.push({ id: 'unassigned', name: isAr ? 'بدون قسم' : 'No department', ...un, share: total > 0 ? Math.round((un.billed / total) * 100) : 0 });
-    return rows.sort((a, b) => b.billed - a.billed);
+    if (un) rows.push({ id: 'unassigned', name: isAr ? 'بدون قسم' : 'No department', ...un, share: total > 0 ? Math.round((un.collected / total) * 100) : 0 });
+    return rows.sort((a, b) => b.collected - a.collected);
   }, [dsrEntries, inRange, isAr]);
 
   // ── 6-month cash flow ──────────────────────────────────────────────────────
@@ -185,7 +189,7 @@ const FinancialControl = () => {
     return Array.from({ length: 6 }).map((_, idx) => {
       const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const dsrC = dsrEntries.filter(e => String(e.date || '').slice(0, 7) === key).reduce((s, e) => s + dsrCollected(e), 0);
+      const dsrC = dsrEntries.filter(e => dsrCollectedDate(e).slice(0, 7) === key).reduce((s, e) => s + dsrCollected(e), 0);
       const invC = invoices.filter(i => (i.status || '').toLowerCase() === 'paid' && String(i.created_at || '').slice(0, 7) === key).reduce((s, i) => s + invAmount(i), 0);
       const rcpC = receipts.filter(r => String(r.payment_date || r.created_at || '').slice(0, 7) === key).reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
       const exp = transactions.filter(t => isExpenseTx(t) && String(t.created_at || '').slice(0, 7) === key).reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
@@ -321,7 +325,7 @@ const FinancialControl = () => {
   ];
 
   const kpis = [
-    { l: isAr ? 'المحصّل' : 'Collected', v: totals.collected, c: 'text-emerald-700', s: `${money(totals.billed)} OMR ${isAr ? 'مفوتر' : 'billed'} · ${totals.entries} ${isAr ? 'سجل' : 'entries'}`, accent: true },
+    { l: isAr ? 'المحصّل' : 'Collected', v: totals.collected, c: 'text-emerald-700', s: `${isAr ? 'ربح' : 'Profit'} ${money(totals.profit)} · ${money(totals.billed)} OMR ${isAr ? 'عمل منجز' : 'work done'} · ${totals.entries} ${isAr ? 'سجل' : 'entries'}`, accent: true },
     { l: isAr ? 'مستحقات قيد التحصيل' : 'Outstanding', v: totals.pending, c: totals.pending > 0 ? 'text-amber-700' : 'text-gray-900', s: `${totals.pendingCount} ${isAr ? 'بند مفتوح' : 'open items'}` },
     { l: isAr ? 'متأخرة (فواتير)' : 'Overdue invoices', v: totals.overdue, c: totals.overdue > 0 ? 'text-red-700' : 'text-gray-900', s: `${totals.overdueCount} ${isAr ? 'فاتورة' : 'invoices'}` },
     { l: isAr ? 'المصروفات' : 'Expenses', v: totals.expenses, c: 'text-gray-900', s: `${isAr ? 'صافي' : 'Net'} ${money(totals.net)} OMR · ${totals.margin}%` }
@@ -381,17 +385,17 @@ const FinancialControl = () => {
             <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'إيرادات الأقسام' : 'Revenue by department'}</h3>
             <Link to="/manager/departments" className="text-xs text-brand-dark hover:underline">{isAr ? 'التفاصيل' : 'Details'}</Link>
           </div>
-          {deptRows.every(r => r.billed === 0) ? (
+          {deptRows.every(r => r.billed === 0 && r.collected === 0) ? (
             <div className="p-8 text-center text-sm text-gray-400 border border-dashed border-gray-200 rounded-lg bg-gray-50/60">
               {isAr ? 'لا توجد سجلات DSR في هذه الفترة' : 'No DSR entries in this period'}
             </div>
           ) : (
             <div className="space-y-3.5">
-              {deptRows.filter(r => r.billed > 0 || r.id !== 'unassigned').slice(0, 8).map(r => (
+              {deptRows.filter(r => r.collected > 0 || r.billed > 0 || r.id !== 'unassigned').slice(0, 8).map(r => (
                 <div key={r.id}>
                   <div className="flex justify-between text-sm mb-1 gap-2">
                     <span className="text-gray-800 truncate">{r.name} <span className="text-gray-400">· {r.count}</span></span>
-                    <span className="font-semibold text-gray-900 shrink-0">{money(r.billed)} <span className="text-gray-400 font-normal text-xs">OMR · {r.share}%</span></span>
+                    <span className="font-semibold text-gray-900 shrink-0">{money(r.collected)} <span className="text-gray-400 font-normal text-xs">OMR · {r.share}%</span></span>
                   </div>
                   <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
                     <div className="h-full bg-brand-dark rounded-full" style={{ width: `${r.share}%` }} />

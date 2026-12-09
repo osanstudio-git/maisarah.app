@@ -16,6 +16,7 @@ import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
+import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
@@ -52,7 +53,7 @@ export default function DSRRegister() {
   const [datePreset, setDatePreset] = useState<'all' | 'today' | 'yesterday' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'custom'>('all');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
-  const [dateFieldTarget, setDateFieldTarget] = useState<'date' | 'payment_date'>('date');
+  const [dateFieldTarget, setDateFieldTarget] = useState<'date' | 'payment_date'>('payment_date');
 
   // View mode switcher: standard table vs employee matrix heatmap vs service matrix
   const [activeDSRView, setActiveDSRView] = useState<'table' | 'employee_matrix' | 'service_matrix'>('table');
@@ -293,7 +294,7 @@ export default function DSRRegister() {
       // Date check
       let matchDate = true;
       if (datePreset !== 'all') {
-        const targetDate = dateFieldTarget === 'payment_date' ? (e.payment_date || '') : (e.date || '');
+        const targetDate = dateFieldTarget === 'payment_date' ? (dsrCollectedDate(e) || e.date || '') : (e.date || '');
         if (!targetDate) {
           matchDate = false;
         } else {
@@ -333,8 +334,9 @@ export default function DSRRegister() {
     filteredEntries.forEach(e => {
       totalGross += e.amount || 0;
       totalGov += e.gov_fee || 0;
-      totalProfit += e.profit || 0;
-      if (e.status === 'Paid') totalPaidAmt += e.amount || 0;
+      // Profit and collected are counted on the money received (Unpaid work adds nothing yet)
+      totalProfit += dsrCollectedProfit(e);
+      totalPaidAmt += dsrCollectedAmount(e);
       if (e.status === 'Unpaid') unpaidCount += 1;
       if (e.invoice_issued) totalInvoicesIssued += 1;
       if (e.verified_by_accountant) {

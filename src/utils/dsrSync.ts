@@ -42,6 +42,30 @@ export interface DSREntry {
   created_at?: string;
 }
 
+/**
+ * Sales are counted when the money is received, not when the work was done.
+ * For Paid and Partial entries `amount` is the amount collected, so it is the fallback
+ * when `paid_amount` was never saved.
+ */
+export function dsrCollectedAmount(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount'>): number {
+  if (d.status !== 'Paid' && d.status !== 'Partial') return 0;
+  const v = d.paid_amount !== undefined && d.paid_amount !== null && Number(d.paid_amount) > 0 ? Number(d.paid_amount) : Number(d.amount || 0);
+  return Number.isFinite(v) ? v : 0;
+}
+
+/** Profit on the money collected (collected minus government fee). */
+export function dsrCollectedProfit(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'gov_fee' | 'profit'>): number {
+  if (d.status !== 'Paid' && d.status !== 'Partial') return 0;
+  const p = Number(d.profit);
+  return Number.isFinite(p) ? p : dsrCollectedAmount(d) - Number(d.gov_fee || 0);
+}
+
+/** Day the money was received (YYYY-MM-DD). Empty for Unpaid. Falls back to the work date. */
+export function dsrCollectedDate(d: Pick<DSREntry, 'status' | 'payment_date' | 'date'>): string {
+  if (d.status !== 'Paid' && d.status !== 'Partial') return '';
+  return String(d.payment_date || d.date || '').slice(0, 10);
+}
+
 const STORAGE_KEY = 'maisarah_dsr_entries_v1';
 const DELETED_KEY = 'maisarah_dsr_deleted_ids_v1';
 
@@ -420,7 +444,7 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             work_status: matchedLocal?.work_status || 'In Progress',
             payment_terms: matchedLocal?.payment_terms || 'Full Upfront',
             total_agreed_amount: Number(matchedLocal?.total_agreed_amount ?? parsedAmt ?? 0),
-            paid_amount: Number(matchedLocal?.paid_amount ?? (resolvedStatus === 'Paid' ? parsedAmt : 0)),
+            paid_amount: Number(row.paid_amount ?? matchedLocal?.paid_amount ?? (resolvedStatus === 'Unpaid' ? 0 : parsedAmt)),
             remaining_balance: Number(matchedLocal?.remaining_balance ?? (resolvedStatus === 'Unpaid' ? parsedAmt : 0)),
             installment_number: matchedLocal?.installment_number || '',
             payment_date: resolvedPayDate,
@@ -642,6 +666,7 @@ function applyLocalDSRUpdate(
   if (patch.status !== undefined) cloudUpdate.status = patch.status;
   if (patch.payment_method !== undefined) cloudUpdate.payment_method = patch.payment_method || null;
   if (patch.payment_date !== undefined) cloudUpdate.payment_date = patch.payment_date || null;
+  if (patch.paid_amount !== undefined) cloudUpdate.paid_amount = Number(patch.paid_amount) || 0;
   if (patch.payment_reference !== undefined) cloudUpdate.payment_reference = patch.payment_reference || null;
   if (patch.accountant_note !== undefined) cloudUpdate.accountant_note = patch.accountant_note;
   if (patch.verified_by_accountant !== undefined) cloudUpdate.verified_by_accountant = Boolean(patch.verified_by_accountant);
@@ -889,6 +914,7 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
       payment_method: entry.payment_method || null,
       status: entry.status || 'Paid',
       payment_date: entry.payment_date || null,
+      paid_amount: entry.paid_amount !== undefined ? Number(entry.paid_amount) : (entry.status === 'Unpaid' ? 0 : Number(entry.amount || 0)),
       invoice_number: entry.invoice_number || null,
       receipt_number: entry.receipt_number || null,
       verified_by_accountant: Boolean(entry.verified_by_accountant),
