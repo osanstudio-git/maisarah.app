@@ -191,7 +191,7 @@ const PerformanceTracking = ({ employee, onBack }: Props) => {
 
   // ── Computed Stats ─────────────────────────────────────────────────────────
   const completedTasks = tasks.filter((t) => t.status === 'completed').length;
-  const delayedTasks = tasks.filter((t) => t.status === 'delayed' || (t.due_date && new Date(t.due_date) < new Date() && t.status !== 'completed')).length;
+  const delayedTasks = tasks.filter((t) => t.status === 'delayed').length;
   const ongoingTasks = tasks.filter((t) => t.status === 'ongoing').length;
   const avgRating = feedback.length ? +(feedback.reduce((s, f) => s + f.rating, 0) / feedback.length).toFixed(1) : 0;
   const chartData = buildMonthlyData(tasks, isAr);
@@ -384,7 +384,6 @@ const PerformanceTracking = ({ employee, onBack }: Props) => {
                 ) : (
                   tasks.map((task) => {
                     const s = STATUS_CONFIG[task.status] || STATUS_CONFIG.ongoing;
-                    const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== 'completed';
                     return (
                       <div key={task.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 hover:bg-gray-50/70 transition-colors">
                         <div className="flex items-start gap-3">
@@ -400,12 +399,6 @@ const PerformanceTracking = ({ employee, onBack }: Props) => {
                           <span className={`px-2.5 py-1 text-[10px] rounded-full font-bold ${s.cls}`}>
                             {isAr ? s.label_ar : s.label_en}
                           </span>
-                          {task.due_date && (
-                            <span className={`text-xs font-medium ${isOverdue ? 'text-red-500' : 'text-gray-400'}`}>
-                              <Calendar size={11} className="inline me-1" />
-                              {new Date(task.due_date).toLocaleDateString()}
-                            </span>
-                          )}
                         </div>
                       </div>
                     );

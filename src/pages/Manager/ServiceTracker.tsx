@@ -1,3 +1,4 @@
+import ComboWork from '../../components/crm/ComboWork';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
@@ -106,6 +107,8 @@ const OperationsCenter = () => {
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showAssign, setShowAssign] = useState(false);
+  const [assignClientId, setAssignClientId] = useState('');
   const [editingService, setEditingService] = useState<ServiceRecord | null>(null);
   const [reassignService, setReassignService] = useState<ServiceRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -116,7 +119,6 @@ const OperationsCenter = () => {
     title: '',
     client_id: '',
     employee_id: '',
-    due_date: '',
     description: '',
     priority: 'medium' as 'urgent' | 'high' | 'medium' | 'low',
     status: 'ongoing' as 'ongoing' | 'completed' | 'delayed' | 'under_review'
@@ -244,20 +246,6 @@ const OperationsCenter = () => {
     return depts[0];
   };
 
-  // ── Calculate SLA ──────────────────────────────────────────────────────────
-  const getSLAStatus = (dueDate: string | null) => {
-    if (!dueDate) return { text: 'No SLA', color: 'text-gray-400', bg: 'bg-gray-100' };
-    const now = new Date();
-    const due = new Date(dueDate);
-    const diffTime = due.getTime() - now.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-    if (diffDays < 0) return { text: `${Math.abs(diffDays)}d Overdue`, color: 'text-white', bg: 'bg-red-500' };
-    if (diffDays === 0) return { text: 'Due Today', color: 'text-white', bg: 'bg-orange-500' };
-    if (diffDays <= 3) return { text: `${diffDays}d Left`, color: 'text-orange-700', bg: 'bg-orange-100' };
-    return { text: `${diffDays}d Left`, color: 'text-green-700', bg: 'bg-green-100' };
-  };
-
   // ── Employee Workload & Capacity Calculation ──────────────────────────────
   const employeeWorkload = useMemo(() => {
     const map: Record<string, { total: number; active: number; overdue: number; deptName: string }> = {};
@@ -277,7 +265,7 @@ const OperationsCenter = () => {
         if (s.status === 'ongoing' || s.status === 'under_review') {
           map[s.employee_id].active += 1;
         }
-        if (s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed')) {
+        if (s.status === 'delayed') {
           map[s.employee_id].overdue += 1;
         }
       }
@@ -370,7 +358,6 @@ const OperationsCenter = () => {
             title: formData.title,
             client_id: selectedClientId,
             employee_id: selectedEmployeeId,
-            due_date: formData.due_date || null,
             description: formData.description || null,
             status: formData.status
           })
@@ -378,60 +365,6 @@ const OperationsCenter = () => {
 
         if (error) throw error;
         setToastMessage(isAr ? '✓ تم تحديث بيانات العملية بنجاح' : '✓ Operation updated successfully');
-      } else {
-        // Create new
-        const { data: createdSvc, error } = await supabase
-          .from('services')
-          .insert([{
-            title: formData.title,
-            client_id: selectedClientId,
-            employee_id: selectedEmployeeId,
-            due_date: formData.due_date || null,
-            description: formData.description || null,
-            status: formData.status
-          }])
-          .select('id')
-          .maybeSingle();
-
-        if (error) throw error;
-
-        // Auto-create DSR Draft for assigned employee and await cloud persistence
-        await autoCreateDSREntryFromTask({
-          serviceTitle: formData.title,
-          companyName: selectedClientObj?.company_name || 'Valued Corporate Client',
-          crNumber: selectedClientObj?.cr_number || '',
-          clientId: selectedClientId || undefined,
-          serviceId: createdSvc?.id,
-          employeeName: selectedEmployeeObj?.full_name || 'Staff Member',
-          employeeId: selectedEmployeeId || undefined,
-          departmentId: selectedEmployeeObj?.department_id || undefined,
-          amount: 0,
-          date: getLocalTodayDate()
-        });
-
-        // Send instant notification to assigned staff member
-        if (selectedEmployeeId) {
-          try {
-            await supabase.from('notifications').insert([{
-              user_id: selectedEmployeeId,
-              recipient_id: selectedEmployeeId,
-              ref_id: createdSvc?.id || null,
-              ref_table: createdSvc?.id ? 'services' : null,
-              title: isAr ? 'مهمة عمل جديدة مسندة إليك' : 'New Task Assigned',
-              message: isAr
-                ? `تم إسناد مهمة (${formData.title}) للعميل (${selectedClientObj?.company_name || 'العميل'}) بتاريخ استحقاق ${formData.due_date || 'غير محدد'}.`
-                : `New task assigned: "${formData.title}" for ${selectedClientObj?.company_name || 'Client'}. Due: ${formData.due_date || 'N/A'}.`,
-              type: 'job_assigned'
-            }]);
-          } catch (notifErr) {
-            console.warn('Notif error:', notifErr);
-          }
-        }
-
-        setToastMessage(isAr
-          ? `✓ تم إسناد المهمة وإرسال إشعار فوري وتوليد مسودة DSR لـ (${selectedEmployeeObj?.full_name || 'الموظف'}).`
-          : `✓ Task assigned, instant notification dispatched & DSR draft created for ${selectedEmployeeObj?.full_name || 'Staff'}.`
-        );
       }
 
       setTimeout(() => setToastMessage(null), 4000);
@@ -485,14 +418,14 @@ const OperationsCenter = () => {
       all: services.length,
       ongoing: services.filter(s => s.status === 'ongoing').length,
       under_review: services.filter(s => s.status === 'under_review').length,
-      delayed: services.filter(s => s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed')).length,
+      delayed: services.filter(s => s.status === 'delayed').length,
       completed: services.filter(s => s.status === 'completed').length,
     };
   }, [services]);
 
   const stats = {
     active: services.filter(s => s.status === 'ongoing' || s.status === 'under_review').length,
-    bottlenecks: services.filter(s => s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed')).length,
+    bottlenecks: services.filter(s => s.status === 'delayed').length,
     completedToday: services.filter(s => s.status === 'completed' && new Date(s.created_at).toDateString() === new Date().toDateString()).length,
   };
 
@@ -528,7 +461,7 @@ const OperationsCenter = () => {
             <p className="text-xs sm:text-sm font-medium text-slate-400">
               {isAr
                 ? 'متابعة تدفق إنجاز العمليات والخدمات، تخصيص استيعاب المستشارين، ومراقبة الالتزام بمواعيد التسليم SLA'
-                : 'Live monitoring of client deliverables, consultant capacity distribution & SLA timeline execution'}
+                : 'Live monitoring of client deliverables, consultant capacity distribution & delivery progress'}
             </p>
           </div>
 
@@ -572,19 +505,7 @@ const OperationsCenter = () => {
 
             {/* + Assign New Task Button with Signature Maisarah Red */}
             <button
-              onClick={() => {
-                setEditingService(null);
-                setFormData({
-                  title: '',
-                  client_id: clients[0]?.id || '',
-                  employee_id: employees[0]?.id || '',
-                  due_date: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-                  description: '',
-                  priority: 'medium',
-                  status: 'ongoing'
-                });
-                setShowCreateModal(true);
-              }}
+              onClick={() => { setAssignClientId(''); setShowAssign(true); }}
               className="px-4 sm:px-5 py-2 sm:py-2.5 bg-gradient-to-r from-red-950 via-rose-900 to-red-900 hover:from-red-900 hover:to-rose-950 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-red-950/25 transition-all cursor-pointer hover:-translate-y-0.5"
             >
               <Plus size={16} />
@@ -628,7 +549,7 @@ const OperationsCenter = () => {
         }`}>
           <div className="flex items-center justify-between relative z-10 mb-2">
             <span className={`text-[10px] font-black uppercase tracking-wider ${stats.bottlenecks > 0 ? 'text-rose-200' : 'text-slate-400'}`}>
-              {isAr ? 'تنبيهات SLA والمتأخرات' : 'SLA Bottlenecks'}
+              {isAr ? 'أعمال متعثرة' : 'Delayed work'}
             </span>
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center shadow-xs ${
               stats.bottlenecks > 0 ? 'bg-white/20 text-white' : 'bg-rose-50 text-red-900'
@@ -651,8 +572,8 @@ const OperationsCenter = () => {
             </div>
             <p className={`text-[10px] mt-1 ${stats.bottlenecks > 0 ? 'text-rose-200/80' : 'text-slate-400'}`}>
               {stats.bottlenecks > 0
-                ? (isAr ? 'معاملات تجاوزت الموعد النهائي' : 'Tasks exceeding SLA deadline')
-                : (isAr ? 'كافة المعاملات ضمن الإطار الزمني' : 'Zero SLA violations recorded')}
+                ? (isAr ? 'أعمال محددة كمتعثرة' : 'Tasks marked as delayed')
+                : (isAr ? 'لا توجد أعمال متعثرة' : 'No delayed work')}
             </p>
           </div>
         </div>
@@ -797,7 +718,7 @@ const OperationsCenter = () => {
             }`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-            <span>{isAr ? 'متأخرة / تنبيه' : 'Delayed / SLA'}</span>
+            <span>{isAr ? 'متعثرة' : 'Delayed'}</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
               statusFilter === 'delayed' ? 'bg-white/20 text-white' : 'bg-rose-200/80 text-red-900'
             }`}>
@@ -910,9 +831,6 @@ const OperationsCenter = () => {
                       {isAr ? 'المسؤول المباشر وضغط العمل' : 'Assignee & Workload'}
                     </th>
                     <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
-                      {isAr ? 'مؤشر SLA' : 'SLA Status'}
-                    </th>
-                    <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
                       {isAr ? 'الحالة' : 'State'}
                     </th>
                     <th className="px-6 py-4 text-end text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
@@ -925,7 +843,6 @@ const OperationsCenter = () => {
                     const status = SERVICE_STATUS_STYLES[svc.status] || SERVICE_STATUS_STYLES.ongoing;
                     const dept = getDepartmentForService(svc.title);
                     const deptCode = DEPARTMENT_CODES[dept.id] || 'OPS';
-                    const sla = getSLAStatus(svc.due_date);
                     const isSelected = activeMenuId === svc.id;
                     const empLoad = svc.employee_id ? employeeWorkload[svc.employee_id] : null;
 
@@ -996,14 +913,6 @@ const OperationsCenter = () => {
                           </button>
                         </td>
 
-                        {/* 5. SLA Status */}
-                        <td className="px-6 py-4">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-black tracking-wider uppercase inline-flex items-center gap-1 shadow-2xs ${sla.bg} ${sla.color}`}>
-                            <Clock size={11} />
-                            {sla.text}
-                          </span>
-                        </td>
-
                         {/* 6. State / Status */}
                         <td className="px-6 py-4">
                           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200/60">
@@ -1067,7 +976,6 @@ const OperationsCenter = () => {
                   ) : (
                     colTasks.map(task => {
                       const dept = getDepartmentForService(task.title);
-                      const sla = getSLAStatus(task.due_date);
                       const empLoad = task.employee_id ? employeeWorkload[task.employee_id] : null;
 
                       return (
@@ -1078,10 +986,6 @@ const OperationsCenter = () => {
                           <div className="flex items-start justify-between gap-2">
                             <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-50 text-red-900 border border-rose-200/60 uppercase tracking-wider">
                               {dept.name}
-                            </span>
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${sla.bg} ${sla.color}`}>
-                              <Clock size={10} />
-                              {sla.text}
                             </span>
                           </div>
 
@@ -1210,7 +1114,6 @@ const OperationsCenter = () => {
                     title: svc.title,
                     client_id: svc.client_id || '',
                     employee_id: svc.employee_id || '',
-                    due_date: svc.due_date || '',
                     description: svc.description || '',
                     priority: svc.priority || 'medium',
                     status: svc.status
@@ -1243,6 +1146,25 @@ const OperationsCenter = () => {
       )}
 
       {/* ── Create / Edit Operation Modal with Maisarah Red Identity ──────── */}
+      {showAssign && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
+          <div className="my-6 w-full max-w-5xl rounded-3xl border border-rose-100/80 bg-gray-50 p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-black text-slate-900">{isAr ? 'تكليف الأعمال' : 'Assign work'}</h3>
+              <button type="button" onClick={() => setShowAssign(false)} aria-label="Close" className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"><X size={20} /></button>
+            </div>
+            <ComboWork
+              embedded
+              isAr={isAr}
+              clients={clients.map((c: any) => ({ id: c.id, name: c.company_name, companyName: c.company_name, registrationNumber: c.cr_number }))}
+              clientId={assignClientId}
+              onClientChange={setAssignClientId}
+              onChanged={() => fetchServices(true)}
+            />
+          </div>
+        </div>
+      )}
+
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="bg-white rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden p-6 animate-scale-up border border-rose-100/80">
@@ -1325,23 +1247,11 @@ const OperationsCenter = () => {
                 </div>
               </div>
 
-              {/* Due Date & Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Status */}
+              <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'الموعد النهائي (SLA)' : 'Due Date (SLA)'}
-                  </label>
-                  <input
-                    type="date"
-                    value={formData.due_date}
-                    onChange={(e) => setFormData({ ...formData, due_date: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-red-900 focus:bg-white text-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'حالة العملية' : 'Initial Status'}
+                    {isAr ? 'حالة العملية' : 'Status'}
                   </label>
                   <select
                     value={formData.status}
@@ -1516,7 +1426,6 @@ const OperationsCenter = () => {
                             <p className="text-xs font-black text-slate-900 truncate">{srv.title}</p>
                             <p className="text-[11px] font-semibold text-slate-500 truncate">
                               {srv.clients?.company_name || srv.clients?.full_name || '—'}
-                              {srv.deadline ? ` • Due ${srv.deadline}` : ''}
                             </p>
                           </div>
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${

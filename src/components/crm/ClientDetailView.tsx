@@ -192,7 +192,7 @@ export default function ClientDetailView({
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] cursor-pointer"
             >
               <Briefcase size={15} />
-              {L('Assign tasks', 'تعيين المهام')}
+              {L('Assign work', 'تكليف عمل')}
             </button>
           </div>
         </div>
@@ -308,14 +308,13 @@ export default function ClientDetailView({
                   <Empty text={L('No works created for this client yet.', 'لا توجد أعمال لهذا العميل بعد.')} />
                 ) : (
                   <Table
-                    head={[L('Work', 'العمل'), L('Department', 'القسم'), L('Status', 'الحالة'), L('Due', 'الاستحقاق'), L('Fee (OMR)', 'الأتعاب')]}
+                    head={[L('Work', 'العمل'), L('Department', 'القسم'), L('Status', 'الحالة'), L('Fee (OMR)', 'الأتعاب')]}
                     rows={works.map(w => {
                       const st = WORK_STATUS[w.status] || WORK_STATUS.pending;
                       return [
                         <span className="font-medium text-gray-900">{w.title}</span>,
                         <span className="text-gray-600">{(w.department_id || '').replace(/_/g, ' ') || '—'}</span>,
                         <Badge cls={st.cls}>{isAr ? st.ar : st.en}</Badge>,
-                        w.due_date ? formatDateDMY(w.due_date) : '—',
                         <span className="tabular-nums">{omr(w.charge_amount ?? w.budget)}</span>,
                       ];
                     })}

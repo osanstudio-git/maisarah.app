@@ -605,8 +605,11 @@ export default function CRMPortal() {
     openNewClientModal('b2b', partnerId, partnerName);
   };
 
-  // Client opened on the Combo Work tab
-  const [selectedClientForCombo, setSelectedClientForCombo] = useState<string>('');
+  // Client chosen on the Assign Work page (from the address /crm/combo/<client>)
+  const [selectedClientForCombo, setSelectedClientForCombo] = useState<string>(routeClientId && location.pathname.includes('/crm/combo') ? routeClientId : '');
+  useEffect(() => {
+    if (routeClientId && location.pathname.includes('/crm/combo')) setSelectedClientForCombo(routeClientId);
+  }, [routeClientId, location.pathname]);
 
   // --- Export & Approval States ---
   const [isVpSignedOff, setIsVpSignedOff] = useState(false);
@@ -1653,7 +1656,6 @@ export default function CRMPortal() {
               title: `${serviceName} - ${clientName}`,
               description: onboardForm.initialActivity || `Client service deliverable for ${serviceName}. Assigned Manager: ${onboardForm.overallManager}`,
               status: 'ongoing',
-              due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
             }]))
           );
         }
@@ -2068,7 +2070,7 @@ export default function CRMPortal() {
 
   const openAssignTasksForClient = (client: Client) => {
     setSelectedClientForCombo(client.id);
-    handleTabChange('combo_work');
+    navigate(`/crm/combo/${client.id}`);
   };
 
   const openPortalAccessForClient = (client: Client) => {
@@ -2293,7 +2295,7 @@ export default function CRMPortal() {
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'مسؤول الحساب' : 'Account owner'}</th>
                         <th className="px-4 py-2.5 font-medium text-end">{isAr ? 'القيمة السنوية' : 'Annual value'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'البوابة' : 'Portal'}</th>
-                        <th className="w-8" />
+                        <th className="w-32" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -2363,8 +2365,17 @@ export default function CRMPortal() {
                               </span>
                             )}
                           </td>
-                          <td className="pe-3 text-gray-300">
-                            <ChevronRight size={16} className="rtl:rotate-180" />
+                          <td className="pe-3 text-end">
+                            <div className="flex items-center justify-end gap-2 text-gray-300">
+                              <button
+                                type="button"
+                                onClick={e => { e.stopPropagation(); openAssignTasksForClient(client); }}
+                                className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer"
+                              >
+                                {isAr ? 'تكليف عمل' : 'Assign work'}
+                              </button>
+                              <ChevronRight size={16} className="rtl:rotate-180" />
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -2408,7 +2419,7 @@ export default function CRMPortal() {
         <ComboWork
           clients={clients}
           clientId={selectedClientForCombo}
-          onClientChange={setSelectedClientForCombo}
+          onClientChange={id => { setSelectedClientForCombo(id); navigate(id ? `/crm/combo/${id}` : '/crm/combo', { replace: true }); }}
           onChanged={() => fetchAll(false)}
           isAr={isAr}
         />

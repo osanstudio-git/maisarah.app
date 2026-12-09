@@ -22,6 +22,10 @@ interface Props {
   /** Called after something is saved, so other CRM tabs refresh */
   onChanged: () => void;
   isAr: boolean;
+  /** Inside a modal or panel: no page title */
+  embedded?: boolean;
+  /** A department head can only give work to their own department */
+  lockDepartment?: string;
 }
 
 interface Row {
@@ -30,7 +34,6 @@ interface Row {
   department: string;
   employeeId: string;
   fee: string;
-  deadline: string;
   /** '' = suggested from the service */
   cycle: BillingCycle | '';
   payment: PaymentStatus;
@@ -44,14 +47,9 @@ const FIELD = 'w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 tex
 const LABEL = 'mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-400';
 const CARD = 'rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-sm';
 
-const inDays = (days: number) => {
-  const d = new Date(Date.now() + days * 86400000);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
-
 let nextKey = 1;
-const emptyRow = (): Row => ({
-  key: nextKey++, service: '', department: '', employeeId: '', fee: '', deadline: inDays(30),
+const emptyRow = (department = ''): Row => ({
+  key: nextKey++, service: '', department, employeeId: '', fee: '',
   cycle: '', payment: 'unpaid', title: '', notes: '', open: false, error: '',
 });
 
@@ -72,14 +70,15 @@ const STATUS: Record<string, [string, string, string]> = {
 
 const isOpen = (status: string) => status !== 'completed' && status !== 'cancelled';
 
-export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr }: Props) {
+export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment }: Props) {
+  const lock = lockDepartment && SERVICE_DEPARTMENT_IDS.includes(lockDepartment) ? lockDepartment : '';
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
 
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [works, setWorks] = useState<any[]>([]);
   const [supervisorId, setSupervisorId] = useState('');
-  const [rows, setRows] = useState<Row[]>(() => [emptyRow()]);
+  const [rows, setRows] = useState<Row[]>(() => [emptyRow(lock)]);
   const [search, setSearch] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyWork, setBusyWork] = useState('');
@@ -109,7 +108,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   }, []);
 
   useEffect(() => {
-    setRows([emptyRow()]);
+    setRows([emptyRow(lock)]);
     setMessage(null);
     setShowDone(false);
     loadClient(clientId);
@@ -172,10 +171,10 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       setMessage({ ok: false, text: t('Add at least one service.', 'أضف خدمة واحدة على الأقل.') });
       return;
     }
-    const missing = filled.filter(r => !r.department || !r.employeeId || !r.deadline);
+    const missing = filled.filter(r => !r.department || !r.employeeId);
     if (missing.length) {
       setRows(prev => prev.map(r => missing.some(m => m.key === r.key)
-        ? { ...r, error: !r.department ? t('Choose the department.', 'اختر القسم.') : !r.employeeId ? t('Choose the employee.', 'اختر الموظف.') : t('Choose the deadline.', 'اختر الموعد النهائي.') }
+        ? { ...r, error: !r.department ? t('Choose the department.', 'اختر القسم.') : t('Choose the employee.', 'اختر الموظف.') }
         : r));
       return;
     }
@@ -205,7 +204,6 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         client_id: client.id,
         employee_id: row.employeeId,
         department_id: row.department,
-        due_date: row.deadline,
         status: 'pending',
         charge_amount: fee,
         budget: fee,
@@ -233,11 +231,10 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         amount: fee,
         vat_amount: +(fee * 0.05).toFixed(3),
         description: payload.description,
-        deadline: row.deadline,
       }]);
       if (job.error) { billingFailed = true; console.warn('client_jobs not saved:', job.error.message); }
 
-      const line = `${title} — ${clientName}, ${t('due', 'الموعد')} ${row.deadline}`;
+      const line = `${title} — ${clientName}`;
       notices.push({
         recipientId: row.employeeId,
         serviceId: res.data.id,
@@ -267,7 +264,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
 
     setRows(prev => {
       const left = prev.filter(r => !saved.includes(r.key)).map(r => (failed[r.key] ? { ...r, error: failed[r.key] } : r));
-      return left.length ? left : [emptyRow()];
+      return left.length ? left : [emptyRow(lock)];
     });
 
     const parts = [
@@ -285,7 +282,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   };
 
   /** Change who does an existing work, when it is due, or what has been paid. */
-  const updateWork = async (work: any, change: { employee_id?: string; due_date?: string; payment_status?: PaymentStatus }) => {
+  const updateWork = async (work: any, change: { employee_id?: string; payment_status?: PaymentStatus }) => {
     setBusyWork(work.id);
     setMessage(null);
     const { data, error } = await supabase.from('services').update(change).eq('id', work.id).select('id');
@@ -296,22 +293,19 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     }
     const jobChange: any = {};
     if ('employee_id' in change) jobChange.assigned_employee = change.employee_id;
-    if (change.due_date) jobChange.deadline = change.due_date;
     if (Object.keys(jobChange).length) {
       await supabase.from('client_jobs').update(jobChange).eq('client_id', work.client_id).eq('service_type', work.title);
     }
 
     const next = { ...work, ...change };
-    const line = `${next.title} — ${clientName}${next.due_date ? `, ${t('due', 'الموعد')} ${next.due_date}` : ''}`;
+    const line = `${next.title} — ${clientName}`;
     const recipients: string[] = next.employee_id ? [next.employee_id] : [];
     const unsent = await sendWorkNotices(recipients.map(id => ({
       recipientId: id,
       serviceId: next.id,
-      title: change.due_date
-        ? t('Deadline changed', 'تم تغيير الموعد النهائي')
-        : change.payment_status
-          ? `${t('Payment', 'الدفع')}: ${t(paymentInfo(change.payment_status).en, paymentInfo(change.payment_status).ar)}`
-          : t('New work assigned to you', 'تم تكليفك بعمل جديد'),
+      title: change.payment_status
+        ? `${t('Payment', 'الدفع')}: ${t(paymentInfo(change.payment_status).en, paymentInfo(change.payment_status).ar)}`
+        : t('New work assigned to you', 'تم تكليفك بعمل جديد'),
       message: line,
     })));
 
@@ -327,12 +321,14 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
 
   return (
     <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
-      <div>
-        <h3 className="text-base font-black text-gray-900">{t('Combo Work', 'الأعمال المجمعة')}</h3>
-        <p className="text-xs font-medium text-gray-500">
-          {t('Give one client several services, each with its own employee.', 'أضف عدة خدمات لعميل واحد، ولكل خدمة موظفها.')}
-        </p>
-      </div>
+      {!embedded && (
+        <div>
+          <h3 className="text-base font-black text-gray-900">{t('Assign work', 'تكليف الأعمال')}</h3>
+          <p className="text-xs font-medium text-gray-500">
+            {t('Give one client several services, each with its own employee.', 'أضف عدة خدمات لعميل واحد، ولكل خدمة موظفها.')}
+          </p>
+        </div>
+      )}
 
       {message && (
         <div role="status" className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold ${message.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
@@ -398,7 +394,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
               const hasTeam = !row.department || staff.some(s => s.departments.includes(row.department));
               return (
                 <div key={row.key} className={`rounded-xl border p-3 ${row.error ? 'border-red-300 bg-red-50/40' : 'border-gray-200 bg-gray-50/60'}`}>
-                  <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
                     <div className="col-span-2 lg:col-span-1">
                       <label className={LABEL}>{t('Service', 'الخدمة')}</label>
                       <ServiceSelect
@@ -412,7 +408,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                     </div>
                     <div>
                       <label className={LABEL}>{t('Department', 'القسم')}</label>
-                      <select value={row.department} onChange={e => patch(row.key, { department: e.target.value, employeeId: '' })} className={FIELD}>
+                      <select value={row.department} disabled={!!lock} onChange={e => patch(row.key, { department: e.target.value, employeeId: '' })} className={`${FIELD} disabled:bg-gray-100`}>
                         <option value="">{t('Choose', 'اختر')}</option>
                         {SERVICE_DEPARTMENT_IDS.map(id => <option key={id} value={id}>{deptName(id)}</option>)}
                       </select>
@@ -427,10 +423,6 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                     <div>
                       <label className={LABEL}>{t('Fee (OMR)', 'الأتعاب (ر.ع)')}</label>
                       <input type="number" min="0" step="0.001" inputMode="decimal" value={row.fee} placeholder="0.000" onChange={e => patch(row.key, { fee: e.target.value })} onWheel={e => e.currentTarget.blur()} className={FIELD} />
-                    </div>
-                    <div>
-                      <label className={LABEL}>{t('Deadline', 'الموعد النهائي')}</label>
-                      <input type="date" value={row.deadline} onChange={e => patch(row.key, { deadline: e.target.value })} className={FIELD} />
                     </div>
                     <div>
                       <label className={LABEL}>{t('Billing cycle', 'دورة الفوترة')}</label>
@@ -487,7 +479,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
             })}
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <button type="button" onClick={() => setRows(prev => [...prev, emptyRow()])} className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-gray-300 px-4 py-2.5 text-xs font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer">
+              <button type="button" onClick={() => setRows(prev => [...prev, emptyRow(lock)])} className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-gray-300 px-4 py-2.5 text-xs font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer">
                 <Plus size={14} /> {t('Add another service', 'إضافة خدمة أخرى')}
               </button>
               <button type="submit" disabled={saving || count === 0} className="rounded-xl bg-[#A11212] px-6 py-2.5 text-xs font-black text-white hover:bg-[#800e0e] disabled:opacity-50 cursor-pointer disabled:cursor-default">
@@ -520,7 +512,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                   const status = STATUS[work.status] || [work.status, work.status, 'bg-gray-100 text-gray-600'];
                   const done = !isOpen(work.status);
                   return (
-                    <div key={work.id} className="grid grid-cols-2 items-center gap-2 py-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_6.5rem_9rem_9.5rem]">
+                    <div key={work.id} className="grid grid-cols-2 items-center gap-2 py-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_6.5rem_9rem]">
                       <div className="col-span-2 md:col-span-1">
                         <p className="text-xs font-bold text-gray-900">{work.title}</p>
                         <p className="text-[11px] text-gray-400">{dept ? deptName(dept) : t('No department', 'بدون قسم')} · {cycleLabel(work.duration_type, isAr)}</p>
@@ -546,19 +538,6 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                       >
                         {PAYMENT_STATUSES.map(p => <option key={p.value} value={p.value}>{t(p.en, p.ar)}</option>)}
                       </select>
-                      <input
-                        // Saves on leaving the field, so typing a year does not save half a date
-                        key={work.due_date || ''}
-                        type="date"
-                        aria-label={t('Deadline', 'الموعد النهائي')}
-                        defaultValue={(work.due_date || '').slice(0, 10)}
-                        disabled={done || busyWork === work.id}
-                        onBlur={e => {
-                          const date = e.target.value;
-                          if (date && date !== (work.due_date || '').slice(0, 10)) updateWork(work, { due_date: date });
-                        }}
-                        className={`${FIELD} disabled:bg-gray-100`}
-                      />
                     </div>
                   );
                 })}

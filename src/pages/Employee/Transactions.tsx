@@ -156,14 +156,8 @@ export default function Transactions() {
     charge_amount: 0,
     duration_type: 'one_time' as 'one_time' | 'quarterly' | 'monthly' | 'annual',
     priority: 'medium' as 'low' | 'medium' | 'high' | 'urgent',
-    due_date: '',
     description: '',
   });
-
-  const formatDueDate = (raw?: string | null): string => {
-    if (!raw) return '';
-    return String(raw).split('T')[0];
-  };
 
   // Modal States
   const [selectedTaskForPayment, setSelectedTaskForPayment] = useState<ServiceTask | null>(null);
@@ -481,7 +475,6 @@ export default function Transactions() {
       charge_amount: 0,
       duration_type: 'one_time',
       priority: 'medium',
-      due_date: '',
       description: '',
     });
     setIsTaskModalOpen(true);
@@ -501,7 +494,6 @@ export default function Transactions() {
       charge_amount: Number(task.charge_amount) || Number(task.budget) || 0,
       duration_type: (task.duration_type as any) || 'one_time',
       priority: task.priority || 'medium',
-      due_date: formatDueDate(task.due_date),
       description: task.description || '',
     });
     setIsTaskModalOpen(true);
@@ -524,7 +516,6 @@ export default function Transactions() {
         budget: chargeVal,
         duration_type: taskForm.duration_type,
         priority: taskForm.priority,
-        due_date: taskForm.due_date || null,
         description: taskForm.description.trim() || null,
       };
 
@@ -941,7 +932,6 @@ export default function Transactions() {
                     <th className="py-3.5 px-5 text-start">{isAr ? 'العميل المستفيد' : 'Client Company'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'المرحلة الحالية' : 'Stage / Status'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'الأولوية' : 'Priority'}</th>
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'تاريخ التسليم' : 'Due Date'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'الرسوم (ر.ع)' : 'Fee (OMR)'}</th>
                     <th className="py-3.5 px-5 text-center">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
                     <th className="py-3.5 px-5 text-end">{isAr ? 'إجراءات الإنجاز' : 'Actions'}</th>
@@ -949,7 +939,6 @@ export default function Transactions() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {filteredTasks.map(task => {
-                    const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== 'completed';
                     const isStarting = isProcessingAction === task.id;
 
                     const colInfo = COLUMNS.find(c => {
@@ -1030,18 +1019,6 @@ export default function Transactions() {
                           }`}>
                             {task.priority || 'medium'}
                           </span>
-                        </td>
-
-                        {/* Due Date */}
-                        <td className="py-4 px-5">
-                          {task.due_date ? (
-                            <span className={`flex items-center gap-1 font-mono font-bold ${isOverdue ? 'text-red-600 font-black' : 'text-gray-600'}`}>
-                              <Calendar size={13} className="shrink-0" />
-                              {formatDueDate(task.due_date)}
-                            </span>
-                          ) : (
-                            <span className="text-gray-400 font-mono">—</span>
-                          )}
                         </td>
 
                         {/* Budget */}
@@ -1178,8 +1155,7 @@ export default function Transactions() {
                     </div>
                   ) : (
                     columnTasks.map(task => {
-                      const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== 'completed';
-                      const isStarting = isProcessingAction === task.id;
+                        const isStarting = isProcessingAction === task.id;
 
                       return (
                         <div
@@ -1245,12 +1221,6 @@ export default function Transactions() {
                                   : (isAr ? 'Tally: لم تُنشأ' : 'Tally: Not Created')}
                               </button>
                             </div>
-                            {task.due_date && (
-                              <span className={`flex items-center gap-1 font-bold ${isOverdue ? 'text-red-600 font-black' : ''}`}>
-                                <Calendar size={12} />
-                                {formatDueDate(task.due_date)}
-                              </span>
-                            )}
                           </div>
 
                           {/* Action Bar Based on Current Stage */}
@@ -1595,17 +1565,6 @@ export default function Transactions() {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'تاريخ التسليم' : 'Due Date'}
-                  </label>
-                  <input
-                    type="date"
-                    value={taskForm.due_date}
-                    onChange={e => setTaskForm({ ...taskForm, due_date: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

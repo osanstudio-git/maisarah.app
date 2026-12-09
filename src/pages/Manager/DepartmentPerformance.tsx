@@ -124,7 +124,6 @@ const DepartmentPerformance = () => {
     title: '',
     employee_id: '',
     client_name: '',
-    due_date: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
     description: '',
     status: 'ongoing' as 'ongoing' | 'completed' | 'delayed' | 'under_review'
   });
@@ -208,8 +207,7 @@ const DepartmentPerformance = () => {
         const empActive = empSvcs.filter((s: any) => s.status === 'ongoing' || s.status === 'under_review').length;
         const empDelayed = empSvcs.filter((s: any) => {
           if (s.status === 'completed' || s.status === 'cancelled') return false;
-          if (s.status === 'delayed') return true;
-          return s.due_date && new Date(s.due_date) < now;
+          return s.status === 'delayed';
         }).length;
 
         const empNameLow = (emp.full_name || '').trim().toLowerCase();
@@ -287,7 +285,7 @@ const DepartmentPerformance = () => {
   const dsrCollectedOf = (d: DSREntry) =>
     d.status === 'Paid' ? Number(d.paid_amount ?? d.amount ?? 0) : d.status === 'Partial' ? Number(d.paid_amount ?? 0) : 0;
   const isOverdue = (s: any) =>
-    s.status !== 'completed' && s.status !== 'cancelled' && (s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date(new Date().toDateString())));
+    s.status === 'delayed';
 
   const periodDsrs = useMemo(() => deptDsrs.filter(d => inPeriod(d.date)), [deptDsrs, inPeriod]);
   const periodServices = useMemo(() => deptServices.filter(s => inPeriod(s.created_at) || isOverdue(s)), [deptServices, inPeriod]);
@@ -392,7 +390,7 @@ const DepartmentPerformance = () => {
         if (!q) return true;
         return (s.title || '').toLowerCase().includes(q) || (s.clients?.company_name || '').toLowerCase().includes(q) || (s.profiles?.full_name || '').toLowerCase().includes(q);
       })
-      .sort((a: any, b: any) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+      .sort((a: any, b: any) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   }, [periodServices, workSearch, workStatus]);
 
   const overdueJobs = useMemo(() => deptServices.filter(isOverdue), [deptServices]);
@@ -422,7 +420,6 @@ const DepartmentPerformance = () => {
           title: assignForm.title.trim(),
           department_id: normalizeDepartmentId(selectedDeptId),
           employee_id: assignForm.employee_id || employees[0]?.id || null,
-          due_date: assignForm.due_date || null,
           description: assignForm.description || null,
           status: assignForm.status
         }])
@@ -449,7 +446,6 @@ const DepartmentPerformance = () => {
         title: '',
         employee_id: employees[0]?.id || '',
         client_name: '',
-        due_date: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
         description: '',
         status: 'ongoing'
       });
@@ -578,7 +574,6 @@ const DepartmentPerformance = () => {
                 title: '',
                 employee_id: employees[0]?.id || '',
                 client_name: '',
-                due_date: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
                 description: '',
                 status: 'ongoing'
               });
@@ -839,7 +834,6 @@ const DepartmentPerformance = () => {
                         <th className={th}>{isAr ? 'العمل' : 'Job'}</th>
                         <th className={th}>{isAr ? 'العميل' : 'Client'}</th>
                         <th className={th}>{isAr ? 'المسؤول' : 'Assigned to'}</th>
-                        <th className={th}>{isAr ? 'التسليم' : 'Due'}</th>
                         <th className={th}>{isAr ? 'الأتعاب' : 'Fee'}</th>
                         <th className={th}>{isAr ? 'الحالة' : 'Status'}</th>
                       </tr>
@@ -853,11 +847,10 @@ const DepartmentPerformance = () => {
                             <td className={td}><p className="font-medium text-gray-900">{svc.title}</p></td>
                             <td className={td}>{svc.clients?.company_name || '—'}</td>
                             <td className={td}>{svc.profiles?.full_name || '—'}</td>
-                            <td className={`${td} ${late ? 'text-red-700 font-semibold' : ''}`}>{svc.due_date ? formatDMY(svc.due_date) : '—'}</td>
                             <td className={td}>{fee > 0 ? money(fee) : '—'}</td>
                             <td className={td}>
-                              <span className={`px-2 py-0.5 rounded border text-xs font-medium ${late && svc.status !== 'delayed' ? statusPill('delayed') : statusPill(svc.status)}`}>
-                                {late && svc.status !== 'delayed' ? (isAr ? 'متأخر' : 'overdue') : String(svc.status).replace('_', ' ')}
+                              <span className={`px-2 py-0.5 rounded border text-xs font-medium ${statusPill(svc.status)}`}>
+                                {String(svc.status).replace('_', ' ')}
                               </span>
                             </td>
                           </tr>
@@ -920,7 +913,7 @@ const DepartmentPerformance = () => {
                           <p className="font-medium text-gray-900 truncate">{s.title}</p>
                           <p className="text-xs text-gray-500 truncate">{s.clients?.company_name || '—'} · {s.profiles?.full_name || '—'}</p>
                         </div>
-                        <span className="text-xs text-red-700 font-semibold shrink-0">{s.due_date ? formatDMY(s.due_date) : (isAr ? 'متأخر' : 'Delayed')}</span>
+                        <span className="text-xs text-red-700 font-semibold shrink-0">{isAr ? 'متأخر' : 'Delayed'}</span>
                       </div>
                     ))}
                   </div>
@@ -984,15 +977,6 @@ const DepartmentPerformance = () => {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-semibold text-gray-400 mb-1">{isAr ? 'الموعد النهائي (SLA)' : 'Due Date (SLA)'}</label>
-                  <input
-                    type="date"
-                    value={assignForm.due_date}
-                    onChange={(e) => setAssignForm({ ...assignForm, due_date: e.target.value })}
-                    className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
-                  />
-                </div>
               </div>
 
               <div className="pt-3 flex gap-3">

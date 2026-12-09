@@ -1,3 +1,4 @@
+import ComboWork from '../../components/crm/ComboWork';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -222,7 +223,6 @@ const DepartmentHeadWorkspace = () => {
   const [editDesc, setEditDesc] = useState('');
   const [editClientId, setEditClientId] = useState('');
   const [editEmployeeId, setEditEmployeeId] = useState('');
-  const [editDueDate, setEditDueDate] = useState('');
   const [editStatus, setEditStatus] = useState<ServiceDeliverable['status']>('ongoing');
   const [isUpdatingTask, setIsUpdatingTask] = useState(false);
 
@@ -232,7 +232,6 @@ const DepartmentHeadWorkspace = () => {
   const [taskClientId, setTaskClientId] = useState('');
   const [taskEmployeeId, setTaskEmployeeId] = useState('');
   const [taskPriority, setTaskPriority] = useState<'high' | 'medium' | 'low'>('medium');
-  const [taskDue, setTaskDue] = useState(new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]);
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
 
   // Delay Logging Modal State
@@ -241,7 +240,6 @@ const DepartmentHeadWorkspace = () => {
   const [delayReasonDetail, setDelayReasonDetail] = useState('');
   const [delayActionCat, setDelayActionCat] = useState(DELAY_ACTIONS_EN[0]);
   const [delayActionDetail, setDelayActionDetail] = useState('');
-  const [delayRevisedDue, setDelayRevisedDue] = useState('');
   const [isSavingDelayAction, setIsSavingDelayAction] = useState(false);
 
   // Reassign Modal State
@@ -477,7 +475,7 @@ const DepartmentHeadWorkspace = () => {
         const empTasks = deptServices.filter(s => s.employee_id === emp.id);
         const activeTasks = empTasks.filter(s => s.status === 'ongoing' || s.status === 'under_review').length;
         const tasksCompleted = empTasks.filter(s => s.status === 'completed').length;
-        const delayed = empTasks.filter(s => s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed')).length;
+        const delayed = empTasks.filter(s => s.status === 'delayed').length;
         const load = Math.min(100, Math.max(20, (activeTasks * 25) + (delayed * 15)));
         const accuracy = empTasks.length > 0 ? Math.max(85, 100 - (delayed * 4)) : 98;
 
@@ -537,7 +535,6 @@ const DepartmentHeadWorkspace = () => {
     setEditDesc(service.description || '');
     setEditClientId(service.client_id || service.clients?.id || '');
     setEditEmployeeId(service.employee_id || service.profiles?.id || '');
-    setEditDueDate(service.due_date || '');
     setEditStatus(service.status);
   };
 
@@ -554,7 +551,6 @@ const DepartmentHeadWorkspace = () => {
           description: editDesc.trim() || null,
           client_id: isValidUUID(editClientId) ? editClientId : null,
           employee_id: isValidUUID(editEmployeeId) ? editEmployeeId : null,
-          due_date: editDueDate || null,
           status: editStatus
         })
         .eq('id', editModalService.id);
@@ -629,13 +625,12 @@ const DepartmentHeadWorkspace = () => {
 
   // ── Action: Export Deliverables CSV ────────────────────────────────────────
   const exportDeliverablesCSV = () => {
-    const headers = ['Deliverable Title', 'Company / Client', 'Assigned Staff', 'Status', 'Due Date', 'Created Date'];
+    const headers = ['Deliverable Title', 'Company / Client', 'Assigned Staff', 'Status', 'Created Date'];
     const rows = services.map(s => [
       `"${s.title.replace(/"/g, '""')}"`,
       `"${(s.clients?.company_name || 'N/A').replace(/"/g, '""')}"`,
       `"${(s.profiles?.full_name || 'Unassigned').replace(/"/g, '""')}"`,
       `"${s.status}"`,
-      `"${s.due_date || 'N/A'}"`,
       `"${s.created_at ? s.created_at.split('T')[0] : 'N/A'}"`
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
@@ -646,56 +641,6 @@ const DepartmentHeadWorkspace = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
-
-  // ── Action: Dispatch New Task Directly to Supabase ─────────────────────────
-  const handleAssignTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!taskTitle.trim()) {
-      alert(isAr ? 'يرجى كتابة عنوان المهمة' : 'Please enter a task title');
-      return;
-    }
-
-    setIsSubmittingTask(true);
-    try {
-      const targetClient = clients.find(c => c.id === taskClientId) || clients[0];
-      const targetEmp = personnel.find(p => p.id === taskEmployeeId) || personnel[0];
-
-      const { data, error } = await supabase
-        .from('services')
-        .insert([{
-          title: taskTitle.trim(),
-          description: taskDesc.trim() || null,
-          client_id: isValidUUID(targetClient?.id) ? targetClient.id : null,
-          employee_id: isValidUUID(targetEmp?.id) ? targetEmp.id : null,
-          due_date: taskDue || null,
-          status: 'ongoing'
-        }])
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      // Broadcast Activity Log
-      await logActivity(
-        user?.id || '',
-        user?.user_metadata?.full_name || user?.email || 'Department Head',
-        'task_dispatched',
-        `[${deptConfig?.name}] Dispatched task '${taskTitle}' assigned to ${targetEmp?.full_name || 'Staff'} for ${targetClient?.company_name || 'Client'}`,
-        `[${deptConfig?.name}] تم إسناد المهمة '${taskTitle}' إلى ${targetEmp?.full_name || 'موظف'} لصالح شركة ${targetClient?.company_name || 'العميل'}`
-      );
-
-      // Reset form
-      setTaskTitle('');
-      setTaskDesc('');
-      setTaskDue(new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]);
-      alert(isAr ? 'تم إسناد وتوجيه المهمة بنجاح إلى النظام!' : 'Task successfully dispatched and assigned in live database!');
-      fetchDepartmentData(true);
-    } catch (err: any) {
-      alert(err.message || 'Error creating task');
-    } finally {
-      setIsSubmittingTask(false);
-    }
   };
 
   // ── Action: Reassign Employee Directly in Supabase ─────────────────────────
@@ -725,7 +670,7 @@ const DepartmentHeadWorkspace = () => {
           recipientId: newEmployeeId,
           serviceId,
           title: isAr ? 'تم تكليفك بعمل جديد' : 'New work assigned to you',
-          message: [task?.title, task?.clients?.company_name, task?.due_date && `${isAr ? 'الموعد' : 'due'} ${task.due_date}`].filter(Boolean).join(' — '),
+          message: [task?.title, task?.clients?.company_name].filter(Boolean).join(' — '),
         }]);
       }
       await logActivity(
@@ -766,7 +711,6 @@ const DepartmentHeadWorkspace = () => {
         reasonDetail: delayReasonDetail,
         actionCategory: delayActionCat,
         actionDetail: delayActionDetail,
-        revisedDueDate: delayRevisedDue || selectedDelayService.due_date || undefined,
         loggedAt: new Date().toISOString(),
         loggedBy: user?.user_metadata?.full_name || user?.email || 'HOD'
       };
@@ -775,14 +719,6 @@ const DepartmentHeadWorkspace = () => {
       const updatedLogs = { ...delayLogs, [selectedDelayService.id]: record };
       setDelayLogs(updatedLogs);
       localStorage.setItem('hod_delay_logs', JSON.stringify(updatedLogs));
-
-      // If a revised due date is given, optionally update services.due_date
-      if (delayRevisedDue) {
-        await supabase
-          .from('services')
-          .update({ due_date: delayRevisedDue })
-          .eq('id', selectedDelayService.id);
-      }
 
       // Dual-Alert Broadcast to activity_log (Visible to Manager & HOD)
       const empName = selectedDelayService.profiles?.full_name || 'Assignee';
@@ -842,7 +778,7 @@ const DepartmentHeadWorkspace = () => {
   const activeView = getViewFromPath();
 
   // Metrics computation
-  const overdueServices = services.filter(s => s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed'));
+  const overdueServices = services.filter(s => s.status === 'delayed');
   const completedServices = services.filter(s => s.status === 'completed');
   const activeServices = services.filter(s => s.status === 'ongoing' || s.status === 'under_review');
   const completionRate = services.length > 0 ? Math.round((completedServices.length / services.length) * 100) : 100;
@@ -857,7 +793,6 @@ const DepartmentHeadWorkspace = () => {
     billingType: 'one_time' as BillingCycle,
     employeeId: '',
     description: '',
-    deadline: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
     amount: '',
   });
   const [isAssigningJob, setIsAssigningJob] = useState(false);
@@ -917,7 +852,6 @@ const DepartmentHeadWorkspace = () => {
         assigned_hod: validHodId,
         assigned_employee: validEmpId,
         description: assignJobForm.description || null,
-        deadline: assignJobForm.deadline,
         amount: parseFloat(assignJobForm.amount) || 0,
         vat_amount: parseFloat(assignJobForm.amount) ? +(parseFloat(assignJobForm.amount) * 0.05).toFixed(3) : 0,
         status: 'pending',
@@ -931,7 +865,6 @@ const DepartmentHeadWorkspace = () => {
         description: assignJobForm.description || `${assignJobForm.serviceType} job assigned by HOD`,
         client_id: validClientId,
         employee_id: validEmpId,
-        due_date: assignJobForm.deadline,
         status: 'ongoing',
         duration_type: assignJobForm.billingType,
       }]).select('id').maybeSingle();
@@ -944,7 +877,7 @@ const DepartmentHeadWorkspace = () => {
             user_id: validEmpId,
             type: 'job_assigned',
             title: 'New Job Assigned by HOD',
-            message: `You have been assigned: ${assignJobForm.serviceType}. Deadline: ${assignJobForm.deadline}. Amount: OMR ${parseFloat(assignJobForm.amount || '0').toFixed(3)}.`,
+            message: `You have been assigned: ${assignJobForm.serviceType}. Amount: OMR ${parseFloat(assignJobForm.amount || '0').toFixed(3)}.`,
             ref_id: jobService?.id || null,
             ref_table: jobService?.id ? 'services' : null,
           }]);
@@ -999,7 +932,7 @@ const DepartmentHeadWorkspace = () => {
       await dismissNotification(assignJobNotif.id);
 
       setAssignJobNotif(null);
-      setAssignJobForm({ serviceType: '', billingType: 'one_time', employeeId: '', description: '', deadline: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0], amount: '' });
+      setAssignJobForm({ serviceType: '', billingType: 'one_time', employeeId: '', description: '', amount: '' });
       fetchDepartmentData(true);
       alert(isAr ? 'تم إسناد المهمة للموظف وإشعاره بنجاح!' : `Job successfully assigned to ${selectedEmp?.full_name || 'employee'}!`);
     } catch (err: any) {
@@ -1100,9 +1033,6 @@ const DepartmentHeadWorkspace = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {overdueServices.map(svc => {
                 const log = delayLogs[svc.id];
-                const now = new Date();
-                const due = svc.due_date ? new Date(svc.due_date) : now;
-                const daysOverdue = Math.max(1, Math.ceil((now.getTime() - due.getTime()) / (1000 * 60 * 60 * 24)));
 
                 return (
                   <div key={svc.id} className="border border-red-100 rounded-2xl p-5 bg-red-50/30 hover:border-red-200 transition-all flex flex-col justify-between relative overflow-hidden">
@@ -1110,7 +1040,6 @@ const DepartmentHeadWorkspace = () => {
                       <div className="flex justify-between items-start gap-2">
                         <div>
                           <span className="text-[9px] font-black uppercase tracking-widest text-red-600 bg-red-100/80 px-2 py-0.5 rounded">
-                            {daysOverdue} {isAr ? 'أيام تأخير' : 'Days Overdue'}
                           </span>
                           <h4 className="font-black text-sm text-gray-900 mt-1.5">{svc.title}</h4>
                           <p className="text-xs text-gray-500 font-bold flex items-center gap-1.5 mt-0.5">
@@ -1119,8 +1048,7 @@ const DepartmentHeadWorkspace = () => {
                           </p>
                         </div>
                         <div className="text-end">
-                          <span className="text-[10px] font-bold text-gray-400 block">{isAr ? 'الموعد:' : 'Due:'} {svc.due_date || 'N/A'}</span>
-                          <span className="text-[9px] font-black uppercase text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-100 mt-1 inline-block">
+                                                    <span className="text-[9px] font-black uppercase text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-100 mt-1 inline-block">
                             {svc.status}
                           </span>
                         </div>
@@ -1173,7 +1101,6 @@ const DepartmentHeadWorkspace = () => {
                           setSelectedDelayService(svc);
                           setDelayReasonCat(DELAY_REASONS_EN[0]);
                           setDelayActionCat(DELAY_ACTIONS_EN[0]);
-                          setDelayRevisedDue(svc.due_date || '');
                         }}
                         className="px-4 py-1.5 bg-brand-dark hover:bg-brand text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
                       >
@@ -1523,7 +1450,7 @@ const DepartmentHeadWorkspace = () => {
   // 3. Work Routing View (Live Task Dispatcher)
   const renderRoutingView = () => {
     const filteredTasks = services.filter(s => {
-      const isDelayed = s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed');
+      const isDelayed = s.status === 'delayed';
       const matchesSearch = !searchQuery.trim() || 
         s.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         (s.clients?.company_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1540,103 +1467,25 @@ const DepartmentHeadWorkspace = () => {
 
     return (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Assigner Matrix Form */}
-        <div className="lg:col-span-1 bg-white rounded-[2rem] border border-gray-100 p-6 shadow-sm">
+        {/* Shared Assign Work screen (same as CRM) */}
+        <div className="lg:col-span-3 bg-white rounded-[2rem] border border-gray-100 p-6 shadow-sm">
           <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest mb-4 flex items-center gap-2">
             <PlusCircle size={18} className="text-brand-dark" />
-            {isAr ? 'توجيه وتعيين مهمة جديدة' : 'Direct Task Dispatcher'}
+            {isAr ? 'تكليف الأعمال' : 'Assign Work'}
           </h3>
-          <p className="text-xs text-gray-400 font-medium mb-4">
-            {isAr ? 'إنشاء مهام جديدة مباشرة في قاعدة بيانات النظام' : 'Creates real deliverable entries in Supabase synced with Employee portal.'}
-          </p>
-
-          <form className="space-y-4" onSubmit={handleAssignTask}>
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'عنوان المهمة / الخدمة' : 'Service Title'}</label>
-              <input 
-                type="text" 
-                required
-                value={taskTitle}
-                onChange={e => setTaskTitle(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:border-brand-dark outline-none" 
-                placeholder={isAr ? 'مثال: إعداد الإقرار الضريبي...' : 'e.g. Audit Draft Sign-off'}
-              />
-
-              {/* Quick suggestions */}
-              <div className="flex flex-wrap gap-1 mt-2">
-                {deptConfig?.services.slice(0, 3).map(s => (
-                  <button
-                    type="button"
-                    key={s}
-                    onClick={() => setTaskTitle(s)}
-                    className="text-[9px] bg-gray-100 hover:bg-brand-dark hover:text-white px-2 py-0.5 rounded font-bold text-gray-600 transition-all cursor-pointer"
-                  >
-                    + {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'نطاق العمل والملاحظات' : 'Scope / Instructions'}</label>
-              <textarea 
-                rows={2}
-                value={taskDesc}
-                onChange={e => setTaskDesc(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:border-brand-dark outline-none resize-none" 
-                placeholder={isAr ? 'تفاصيل المهمة...' : 'Expectations and specific notes...'}
-              />
-            </div>
-
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'الشركة / العميل' : 'Client Company'}</label>
-              <select 
-                value={taskClientId}
-                onChange={e => setTaskClientId(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:border-brand-dark outline-none cursor-pointer"
-              >
-                {clients.map(cl => <option key={cl.id} value={cl.id}>{cl.company_name}</option>)}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'الموظف المسؤول' : 'Assigned Staff'}</label>
-              <select 
-                value={taskEmployeeId}
-                onChange={e => setTaskEmployeeId(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:border-brand-dark outline-none cursor-pointer"
-              >
-                {personnel.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.full_name} ({p.role}) - {p.load || 50}% load
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'الموعد النهائي (SLA)' : 'Hard Deadline'}</label>
-              <input 
-                type="date" 
-                required
-                value={taskDue}
-                onChange={e => setTaskDue(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:border-brand-dark outline-none"
-              />
-            </div>
-
-            <button 
-              type="submit" 
-              disabled={isSubmittingTask}
-              className="w-full bg-brand-dark text-white rounded-xl py-3 text-xs font-black uppercase tracking-widest hover:bg-brand transition-colors mt-2 shadow-sm disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmittingTask ? '...' : (isAr ? 'إسناد المهمة وتعميمها' : 'Dispatch Task to System')}
-            </button>
-          </form>
+          <ComboWork
+            embedded
+            lockDepartment={currentDeptId}
+            clients={clients.map((c: any) => ({ id: c.id, name: c.company_name, companyName: c.company_name, registrationNumber: c.cr_number }))}
+            clientId={taskClientId}
+            onClientChange={setTaskClientId}
+            onChanged={() => fetchDepartmentData(true)}
+            isAr={isAr}
+          />
         </div>
 
         {/* Current Dispatched Tasks Live Ledger */}
-        <div className="lg:col-span-2 bg-white rounded-[2rem] border border-gray-100 p-6 shadow-sm flex flex-col justify-between">
+        <div className="lg:col-span-3 bg-white rounded-[2rem] border border-gray-100 p-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
               <div>
@@ -1698,7 +1547,7 @@ const DepartmentHeadWorkspace = () => {
 
             <div className="space-y-3 max-h-[460px] overflow-y-auto no-scrollbar pr-1">
               {filteredTasks.map(s => {
-                const isDelayed = s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed');
+                const isDelayed = s.status === 'delayed';
                 return (
                   <div key={s.id} className="flex flex-col sm:flex-row justify-between sm:items-center p-4 bg-gray-50/70 rounded-2xl border border-gray-100 gap-3 hover:border-gray-200 transition-all">
                     <div>
@@ -1710,8 +1559,6 @@ const DepartmentHeadWorkspace = () => {
                         <span><strong>Client:</strong> {s.clients?.company_name || 'Client'}</span>
                         <span>&bull;</span>
                         <span><strong>Assignee:</strong> {s.profiles?.full_name || 'Unassigned'}</span>
-                        <span>&bull;</span>
-                        <span><strong>Due:</strong> {s.due_date || 'N/A'}</span>
                       </p>
                     </div>
 
@@ -1798,9 +1645,9 @@ const DepartmentHeadWorkspace = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 overflow-x-auto pb-4">
           {statuses.map(st => {
             const list = filteredServices.filter(s => {
-              if (st === 'delayed') return s.status === 'delayed' || (s.due_date && new Date(s.due_date) < new Date() && s.status !== 'completed');
-              if (st === 'pending') return s.status === 'pending' && !(s.due_date && new Date(s.due_date) < new Date());
-              if (st === 'ongoing') return s.status === 'ongoing' && !(s.due_date && new Date(s.due_date) < new Date());
+              if (st === 'delayed') return s.status === 'delayed';
+              if (st === 'pending') return s.status === 'pending';
+              if (st === 'ongoing') return s.status === 'ongoing';
               return s.status === st;
             });
 
@@ -1841,7 +1688,6 @@ const DepartmentHeadWorkspace = () => {
                       </div>
 
                       <div className="flex gap-1.5 pt-2 border-t border-gray-50 justify-between items-center text-[9px]">
-                        <span className="text-gray-400 font-bold">Due: {s.due_date || 'N/A'}</span>
                         
                         <div className="flex items-center gap-1">
                           {st !== 'completed' && (
@@ -2076,7 +1922,7 @@ const DepartmentHeadWorkspace = () => {
                   </td>
                   <td className="px-6 py-4 text-xs font-medium text-gray-500">
                     {(p.delayed || 0) > 1 
-                      ? (isAr ? 'تم رصد تأخير متكرر؛ يتطلب توجيه وإشراف.' : 'Deadline slippage noted; coaching required.')
+                      ? (isAr ? 'تم رصد تأخير متكرر؛ يتطلب توجيه وإشراف.' : 'Delayed items noted; coaching required.')
                       : (isAr ? 'أداء ممتاز وملتزم بالدقة والمواعيد.' : 'Demonstrates excellent work quality and compliance.')}
                   </td>
                 </tr>
@@ -2382,18 +2228,6 @@ const DepartmentHeadWorkspace = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'تاريخ الإنجاز المستهدف الجديد (اختياري)' : 'Revised Target Completion Date (Optional)'}
-                </label>
-                <input
-                  type="date"
-                  value={delayRevisedDue}
-                  onChange={e => setDelayRevisedDue(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold focus:border-brand-dark outline-none"
-                />
-              </div>
-
               <div className="pt-3 flex gap-3">
                 <button
                   type="button"
@@ -2521,16 +2355,6 @@ const DepartmentHeadWorkspace = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'الموعد النهائي' : 'Due Date'}</label>
-                  <input
-                    type="date"
-                    value={editDueDate}
-                    onChange={e => setEditDueDate(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold focus:border-brand-dark outline-none"
-                  />
-                </div>
-
                 <div>
                   <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'الحالة' : 'Status'}</label>
                   <select
@@ -2745,18 +2569,6 @@ const DepartmentHeadWorkspace = () => {
                   </select>
                 </div>
 
-                {/* Deadline */}
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'الموعد النهائي' : 'Deadline'}
-                  </label>
-                  <input
-                    type="date"
-                    value={assignJobForm.deadline}
-                    onChange={e => setAssignJobForm(prev => ({ ...prev, deadline: e.target.value }))}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold focus:border-brand-dark outline-none"
-                  />
-                </div>
               </div>
 
               {/* Description */}

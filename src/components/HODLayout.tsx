@@ -68,10 +68,8 @@ const HODLayout = () => {
           .neq('status', 'completed');
 
         if (servs) {
-          const now = new Date();
           const delays = servs.filter(s => {
             if (s.status === 'delayed') return true;
-            if (s.due_date && new Date(s.due_date) < now) return true;
             return false;
           }).length;
           setDelayCount(delays);

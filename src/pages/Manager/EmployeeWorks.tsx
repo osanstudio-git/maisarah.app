@@ -173,8 +173,7 @@ export default function EmployeeWorks() {
       const activeTasks = empServices.filter(s => s.status !== 'completed');
       const completedTasks = empServices.filter(s => s.status === 'completed');
       const overdueTasks = activeTasks.filter(s => {
-        if (s.status === 'delayed') return true;
-        return Boolean(s.due_date && new Date(s.due_date) < now);
+        return s.status === 'delayed';
       });
 
       const empDsrs = dsrEntries.filter(d => {
@@ -251,7 +250,7 @@ export default function EmployeeWorks() {
       if (taskStatusFilter === 'completed') return s.status === 'completed';
       if (taskStatusFilter === 'overdue') {
         if (s.status === 'completed') return false;
-        return s.status === 'delayed' || Boolean(s.due_date && new Date(s.due_date) < now);
+        return s.status === 'delayed';
       }
       return true;
     });
@@ -642,7 +641,7 @@ export default function EmployeeWorks() {
                       {selectedFilteredTasks.map(task => {
                         const isOverdue =
                           task.status !== 'completed' &&
-                          (task.status === 'delayed' || Boolean(task.due_date && new Date(task.due_date) < new Date()));
+                          task.status === 'delayed';
                         const fee = Number(task.charge_amount) || Number(task.budget) || 0;
                         return (
                           <div
@@ -661,7 +660,6 @@ export default function EmployeeWorks() {
                               </div>
                               <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
                                 {task.clients?.company_name || task.clients?.full_name || (isAr ? 'عميل عام' : 'General Client')}
-                                {task.due_date ? ` • ${isAr ? 'الاستحقاق:' : 'Due:'} ${String(task.due_date).split('T')[0]}` : ''}
                               </p>
                             </div>
 

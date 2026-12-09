@@ -200,7 +200,6 @@ const ClientDetail = ({
     department_id: effectiveDeptId || 'audit',
     charge_amount: '',
     duration_type: 'quarterly' as 'one_time' | 'quarterly' | 'annual' | 'monthly',
-    due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
     description: '',
     status: 'ongoing',
     activities: [
@@ -317,7 +316,6 @@ const ClientDetail = ({
       quarterly_status: { q1: 'ongoing', q2: 'pending', q3: 'pending', q4: 'pending' },
       payment_status: 'unpaid',
       status: newJobForm.status,
-      due_date: newJobForm.due_date || null,
       description: newJobForm.description || null,
       activities: newJobForm.activities,
       is_approved: true
@@ -651,7 +649,6 @@ const ClientDetail = ({
                             <span className="flex items-center gap-1">
                               <Calendar size={11} />
                               <span>{svc.created_at ? new Date(svc.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB') : ''}</span>
-                              {svc.due_date && <span>• SLA: {new Date(svc.due_date).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB')}</span>}
                             </span>
                           </div>
                         </div>
@@ -842,17 +839,6 @@ const ClientDetail = ({
                   </select>
                 </div>
 
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">
-                    {isAr ? 'تاريخ الاستحقاق (SLA)' : 'Due Date (SLA)'}
-                  </label>
-                  <input
-                    type="date"
-                    value={newJobForm.due_date}
-                    onChange={(e) => setNewJobForm({ ...newJobForm, due_date: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
-                  />
-                </div>
               </div>
 
               {/* Initial Checklist / Activities */}
@@ -1834,7 +1820,6 @@ const ClientManager = () => {
 
         // Only initiate first task when checked
         if (registrationStep === 2 && createInitialTask) {
-          const localDueDate = getLocalTodayDate(new Date(Date.now() + 14 * 86400000));
           try {
             const svcPayload: any = {
               client_id: finalId,
@@ -1843,7 +1828,6 @@ const ClientManager = () => {
               description: `Deliverable initiated upon client registration by ${user?.user_metadata?.full_name || 'Staff Member'}`,
               status: 'ongoing',
               priority: 'Medium',
-              due_date: localDueDate,
               is_approved: true,
               charge_amount: taskCharge,
               budget: taskCharge,

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { debounce } from '../../utils/debounce';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import {
   Users, Plus, Search, Filter, Phone, Mail, Building2, Tag,
@@ -17,6 +18,7 @@ import { provisionClientOrMemberAuth, type ProvisionResult } from '../../utils/c
 import { isDirectEmployeeMode } from '../../utils/workflowConfig';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAccessCredentialModal';
 import EngagementLetterModal from './EngagementLetterModal';
+import LeadsTable from './LeadsTable';
 import NumericInput from '../common/NumericInput';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
@@ -131,6 +133,7 @@ export default function CRMLeadManagement() {
   const { i18n } = useTranslation();
   const { user } = useAuth();
   const isAr = i18n.language === 'ar';
+  const navigate = useNavigate();
 
   const [leads, setLeads] = useState<CRMLead[]>([]);
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
@@ -166,6 +169,8 @@ export default function CRMLeadManagement() {
 
   // B2B partner filter
   const [partnerFilter, setPartnerFilter] = useState('all');
+  // Set by clicking the "Overdue follow-ups" card
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [registeredPartners, setRegisteredPartners] = useState<string[]>([]);
 
   useEffect(() => {
@@ -648,7 +653,6 @@ export default function CRMLeadManagement() {
             department_id: finalDept,
             status: 'pending',
             priority: lead.priority || 'medium',
-            due_date: finalDueDate,
             employee_id: targetEmployeeId
           }])
           .select('id')
@@ -758,7 +762,7 @@ export default function CRMLeadManagement() {
 
   // ── Direct 1-Click Lead to Client Conversion (For Fast-Track Services) ─────
   const handleDirectConvertLead = async (lead: CRMLead) => {
-    if (lead.converted_client_id || lead.status === 'won') {
+    if (lead.converted_client_id) {
       setToast({
         show: true,
         title: isAr ? 'تنبيه' : 'Notice',
@@ -2302,9 +2306,18 @@ export default function CRMLeadManagement() {
             { label: isAr ? 'التوقع الموزون' : 'Weighted forecast', value: `OMR ${formatOMR(stats.weightedForecast)}`, note: isAr ? 'القيمة × الاحتمالية' : 'Value × win chance' },
             { label: isAr ? 'الإيراد المكسوب' : 'Won', value: `OMR ${formatOMR(stats.wonTotalValue)}`, note: `${stats.wonCount} ${isAr ? 'صفقة' : 'deals'}` },
             { label: isAr ? 'معدل النجاح' : 'Win rate', value: `${stats.winRate}%`, note: `${stats.wonCount}/${stats.wonCount + stats.lostCount} ${isAr ? 'مغلقة' : 'closed'}` },
-            { label: isAr ? 'متابعات متأخرة' : 'Overdue follow-ups', value: String(stats.overdueFollowups), note: '', alert: stats.overdueFollowups > 0 },
+            { label: isAr ? 'متابعات متأخرة' : 'Overdue follow-ups', value: String(stats.overdueFollowups), note: stats.overdueFollowups > 0 ? (isAr ? 'اضغط للعرض' : 'Click to view') : '', alert: stats.overdueFollowups > 0, open: stats.overdueFollowups > 0 },
           ].map(k => (
-            <div key={k.label} className="px-4 py-3">
+            <div
+              key={k.label}
+              className={`px-4 py-3 ${(k as any).open ? 'cursor-pointer hover:bg-red-50/40' : ''}`}
+              {...((k as any).open ? {
+                role: 'button',
+                tabIndex: 0,
+                onClick: () => { setOverdueOnly(true); setActiveTab('table'); },
+                onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter') { setOverdueOnly(true); setActiveTab('table'); } },
+              } : {})}
+            >
               <p className="text-xs text-gray-500">{k.label}</p>
               <p className={`mt-1 text-lg font-semibold ${k.alert ? 'text-[#A11212]' : 'text-gray-900'}`}>{k.value}</p>
               {k.note && <p className="text-xs text-gray-400">{k.note}</p>}
@@ -2704,292 +2717,25 @@ export default function CRMLeadManagement() {
 
       {/* ── TABLE VIEW ───────────────────────────────────────────────────── */}
       {activeTab === 'table' && (
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-start">
-              <thead className="bg-gray-50/80 text-gray-400 font-black uppercase tracking-wider border-b border-gray-100">
-                <tr>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'الشركة وجهة الاتصال' : 'Client & Contact'}</th>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'الخدمات المطلوبة' : 'Services'}</th>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'المسؤول والشريك' : 'Owner & Partner'}</th>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'المرحلة' : 'Stage'}</th>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'قيمة الصفقة' : 'Deal Value'}</th>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'الاحتمال والتوقع' : 'Win % / Forecast'}</th>
-                  <th className="py-3.5 px-4 text-start">{isAr ? 'المتابعة القادمة' : 'Next Follow-up'}</th>
-                  <th className="py-3.5 px-4 text-end">{isAr ? 'الإجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 font-semibold text-gray-800">
-                {filteredLeads.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center text-gray-400">
-                      <Users size={32} className="mx-auto mb-2 opacity-30" />
-                      <p className="font-bold">{isAr ? 'لا توجد صفقات تطابق خيارات البحث' : 'No leads or deals found'}</p>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredLeads.map(lead => {
-                    const linkedQuote = quotationsMap[lead.id];
-                    const isQuotedOrAccepted = lead.status === 'proposal_sent' || lead.status === 'won' || !!linkedQuote;
-                    const isConverted = !!lead.converted_client_id || lead.status === 'won';
-                    const stageConf = STAGE_CONFIG[lead.status] || STAGE_CONFIG.new;
-                    const displayServices = lead.services && lead.services.length > 0
-                      ? lead.services
-                      : (lead.interested_service ? [lead.interested_service] : []);
-                    const isPriceTbd = !lead.estimated_value || lead.estimated_value <= 0;
-                    const prob = typeof lead.probability === 'number' ? lead.probability : stageConf.probability;
-                    const weightedVal = lead.estimated_value ? (lead.estimated_value * prob) / 100 : 0;
-                    const overdue = isFollowUpOverdue(lead.next_followup);
-
-                    return (
-                      <tr key={lead.id} className="hover:bg-gray-50/80 transition-colors">
-                        {/* Company & Contact */}
-                        <td className="py-4 px-4">
-                          <div className="font-black text-gray-900 text-sm">
-                            {lead.company_name || lead.contact_name}
-                          </div>
-                          {lead.company_name && (
-                            <div className="text-[11px] text-gray-500 font-semibold flex items-center gap-1 mt-0.5">
-                              <User size={11} className="text-gray-400" />
-                              <span>{lead.contact_name}</span>
-                            </div>
-                          )}
-                          <div className="text-[10px] text-gray-400 font-mono mt-0.5">
-                            {lead.phone || lead.email}
-                          </div>
-                        </td>
-
-                        {/* Services */}
-                        <td className="py-4 px-4 max-w-[200px]">
-                          {displayServices.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {displayServices.slice(0, 2).map((srv, idx) => (
-                                <span key={idx} className="bg-red-50 text-[#A11212] px-2 py-0.5 rounded-lg text-[10px] font-bold border border-red-100">
-                                  {srv}
-                                </span>
-                              ))}
-                              {displayServices.length > 2 && (
-                                <span className="bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-lg text-[9px] font-bold">
-                                  +{displayServices.length - 2}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="bg-amber-50 text-amber-800 border border-amber-200/60 px-2 py-0.5 rounded-lg text-[10px] font-bold">
-                              {isAr ? 'لم يحدد بعد' : 'To be decided'}
-                            </span>
-                          )}
-                          <div className="text-[10px] text-gray-400 capitalize mt-1">
-                            {isAr ? 'المصدر:' : 'Src:'} {lead.source || 'Direct'}
-                          </div>
-                        </td>
-
-                        {/* Owner & B2B Partner */}
-                        <td className="py-4 px-4">
-                          <div className="font-bold text-gray-800 text-[11px] flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                            <span>{lead.owner || (isAr ? 'غير محدد' : 'Unassigned')}</span>
-                          </div>
-                          {lead.b2b_partner && lead.b2b_partner !== 'None, direct client' && (
-                            <div className="text-[10px] text-purple-700 font-bold bg-purple-50 px-2 py-0.5 rounded-md mt-1 inline-block truncate max-w-[150px]">
-                              {lead.b2b_partner}
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Stage Selector */}
-                        <td className="py-4 px-4">
-                          <div className="space-y-1">
-                            <select
-                              value={lead.status}
-                              onChange={e => handleUpdateStatus(lead.id, e.target.value)}
-                              className={`border rounded-xl px-2.5 py-1 text-[11px] font-black cursor-pointer focus:outline-none ${stageConf.bg} ${stageConf.border} ${stageConf.color}`}
-                            >
-                              <option value="new">{isAr ? 'جديدة (10%)' : 'New (10%)'}</option>
-                              <option value="contacted">{isAr ? 'تم التواصل (25%)' : 'Contacted (25%)'}</option>
-                              <option value="consultation">{isAr ? 'استشارة (35%)' : 'Consultation (35%)'}</option>
-                              <option value="proposal_sent">{isAr ? 'عرض سعر (50%)' : 'Proposal Sent (50%)'}</option>
-                              <option value="negotiation">{isAr ? 'تفاوض (75%)' : 'Negotiation (75%)'}</option>
-                              <option value="won">{isAr ? 'صفقة ناجحة (100%)' : 'Won (100%)'}</option>
-                              <option value="lost">{isAr ? 'ملغاة (0%)' : 'Lost (0%)'}</option>
-                            </select>
-                            {isConverted && (
-                              <div className="flex items-center gap-1 text-[10px] text-emerald-700 font-bold">
-                                <ShieldCheck size={12} />
-                                <span>{isAr ? 'محوّل لعميل' : 'Client Converted'}</span>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Deal Value */}
-                        <td className="py-4 px-4 font-mono font-black">
-                          {isPriceTbd ? (
-                            <span className="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-xl text-[10px] font-black uppercase">
-                              {isAr ? 'السعر لم يحدد' : 'Price TBD'}
-                            </span>
-                          ) : (
-                            <div>
-                              <div className="text-emerald-700 text-xs">
-                                OMR {formatOMR(lead.estimated_value)}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPaymentModal(lead)}
-                                className={`mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[9px] font-bold border transition-colors cursor-pointer ${lead.payment_status === 'fully_paid'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                    : lead.payment_status === 'partially_paid'
-                                      ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                                      : 'bg-gray-100 text-gray-700 border-gray-200 hover:bg-gray-200'
-                                  }`}
-                                title={isAr ? 'فتح دفتر المدفوعات' : 'Open Payment Ledger'}
-                              >
-                                <CreditCard size={9} />
-                                <span>
-                                  {lead.payment_status === 'fully_paid'
-                                    ? (isAr ? 'مسدد' : 'Paid')
-                                    : lead.payment_status === 'partially_paid'
-                                      ? (isAr ? `${formatOMR(lead.total_paid || 0)} مسدد` : `${formatOMR(lead.total_paid || 0)} Paid`)
-                                      : (isAr ? 'غير مسدد' : 'Unpaid')}
-                                </span>
-                              </button>
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Probability & Weighted Forecast */}
-                        <td className="py-4 px-4">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-black text-gray-800 text-[11px]">
-                              {prob}%
-                            </span>
-                            {!isPriceTbd && (
-                              <span className="text-[10px] text-gray-400 font-mono">
-                                ({formatOMR(weightedVal)})
-                              </span>
-                            )}
-                          </div>
-                          <div className="w-16 h-1 bg-gray-100 rounded-full overflow-hidden mt-1">
-                            <div
-                              className={`h-full ${prob >= 75 ? 'bg-emerald-500' : prob >= 35 ? 'bg-blue-500' : 'bg-amber-500'}`}
-                              style={{ width: `${prob}%` }}
-                            />
-                          </div>
-                        </td>
-
-                        {/* Next Follow-up */}
-                        <td className="py-4 px-4">
-                          {lead.next_followup ? (
-                            <div className="space-y-0.5">
-                              <div className={`font-mono text-[11px] font-bold ${overdue ? 'text-red-600 font-black' : 'text-gray-700'}`}>
-                                {lead.next_followup}
-                              </div>
-                              {overdue && (
-                                <span className="bg-red-100 text-red-700 px-1.5 py-0.2 rounded text-[9px] font-black uppercase inline-flex items-center gap-0.5">
-                                  <AlertCircle size={9} />
-                                  <span>{isAr ? 'متأخر' : 'Overdue'}</span>
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-gray-300 text-[11px]">—</span>
-                          )}
-                        </td>
-
-                        {/* Actions */}
-                        <td className="py-4 px-4 text-end">
-                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                            {/* Payments Ledger Button */}
-                            {Number(lead.estimated_value) > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPaymentModal(lead)}
-                                className="inline-flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 px-2 py-1.5 rounded-xl text-[10px] font-black transition-colors cursor-pointer"
-                                title={isAr ? 'دفتر الدفعات والأقساط' : 'Payments Ledger'}
-                              >
-                                <CreditCard size={12} />
-                                <span className="hidden sm:inline">{isAr ? 'الدفعات' : 'Ledger'}</span>
-                              </button>
-                            )}
-
-                            {/* Edit Deal Modal Button */}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(lead)}
-                              className="p-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl transition-all cursor-pointer"
-                              title={isAr ? 'تعديل تفاصيل الصفقة' : 'Edit Deal'}
-                            >
-                              <Edit2 size={13} />
-                            </button>
-
-                            {/* Quotation / Engagement Letter Button */}
-                            {(() => {
-                              const isAuditLead = lead.department_id === 'audit' || (lead.interested_service || '').toLowerCase().includes('audit');
-                              return (
-                                <>
-                                  {isQuotedOrAccepted && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenQuotationModal(lead)}
-                                      className={`inline-flex items-center gap-1 border px-2 py-1.5 rounded-xl text-[10px] font-black transition-colors cursor-pointer ${
-                                        isAuditLead
-                                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'
-                                          : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-200'
-                                      }`}
-                                      title={isAuditLead ? (isAr ? 'خطاب ارتباط التدقيق (EL)' : 'Audit Engagement Letter (EL)') : (isAr ? 'عرض السعر' : 'Quotation')}
-                                    >
-                                      {isAuditLead ? <Award size={12} className="text-amber-700" /> : <FileText size={12} className="text-purple-700" />}
-                                      <span className="hidden sm:inline">{isAuditLead ? (isAr ? 'خطاب EL' : 'Letter') : (isAr ? 'العرض' : 'Quote')}</span>
-                                    </button>
-                                  )}
-
-                                  {!isConverted && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDirectConvertLead(lead)}
-                                      className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-1.5 rounded-xl text-[10px] font-black transition-colors cursor-pointer"
-                                      title={isAr ? 'تحويل فوري إلى عميل ومهمة' : 'Direct Convert to Client & Task'}
-                                    >
-                                      <UserCheck size={12} className="text-emerald-700" />
-                                      <span className="hidden sm:inline">{isAr ? 'تحويل' : 'Convert'}</span>
-                                    </button>
-                                  )}
-                                </>
-                              );
-                            })()}
-
-                            {/* Portal Access Button */}
-                            {lead.portal_access_sent ? (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenProvisionModal(lead)}
-                                className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-1.5 rounded-xl text-[10px] font-black transition-colors cursor-pointer"
-                                title={isAr ? 'تم إرسال البوابة' : 'Portal Access Sent'}
-                              >
-                                <CheckCircle2 size={12} className="text-emerald-600" />
-                                <span className="hidden sm:inline">{isAr ? 'البوابة' : 'Portal'}</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenProvisionModal(lead)}
-                                className="inline-flex items-center gap-1 bg-red-50 hover:bg-red-100 text-[#A11212] border border-red-200 px-2 py-1.5 rounded-xl text-[10px] font-black transition-colors cursor-pointer"
-                                title={isAr ? 'تفعيل بوابة العميل' : 'Provision Portal'}
-                              >
-                                <UserCheck size={12} />
-                                <span className="hidden sm:inline">{lead.status === 'won' ? (isAr ? 'بوابة' : 'Portal') : (isAr ? 'دعوة' : 'Invite')}</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <LeadsTable
+          leads={filteredLeads}
+          quotationsMap={quotationsMap}
+          isAr={isAr}
+          deptLabel={id => {
+            const d = DEPARTMENTS.find(x => x.id === id);
+            if (!d) return id;
+            return isAr ? d.ar.replace(/^قسم /, '').replace(/ — ميسرة$/, '') : d.en.replace(/^Maisarah /, '').replace(/ Department$/, '');
+          }}
+          overdueOnly={overdueOnly}
+          onClearOverdue={() => setOverdueOnly(false)}
+          onStage={handleUpdateStatus}
+          onEdit={handleOpenEditModal}
+          onLedger={handleOpenPaymentModal}
+          onQuote={handleOpenQuotationModal}
+          onConvert={handleDirectConvertLead}
+          onPortal={handleOpenProvisionModal}
+          onAssign={lead => navigate(`/crm/combo/${lead.converted_client_id}`)}
+        />
       )}
 
       {/* ── STEP 3: DELIVERY & PAYMENTS FULFILLMENT TAB (WON DEALS ONLY) ── */}

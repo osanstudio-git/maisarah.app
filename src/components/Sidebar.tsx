@@ -180,7 +180,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
           { title: isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B Hub', icon: Building2, path: '/crm/clients' },
           { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
           { title: isAr ? 'خط تأهيل الفرص' : 'Lead Pipeline', icon: Target, path: '/crm/leads' },
-          { title: isAr ? 'إدارة العمل المركب' : 'Combo Work', icon: Layers, path: '/crm/combo' },
+          { title: isAr ? 'تكليف الأعمال' : 'Assign Work', icon: Layers, path: '/crm/combo' },
           { title: isAr ? 'الاعتمادات المالية' : 'Financial Controls', icon: FileCheck, path: '/crm/financials' },
           { title: isAr ? 'التذكيرات والمهام' : 'Reminders & Tasks', icon: Clock, path: '/crm/reminders' },
           { title: isAr ? 'نادي الأعمال' : 'Business Club', icon: Star, path: '/crm/club' },

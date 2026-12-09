@@ -169,15 +169,12 @@ export const AuditCockpit: React.FC = () => {
           const assignee = s.employee_id ? profilesMap.get(s.employee_id) : undefined;
           const leadAuditor = assignee?.full_name || (isAr ? 'غير معيّن' : 'Unassigned');
 
-          const isOverdue = Boolean(s.due_date && s.due_date < todayIso && s.status !== 'completed');
           let uiStatus: AuditEngagement['status'] = 'on_track';
           if (s.status === 'completed' || stage === 6) uiStatus = 'completed';
-          else if (s.status === 'delayed' || isOverdue) uiStatus = 'delayed';
+          else if (s.status === 'delayed') uiStatus = 'delayed';
           else if (s.status === 'under_review' || stage >= 4) uiStatus = 'review';
 
-          const fyPeriod = s.due_date
-            ? `${isAr ? 'الاستحقاق:' : 'Due:'} ${s.due_date}`
-            : `FY ${new Date(s.created_at || Date.now()).getFullYear()}`;
+          const fyPeriod = `FY ${new Date(s.created_at || Date.now()).getFullYear()}`;
 
           return {
             id: s.id,

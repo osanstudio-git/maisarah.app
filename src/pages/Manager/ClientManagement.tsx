@@ -235,7 +235,6 @@ const ClientManagement = () => {
     employee_id: '',
     charge_amount: '350',
     duration_type: 'quarterly' as 'one_time' | 'quarterly' | 'annual' | 'monthly',
-    due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
     description: '',
     status: 'ongoing' as 'ongoing' | 'completed' | 'delayed' | 'under_review',
     activities: [
@@ -520,7 +519,6 @@ const ClientManagement = () => {
         title: finalTitle,
         department_id: quickOpForm.department_id || 'tax_vat',
         employee_id: quickOpForm.employee_id || employees[0]?.id || null,
-        due_date: quickOpForm.due_date || null,
         description: quickOpForm.description || null,
         status: quickOpForm.status,
         charge_amount: charge,
@@ -541,7 +539,6 @@ const ClientManagement = () => {
           client_id: selectedClient.id,
           title: finalTitle,
           employee_id: quickOpForm.employee_id || employees[0]?.id || null,
-          due_date: quickOpForm.due_date || null,
           description: quickOpForm.description || null,
           status: quickOpForm.status,
           budget: charge,
@@ -577,7 +574,6 @@ const ClientManagement = () => {
         employee_id: employees[0]?.id || '',
         charge_amount: '350',
         duration_type: 'quarterly',
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
         description: '',
         status: 'ongoing',
         activities: [
@@ -1378,7 +1374,6 @@ const ClientManagement = () => {
                               employee_id: employees[0]?.id || '',
                               charge_amount: '350',
                               duration_type: 'quarterly',
-                              due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
                               description: '',
                               status: 'ongoing',
                               activities: [
@@ -1566,7 +1561,6 @@ const ClientManagement = () => {
                                   <span className="flex items-center gap-1">
                                     <Calendar size={11} />
                                     <span>{svc.created_at ? new Date(svc.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB') : ''}</span>
-                                    {svc.due_date && <span>• SLA: {new Date(svc.due_date).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB')}</span>}
                                   </span>
                                 </div>
                               </div>
@@ -2237,15 +2231,6 @@ const ClientManagement = () => {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-black uppercase text-gray-400 tracking-wider mb-1">{isAr ? 'الموعد النهائي (SLA)' : 'Due Date (SLA)'}</label>
-                  <input
-                    type="date"
-                    value={quickOpForm.due_date}
-                    onChange={(e) => setQuickOpForm({ ...quickOpForm, due_date: e.target.value })}
-                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark"
-                  />
-                </div>
               </div>
 
               {/* Dynamic Activities / Checklist */}
