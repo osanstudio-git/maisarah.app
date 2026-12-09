@@ -28,7 +28,7 @@ import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { getAllDepartments } from '../../config/departments';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
-import { type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
+import { askReplaceClientCr, saveClientCr, crHint, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
@@ -559,7 +559,8 @@ export default function DSRRegister() {
 
       let finalCompanyName =
         newForm.company_name.trim() || `${newForm.b2b_partner_name} - CR ${cleanCR}`;
-      let matchedClient: ClientLite | null = findExactClient(finalCompanyName, cleanCR, allClients);
+      const replaceTarget = askReplaceClientCr(finalCompanyName, cleanCR, allClients, isAr);
+      let matchedClient: ClientLite | null = replaceTarget || findExactClient(finalCompanyName, cleanCR, allClients);
       if (!matchedClient) {
         const near = findClientMatches(finalCompanyName, allClients, 1)[0];
         if (near && near.score >= 0.8 && !crConflicts(cleanCR, near.client)) {
@@ -576,6 +577,11 @@ Cancel = add "${finalCompanyName}" as a new client`
       }
       if (matchedClient) {
         finalCompanyName = matchedClient.company_name;
+        if (cleanCR.length === 7) {
+          const mc = matchedClient;
+          const savedCr = await saveClientCr(mc, cleanCR, mc === replaceTarget);
+          if (savedCr) setAllClients(prev => prev.map(c => (c.id === mc.id ? { ...c, cr_number: savedCr } : c)));
+        }
       } else if (finalCompanyName) {
         const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id, { id: newForm.b2b_partner_id, name: newForm.b2b_partner_name });
         if (created) {
@@ -2086,6 +2092,10 @@ Cancel = add "${finalCompanyName}" as a new client`
                     className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-mono ${addFormErrors.cr_number ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   />
                   {addFormErrors.cr_number && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.cr_number}</p>}
+                  {(() => {
+                    const h = crHint(newForm.company_name, newForm.cr_number, allClients, isAr);
+                    return h ? <span className={`text-[10px] font-bold mt-0.5 block ${h.tone === 'green' ? 'text-emerald-600' : h.tone === 'amber' ? 'text-amber-600' : 'text-blue-600'}`}>{h.text}</span> : null;
+                  })()}
                 </div>
 
                 <div>

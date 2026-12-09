@@ -177,3 +177,43 @@ export async function createClientFromDSR(
     return null;
   }
 }
+
+/**
+ * Same company name but a different CR than the one saved on the client.
+ * Asks once: replace the saved CR (same company) or treat it as a different company.
+ */
+export function askReplaceClientCr(name: string, typedCr: string, clients: ClientLite[], isAr: boolean): ClientLite | null {
+  const typed = digitsOnly(typedCr);
+  if (typed.length !== 7) return null;
+  const candidate = findOnlyClientByName(name, clients);
+  if (!candidate || !crConflicts(typed, candidate)) return null;
+  const ok = window.confirm(
+    isAr
+      ? `العميل "${candidate.company_name}" لديه سجل تجاري محفوظ: ${digitsOnly(candidate.cr_number)}.\nأدخلت: ${typed}.\n\nموافق = استبدال السجل المحفوظ (نفس الشركة)\nإلغاء = شركة مختلفة بنفس الاسم`
+      : `Client "${candidate.company_name}" has CR ${digitsOnly(candidate.cr_number)} saved.\nYou typed ${typed}.\n\nOK = replace the saved CR (same company)\nCancel = a different company with the same name`,
+  );
+  return ok ? candidate : null;
+}
+
+/** Saves a 7-digit CR on the client record when it has none (or when it was just replaced). Returns the saved digits. */
+export async function saveClientCr(client: ClientLite, typedCr: string, replace = false): Promise<string> {
+  const typed = digitsOnly(typedCr);
+  if (typed.length !== 7) return '';
+  if (digitsOnly(client.cr_number) && !replace) return '';
+  const { error } = await supabase.from('clients').update({ cr_number: typed }).eq('id', client.id);
+  if (error) { console.warn('Client CR not saved:', error.message); return ''; }
+  return typed;
+}
+
+/** Small note under the CR field: where the number comes from, or what saving will do. */
+export function crHint(name: string, typedCr: string, clients: ClientLite[], isAr: boolean): { text: string; tone: 'green' | 'blue' | 'amber' } | null {
+  const client = findOnlyClientByName(name, clients);
+  if (!client) return null;
+  const saved = digitsOnly(client.cr_number);
+  const typed = digitsOnly(typedCr);
+  if (saved && typed === saved) return { text: isAr ? 'من سجل العميل' : 'From client record', tone: 'green' };
+  if (!saved && typed.length === 7) return { text: isAr ? 'سيتم حفظه في سجل العميل' : "Will be saved to the client's record", tone: 'blue' };
+  if (saved && typed.length === 7 && typed !== saved) return { text: isAr ? `سجل العميل المحفوظ: ${saved}. سيُطلب التأكيد عند الحفظ` : `Client record has ${saved}. You will be asked before replacing`, tone: 'amber' };
+  if (!saved && !typed) return { text: isAr ? 'لا يوجد سجل تجاري محفوظ لهذا العميل. أدخله ليُحفظ' : 'This client has no CR saved. Enter it to save it', tone: 'blue' };
+  return null;
+}

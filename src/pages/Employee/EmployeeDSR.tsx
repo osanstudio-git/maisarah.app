@@ -31,7 +31,7 @@ import { DraftBanner } from '../../components/common/DraftBanner';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
-import { type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
+import { askReplaceClientCr, saveClientCr, crHint, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 // Department-specific service catalogs (custom pricing per client scope & timeline)
 
@@ -444,7 +444,8 @@ export default function EmployeeDSR() {
       // Look up client ID if available
       let finalCompanyName =
         newForm.company_name.trim() || `${newForm.b2b_partner_name} - CR ${cleanCR}`;
-      let matchedClient: ClientLite | null = findExactClient(finalCompanyName, cleanCR, allClients);
+      const replaceTarget = askReplaceClientCr(finalCompanyName, cleanCR, allClients, isAr);
+      let matchedClient: ClientLite | null = replaceTarget || findExactClient(finalCompanyName, cleanCR, allClients);
 
       if (!matchedClient) {
         // Possible typo of an existing client? Ask before creating a duplicate.
@@ -463,6 +464,14 @@ Cancel = add "${finalCompanyName}" as a new client`
       }
       if (matchedClient) {
         finalCompanyName = matchedClient.company_name;
+        if (cleanCR.length === 7) {
+          const mc = matchedClient;
+          const savedCr = await saveClientCr(mc, cleanCR, mc === replaceTarget);
+          if (savedCr) {
+            setAllClients(prev => prev.map(c => (c.id === mc.id ? { ...c, cr_number: savedCr } : c)));
+            setClientsList(prev => prev.map(c => (c.id === mc.id ? { ...c, cr_number: savedCr } : c)));
+          }
+        }
       }
 
       const totalContract = Number(newForm.total_agreed_amount || newForm.amount);
@@ -1359,6 +1368,10 @@ Cancel = add "${finalCompanyName}" as a new client`
                       {isAr ? 'أدخل 7 أرقام (مثال: 1475532)' : '7 numeric digits (e.g. 1475532)'}
                     </span>
                   )}
+                  {(() => {
+                    const h = crHint(newForm.company_name, newForm.cr_number, allClients, isAr);
+                    return h ? <span className={`text-[10px] font-bold mt-0.5 block ${h.tone === 'green' ? 'text-emerald-600' : h.tone === 'amber' ? 'text-amber-600' : 'text-blue-600'}`}>{h.text}</span> : null;
+                  })()}
                 </div>
 
                 {/* Service Date */}
