@@ -4201,7 +4201,7 @@ export default function CRMPortal() {
         quoteDocsRequired={quoteDocsRequired} setQuoteDocsRequired={setQuoteDocsRequired}
         customDocInput={customDocInput} setCustomDocInput={setCustomDocInput}
         quotePaymentSchedule={quotePaymentSchedule} setQuotePaymentSchedule={setQuotePaymentSchedule}
-        quoteImportantNotes={quoteImportantNotes}
+        quoteImportantNotes={quoteImportantNotes} setQuoteImportantNotes={setQuoteImportantNotes}
         quoteShowQty={quoteShowQty} setQuoteShowQty={setQuoteShowQty}
         quotePresentationMode={quotePresentationMode} setQuotePresentationMode={setQuotePresentationMode}
         handleOpenCreateEngagementLetter={handleOpenCreateEngagementLetter}

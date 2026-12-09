@@ -70,6 +70,7 @@ export default function InvoiceCreator() {
   const [docsRequired, setDocsRequired] = useState<string[]>(DEFAULT_DOCS_REQUIRED);
   const [customDoc, setCustomDoc] = useState('');
   const [schedule, setSchedule] = useState<PaymentSchedule>(DEFAULT_PAYMENT_SCHEDULE);
+  const [importantNotes, setImportantNotes] = useState<string[]>(DEFAULT_IMPORTANT_NOTES);
   const [showQty, setShowQty] = useState(true);
   const [mode, setMode] = useState<'detailed' | 'simple'>('detailed');
 
@@ -402,7 +403,7 @@ export default function InvoiceCreator() {
         quoteDocsRequired={docsRequired} setQuoteDocsRequired={setDocsRequired}
         customDocInput={customDoc} setCustomDocInput={setCustomDoc}
         quotePaymentSchedule={schedule} setQuotePaymentSchedule={setSchedule}
-        quoteImportantNotes={DEFAULT_IMPORTANT_NOTES}
+        quoteImportantNotes={importantNotes} setQuoteImportantNotes={setImportantNotes}
         quoteShowQty={showQty} setQuoteShowQty={setShowQty}
         quotePresentationMode={mode} setQuotePresentationMode={setMode}
         handleOpenCreateEngagementLetter={(init: any) => { setStudioOpen(false); setPickName(init?.companyName || init?.clientName || ''); setPickOpen(true); }}

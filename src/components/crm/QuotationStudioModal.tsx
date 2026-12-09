@@ -97,6 +97,7 @@ interface Props {
   quotePaymentSchedule: PaymentSchedule;
   setQuotePaymentSchedule: React.Dispatch<React.SetStateAction<PaymentSchedule>>;
   quoteImportantNotes: string[];
+  setQuoteImportantNotes: React.Dispatch<React.SetStateAction<string[]>>;
   quoteShowQty: boolean;
   setQuoteShowQty: (v: boolean) => void;
   quotePresentationMode: 'detailed' | 'simple';
@@ -111,9 +112,10 @@ export default function QuotationStudioModal(props: Props) {
     isAr, leads, clients, clientType, showQuotationModal, setShowQuotationModal, editingQuoteId, isSubmittingQuotation,
     quoteForm, setQuoteForm, quoteLineItems, setQuoteLineItems, quoteDiscount, setQuoteDiscount,
     quoteDocsRequired, setQuoteDocsRequired, customDocInput, setCustomDocInput, quotePaymentSchedule, setQuotePaymentSchedule,
-    quoteImportantNotes, quoteShowQty, setQuoteShowQty, quotePresentationMode, setQuotePresentationMode,
+    quoteImportantNotes, setQuoteImportantNotes, quoteShowQty, setQuoteShowQty, quotePresentationMode, setQuotePresentationMode,
     handleOpenCreateEngagementLetter, handleSaveQuotationSubmit,
   } = props;
+  const [newNote, setNewNote] = React.useState('');
   if (!showQuotationModal) return null;
   return (
       <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
@@ -558,6 +560,66 @@ export default function QuotationStudioModal(props: Props) {
                 </div>
               </div>
 
+              {/* Important Notes (add, edit, remove) */}
+              <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+                <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
+                  <FileText size={15} /> Important Notes
+                </h4>
+
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {quoteImportantNotes.length === 0 && (
+                    <p className="text-[11px] text-slate-500 italic">No notes. The section is hidden on the quotation.</p>
+                  )}
+                  {quoteImportantNotes.map((note, idx) => (
+                    <div key={idx} className="flex items-start gap-2">
+                      <textarea
+                        rows={2}
+                        value={note}
+                        onChange={e => setQuoteImportantNotes(prev => prev.map((n, i) => (i === idx ? e.target.value : n)))}
+                        className="flex-1 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500 resize-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setQuoteImportantNotes(prev => prev.filter((_, i) => i !== idx))}
+                        className="text-slate-500 hover:text-red-400 p-1.5 cursor-pointer"
+                        title="Remove note"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Add a note..."
+                    value={newNote}
+                    onChange={e => setNewNote(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!newNote.trim()) return;
+                        setQuoteImportantNotes(prev => [...prev, newNote.trim()]);
+                        setNewNote('');
+                      }
+                    }}
+                    className="flex-1 bg-slate-900 border border-slate-700 text-white rounded-xl px-3 py-1.5 text-xs outline-none focus:border-red-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newNote.trim()) return;
+                      setQuoteImportantNotes(prev => [...prev, newNote.trim()]);
+                      setNewNote('');
+                    }}
+                    className="bg-[#A11212] hover:bg-red-700 text-white text-xs font-black uppercase px-3 py-1.5 rounded-xl cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+              </div>
+
               {/* 5. Payment Schedule Terms */}
               <div className="space-y-3 bg-slate-950 p-4 rounded-2xl border border-slate-800">
                 <h4 className="text-xs font-black uppercase tracking-widest text-red-400 flex items-center gap-1.5">
@@ -665,7 +727,7 @@ export default function QuotationStudioModal(props: Props) {
                   <div className="grid grid-cols-2 border border-slate-200 text-[10px]">
                     <div className="p-2 border-r border-b border-slate-200">
                       <span className="font-black text-brand-dark uppercase block">CLIENT NAME</span>
-                      <span className="font-bold text-slate-800 text-xs">{quoteForm.clientName || 'VALUED CLIENT'}</span>
+                      <span className="font-bold text-slate-800 text-xs">{quoteForm.clientName || '—'}</span>
                     </div>
                     <div className="p-2 border-b border-slate-200">
                       <span className="font-black text-brand-dark uppercase block">COMPANY NAME</span>
@@ -673,7 +735,7 @@ export default function QuotationStudioModal(props: Props) {
                     </div>
                     <div className="p-2 border-r border-b border-slate-200">
                       <span className="font-black text-brand-dark uppercase block">CONTACT</span>
-                      <span className="font-bold text-slate-800 text-xs">{quoteForm.phone || '+968 9000 0000'}</span>
+                      <span className="font-bold text-slate-800 text-xs">{quoteForm.phone || '—'}</span>
                     </div>
                     <div className="p-2 border-b border-slate-200">
                       <span className="font-black text-brand-dark uppercase block">EMAIL</span>
@@ -786,14 +848,16 @@ export default function QuotationStudioModal(props: Props) {
                   </div>
 
                   {/* Important Notes */}
+                  {quoteImportantNotes.filter(n => n.trim()).length > 0 && (
                   <div className="space-y-1">
                     <span className="font-black text-[10px] text-slate-700 uppercase block">IMPORTANT NOTES</span>
                     <ul className="list-disc pl-4 text-[9px] text-slate-500 font-medium space-y-0.5">
-                      {quoteImportantNotes.map((note, idx) => (
+                      {quoteImportantNotes.filter(n => n.trim()).map((note, idx) => (
                         <li key={idx}>{note}</li>
                       ))}
                     </ul>
                   </div>
+                  )}
 
                 </div>
 
