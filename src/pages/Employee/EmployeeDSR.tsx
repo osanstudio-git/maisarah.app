@@ -1,3 +1,5 @@
+import TaxPeriodFields from '../../components/common/TaxPeriodFields';
+import { taxServiceKind, taxPeriodSuffix, defaultTaxYear } from '../../utils/taxPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -108,6 +110,8 @@ export default function EmployeeDSR() {
   const [newForm, setNewForm] = useState({
     date: getLocalTodayDate(),
     service: '',
+    tax_year: '',
+    tax_quarters: [] as string[],
     company_name: '',
     cr_number: '',
     b2b_partner_id: '',
@@ -376,6 +380,10 @@ export default function EmployeeDSR() {
     }
     if (!newForm.service.trim() || newForm.service === '__custom__') {
       errors.service = isAr ? 'يرجى اختيار نوع الخدمة' : 'Please choose a service';
+    } else {
+      const kind = taxServiceKind(newForm.service);
+      if (kind && !newForm.tax_year) errors.service = isAr ? 'يرجى اختيار السنة' : 'Please choose the year';
+      else if (kind === 'vat' && newForm.tax_quarters.length === 0) errors.service = isAr ? 'يرجى اختيار ربع واحد على الأقل' : 'Please choose at least one quarter';
     }
 
     const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
@@ -409,7 +417,7 @@ export default function EmployeeDSR() {
     if (newForm.status !== 'Unpaid' && !confirmedNewWork.current) {
       const norm = (v?: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const company = norm(newForm.company_name);
-      const service = norm(newForm.service);
+      const service = norm(newForm.service + taxPeriodSuffix(newForm.service, newForm.tax_year, newForm.tax_quarters));
       const openEntry = entries
         .filter(x =>
           x.status === 'Unpaid' &&
@@ -429,7 +437,7 @@ export default function EmployeeDSR() {
     setIsSubmittingAdd(true);
 
     try {
-      const finalServiceName = newForm.service.trim();
+      const finalServiceName = newForm.service.trim() + taxPeriodSuffix(newForm.service, newForm.tax_year, newForm.tax_quarters);
 
       const cleanCR = rawCrDigits.slice(0, 7);
 
@@ -502,6 +510,8 @@ Cancel = add "${finalCompanyName}" as a new client`
       setNewForm({
         date: getLocalTodayDate(),
         service: '',
+        tax_year: '',
+        tax_quarters: [],
         company_name: '',
         cr_number: '',
         b2b_partner_id: '',
@@ -1402,11 +1412,19 @@ Cancel = add "${finalCompanyName}" as a new client`
                     invalid={Boolean(addFormErrors.service)}
                     onChange={service => {
                       setAddFormErrors(prev => ({ ...prev, service: '' }));
-                      setNewForm(prev => ({ ...prev, service }));
+                      setNewForm(prev => ({ ...prev, service, tax_year: taxServiceKind(service) ? (prev.tax_year || defaultTaxYear(taxServiceKind(service))) : '', tax_quarters: taxServiceKind(service) === 'vat' ? prev.tax_quarters : [] }));
                     }}
                   />
                   {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
                 </div>
+
+                <TaxPeriodFields
+                  isAr={isAr}
+                  service={newForm.service}
+                  year={newForm.tax_year}
+                  quarters={newForm.tax_quarters}
+                  onChange={v => { setAddFormErrors(prev => ({ ...prev, service: '' })); setNewForm(prev => ({ ...prev, ...v })); }}
+                />
 
                 {/* Work Execution Status */}
                 <div className="col-span-2">
