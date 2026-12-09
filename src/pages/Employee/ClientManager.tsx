@@ -1,4 +1,6 @@
 import { ServiceSelect } from '../../components/common/ServicePicker';
+import PeriodPicker from '../../components/common/PeriodPicker';
+import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { PartnerRoleChoice } from '../../components/dsr/PartnerRoleChoice';
 import { toPng } from 'html-to-image';
@@ -1131,7 +1133,7 @@ const ClientManager = () => {
   const [initialDSRPaymentMethod, setInitialDSRPaymentMethod] = useState<'Mobile Payment' | 'POS' | 'Bank transfer' | 'Cash'>('Bank transfer');
   const [initialTaskTitle, setInitialTaskTitle] = useState('');
   const [initialTaskUseCustom, setInitialTaskUseCustom] = useState(false);
-  const [initialTaskPeriod, setInitialTaskPeriod] = useState('');
+  const [initialPeriod, setInitialPeriod] = useState<{ period_year: string; period_quarters: string[]; period_custom: string }>({ period_year: '', period_quarters: [], period_custom: '' });
   const [initialTaskCharge, setInitialTaskCharge] = useState('');
   const [initialTaskDuration, setInitialTaskDuration] = useState<BillingCycle>('quarterly');
   const [initialTaskDept, setInitialTaskDept] = useState(effectiveDeptId || 'audit');
@@ -1476,7 +1478,7 @@ const ClientManager = () => {
     setInitialDSRPaymentMethod('Bank transfer');
     setInitialTaskTitle('');
     setInitialTaskUseCustom(false);
-    setInitialTaskPeriod('');
+    setInitialPeriod({ period_year: '', period_quarters: [], period_custom: '' });
     setInitialTaskCharge('');
     setInitialTaskDuration('quarterly');
     setInitialTaskDept(effectiveDeptId || 'audit');
@@ -1814,7 +1816,7 @@ const ClientManager = () => {
         }
 
         const baseTaskName = initialTaskTitle.trim() || formData.activity?.trim() || 'Initial Service';
-        const taskName = initialTaskPeriod ? `${baseTaskName} (${initialTaskPeriod})` : baseTaskName;
+        const taskName = baseTaskName + periodSuffix(initialPeriod.period_year, initialPeriod.period_quarters, initialPeriod.period_custom);
         const taskCharge = parseFloat(initialTaskCharge) || 0;
         let createdServiceId: string | undefined;
 
@@ -3035,199 +3037,196 @@ const ClientManager = () => {
                     {/* Setup Options: Document Folder, Task & DSR */}
                     {!editingClient && (
                       <div className="p-4 bg-red-50/60 rounded-2xl border border-red-150 space-y-3">
-                        <div className="space-y-2">
-                          <label className="flex items-center gap-2.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={createDocumentFolder}
-                              onChange={e => setCreateDocumentFolder(e.target.checked)}
-                              className="rounded text-brand-dark focus:ring-brand-dark h-4 w-4 cursor-pointer"
-                            />
-                            <span className="text-xs font-black text-gray-900">
-                              {isAr ? 'إنشاء مجلد مستندات الشركة في قسم المستندات' : 'Create Company Document Folder'}
-                            </span>
-                          </label>
-
-                          <label className="flex items-center gap-2.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={createInitialTask}
-                              onChange={e => {
-                                const checked = e.target.checked;
-                                setCreateInitialTask(checked);
-                                if (checked && !initialTaskTitle && !initialTaskUseCustom) {
+                        <p className="text-[11px] font-black uppercase tracking-wider text-gray-600">
+                          {isAr ? 'خيارات الإنشاء التلقائي' : 'Setup Options'}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {[
+                            {
+                              on: createDocumentFolder,
+                              set: (v: boolean) => setCreateDocumentFolder(v),
+                              en: 'Document Folder', ar: 'مجلد المستندات',
+                              denS: 'Create the company folder in Documents', arS: 'إنشاء مجلد الشركة في المستندات',
+                            },
+                            {
+                              on: createInitialTask,
+                              set: (v: boolean) => {
+                                setCreateInitialTask(v);
+                                if (v && !initialTaskTitle && !initialTaskUseCustom) {
                                   const firstSvc = getAllDepartments().find(d => d.id === initialTaskDept)?.services?.[0] || '';
                                   setInitialTaskTitle(firstSvc);
                                 }
-                              }}
-                              className="rounded text-brand-dark focus:ring-brand-dark h-4 w-4 cursor-pointer"
-                            />
-                            <span className="text-xs font-black text-gray-900">
-                              {isAr ? 'إنشاء مهمة / عمل أولي لهذه الشركة' : 'Create Initial Task / Work for this Company'}
-                            </span>
-                          </label>
-
-                          <label className="flex items-center gap-2.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={createInitialDSR}
-                              onChange={e => {
-                                const checked = e.target.checked;
-                                setCreateInitialDSR(checked);
-                                if (checked && !initialTaskTitle && !initialTaskUseCustom) {
+                              },
+                              en: 'Initial Task / Work', ar: 'مهمة / عمل أولي',
+                              denS: 'Starts a work for this company, assigned to you', arS: 'يبدأ عملاً لهذه الشركة ويُسند إليك',
+                            },
+                            {
+                              on: createInitialDSR,
+                              set: (v: boolean) => {
+                                setCreateInitialDSR(v);
+                                if (v && !initialTaskTitle && !initialTaskUseCustom) {
                                   const firstSvc = getAllDepartments().find(d => d.id === initialTaskDept)?.services?.[0] || '';
                                   setInitialTaskTitle(firstSvc);
                                 }
-                              }}
-                              className="rounded text-brand-dark focus:ring-brand-dark h-4 w-4 cursor-pointer"
-                            />
-                            <span className="text-xs font-black text-gray-900">
-                              {isAr ? 'إضافة قيد DSR أولي في السجل' : 'Create Initial DSR Entry'}
-                            </span>
-                          </label>
+                              },
+                              en: 'Initial DSR Entry', ar: 'قيد DSR أولي',
+                              denS: 'Adds a line in the DSR register', arS: 'يضيف سطراً في سجل DSR',
+                            },
+                          ].map(o => (
+                            <label
+                              key={o.en}
+                              className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${o.on ? 'bg-white border-brand-dark shadow-sm' : 'bg-white/60 border-gray-200 hover:border-gray-300'}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={o.on}
+                                onChange={e => o.set(e.target.checked)}
+                                className="mt-0.5 rounded text-brand-dark focus:ring-brand-dark h-4 w-4 cursor-pointer"
+                              />
+                              <span>
+                                <span className="block text-xs font-black text-gray-900">{isAr ? o.ar : o.en}</span>
+                                <span className="block text-[10px] text-gray-500 mt-0.5 leading-snug">{isAr ? o.arS : o.denS}</span>
+                              </span>
+                            </label>
+                          ))}
                         </div>
 
-                        {createInitialDSR && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-red-200/60">
-                            <div>
-                              <label className="block text-xs font-bold text-gray-700 mb-1">
-                                {isAr ? 'حالة الدفع (DSR)' : 'DSR Payment Status'}
-                              </label>
-                              <select
-                                value={initialDSRPaymentStatus}
-                                onChange={e => setInitialDSRPaymentStatus(e.target.value as any)}
-                                className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
-                              >
-                                <option value="Unpaid">{isAr ? 'غير مدفوع' : 'Unpaid'}</option>
-                                <option value="Partial">{isAr ? 'مدفوع جزئياً' : 'Partial'}</option>
-                                <option value="Paid">{isAr ? 'مدفوع' : 'Paid'}</option>
-                              </select>
-                            </div>
-                            {initialDSRPaymentStatus !== 'Unpaid' && (
-                              <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'طريقة الدفع' : 'Payment Method'}
-                                </label>
-                                <select
-                                  value={initialDSRPaymentMethod}
-                                  onChange={e => setInitialDSRPaymentMethod(e.target.value as any)}
-                                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
-                                >
-                                  <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
-                                  <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
-                                  <option value="POS">{isAr ? 'نقاط البيع (POS)' : 'POS'}</option>
-                                  <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
                         {(createInitialTask || createInitialDSR) && (
-                          <div className="pt-2 space-y-3">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              <div>
-                                <div className="flex items-center justify-between mb-1">
-                                  <label className="block text-xs font-bold text-gray-700">
+                          <div className="pt-3 space-y-3 border-t border-red-200/60">
+                            <p className="text-[11px] font-black uppercase tracking-wider text-gray-600">
+                              {isAr ? 'تفاصيل العمل الأول' : 'First Work Details'}
+                            </p>
+
+                            <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-3">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-bold text-gray-700 mb-1">
                                     {isAr ? 'عنوان العمل / الخدمة *' : 'Job / Service Title *'}
                                   </label>
-                                  </div>
-                                <ServiceSelect
-                                  required={createInitialTask}
-                                  isAr={isAr}
-                                  preferDept={initialTaskDept}
-                                  value={initialTaskTitle}
-                                  onChange={(title, dept) => {
-                                    setFormMsg(null);
-                                    setInitialTaskTitle(title);
-                                    if (dept) setInitialTaskDept(dept);
-                                  }}
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'القسم المسؤول' : 'Assigned Department'}
-                                </label>
-                                <select
-                                  value={initialTaskDept}
-                                  onChange={e => {
-                                    const nextDept = e.target.value;
-                                    setInitialTaskDept(nextDept);
-                                    if (!initialTaskUseCustom) {
-                                      const firstSvc = getAllDepartments().find(d => d.id === nextDept)?.services?.[0] || '';
-                                      setInitialTaskTitle(firstSvc);
-                                    }
-                                  }}
-                                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
-                                >
-                                  {getAllDepartments().map(d => (
-                                    <option key={d.id} value={d.id}>
-                                      {isAr ? d.name_ar : d.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                              <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'السنة / الفترة (اختياري)' : 'Period / Year (Optional)'}
-                                </label>
-                                <select
-                                  value={initialTaskPeriod}
-                                  onChange={e => setInitialTaskPeriod(e.target.value)}
-                                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
-                                >
-                                  <option value="">{isAr ? 'بدون سنة / فترة' : 'None (No Year)'}</option>
-                                  <option value="2025">2025</option>
-                                  <option value="2026">2026</option>
-                                  <option value="2027">2027</option>
-                                  <option value="Q1">Q1</option>
-                                  <option value="Q2">Q2</option>
-                                  <option value="Q3">Q3</option>
-                                  <option value="Q4">Q4</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'أتعاب / تكلفة هذا العمل (ريال عماني)' : 'Job Charge / Fee (OMR - Custom per Client)'}
-                                </label>
-                                <div className="relative">
-                                  <NumericInput
-                                    min="0"
-                                    step="0.001"
-                                    value={parseFloat(initialTaskCharge) || 0}
-                                    onValueChange={(val) => setInitialTaskCharge(val > 0 ? String(val) : '')}
-                                    placeholder="0.000"
-                                    className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-black text-gray-900 focus:border-brand-dark outline-none"
+                                  <ServiceSelect
+                                    required={createInitialTask}
+                                    isAr={isAr}
+                                    preferDept={initialTaskDept}
+                                    value={initialTaskTitle}
+                                    onChange={(title, dept) => {
+                                      setFormMsg(null);
+                                      setInitialTaskTitle(title);
+                                      if (dept) setInitialTaskDept(dept);
+                                      const kind = taxServiceKind(title);
+                                      if (kind && !initialPeriod.period_year && !initialPeriod.period_custom) {
+                                        setInitialPeriod(p => ({ ...p, period_year: defaultTaxYear(kind) }));
+                                      }
+                                    }}
                                   />
-                                  <span className={`absolute ${isAr ? 'left-3' : 'right-3'} top-2.5 text-[10px] font-black text-gray-400`}>
-                                    OMR
-                                  </span>
                                 </div>
-                                <p className="text-[10px] text-gray-500 mt-1">
-                                  {isAr ? 'يُسجل كمسودة DSR غير مدفوعة حتى تحصيل الدفعة' : 'Logged as an Unpaid DSR draft with no auto-invoice until payment'}
-                                </p>
+
+                                <div>
+                                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                                    {isAr ? 'القسم المسؤول' : 'Department'}
+                                  </label>
+                                  <select
+                                    value={initialTaskDept}
+                                    onChange={e => {
+                                      const nextDept = e.target.value;
+                                      setInitialTaskDept(nextDept);
+                                      if (!initialTaskUseCustom) {
+                                        const firstSvc = getAllDepartments().find(d => d.id === nextDept)?.services?.[0] || '';
+                                        setInitialTaskTitle(firstSvc);
+                                      }
+                                    }}
+                                    className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
+                                  >
+                                    {getAllDepartments().map(d => (
+                                      <option key={d.id} value={d.id}>
+                                        {isAr ? d.name_ar : d.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
                               </div>
 
-                              <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">
-                                  {isAr ? 'مدة / تكرار العمل' : 'Duration / Frequency'}
-                                </label>
-                                <select
-                                  value={initialTaskDuration}
-                                  onChange={e => setInitialTaskDuration(e.target.value as BillingCycle)}
-                                  className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-semibold text-gray-800"
-                                >
-                                  <BillingCycleOptions isAr={isAr} />
-                                </select>
-                                <p className="text-[10px] text-gray-500 mt-1">
-                                  {isAr ? 'تتبع الإنجاز والدفع بناءً على المدة المختارة' : 'Execution & payment tracked per duration'}
-                                </p>
+                              <PeriodPicker
+                                isAr={isAr}
+                                service={initialTaskTitle}
+                                year={initialPeriod.period_year}
+                                quarters={initialPeriod.period_quarters}
+                                custom={initialPeriod.period_custom}
+                                onChange={setInitialPeriod}
+                              />
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                                    {isAr ? 'أتعاب / تكلفة هذا العمل (ريال عماني)' : 'Job Charge / Fee (OMR)'}
+                                  </label>
+                                  <div className="relative">
+                                    <NumericInput
+                                      min="0"
+                                      step="0.001"
+                                      value={parseFloat(initialTaskCharge) || 0}
+                                      onValueChange={(val) => setInitialTaskCharge(val > 0 ? String(val) : '')}
+                                      placeholder="0.000"
+                                      className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-black text-gray-900 focus:border-brand-dark outline-none"
+                                    />
+                                    <span className={`absolute ${isAr ? 'left-3' : 'right-3'} top-2.5 text-[10px] font-black text-gray-400`}>
+                                      OMR
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                                    {isAr ? 'مدة / تكرار العمل' : 'Duration / Frequency'}
+                                  </label>
+                                  <select
+                                    value={initialTaskDuration}
+                                    onChange={e => setInitialTaskDuration(e.target.value as BillingCycle)}
+                                    className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-semibold text-gray-800"
+                                  >
+                                    <BillingCycleOptions isAr={isAr} />
+                                  </select>
+                                </div>
                               </div>
+                              <p className="text-[10px] text-gray-500">
+                                {isAr ? 'يُسجل كمسودة DSR غير مدفوعة حتى تحصيل الدفعة، ويُسند العمل إليك.' : 'Logged as an unpaid DSR draft until payment. The work is assigned to you.'}
+                              </p>
                             </div>
+
+                            {createInitialDSR && (
+                              <div className="bg-white rounded-xl border border-gray-200 p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                                    {isAr ? 'حالة الدفع (DSR)' : 'DSR Payment Status'}
+                                  </label>
+                                  <select
+                                    value={initialDSRPaymentStatus}
+                                    onChange={e => setInitialDSRPaymentStatus(e.target.value as any)}
+                                    className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
+                                  >
+                                    <option value="Unpaid">{isAr ? 'غير مدفوع' : 'Unpaid'}</option>
+                                    <option value="Partial">{isAr ? 'مدفوع جزئياً' : 'Partial'}</option>
+                                    <option value="Paid">{isAr ? 'مدفوع' : 'Paid'}</option>
+                                  </select>
+                                </div>
+                                {initialDSRPaymentStatus !== 'Unpaid' && (
+                                  <div>
+                                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                                      {isAr ? 'طريقة الدفع' : 'Payment Method'}
+                                    </label>
+                                    <select
+                                      value={initialDSRPaymentMethod}
+                                      onChange={e => setInitialDSRPaymentMethod(e.target.value as any)}
+                                      className="w-full p-2.5 border border-gray-200 rounded-xl text-xs bg-white focus:border-brand-dark outline-none font-medium"
+                                    >
+                                      <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
+                                      <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
+                                      <option value="POS">{isAr ? 'نقاط البيع (POS)' : 'POS'}</option>
+                                      <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

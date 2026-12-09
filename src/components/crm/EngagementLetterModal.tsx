@@ -291,7 +291,7 @@ export default function EngagementLetterModal({
       <div className="bg-slate-950 sm:rounded-2xl w-full h-full shadow-2xl flex flex-col overflow-hidden border border-slate-800 text-white animate-in fade-in zoom-in-95 duration-150">
 
         {/* ── Top Modal Navigation & Action Bar ── */}
-        <div className="px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3 shrink-0">
+        <div className="no-print px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 flex flex-wrap justify-between items-center gap-3 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-[#800000]/20 border border-[#800000]/40 text-red-400 rounded-xl">
               <FileText size={22} />
@@ -359,7 +359,7 @@ export default function EngagementLetterModal({
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
 
           {/* ── LEFT PANEL: Section Accordion & Granular Controls ── */}
-          <div className="w-full max-h-[50%] md:max-h-none md:w-[380px] xl:w-[420px] bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 min-h-0 text-xs">
+          <div className="no-print w-full max-h-[50%] md:max-h-none md:w-[380px] xl:w-[420px] bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 min-h-0 text-xs">
 
             {/* Sub-Tabs for Controls */}
             <div className="grid grid-cols-4 bg-slate-950 border-b border-slate-800 p-1.5 gap-1 shrink-0">

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer, ShieldCheck, FileCheck, Building2, Check, Download, Sparkles } from 'lucide-react';
 import NumericInput from '../common/NumericInput';
 
@@ -99,25 +100,42 @@ export default function PaymentReceiptModal({
     return result;
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+  return createPortal(
+    <div dir="ltr" className="pr-print-portal fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden">
       <style>{`
         @media print {
-          body * { visibility: hidden !important; }
-          #printable-payment-receipt, #printable-payment-receipt * { visibility: visible !important; }
-          #printable-payment-receipt {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
+          @page { size: A4 portrait; margin: 0; }
+          html, body { background: white !important; height: auto !important; overflow: visible !important; }
+          body > *:not(.pr-print-portal) { display: none !important; }
+          .pr-print-portal,
+          .pr-print-portal div:has(#printable-payment-receipt) {
+            position: static !important;
+            display: block !important;
+            overflow: visible !important;
+            height: auto !important;
+            max-height: none !important;
+            width: auto !important;
+            max-width: none !important;
             margin: 0 !important;
-            padding: 24px !important;
-            box-shadow: none !important;
+            padding: 0 !important;
             border: none !important;
+            box-shadow: none !important;
             background: white !important;
-            color: black !important;
-            z-index: 999999 !important;
+            backdrop-filter: none !important;
+            animation: none !important;
+          }
+          #printable-payment-receipt {
+            position: relative !important;
+            width: 210mm !important;
+            max-width: none !important;
+            min-height: 296mm !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            background: white !important;
+          }
+          #printable-payment-receipt, #printable-payment-receipt * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
         }
       `}</style>
@@ -294,162 +312,154 @@ export default function PaymentReceiptModal({
           {/* Right Live Document Preview Studio (Sleek Minimalist Voucher) */}
           <div className="w-full md:w-2/3 bg-slate-850 p-4 sm:p-8 overflow-y-auto flex justify-center items-start scrollbar-thin scrollbar-thumb-slate-600">
             
-            <div 
-              id="printable-payment-receipt" 
-              className="bg-white text-slate-900 shadow-2xl rounded-sm p-8 sm:p-10 w-full max-w-[210mm] min-h-[260mm] font-sans border border-slate-200 flex flex-col justify-between select-text"
+            <div
+              id="printable-payment-receipt"
+              className="bg-white text-slate-900 shadow-2xl w-full max-w-[210mm] min-h-[290mm] font-sans flex flex-col select-text relative overflow-hidden"
               style={{ fontFamily: "'Inter', 'Segoe UI', Arial, sans-serif" }}
             >
-              <div className="space-y-6">
-                
-                {/* ── 1. Elegant Header & Branding ── */}
-                <div className="flex items-start justify-between pb-5 border-b-2 border-slate-900 gap-4">
-                  <div>
-                    <div className="flex items-center gap-3 mb-1">
-                      <div className="w-9 h-9 rounded-xl bg-[#A11212] flex items-center justify-center text-white font-black text-sm shadow-sm">
-                        M
+              {/* Top brand band */}
+              <div className="h-3 bg-[#A11212]" />
+              <div className="h-1 bg-slate-900" />
+
+              {/* Watermark */}
+              <div
+                className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
+                style={{ opacity: 0.035 }}
+              >
+                <span className="font-black text-[#A11212]" style={{ fontSize: '300px', lineHeight: 1 }}>M</span>
+              </div>
+
+              <div className="relative flex-1 flex flex-col px-10 pt-8 pb-6">
+                {/* ── Header ── */}
+                <div className="flex items-start justify-between gap-6">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-14 h-14 rounded-xl bg-[#A11212] flex items-center justify-center text-white font-black text-2xl shrink-0">M</div>
+                    <div>
+                      <h2 className="text-[17px] font-black text-slate-900 tracking-tight leading-tight">MAISARAH AUDITING &amp; FINANCIAL CONSULTANT</h2>
+                      <p className="text-[12px] font-bold text-[#A11212] mt-0.5" dir="rtl">ميسرة لتدقيق الحسابات والاستشارات المالية</p>
+                      <div className="text-[10px] text-slate-500 mt-2 leading-relaxed">
+                        <p>Ghala Heights, Al-Jami Al-Akbar St, Muscat, Sultanate of Oman</p>
+                        <p>Tel: +968 72596534 / 79995571 &nbsp;|&nbsp; accounts@maisarah.om</p>
+                        <p>CR No: <b className="text-slate-800">1475532</b> &nbsp;|&nbsp; VAT Reg: <b className="text-slate-800">OM1100244153</b></p>
                       </div>
-                      <div>
-                        <h2 className="text-base font-black text-slate-900 tracking-tight leading-none">
-                          MAISARAH AUDITING & FINANCIAL CONSULTANT
-                        </h2>
-                        <p className="text-[11px] font-bold text-slate-500 font-serif" dir="rtl">
-                          ميسرة لتدقيق الحسابات والاستشارات المالية (مركز الخدمات)
-                        </p>
-                      </div>
                     </div>
-
-                    <div className="text-[10px] text-slate-500 space-y-0.5 mt-2">
-                      <p>CR No: <span className="font-mono font-bold text-slate-800">1475532</span> &bull; VAT Reg: <span className="font-mono font-bold text-slate-800">OM1100244153</span></p>
-                      <p>Ghala Heights, Al-Jami Al-Akbar St, Muscat, Sultanate of Oman</p>
-                      <p>Tel: <span className="font-mono text-slate-800">+968 72596534 / 79995571</span> &bull; Email: <span className="font-mono text-slate-800">accounts@maisarah.om</span></p>
-                    </div>
-                  </div>
-
-                  {/* Document Badge */}
-                  <div className="text-end shrink-0">
-                    <div className="inline-block bg-[#A11212] text-white px-3.5 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider shadow-sm">
-                      {receiptType === 'Payment Receipt' ? 'PAYMENT RECEIPT (سند قبض)' : 'PAYMENT VOUCHER (سند صرف)'}
-                    </div>
-                    <div className="text-[11px] mt-2 space-y-0.5 font-mono text-slate-600">
-                      <p><span className="text-slate-400 font-sans font-bold">Voucher No:</span> <strong className="text-slate-900">{receiptNo}</strong></p>
-                      <p><span className="text-slate-400 font-sans font-bold">Date:</span> <strong>{receiptDate}</strong></p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* ── 2. Client / Counterparty Information Card ── */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block mb-1">
-                      {receiptType === 'Payment Receipt' ? 'Received From (الطرف الدافع)' : 'Paid To (الطرف المستلم)'}
-                    </span>
-                    <h3 className="text-sm font-black text-slate-900 leading-tight">{paidToName}</h3>
-                    <p className="text-[11px] text-slate-600 mt-1 font-mono">
-                      C.R No: <strong className="text-slate-900">{crNumber || '—'}</strong>
-                    </p>
-                    {contactPhone && (
-                      <p className="text-[11px] text-slate-600 font-mono">
-                        Phone: <strong className="text-slate-900">{contactPhone}</strong>
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="sm:border-s sm:border-slate-200 sm:ps-4 space-y-1.5">
-                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block mb-1">
-                      Payment Details (بيانات السداد)
-                    </span>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-slate-500 font-medium">Payment Mode:</span>
-                      <strong className="text-slate-900">{paymentMode}</strong>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-slate-500 font-medium">Date of Supply:</span>
-                      <strong className="text-slate-900 font-mono">{dateOfSupply}</strong>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-slate-500 font-medium">Status:</span>
-                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded text-[10px]">
-                        Cleared & Verified
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* ── 3. Prominent Amount Highlight Card ── */}
-                <div className="p-4 bg-gradient-to-r from-red-50 to-amber-50 rounded-xl border-2 border-red-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-red-900 tracking-wider block">
-                      {receiptType === 'Payment Receipt' ? 'Amount Received (المبلغ المستلم)' : 'Amount Disbursed (المبلغ المصروف)'}
-                    </span>
-                    <p className="text-xs font-bold text-slate-800 italic mt-0.5">
-                      {convertNumberToWords(amountPaid)}
-                    </p>
                   </div>
 
                   <div className="text-end shrink-0">
-                    <span className="text-2xl sm:text-3xl font-black text-[#A11212] font-mono tracking-tight">
-                      OMR {amountPaid.toFixed(3)}
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-bold block font-serif" dir="rtl">
-                      {amountPaid.toFixed(3)} ريال عماني
-                    </span>
-                  </div>
-                </div>
-
-                {/* ── 4. Service Narration & Reference ── */}
-                <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
-                  <div className="bg-slate-100 px-4 py-2 font-black text-slate-700 uppercase tracking-wider text-[10px] flex justify-between">
-                    <span>Particulars & Purpose (البيان والخدمة)</span>
-                    <span className="font-mono font-normal text-slate-500">Ref: {transDateTime}</span>
-                  </div>
-                  <div className="p-4 bg-white text-slate-800 space-y-1">
-                    <p className="font-bold text-sm text-slate-900">{narrationRef}</p>
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      Official transaction settlement recorded under Maisarah Financial Ledger & DSR Daily Register.
+                    <p className="text-[26px] font-black tracking-tight text-slate-900 leading-none">
+                      {receiptType === 'Payment Receipt' ? 'RECEIPT' : 'PAYMENT VOUCHER'}
+                    </p>
+                    <p className="text-[15px] font-black text-[#A11212] mt-1" dir="rtl">
+                      {receiptType === 'Payment Receipt' ? 'سند قبض' : 'سند صرف'}
                     </p>
                   </div>
                 </div>
 
-                {/* ── 5. Official Verification Stamp & Signatures ── */}
-                <div className="grid grid-cols-2 gap-6 pt-4 border-t border-slate-200 text-xs">
-                  {/* Client / Payee Signature */}
-                  <div className="p-4 rounded-xl border border-slate-200 flex flex-col justify-between min-h-[120px]">
-                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">
-                      {receiptType === 'Payment Receipt' ? 'Payer / Client Signature' : 'Recipient Signature'}
-                    </span>
-                    <div className="text-center pt-8 border-t border-dashed border-slate-300">
-                      <span className="text-[11px] text-slate-500 font-medium">Authorized Signatory / Seal</span>
-                    </div>
+                <div className="mt-6 h-px bg-slate-300" />
+
+                {/* ── Voucher meta strip ── */}
+                <div className="grid grid-cols-3 mt-0 border-b border-slate-300 text-[11px]">
+                  <div className="py-3 pe-4">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Voucher No. / رقم السند</p>
+                    <p className="font-mono font-black text-[13px] text-slate-900 mt-0.5">{receiptNo}</p>
                   </div>
-
-                  {/* Maisarah Official Stamp */}
-                  <div className="p-4 rounded-xl border border-slate-200 flex flex-col justify-between min-h-[120px] bg-slate-50/50 relative">
-                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">
-                      For Maisarah Auditing & Financial
-                    </span>
-
-                    {/* Official Stamp */}
-                    <div className="my-auto self-center">
-                      <div className="w-28 h-10 border-2 border-[#A11212] rounded-lg flex flex-col items-center justify-center text-[9px] font-black text-[#A11212] rotate-[-2deg] bg-red-50/60 shadow-xs">
-                        <span>MAISARAH AUDIT</span>
-                        <span className="text-[7px] text-slate-600 font-bold tracking-widest">OFFICIALLY VERIFIED</span>
-                      </div>
-                    </div>
-
-                    <div className="text-center pt-2 border-t border-dashed border-slate-300">
-                      <span className="text-[11px] text-slate-700 font-bold">{orderTakerSignatory}</span>
-                    </div>
+                  <div className="py-3 px-4 border-s border-slate-200">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Date / التاريخ</p>
+                    <p className="font-mono font-black text-[13px] text-slate-900 mt-0.5">{receiptDate}</p>
+                  </div>
+                  <div className="py-3 ps-4 border-s border-slate-200">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Date of Supply / تاريخ التوريد</p>
+                    <p className="font-mono font-black text-[13px] text-slate-900 mt-0.5">{dateOfSupply}</p>
                   </div>
                 </div>
 
+                {/* ── Parties ── */}
+                <div className="grid grid-cols-2 gap-6 mt-6">
+                  <div>
+                    <p className="text-[9px] font-black uppercase tracking-widest text-[#A11212] border-b border-slate-200 pb-1 mb-2">
+                      {receiptType === 'Payment Receipt' ? 'Received From / استلمنا من' : 'Paid To / صرف إلى'}
+                    </p>
+                    <p className="text-[15px] font-black text-slate-900 leading-snug">{paidToName}</p>
+                    <div className="text-[11px] text-slate-600 mt-1.5 space-y-0.5">
+                      <p>C.R No: <b className="font-mono text-slate-900">{crNumber || '—'}</b></p>
+                      {contactPhone && <p>Phone: <b className="font-mono text-slate-900">{contactPhone}</b></p>}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-black uppercase tracking-widest text-[#A11212] border-b border-slate-200 pb-1 mb-2">Payment Details / بيانات الدفع</p>
+                    <table className="w-full text-[11px]">
+                      <tbody>
+                        <tr><td className="text-slate-500 py-0.5 pe-3 whitespace-nowrap">Method</td><td className="font-bold text-slate-900 py-0.5">{paymentMode}</td></tr>
+                        <tr><td className="text-slate-500 py-0.5 pe-3 whitespace-nowrap">Status</td><td className="py-0.5"><span className="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px]">PAID / مدفوع</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* ── Particulars table ── */}
+                <table className="w-full mt-7 text-[11px] border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-900 text-white">
+                      <th className="text-start font-black uppercase tracking-wider text-[10px] px-3 py-2 w-10">#</th>
+                      <th className="text-start font-black uppercase tracking-wider text-[10px] px-3 py-2">Description / البيان</th>
+                      <th className="text-end font-black uppercase tracking-wider text-[10px] px-3 py-2 w-36">Amount (OMR)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="align-top">
+                      <td className="px-3 py-4 text-slate-500">1</td>
+                      <td className="px-3 py-4">
+                        <p className="font-bold text-[12px] text-slate-900 whitespace-pre-line">{narrationRef}</p>
+                        <p className="text-[10px] text-slate-500 mt-1">Settlement recorded in the Maisarah Financial Ledger &amp; DSR Daily Register.</p>
+                      </td>
+                      <td className="px-3 py-4 text-end font-mono font-bold text-slate-900">{Number(amountPaid || 0).toFixed(3)}</td>
+                    </tr>
+                    <tr className="bg-slate-50 border-t-2 border-slate-900">
+                      <td />
+                      <td className="px-3 py-2.5 text-end font-black uppercase tracking-wider text-[10px] text-slate-700">
+                        {receiptType === 'Payment Receipt' ? 'Total Received / إجمالي المستلم' : 'Total Paid / إجمالي المصروف'}
+                      </td>
+                      <td className="px-3 py-2.5 text-end font-mono font-black text-[15px] text-[#A11212]">OMR {Number(amountPaid || 0).toFixed(3)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                {/* ── Amount in words ── */}
+                <div className="mt-4 px-4 py-3 border-s-4 border-[#A11212] bg-slate-50">
+                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Amount in words / المبلغ كتابةً</p>
+                  <p className="text-[12px] font-bold italic text-slate-800 mt-0.5">{convertNumberToWords(Number(amountPaid || 0))}</p>
+                </div>
+
+                <div className="flex-1 min-h-6" />
+
+                {/* ── Signatures ── */}
+                <div className="grid grid-cols-2 gap-12 mt-10">
+                  <div className="text-center">
+                    <div className="h-20 border-b border-slate-700" />
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-700 mt-1.5">
+                      {receiptType === 'Payment Receipt' ? "Payer's Signature / توقيع الدافع" : "Recipient's Signature / توقيع المستلم"}
+                    </p>
+                  </div>
+                  <div className="text-center relative">
+                    <div className="h-20 border-b border-slate-700 flex items-center justify-center">
+                      <div className="border-2 border-[#A11212] rounded-md px-4 py-1.5 text-[#A11212] -rotate-3" style={{ opacity: 0.85 }}>
+                        <p className="text-[11px] font-black tracking-widest leading-tight">MAISARAH AUDIT</p>
+                        <p className="text-[7px] font-bold tracking-[0.25em] leading-tight">OFFICIALLY VERIFIED</p>
+                      </div>
+                    </div>
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-700 mt-1.5">{orderTakerSignatory}</p>
+                    <p className="text-[9px] text-slate-400">For Maisarah Auditing &amp; Financial Consultant</p>
+                  </div>
+                </div>
+
+                {/* ── Footer ── */}
+                <div className="mt-8 pt-3 border-t border-slate-300 flex flex-wrap justify-between gap-x-4 gap-y-1 text-[9px] text-slate-400 font-medium">
+                  <span>Computer-generated voucher &bull; Ref: {transDateTime}</span>
+                  <span>Bank Muscat A/C: 0328074833720016</span>
+                </div>
               </div>
 
-              {/* ── Bottom Modern Footer ── */}
-              <div className="pt-4 border-t border-slate-200 mt-6 flex flex-col sm:flex-row justify-between items-center text-[10px] text-slate-400 font-medium gap-1">
-                <span>Maisarah Auditing & Financial Services &bull; Sultanate of Oman</span>
-                <span>Computer Generated Official Voucher &bull; Bank Muscat A/C: 0328074833720016</span>
-              </div>
-
+              <div className="h-1.5 bg-[#A11212]" />
             </div>
 
           </div>
@@ -457,6 +467,7 @@ export default function PaymentReceiptModal({
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
