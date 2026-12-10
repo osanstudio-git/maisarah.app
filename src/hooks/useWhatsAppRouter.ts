@@ -13,8 +13,8 @@ export interface WhatsAppRouteOptions {
   onSuccess?: () => void;
 }
 
-export const CENTRAL_SALES_PHONE = '96891234567'; // Central CRM & Field Sales Hotline
-export const CENTRAL_OPS_PHONE = '96897654321';   // Central Operations & Audit Desk
+export const CENTRAL_SALES_PHONE = '96872596534'; // Central CRM & Field Sales Hotline
+export const CENTRAL_OPS_PHONE = '96872596534';   // Central Operations & Audit Desk
 
 export function useWhatsAppRouter() {
   const { user, role } = useAuth();
