@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { 
   Sparkles, 
   QrCode, 
@@ -53,8 +54,6 @@ export const DigitalClubCard: React.FC<DigitalClubCardProps> = ({
     nameEn: 'Club Member',
     nameAr: 'عضو معتمد',
   };
-  const qrCodeToken = member.qr_code_token || member.membership_number || 'MBC-2026-TOKEN';
-
   const copyMembershipNumber = (e: React.MouseEvent) => {
     e.stopPropagation();
     navigator.clipboard.writeText(member.membership_number);
@@ -62,44 +61,14 @@ export const DigitalClubCard: React.FC<DigitalClubCardProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // SVG QR matrix pattern based on token hash
-  const generateQrMatrix = (seed: string) => {
-    const size = 17;
-    const matrix: boolean[][] = [];
-    let hash = 0;
-    for (let i = 0; i < seed.length; i++) {
-      hash = ((hash << 5) - hash) + seed.charCodeAt(i);
-      hash |= 0;
-    }
-
-    for (let r = 0; r < size; r++) {
-      matrix[r] = [];
-      for (let c = 0; c < size; c++) {
-        // Corner positional markers
-        const isTopLeft = (r < 5 && c < 5);
-        const isTopRight = (r < 5 && c >= size - 5);
-        const isBottomLeft = (r >= size - 5 && c < 5);
-
-        if (isTopLeft || isTopRight || isBottomLeft) {
-          const cornerR = isBottomLeft ? r - (size - 5) : r;
-          const cornerC = isTopRight ? c - (size - 5) : c;
-          if (cornerR === 0 || cornerR === 4 || cornerC === 0 || cornerC === 4 || (cornerR >= 1 && cornerR <= 3 && cornerC >= 1 && cornerC <= 3 && (cornerR === 2 && cornerC === 2))) {
-            matrix[r][c] = true;
-          } else if (cornerR >= 1 && cornerR <= 3 && cornerC >= 1 && cornerC <= 3) {
-            matrix[r][c] = true;
-          } else {
-            matrix[r][c] = false;
-          }
-        } else {
-          const bit = Math.abs(Math.sin((r * size + c) * 31 + hash) * 10000) % 1 > 0.45;
-          matrix[r][c] = bit;
-        }
-      }
-    }
-    return matrix;
-  };
-
-  const qrMatrix = generateQrMatrix(qrCodeToken);
+  // Scanning opens the staff Business Club page with this member already searched
+  const [qrImage, setQrImage] = useState('');
+  useEffect(() => {
+    const url = `${window.location.origin}/crm/club?member=${encodeURIComponent(member.membership_number)}`;
+    QRCode.toDataURL(url, { width: 480, margin: 1 })
+      .then(setQrImage)
+      .catch(() => setQrImage(''));
+  }, [member.membership_number]);
 
   return (
     <div className="w-full max-w-md mx-auto select-none">
@@ -263,10 +232,10 @@ export const DigitalClubCard: React.FC<DigitalClubCardProps> = ({
             <div className="pt-3 border-t border-white/10 flex justify-between items-center text-[10px] text-white/60">
               <div className="flex items-center gap-1.5">
                 <Phone className="w-3 h-3 text-amber-300" />
-                <span>+968 2400 0000</span>
+                <span dir="ltr">+968 7259 6534</span>
               </div>
               <div className="font-mono text-white/40">
-                maisarah.one
+                maisarah.net
               </div>
             </div>
           </div>
@@ -322,30 +291,18 @@ export const DigitalClubCard: React.FC<DigitalClubCardProps> = ({
               </button>
             </div>
 
-            {/* SVG Rendered QR Pattern */}
-            <div className="bg-white p-6 rounded-2xl border-2 border-dashed border-gray-200 inline-block shadow-inner mx-auto">
-              <svg className="w-48 h-48 mx-auto" viewBox="0 0 17 17" shapeRendering="crispEdges">
-                {qrMatrix.map((row, r) => 
-                  row.map((cell, c) => (
-                    cell ? (
-                      <rect 
-                        key={`${r}-${c}`} 
-                        x={c} 
-                        y={r} 
-                        width="1" 
-                        height="1" 
-                        fill="#1e1b4b" 
-                      />
-                    ) : null
-                  ))
-                )}
-              </svg>
+            <div className="bg-white p-3 rounded-2xl border-2 border-dashed border-gray-200 inline-block mx-auto">
+              {qrImage ? (
+                <img src={qrImage} alt={member.membership_number} className="w-56 h-56 mx-auto" />
+              ) : (
+                <p className="w-56 h-56 flex items-center justify-center font-mono text-sm text-gray-500">{member.membership_number}</p>
+              )}
             </div>
 
             <div className="space-y-1">
               <p className="text-xs font-bold text-gray-800">{member.full_name}</p>
               <p className="text-[11px] text-gray-500">
-                {isAr ? 'امسح الرمز لتسجيل الحضور في فعاليات النادي أو التحقق من الرصيد' : 'Scan to check in at club events & redeem bonus benefits'}
+                {isAr ? 'أظهر هذا الرمز لفريق ميسرة في الفعاليات' : 'Show this code to the Maisarah team at events'}
               </p>
             </div>
 
