@@ -618,7 +618,7 @@ export default function EngagementLetterModal({
                   {/* 5. Reporting */}
                   <div className="space-y-2 p-3.5 bg-slate-950 border border-slate-800 rounded-2xl">
                     <div className="flex items-center justify-between">
-                      <h5 className="text-[10px] font-black uppercase text-red-400 tracking-wider">5. Reporting Bullets</h5>
+                      <h5 className="text-[10px] font-black uppercase text-red-400 tracking-wider">5. Reporting</h5>
                       <button
                         type="button"
                         onClick={() => handleAddBullet(setReportingBullets)}
@@ -627,6 +627,16 @@ export default function EngagementLetterModal({
                         <Plus size={12} /> Add
                       </button>
                     </div>
+                    <label className="block">
+                      <span className="mb-1 block text-[10px] font-bold text-slate-400">Intro line</span>
+                      <textarea
+                        rows={2}
+                        value={sec5ReportingP1}
+                        onChange={e => setSec5ReportingP1(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-750 text-white rounded-lg px-2.5 py-2 text-xs outline-none focus:border-red-500 resize-y"
+                      />
+                    </label>
+                    <span className="block text-[10px] font-bold text-slate-400">Bullet points</span>
                     {reportingBullets.map((b, idx) => (
                       <div key={idx} className="flex items-start gap-1.5">
                         <span className="text-amber-500 font-bold mt-1.5">•</span>
