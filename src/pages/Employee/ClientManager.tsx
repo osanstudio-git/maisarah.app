@@ -176,7 +176,9 @@ const ClientDetail = ({
   t,
   effectiveDeptId,
   isManager,
+  startAddingJob = false,
 }: {
+  startAddingJob?: boolean;
   client: Client;
   onBack: () => void;
   isAr: boolean;
@@ -193,7 +195,8 @@ const ClientDetail = ({
   const [newJobActivityInput, setNewJobActivityInput] = useState<Record<string, string>>({});
 
   // Quick New Job for this company modal
-  const [showAddJobModal, setShowAddJobModal] = useState(false);
+  const [showAddJobModal, setShowAddJobModal] = useState(startAddingJob);
+  const { user } = useAuth();
   const [isSubmittingJob, setIsSubmittingJob] = useState(false);
   const [newJobForm, setNewJobForm] = useState({
     title: '',
@@ -322,6 +325,9 @@ const ClientDetail = ({
       activities: newJobForm.activities,
       is_approved: true
     };
+    if (!isManager && user?.id && payload.department_id === effectiveDeptId) {
+      payload.employee_id = user.id;
+    }
 
     try {
       let { error } = await supabase.from('services').insert([payload]);
@@ -1140,6 +1146,9 @@ const ClientManager = () => {
 
   // Client work counts map
   const [clientWorkCounts, setClientWorkCounts] = useState<Record<string, { total: number; active: number; completed: number }>>({});
+  const [allClients, setAllClients] = useState<Client[]>([]);
+  const [clientDeptIds, setClientDeptIds] = useState<Record<string, string[]>>({});
+  const [openJobOnClient, setOpenJobOnClient] = useState(false);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -1396,6 +1405,16 @@ const ClientManager = () => {
         }
       });
       setClientWorkCounts(countsMap);
+
+      const deptMap: Record<string, string[]> = {};
+      svcList.forEach(s => {
+        if (!s.client_id || !s.department_id) return;
+        const dept = normalizeDepartmentId(s.department_id);
+        const list = (deptMap[s.client_id] ||= []);
+        if (!list.includes(dept)) list.push(dept);
+      });
+      setClientDeptIds(deptMap);
+      setAllClients(allClients);
 
       if (!isManager && user?.id) {
         const clientDsrSet = getDepartmentClientIdsFromDSR(user.id, effectiveDeptId);
@@ -1998,12 +2017,57 @@ const ClientManager = () => {
     return matchesSearch && matchesPartner;
   });
 
+  // ── Clients registered by other departments ───────────────────────────────
+  const myClientIds = new Set(clients.map(c => c.id));
+  const searchText = searchTerm.trim().toLowerCase();
+  const otherMatches = !isManager && searchText.length >= 2
+    ? allClients.filter(c => !myClientIds.has(c.id) && (
+        c.company_name.toLowerCase().includes(searchText) ||
+        (c.cr_number || '').toLowerCase().includes(searchText)
+      )).slice(0, 8)
+    : [];
+
+  const departmentNames = (clientId: string) => {
+    const departments = getAllDepartments();
+    return (clientDeptIds[clientId] || [])
+      .map(id => {
+        const d = departments.find(x => x.id === id);
+        return d ? (isAr ? d.name_ar || d.name : d.name) : '';
+      })
+      .filter(Boolean)
+      .join(', ');
+  };
+
+  // The record that the registration form is about to duplicate
+  const typedCr = (formData.cr_number || '').trim();
+  const typedName = (formData.company_name || '').trim().toLowerCase();
+  const existingClient = isModalOpen && !editingClient
+    ? (typedCr.length === 7 ? allClients.find(c => c.cr_number === typedCr) : undefined) ||
+      (typedName.length >= 3 ? allClients.find(c => c.company_name.trim().toLowerCase() === typedName) : undefined)
+    : undefined;
+  const isDuplicate = crValidation.status === 'duplicate' || nameValidation.status === 'duplicate';
+
+  const addWorkForClient = (client: Client) => {
+    if (isModalOpen) {
+      clientDraft.clear();
+      setIsModalOpen(false);
+    }
+    setSearchTerm('');
+    setOpenJobOnClient(true);
+    setSelectedClient(client);
+  };
+
   // ── Drill-down view ───────────────────────────────────────────────────────
   if (selectedClient) {
     return (
       <ClientDetail
         client={selectedClient}
-        onBack={() => setSelectedClient(null)}
+        startAddingJob={openJobOnClient}
+        onBack={() => {
+          setSelectedClient(null);
+          setOpenJobOnClient(false);
+          void fetchClients(true);
+        }}
         isAr={isAr}
         t={t}
         effectiveDeptId={effectiveDeptId}
@@ -2387,6 +2451,35 @@ const ClientManager = () => {
               {isAr ? `عرض ${filtered.length} من ${clients.length} عميل` : `Showing ${filtered.length} of ${clients.length} clients`}
             </span>
           </div>
+
+          {otherMatches.length > 0 && (
+            <div className="border-b border-gray-200 bg-amber-50/50 px-5 py-3">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                {isAr ? 'عملاء لدى أقسام أخرى' : 'Clients from other departments'}
+              </p>
+              <ul className="divide-y divide-amber-100 rounded-xl border border-amber-200 bg-white">
+                {otherMatches.map(c => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-gray-900">{c.company_name}</p>
+                      <p className="text-[11px] text-gray-500">
+                        {c.cr_number ? `CR ${c.cr_number}` : (isAr ? 'بدون سجل تجاري' : 'No CR number')}
+                        {departmentNames(c.id) ? ` · ${departmentNames(c.id)}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => addWorkForClient(c)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#A11212] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#850e0e] cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      {isAr ? 'إضافة عمل' : 'Add work'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Table — Desktop */}
           {loading ? (
@@ -2774,6 +2867,36 @@ const ClientManager = () => {
                       status={crValidation.status}
                       statusMessage={crValidation.message}
                     />
+
+                    {existingClient ? (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+                        <p className="text-xs font-bold text-amber-900">
+                          {isAr ? 'هذه الشركة مسجلة مسبقاً. لا حاجة لتسجيلها مرة أخرى.' : 'This company is already registered. No need to register it again.'}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-gray-900">{existingClient.company_name}</p>
+                            <p className="text-[11px] text-gray-600">
+                              {existingClient.cr_number ? `CR ${existingClient.cr_number}` : (isAr ? 'بدون سجل تجاري' : 'No CR number')}
+                              {departmentNames(existingClient.id) ? ` · ${departmentNames(existingClient.id)}` : ''}
+                              {myClientIds.has(existingClient.id) ? (isAr ? ' · في قائمتك' : ' · Already in your list') : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => addWorkForClient(existingClient)}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#850e0e] cursor-pointer"
+                          >
+                            <Plus size={13} />
+                            {isAr ? 'إضافة عمل لهذا العميل' : 'Add work for this client'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : !editingClient && isDuplicate && !loading ? (
+                      <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+                        {isAr ? 'هذه الشركة مسجلة لكنها غير ظاهرة (ربما مؤرشفة). يرجى مراجعة المدير.' : 'This company is registered but not visible (it may be archived). Please ask your manager.'}
+                      </p>
+                    ) : null}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <FormField
