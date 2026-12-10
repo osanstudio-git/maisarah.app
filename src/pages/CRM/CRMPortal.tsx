@@ -2363,7 +2363,6 @@ This will add the client (if not already registered), a job task and an unpaid D
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'العميل' : 'Client'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'القناة' : 'Channel'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الخدمات' : 'Services'}</th>
-                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'القسم' : 'Department'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'البوابة' : 'Portal'}</th>
                         <th className="w-32" />
                       </tr>
@@ -2418,19 +2417,6 @@ This will add the client (if not already registered), a job task and an unpaid D
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            {(client.departments || []).length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {(client.departments || []).slice(0, 2).map((id: string) => {
-                                  const d = getAllDepartments().find(x => x.id === id);
-                                  return <span key={id} className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{d ? (isAr ? d.name_ar : d.name) : id}</span>;
-                                })}
-                                {(client.departments || []).length > 2 && <span className="text-xs text-gray-400">+{(client.departments || []).length - 2}</span>}
-                              </div>
-                            ) : (
-                              <span className="text-xs text-gray-300">—</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
                             {client.portal_access_sent ? (
                               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700">
                                 <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
@@ -2468,7 +2454,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
                       {filteredClients.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="px-6 py-14 text-center">
+                          <td colSpan={5} className="px-6 py-14 text-center">
                             <Users size={28} className="mx-auto mb-3 text-gray-300" />
                             <p className="text-sm font-medium text-gray-700">
                               {clients.length === 0
