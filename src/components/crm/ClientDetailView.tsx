@@ -6,6 +6,8 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import { formatDateDMY } from '../common/DateDMYInput';
 import { quoteBelongsToClient } from '../../utils/clientMatch';
+import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { getAllDepartments } from '../../config/departments';
 
 export interface ClientDetailClient {
   id: string;
@@ -84,6 +86,11 @@ export default function ClientDetailView({
   const [receipts, setReceipts] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<any[]>([]);
   const [loadNotes, setLoadNotes] = useState<string[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+
+  useEffect(() => {
+    loadStaff().then(setStaff).catch(() => setStaff([]));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,6 +127,24 @@ export default function ClientDetailView({
     const collected = receipts.filter(r => r.status === 'verified').reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
     return { activeWorks, completedWorks, invoiced, collected, outstanding: Math.max(0, invoiced - collected) };
   }, [works, invoices, receipts]);
+
+  // Departments of the client's works; before any work exists, the account owner's department
+  const departmentText = useMemo(() => {
+    let ids = works.map(w => serviceDepartment(w.department_id)).filter(Boolean);
+    if (ids.length === 0) {
+      const owner = staff.find(p => p.id === raw?.assigned_employee_id)
+        || staff.find(p => p.name === client.overallManager);
+      ids = owner?.departments || [];
+    }
+    const all = getAllDepartments();
+    return Array.from(new Set(ids))
+      .map(id => {
+        const d = all.find(x => x.id === id);
+        return d ? (isAr ? d.name_ar || d.name : d.name) : '';
+      })
+      .filter(Boolean)
+      .join(', ');
+  }, [works, staff, raw, client.overallManager, isAr]);
 
   const title = client.companyName || client.name;
   const tabs: { id: TabId; en: string; ar: string; icon: React.ReactNode; count?: number }[] = [
@@ -200,9 +225,8 @@ export default function ClientDetailView({
       </div>
 
       {/* Key figures */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
         {[
-          { l: L('Annual contract value', 'قيمة العقد السنوية'), v: client.yearlyBilling > 0 ? `OMR ${omr(client.yearlyBilling)}` : '—', sub: client.monthlyBilling > 0 ? `${L('Monthly', 'شهرياً')} ${omr(client.monthlyBilling)}` : '' },
           { l: L('Works', 'الأعمال'), v: `${stats.activeWorks} ${L('active', 'نشط')}`, sub: `${stats.completedWorks} ${L('completed', 'مكتمل')}` },
           { l: L('Invoiced', 'المفوتر'), v: `OMR ${omr(stats.invoiced)}`, sub: `${invoices.length} ${L('invoices', 'فواتير')}` },
           { l: L('Outstanding', 'المتبقي'), v: `OMR ${omr(stats.outstanding)}`, sub: `${L('Collected', 'محصل')} ${omr(stats.collected)}` },
@@ -282,6 +306,7 @@ export default function ClientDetailView({
                     <h3 className="mb-3 text-sm font-semibold text-gray-900">{L('Account', 'الحساب')}</h3>
                     <dl className="space-y-3">
                       <Field label={L('Account owner', 'مسؤول الحساب')} value={client.overallManager} />
+                      <Field label={L('Departments', 'الأقسام')} value={departmentText} />
                       <Field label={L('Channel', 'القناة')} value={client.b2b_partner_name || L('Direct', 'مباشر')} />
                       <Field label={L('Portal access', 'بوابة العميل')} value={client.portal_access_sent ? `${L('Sent', 'أُرسلت')}${client.portal_sent_at ? ` · ${formatDateDMY(client.portal_sent_at)}` : ''}` : L('Not sent', 'لم تُرسل')} />
                     </dl>
