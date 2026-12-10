@@ -82,7 +82,7 @@ interface Client {
   partner_role?: string;
   servicesPackage: string[];
   overallManager: string; // The Account Owner
-  departments?: string[]; // Departments of the client's works
+  departments?: string[]; // Departments of the client's works, else the account owner's
   delegatedServices: Record<string, string>; // e.g. {"Tax & VAT": "Khalfan Al-Abri", "Audit": "Ali Al-Harthy"}
   created_at: string;
   monthlyBilling: number;
@@ -337,7 +337,7 @@ export default function CRMPortal() {
     fetchingAllRef.current = true;
     if (isInitial) setDbLoading(true);
     try {
-      const [crmLeadsRes, leadsRes, clientsRes, quotesRes, profilesRes, servicesRes, clientJobsRes, b2bPartnersRes] = await Promise.all([
+      const [crmLeadsRes, leadsRes, clientsRes, quotesRes, profilesRes, servicesRes, clientJobsRes, b2bPartnersRes, staffList] = await Promise.all([
         supabase.from('crm_leads').select('*').order('created_at', { ascending: false }),
         supabase.from('leads').select('*').order('created_at', { ascending: false }),
         supabase.from('clients').select('*').order('created_at', { ascending: false }),
@@ -346,6 +346,7 @@ export default function CRMPortal() {
         supabase.from('services').select('id, client_id, title, department_id, employee_id, status'),
         supabase.from('client_jobs').select('id, client_id, service_type, billing_type, status, amount'),
         supabase.from('b2b_partners').select('*').order('created_at', { ascending: false }),
+        loadStaff().catch(() => []),
       ]);
 
       const allLeadsMap = new Map<string, Lead>();
@@ -368,9 +369,10 @@ export default function CRMPortal() {
       if (servicesRes.data) {
         for (const s of servicesRes.data) {
           if (!s.client_id) continue;
-          if (s.department_id) {
+          const dept = serviceDepartment(s.department_id);
+          if (dept) {
             const dl = clientDeptMap.get(s.client_id) || [];
-            if (!dl.includes(s.department_id)) dl.push(s.department_id);
+            if (!dl.includes(dept)) dl.push(dept);
             clientDeptMap.set(s.client_id, dl);
           }
           const cleanTitle = (s.title || '').split(' - ')[0].trim();
@@ -388,6 +390,13 @@ export default function CRMPortal() {
       for (const c of clientsRes.data || []) {
         const name = staffNames.get(c.assigned_employee_id);
         if (name) clientManagerMap.set(c.id, name);
+
+        // No works yet: the client belongs to the account owner's department (same rule as the client page)
+        if (!clientDeptMap.has(c.id)) {
+          const owner = staffList.find(p => p.id === c.assigned_employee_id)
+            || staffList.find(p => p.name === (name || c.overall_manager));
+          if (owner?.departments.length) clientDeptMap.set(c.id, owner.departments);
+        }
       }
 
       if (clientJobsRes.data) {
