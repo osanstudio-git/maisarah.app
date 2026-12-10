@@ -22,11 +22,11 @@ import {
   LogIn
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
-import { ClubInboundRegisterModal } from '../../components/club/ClubInboundRegisterModal';
+import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
 
 interface ClubAnnouncement {
@@ -66,8 +66,8 @@ export const BusinessClubLanding = () => {
   const [announcements, setAnnouncements] = useState<ClubAnnouncement[]>([]);
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
-  const [registeredMemberPass, setRegisteredMemberPass] = useState<any>(null);
+  const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(null);
+  const openJoin = (eventId?: string) => setModal({ mode: 'join', eventId });
 
   useEffect(() => {
     fetchClubData();
@@ -85,8 +85,10 @@ export const BusinessClubLanding = () => {
           .limit(10),
         supabase
           .from('club_events')
-          .select('*')
+          // Visitors may not read the meeting link, so columns are listed
+          .select('id, title, title_ar, description, description_ar, event_type, speaker_name, event_date, location, is_free, max_attendees')
           .eq('status', 'upcoming')
+          .gte('event_date', new Date().toISOString())
           .order('event_date', { ascending: true })
           .limit(6)
       ]);
@@ -135,17 +137,18 @@ export const BusinessClubLanding = () => {
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <LanguageSwitcher />
 
-            <Link
-              to="/login"
-              className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-xs font-bold text-gray-700 hover:text-brand-dark hover:bg-gray-100 rounded-xl transition-all flex items-center gap-1.5 min-h-[36px]"
-              title={isAr ? 'تسجيل دخول العملاء' : 'Client Login'}
+            <button
+              type="button"
+              onClick={() => setModal({ mode: 'login' })}
+              className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-xs font-bold text-gray-700 hover:text-brand-dark hover:bg-gray-100 rounded-xl transition-all flex items-center gap-1.5 min-h-[36px] cursor-pointer"
+              title={isAr ? 'دخول الأعضاء' : 'Member sign in'}
             >
               <LogIn size={15} className="sm:hidden text-gray-700" />
-              <span className="hidden sm:inline">{isAr ? 'تسجيل دخول العملاء' : 'Client Login'}</span>
-            </Link>
+              <span className="hidden sm:inline">{isAr ? 'دخول الأعضاء' : 'Member sign in'}</span>
+            </button>
 
             <button
-              onClick={() => setIsRegisterModalOpen(true)}
+              onClick={() => openJoin()}
               className="px-3 sm:px-4 py-1.5 sm:py-2 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black shadow-md shadow-brand-dark/20 transition-all cursor-pointer active:scale-95 shrink-0 min-h-[36px] flex items-center justify-center"
             >
               {isAr ? 'انضم مجاناً' : 'Join Free'}
@@ -196,7 +199,7 @@ export const BusinessClubLanding = () => {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3 pt-3">
             <button
-              onClick={() => setIsRegisterModalOpen(true)}
+              onClick={() => openJoin()}
               className="w-full sm:w-auto px-6 py-3.5 bg-gradient-to-r from-red-600 to-brand-dark hover:from-red-500 hover:to-red-700 text-white rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl shadow-red-900/30 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 min-h-[44px]"
             >
               <Award size={16} />
@@ -220,7 +223,7 @@ export const BusinessClubLanding = () => {
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2">
               <Building2 size={15} className="text-amber-400 shrink-0" />
-              <span>{isAr ? 'يدعم أكثر من 250 شركة ومؤسسة عمانية' : 'Trusted by 250+ Omani Enterprises'}</span>
+              <span>{isAr ? 'العضوية مجانية لكل أصحاب الأعمال في عمان' : 'Free for every business owner in Oman'}</span>
             </div>
           </div>
         </div>
@@ -290,7 +293,7 @@ export const BusinessClubLanding = () => {
               </div>
 
               <button
-                onClick={() => setIsRegisterModalOpen(true)}
+                onClick={() => openJoin()}
                 className="self-start sm:self-auto px-3.5 py-2 bg-red-50 hover:bg-red-100 border border-red-200 text-brand-dark font-black text-xs rounded-xl flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
               >
                 <Sparkles size={13} className="shrink-0" />
@@ -339,7 +342,7 @@ export const BusinessClubLanding = () => {
                       </button>
 
                       <button
-                        onClick={() => setIsRegisterModalOpen(true)}
+                        onClick={() => openJoin()}
                         className="text-[11px] font-bold text-gray-400 hover:text-gray-700 py-1"
                       >
                         {isAr ? 'قراءة كاملة' : 'Full Text →'}
@@ -406,7 +409,7 @@ export const BusinessClubLanding = () => {
 
                     <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
                       <button
-                        onClick={() => setIsRegisterModalOpen(true)}
+                        onClick={() => openJoin(ev.id)}
                         className="flex-1 sm:flex-initial py-2.5 px-4 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-brand-dark/20 transition-all cursor-pointer min-h-[40px] active:scale-95"
                       >
                         <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />
@@ -456,10 +459,11 @@ export const BusinessClubLanding = () => {
 
       {/* ── Registration / Inbound Lead Modal ─────────────────────────────────── */}
       <ClubInboundRegisterModal
-        isOpen={isRegisterModalOpen}
-        onClose={() => setIsRegisterModalOpen(false)}
+        isOpen={!!modal}
+        initialMode={modal?.mode}
+        bookEventId={modal?.eventId}
+        onClose={() => setModal(null)}
         referralCode={refCode}
-        onRegistered={(pass) => setRegisteredMemberPass(pass)}
       />
 
     </div>

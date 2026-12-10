@@ -117,14 +117,6 @@ interface Quotation {
   notes?: string;
 }
 
-interface Reminder {
-  id: string;
-  title: string;
-  date: string;
-  type: 'follow_up' | 'deadline' | 'review';
-  completed: boolean;
-}
-
 const DEFAULT_STAFF = [
   { id: '2b71648c-86a0-454a-8c46-ad0a69cf8664', name: 'Ali Al-Harthy', dept: 'Audit' },
   { id: 'e8fbb851-713d-473a-83f3-dd1da4aa81b4', name: 'Afrah Khan', dept: 'Tax & VAT' }
@@ -149,7 +141,6 @@ export default function CRMPortal() {
     if (path.includes('/crm/quotations') || path.includes('/crm/engagement-letter')) return 'quotations';
     if (path.includes('/crm/clients')) return 'clients';
     if (path.includes('/crm/combo')) return 'combo_work';
-    if (path.includes('/crm/reminders')) return 'reminders';
     if (path.includes('/crm/club')) return 'club';
     return 'dashboard';
   };
@@ -163,7 +154,6 @@ export default function CRMPortal() {
     else if (tabId === 'pipeline') navigate('/crm/leads');
     else if (tabId === 'clients') navigate('/crm/clients');
     else if (tabId === 'combo_work') navigate('/crm/combo');
-    else if (tabId === 'reminders') navigate('/crm/reminders');
     else if (tabId === 'club') navigate('/crm/club');
   };
 
@@ -188,21 +178,6 @@ export default function CRMPortal() {
       setClientHubView(prev => prev === 'b2b_partners' ? 'all_clients' : prev);
     }
   }, [location.pathname]);
-  const [reminders, setReminders] = useState<Reminder[]>(() => {
-    try {
-      const saved = localStorage.getItem('maisarah_crm_reminders');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((r: any) => !r.id?.startsWith('RM-30'));
-        }
-      }
-    } catch (e) {
-      console.warn('Could not read reminders from localStorage', e);
-    }
-    return [];
-  });
-
   // Safe RFC4122 v4 UUID generator with fallback for non-secure origins
   const generateUUID = (): string => {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -217,14 +192,6 @@ export default function CRMPortal() {
 
   const [dbLoading, setDbLoading] = useState(true);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('maisarah_crm_reminders', JSON.stringify(reminders));
-    } catch (e) {
-      console.warn('Could not save reminders to localStorage', e);
-    }
-  }, [reminders]);
 
   // ── Map Supabase row → Lead interface ────────────────────────────────────
   const mapLead = (row: any): Lead => ({
@@ -643,10 +610,7 @@ export default function CRMPortal() {
   const [isVpSignedOff, setIsVpSignedOff] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
 
-  // --- Reminder Add State ---
-  const [newReminderTitle, setNewReminderTitle] = useState('');
-  const [newReminderDate, setNewReminderDate] = useState('');
-  const [newReminderType, setNewReminderType] = useState<'follow_up' | 'deadline' | 'review'>('follow_up');
+
 
   // --- Client History Detail View Modal ---
   const [selectedClientForHistory, setSelectedClientForHistory] = useState<Client | null>(null);
@@ -1953,26 +1917,7 @@ This will add the client (if not already registered), a job task and an unpaid D
     URL.revokeObjectURL(url);
   };
 
-  // --- Add Reminder ---
-  const handleAddReminder = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newReminderTitle || !newReminderDate) return;
-    const item: Reminder = {
-      id: `RM-${Math.floor(400 + Math.random() * 600)}`,
-      title: newReminderTitle,
-      date: newReminderDate,
-      type: newReminderType,
-      completed: false
-    };
-    setReminders([...reminders, item]);
-    setNewReminderTitle('');
-    setNewReminderDate('');
-  };
 
-  // Toggle Reminder completion
-  const toggleReminder = (id: string) => {
-    setReminders(prev => prev.map(r => r.id === id ? { ...r, completed: !r.completed } : r));
-  };
 
   // WhatsApp helper functions
   const getInterpolatedWhatsAppText = () => {
@@ -2076,24 +2021,6 @@ This will add the client (if not already registered), a job task and an unpaid D
       return l;
     }));
     setNewLeadLogText('');
-  };
-
-  const handleScheduleLeadReminder = (leadName: string) => {
-    const today = new Date();
-    // Schedule follow-up for 3 days from now
-    today.setDate(today.getDate() + 3);
-    const dateStr = today.toISOString().split('T')[0];
-
-    const newRem: Reminder = {
-      id: `RM-${Math.floor(400 + Math.random() * 600)}`,
-      title: `Follow up callback with lead: ${leadName}`,
-      date: dateStr,
-      type: 'follow_up',
-      completed: false
-    };
-
-    setReminders(prev => [...prev, newRem]);
-    alert(`Success: Scheduled a follow-up reminder callback for ${leadName} on ${dateStr}!`);
   };
 
   const filteredLeads = leads.filter(lead => {
@@ -2903,100 +2830,6 @@ This will add the client (if not already registered), a job task and an unpaid D
         );
       })()}
 
-
-      {/* 6. REMINDER DASHBOARD TAB */}
-      {activeTab === 'reminders' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Reminders List */}
-          <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-            <div>
-              <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide">Tasks & Deadline Alerts</h3>
-              <p className="text-xs text-gray-500 font-bold">Review and check off follow-up callbacks or contract deadlines</p>
-            </div>
-
-            <div className="space-y-3">
-              {reminders.map(rem => (
-                <div
-                  key={rem.id}
-                  onClick={() => toggleReminder(rem.id)}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer flex justify-between items-center ${rem.completed
-                    ? 'bg-gray-50 border-gray-200 opacity-60'
-                    : 'bg-white border-gray-100 hover:border-gray-300'
-                    }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${rem.completed ? 'bg-green-600 border-green-600' : 'border-gray-300'
-                      }`}>
-                      {rem.completed && <Check size={12} className="text-white" />}
-                    </div>
-                    <span className={`text-xs font-bold ${rem.completed ? 'line-through text-gray-400' : 'text-gray-800'}`}>
-                      {rem.title}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${rem.type === 'follow_up' ? 'bg-orange-50 text-orange-700' :
-                      rem.type === 'deadline' ? 'bg-red-50 text-red-750' :
-                        'bg-blue-50 text-blue-700'
-                      }`}>
-                      {rem.type}
-                    </span>
-                    <span className="text-[10px] text-gray-400 font-bold">{rem.date}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Add Reminder Form */}
-          <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
-            <h4 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Add Task Alert</h4>
-            <form onSubmit={handleAddReminder} className="space-y-3">
-              <div>
-                <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">Reminder Title</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Call Client regarding audit draft"
-                  value={newReminderTitle}
-                  onChange={(e) => setNewReminderTitle(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">Deadline Date</label>
-                <input
-                  type="date"
-                  required
-                  value={newReminderDate}
-                  onChange={(e) => setNewReminderDate(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">Classification</label>
-                <select
-                  value={newReminderType}
-                  onChange={(e) => setNewReminderType(e.target.value as any)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                >
-                  <option value="follow_up">Follow Up</option>
-                  <option value="deadline">Deadline</option>
-                  <option value="review">Audit / Review</option>
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-[#A11212] hover:bg-[#800e0e] text-white text-xs font-black uppercase tracking-wider py-2.5 rounded-xl transition-all"
-              >
-                Log Reminder Alert
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* 7. BUSINESS CLUB ADMIN SPACE */}
       {activeTab === 'club' && (
@@ -4024,16 +3857,6 @@ This will add the client (if not already registered), a job task and an unpaid D
 
             {/* Action buttons */}
             <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  handleScheduleLeadReminder(selectedLeadForHistory.name);
-                  setSelectedLeadForHistory(null);
-                }}
-                className="flex-1 bg-white border border-gray-200 text-gray-700 py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-gray-100 transition-colors"
-              >
-                Schedule Follow-up
-              </button>
               <button
                 type="button"
                 onClick={() => setSelectedLeadForHistory(null)}

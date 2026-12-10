@@ -24,6 +24,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { DigitalClubCard, type ClubMemberData } from '../../components/client/DigitalClubCard';
 import { ClubFeed } from '../../components/client/ClubFeed';
+import { CENTRAL_SALES_PHONE } from '../../hooks/useWhatsAppRouter';
 import { ClientServicesList } from '../../components/client/ClientServicesList';
 import { ClientBillingList } from '../../components/client/ClientBillingList';
 import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
@@ -43,6 +44,8 @@ export const ClientDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [joining, setJoining] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -62,12 +65,29 @@ export const ClientDashboard = () => {
         .eq('id', currentUserId)
         .maybeSingle();
 
-      // 2. Fetch Business Club Member Record
-      const { data: clubData, error: clubErr } = await supabase
+      // 2. Connect this login to its membership (first sign-in), then read it
+      const { error: claimErr } = await supabase.rpc('club_claim_membership');
+      if (claimErr) console.warn('club_claim_membership:', claimErr.message);
+
+      const { data: clubData } = await supabase
         .from('business_club_members')
         .select('*')
-        .or(`user_id.eq.${currentUserId},client_id.eq.${currentUserId}`)
+        .eq('user_id', currentUserId)
+        .limit(1)
         .maybeSingle();
+
+      // 3. A seat chosen on the public page before signing in
+      const params = new URLSearchParams(window.location.search);
+      const eventToBook = params.get('book');
+      if (eventToBook && clubData) {
+        const { data: result } = await supabase.rpc('club_book_event', { p_event_id: eventToBook });
+        setNotice(
+          result === 'booked' ? (isAr ? 'تم حجز مقعدك.' : 'Your seat is booked.')
+            : result === 'full' ? (isAr ? 'عذراً، الفعالية مكتملة العدد.' : 'Sorry, that event is full.')
+              : (isAr ? 'تعذر حجز هذه الفعالية.' : 'That event could not be booked.'),
+        );
+        window.history.replaceState(null, '', window.location.pathname);
+      }
 
       const userClientType = (profileData?.client_type === 'client' || clubData?.client_id) 
         ? 'client' 
@@ -76,33 +96,18 @@ export const ClientDashboard = () => {
       setClientType(userClientType);
       setClientId(clubData?.client_id || (userClientType === 'client' ? currentUserId : null));
 
-      if (clubData) {
-        setMemberProfile({
-          id: clubData.id,
-          full_name: clubData.full_name || profileData?.full_name || user?.email?.split('@')[0] || 'Member',
-          membership_number: clubData.membership_number || `MBC-2026-${currentUserId?.substring(0, 4).toUpperCase()}`,
-          member_tier: clubData.member_tier || 'member',
-          loyalty_points: clubData.loyalty_points ?? 200,
-          qr_code_token: clubData.qr_code_token || clubData.membership_number,
-          referral_code: clubData.referral_code || `MBC-${currentUserId?.substring(0, 6).toUpperCase()}`,
-          company_name: clubData.company_name || profileData?.company_name,
-          joined_date: clubData.joined_date || clubData.created_at,
-          compliance_health_score: clubData.compliance_health_score ?? 90
-        });
-      } else {
-        // Fallback profile if record is freshly created
-        setMemberProfile({
-          full_name: profileData?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Member',
-          membership_number: `MBC-2026-${(currentUserId || '1080').substring(0, 4).toUpperCase()}`,
-          member_tier: 'member',
-          loyalty_points: 200,
-          qr_code_token: `MBC-TOKEN-${currentUserId?.substring(0, 6)}`,
-          referral_code: `MBC-${currentUserId?.substring(0, 6).toUpperCase()}`,
-          company_name: profileData?.company_name || user?.user_metadata?.company_name || '',
-          joined_date: new Date().toISOString(),
-          compliance_health_score: 88
-        });
-      }
+      setMemberProfile(clubData ? {
+        id: clubData.id,
+        full_name: clubData.full_name || profileData?.full_name || '',
+        membership_number: clubData.membership_number,
+        member_tier: clubData.member_tier || 'community',
+        loyalty_points: clubData.loyalty_points ?? 0,
+        qr_code_token: clubData.qr_code_token || clubData.membership_number,
+        referral_code: clubData.referral_code || '',
+        company_name: clubData.company_name || profileData?.company_name || '',
+        joined_date: clubData.joined_date || clubData.created_at,
+        compliance_health_score: clubData.compliance_health_score ?? 0
+      } : null);
     } catch (err: any) {
       console.error('Error loading client portal data:', err);
     } finally {
@@ -111,6 +116,17 @@ export const ClientDashboard = () => {
   };
 
   const isFullClient = clientType === 'client';
+
+  const joinClub = async () => {
+    setJoining(true);
+    const { error } = await supabase.rpc('club_join_me');
+    setJoining(false);
+    if (error) {
+      setNotice(isAr ? 'تعذر الانضمام. حاول مرة أخرى.' : 'Could not join. Please try again.');
+      return;
+    }
+    await fetchMemberData();
+  };
 
   // Toggle Language
   const toggleLanguage = () => {
@@ -231,11 +247,30 @@ export const ClientDashboard = () => {
           </div>
         ) : (
           <>
+            {notice && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+                <span>{notice}</span>
+                <button type="button" onClick={() => setNotice('')} aria-label="Close" className="cursor-pointer">✕</button>
+              </div>
+            )}
+
+            {!memberProfile && (activeTab === 'home' || activeTab === 'club_card') && (
+              <div className="rounded-2xl border border-gray-200 bg-white p-5 text-center space-y-2">
+                <h3 className="text-base font-bold text-gray-900">{isAr ? 'نادي ميسرة للأعمال' : 'Maisarah Business Club'}</h3>
+                <p className="text-sm text-gray-500">
+                  {isAr ? 'انضم مجاناً لحجز الفعاليات والحصول على بطاقة العضوية.' : 'Join free to book events and get your membership card.'}
+                </p>
+                <button type="button" onClick={joinClub} disabled={joining} className="rounded-xl bg-brand-dark px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60 cursor-pointer">
+                  {joining ? (isAr ? 'جارٍ الانضمام…' : 'Joining…') : (isAr ? 'انضم مجاناً' : 'Join free')}
+                </button>
+              </div>
+            )}
+
             {/* ================= 🏠 HOME TAB ================= */}
             {activeTab === 'home' && (
               <div className="space-y-6 animate-in fade-in duration-300">
                 {/* Community Welcome Banner (For Leads / Free Club Members) */}
-                {!isFullClient && (
+                {!isFullClient && memberProfile && (
                   <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-6 shadow-xl border border-indigo-500/20">
                     <div className="relative z-10 space-y-3">
                       <div className="flex items-center gap-2">
@@ -480,7 +515,7 @@ export const ClientDashboard = () => {
                   </div>
 
                   <a
-                    href="https://wa.me/96890000000"
+                    href={`https://wa.me/${CENTRAL_SALES_PHONE}`}
                     target="_blank"
                     rel="noreferrer"
                     className="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-colors shadow-md"
@@ -542,7 +577,7 @@ export const ClientDashboard = () => {
 
             <div className="space-y-2 text-left rtl:text-right text-xs">
               <a
-                href="https://wa.me/96890000000?text=Hello%20Maisarah%2C%20I%20would%20like%20to%20request%20advisory%20under%20my%20Business%20Club%20membership"
+                href={`https://wa.me/${CENTRAL_SALES_PHONE}?text=Hello%20Maisarah%2C%20I%20would%20like%20to%20request%20advisory%20under%20my%20Business%20Club%20membership`}
                 target="_blank"
                 rel="noreferrer"
                 className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold flex items-center justify-center gap-2 transition-colors"

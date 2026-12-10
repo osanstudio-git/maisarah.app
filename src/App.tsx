@@ -212,7 +212,7 @@ function App() {
               <Route path="/crm/combo" element={<CRMPortal />} />
               <Route path="/crm/combo/:clientId" element={<CRMPortal />} />
               <Route path="/crm/financials" element={<Navigate to="/crm/quotations" replace />} />
-              <Route path="/crm/reminders" element={<CRMPortal />} />
+              <Route path="/crm/reminders" element={<Navigate to="/crm/leads" replace />} />
               <Route path="/crm/club" element={<CRMPortal />} />
               <Route path="/crm/messages" element={<Messaging />} />
               <Route path="/crm/documents" element={<DocumentVault />} />

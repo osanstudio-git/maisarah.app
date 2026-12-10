@@ -184,7 +184,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setSecondaryRoles(combinedSec);
       localStorage.setItem('app_user_secondary_roles', JSON.stringify(combinedSec));
         
-      const primaryRole = profileData?.role || liveUser.user_metadata?.role || localStorage.getItem('app_user_primary_role') || 'employee';
+      const primaryRole = profileData?.role || liveUser.user_metadata?.role || localStorage.getItem('app_user_primary_role') || 'client';
       localStorage.setItem('app_user_primary_role', primaryRole);
 
       // Validate cached role against authorized roles for this user

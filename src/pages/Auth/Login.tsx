@@ -195,6 +195,13 @@ const Login = () => {
             </button>
           </form>
 
+          <p className="mt-5 text-center text-sm text-gray-600">
+            {isAr ? 'نادي ميسرة للأعمال:' : 'Maisarah Business Club:'}{' '}
+            <a href="/business-club" className="font-bold text-brand-dark hover:underline">
+              {isAr ? 'انضم مجاناً أو ادخل كعضو' : 'Join free or sign in as a member'}
+            </a>
+          </p>
+
           {/* Forgot Password Modal */}
           {showForgotModal && (
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">

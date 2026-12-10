@@ -97,208 +97,12 @@ export interface EventRegistration {
   business_club_members?: BusinessClubMember;
 }
 
-// ── Default Curated Business Club Seed Datasets (Fallback when DB tables are empty) ──
-const DEFAULT_MEMBERS: BusinessClubMember[] = [
-  {
-    id: 'mbc-seed-1',
-    membership_number: 'MBC-2026-1088',
-    full_name: 'Eng. Tariq Al-Balushi',
-    company_name: 'Oman Digital Solutions LLC',
-    email: 'tariq@omandigital.om',
-    phone: '+968 9988 1234',
-    member_tier: 'member',
-    loyalty_points: 1250,
-    referral_code: 'TARIQ10',
-    compliance_health_score: 98,
-    status: 'active',
-    joined_date: '2026-01-15',
-    created_at: '2026-01-15T08:00:00Z'
-  },
-  {
-    id: 'mbc-seed-2',
-    membership_number: 'MBC-2026-1042',
-    full_name: 'Dr. Salim Al-Harthy',
-    company_name: 'Al-Harthy Healthcare Group',
-    email: 'salim.alharthy@gmail.com',
-    phone: '+968 9944 5566',
-    member_tier: 'member',
-    loyalty_points: 750,
-    referral_code: 'SALIM20',
-    compliance_health_score: 95,
-    status: 'active',
-    joined_date: '2026-02-10',
-    created_at: '2026-02-10T10:00:00Z'
-  },
-  {
-    id: 'mbc-seed-3',
-    membership_number: 'MBC-2026-1105',
-    full_name: 'Fatma Al-Kharousi',
-    company_name: 'Al Mawaleh Logistics Services',
-    email: 'fatma@almawaleh.om',
-    phone: '+968 9123 4567',
-    member_tier: 'member',
-    loyalty_points: 620,
-    referral_code: 'FATMA15',
-    compliance_health_score: 92,
-    status: 'active',
-    joined_date: '2026-03-01',
-    created_at: '2026-03-01T09:30:00Z'
-  },
-  {
-    id: 'mbc-seed-4',
-    membership_number: 'MBC-2026-1190',
-    full_name: 'Nasser Al-Ghafri',
-    company_name: 'Muscat Architectural Engineering',
-    email: 'nasser@muscateng.com',
-    phone: '+968 9765 4321',
-    member_tier: 'member',
-    loyalty_points: 380,
-    referral_code: 'NASSER5',
-    compliance_health_score: 90,
-    status: 'active',
-    joined_date: '2026-04-12',
-    created_at: '2026-04-12T11:00:00Z'
-  },
-  {
-    id: 'mbc-seed-5',
-    membership_number: 'MBC-2026-1230',
-    full_name: 'Ahmed Al-Shehhi',
-    company_name: 'Khasab Marine Trading SPC',
-    email: 'ahmed@khasabmarine.om',
-    phone: '+968 9555 8899',
-    member_tier: 'member',
-    loyalty_points: 120,
-    referral_code: 'AHMED01',
-    compliance_health_score: 88,
-    status: 'active',
-    joined_date: '2026-05-18',
-    created_at: '2026-05-18T14:20:00Z'
-  }
-];
-
-const DEFAULT_ANNOUNCEMENTS: ClubAnnouncement[] = [
-  {
-    id: 'ann-seed-1',
-    title: 'Executive VAT Compliance & Input Tax Apportionment Guideline',
-    title_ar: 'دليل الامتثال لضريبة القيمة المضافة واحتساب الضريبة القابلة للخصم لعام 2026',
-    content: 'Important advisory on Oman Tax Authority quarterly filing rules, input tax deductions on commercial leases, and reverse-charge documentation for imported consulting services.',
-    content_ar: 'تعميم استشاري مهم صادر عن جهاز الضرائب بسلطنة عمان بشأن مواعيد الإقرار الفصلي، وخصم ضريبة المدخلات على الإيجارات التجارية، وتوثيق آلية الاحتساب العكسي للخدمات المستوردة.',
-    category: 'vat_announcement',
-    priority: 'featured',
-    target_tier: 'all',
-    published_at: new Date(Date.now() - 3 * 86400000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'ann-seed-2',
-    title: 'Oman Corporate Tax 2026: Allowable Depreciation & Deductions Update',
-    title_ar: 'تحديثات ضريبة دخل الشركات لعام 2026: نسب الاستهلاك والخصومات المسموحة قانوناً',
-    content: 'Comprehensive briefing on revised depreciation schedules for technological equipment, allowable bad debt provisions, and documentation thresholds required by the Secretariat General for Taxation.',
-    content_ar: 'موجز تنفيذي حول جداول الاستهلاك المحدثة للمعدات والأنظمة التقنية، ومخصصات الديون المشكوك في تحصيلها المعتمدة، وسقوف المستندات الثبوتية المطلوبة من الأمانة العامة للضرائب.',
-    category: 'tax_update',
-    priority: 'urgent',
-    target_tier: 'all',
-    published_at: new Date(Date.now() - 10 * 86400000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'ann-seed-3',
-    title: 'Q3 Financial Audit Preparation & Mandatory Inventory Verification Checklist',
-    title_ar: 'قائمة التحقق الإلزامية لجرد المخزون وإعداد التدقيق المالي للربع الثالث',
-    content: 'Year-end and quarterly financial audit requirements for LLCs and SAOCs in Oman, including physical stock-taking certification and independent bank balance confirmations.',
-    content_ar: 'المتطلبات لتدقيق الحسابات السنوي والفصلي للشركات محدودة المسؤولية والمساهمة في عمان، وتتضمن اعتماد محاضر الجرد الفعلي ومطابقات البنوك المستقلة.',
-    category: 'compliance_deadline',
-    priority: 'normal',
-    target_tier: 'all',
-    published_at: new Date(Date.now() - 18 * 86400000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'ann-seed-4',
-    title: 'Wage Protection System (WPS) & Omani Labor Law Compliance Advisory',
-    title_ar: 'تعميم الامتثال لنظام حماية الأجور (WPS) وأحكام قانون العمل العماني',
-    content: 'Guidance note on the Ministry of Labor WPS electronic salary transfer verification, overtime calculation standards, and avoiding compliance penalty notices.',
-    content_ar: 'مذكرة توجيهية حول اشتراطات تحويل الرواتب الإلكترونية عبر نظام حماية الأجور لوزارة العمل، وضوابط حساب ساعات العمل الإضافي، وتجنب إشعارات المخالفات.',
-    category: 'financial_tip',
-    priority: 'normal',
-    target_tier: 'all',
-    published_at: new Date(Date.now() - 25 * 86400000).toISOString(),
-    is_active: true
-  }
-];
-
-const DEFAULT_EVENTS: ClubEvent[] = [
-  // ── Completed Meetings / Meetings Done ─────────────────────────────────────
-  {
-    id: 'ev-seed-done-1',
-    title: 'Q1 Executive Masterclass: VAT Filing & Tax Audit Preparedness',
-    title_ar: 'ماستر كلاس تنفيذي: إعداد الإقرارات وضمان الجاهزية للفحص الضريبي',
-    description: 'In-depth executive session covering risk areas in VAT filing, common auditor queries, and how to defend input tax claims.',
-    description_ar: 'جلسة تنفيذية متقدمة تناولت مخاطر الإقرارات الضريبية، واستفسارات مدققي جهاز الضرائب، وتوثيق استرداد ضريبة المدخلات.',
-    event_type: 'workshop',
-    speaker_name: 'Tariq Al-Balushi (Senior Tax Partner)',
-    event_date: '2026-08-15T10:00:00Z',
-    location: 'Grand Hyatt Muscat & Online Teams',
-    meeting_url: 'https://teams.microsoft.com/l/meetup-join/maisarah-past-1',
-    max_attendees: 50,
-    is_free: true,
-    registration_deadline: '2026-08-14T23:59:59Z',
-    status: 'completed',
-    created_at: '2026-08-01T08:00:00Z'
-  },
-  {
-    id: 'ev-seed-done-2',
-    title: 'Corporate Structuring & Holding Companies Governance Seminar',
-    title_ar: 'ندوة الهيكلة القانونية للشركات وحوكمة المجموعات القابضة',
-    description: 'Practical briefing on holding company formations, SPVs, shareholder agreements, and asset ring-fencing under Oman Commercial Companies Law.',
-    description_ar: 'إحاطة عملية حول تأسيس الشركات القابضة، والشركات ذات الأغراض الخاصة، واتفاقيات الشركاء، وحماية الأصول وفق قانون الشركات التجارية.',
-    event_type: 'seminar',
-    speaker_name: 'Salim Al-Rawahi (Senior Legal Advisor)',
-    event_date: '2026-09-22T11:00:00Z',
-    location: 'Sheraton Oman Hotel - Salalah Hall',
-    meeting_url: 'https://teams.microsoft.com/l/meetup-join/maisarah-past-2',
-    max_attendees: 40,
-    is_free: true,
-    registration_deadline: '2026-09-20T23:59:59Z',
-    status: 'completed',
-    created_at: '2026-09-05T09:00:00Z'
-  },
-  // ── Upcoming Meetings / Masterclasses ──────────────────────────────────────
-  {
-    id: 'ev-seed-upcoming-1',
-    title: 'Q4 Strategic CFO Roundtable: Corporate Tax & Financial Planning 2027',
-    title_ar: 'طاولة حوار استراتيجية للمديرين الماليين: التخطيط الضريبي والموازنات لعام 2027',
-    description: 'Exclusive executive roundtable for Maisarah Business Club members discussing 2027 fiscal budgeting, tax incentives, and cash-flow safeguards.',
-    description_ar: 'طاولة حوارية تنفيذية لأعضاء نادي ميسرة للأعمال لمناقشة موازنات عام 2027، والحوافز الضريبية، وحماية التدفقات النقدية.',
-    event_type: 'networking',
-    speaker_name: 'Executive Management & Maisarah Partners',
-    event_date: new Date(Date.now() + 12 * 86400000).toISOString(),
-    location: 'W Muscat Hotel & Zoom VIP Lounge',
-    meeting_url: 'https://zoom.us/j/maisarah-vip-roundtable',
-    max_attendees: 30,
-    is_free: true,
-    registration_deadline: new Date(Date.now() + 10 * 86400000).toISOString(),
-    status: 'upcoming',
-    created_at: new Date().toISOString()
-  },
-  {
-    id: 'ev-seed-upcoming-2',
-    title: 'Digital Invoicing & Automated Bookkeeping Workshop',
-    title_ar: 'ورشة عمل الفوترة الإلكترونية والأتمتة المحاسبية السحابية',
-    description: 'Hands-on technical workshop on integrating POS and ERP systems with Maisarah OS and automated VAT ledger exports.',
-    description_ar: 'ورشة عمل تطبيقية حول ربط أنظمة نقاط البيع وبرامج ERP بمنظومة ميسرة وتصدير سجلات ضريبة القيمة المضافة آلياً.',
-    event_type: 'workshop',
-    speaker_name: 'Eng. Ahmed Al-Habsi (IT & Systems Specialist)',
-    event_date: new Date(Date.now() + 25 * 86400000).toISOString(),
-    location: 'Maisarah Knowledge Hub, Muscat',
-    meeting_url: 'https://teams.microsoft.com/l/meetup-join/maisarah-workshop-q4',
-    max_attendees: 60,
-    is_free: true,
-    registration_deadline: new Date(Date.now() + 22 * 86400000).toISOString(),
-    status: 'upcoming',
-    created_at: new Date().toISOString()
-  }
-];
+/** Value for a date-time input, in the user's own time zone (toISOString would shift it) */
+const toLocalInput = (value: string | number | Date) => {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
 
 export const BusinessClubAdmin = () => {
   const { i18n } = useTranslation();
@@ -361,46 +165,59 @@ export const BusinessClubAdmin = () => {
   const [adjustStatus, setAdjustStatus] = useState<string>('active');
   const [isSaving, setIsSaving] = useState(false);
 
+  const [loadError, setLoadError] = useState('');
+
   useEffect(() => {
     fetchAllClubData();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fetchAllClubData(true), 500);
+    };
+    const channel = supabase.channel('club-admin');
+    ['business_club_members', 'club_announcements', 'club_events', 'club_event_registrations'].forEach(table =>
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
   }, []);
 
-  const fetchAllClubData = async () => {
-    setLoading(true);
+  const fetchAllClubData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       // 1. Members
-      const { data: memberData } = await supabase
+      const { data: memberData, error: memberError } = await supabase
         .from('business_club_members')
         .select('*')
         .order('created_at', { ascending: false });
 
       // 2. Announcements
-      const { data: annData } = await supabase
+      const { data: annData, error: annError } = await supabase
         .from('club_announcements')
         .select('*')
         .order('published_at', { ascending: false });
 
       // 3. Events
-      const { data: evData } = await supabase
+      const { data: evData, error: evError } = await supabase
         .from('club_events')
         .select('*')
         .order('event_date', { ascending: true });
 
       // 4. Registrations
-      const { data: regData } = await supabase
+      const { data: regData, error: regError } = await supabase
         .from('club_event_registrations')
         .select('*, business_club_members(*)');
 
-      setMembers((memberData && memberData.length > 0) ? memberData : DEFAULT_MEMBERS);
-      setAnnouncements((annData && annData.length > 0) ? annData : DEFAULT_ANNOUNCEMENTS);
-      setEvents((evData && evData.length > 0) ? evData : DEFAULT_EVENTS);
+      setMembers(memberData || []);
+      setAnnouncements(annData || []);
+      setEvents(evData || []);
       setRegistrations(regData || []);
+      setLoadError((memberError || annError || evError || regError)?.message || '');
     } catch (err: any) {
       console.error('Error fetching club admin data:', err.message);
-      // Graceful seed fallback
-      setMembers(DEFAULT_MEMBERS);
-      setAnnouncements(DEFAULT_ANNOUNCEMENTS);
-      setEvents(DEFAULT_EVENTS);
+      setLoadError(err.message || 'Could not load');
     } finally {
       setLoading(false);
     }
@@ -408,10 +225,10 @@ export const BusinessClubAdmin = () => {
 
   const handleToggleEventStatus = async (eventId: string, currentStatus: string) => {
     const nextStatus = currentStatus === 'completed' ? 'upcoming' : 'completed';
-    try {
-      await supabase.from('club_events').update({ status: nextStatus }).eq('id', eventId);
-    } catch (e) {
-      // safe fallback
+    const { error } = await supabase.from('club_events').update({ status: nextStatus }).eq('id', eventId);
+    if (error) {
+      alert(`Could not update event: ${error.message}`);
+      return;
     }
     setEvents(prev => prev.map(ev => ev.id === eventId ? { ...ev, status: nextStatus } : ev));
   };
@@ -501,9 +318,8 @@ export const BusinessClubAdmin = () => {
   const handleOpenEventModal = (ev?: ClubEvent) => {
     if (ev) {
       setEditingEvent(ev);
-      const dt = new Date(ev.event_date);
-      const formattedDate = !isNaN(dt.getTime()) ? dt.toISOString().slice(0, 16) : '';
-      const regDt = ev.registration_deadline ? new Date(ev.registration_deadline).toISOString().slice(0, 16) : '';
+      const formattedDate = toLocalInput(ev.event_date);
+      const regDt = ev.registration_deadline ? toLocalInput(ev.registration_deadline) : '';
 
       setEventForm({
         title: ev.title,
@@ -522,17 +338,17 @@ export const BusinessClubAdmin = () => {
       });
     } else {
       setEditingEvent(null);
-      const defaultDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
+      const defaultDate = toLocalInput(Date.now() + 7 * 86400000);
       setEventForm({
         title: '',
         title_ar: '',
         description: '',
         description_ar: '',
         event_type: 'workshop',
-        speaker_name: 'Dr. Salim Al-Maskari',
+        speaker_name: '',
         event_date: defaultDate,
         location: 'Online (Zoom / Teams)',
-        meeting_url: 'https://zoom.us/j/100200300',
+        meeting_url: '',
         max_attendees: 100,
         is_free: true,
         registration_deadline: defaultDate,
@@ -684,6 +500,12 @@ export const BusinessClubAdmin = () => {
         </div>
       </div>
 
+      {loadError && (
+        <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+          {isAr ? 'تعذر تحميل بعض بيانات النادي: ' : 'Some club data could not be loaded: '}{loadError}
+        </p>
+      )}
+
       {/* ── EXECUTIVE KPI METRIC CARDS ROW ── */}
       {(() => {
         const meetingsDoneCount = events.filter(e => e.status === 'completed' || (e.status !== 'cancelled' && new Date(e.event_date) < new Date())).length;
@@ -691,7 +513,8 @@ export const BusinessClubAdmin = () => {
         const activeAnnouncementsCount = announcements.filter(a => a.is_active).length;
         const featuredAnnouncementsCount = announcements.filter(a => a.priority === 'featured' || a.priority === 'urgent').length;
         const totalLoyaltyPoints = members.reduce((acc, m) => acc + (m.loyalty_points || 0), 0);
-        const totalAttendeesCount = registrations.length || 77;
+        const bookingsCount = registrations.filter(r => r.status !== 'cancelled').length;
+        const activeMembersCount = members.filter(m => m.status === 'active').length;
 
         return (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -711,7 +534,7 @@ export const BusinessClubAdmin = () => {
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl font-black text-gray-900 tracking-tight">{members.length}</span>
                 <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                  {isAr ? 'عضو نشط' : 'Active'}
+                  {activeMembersCount} {isAr ? 'نشط' : 'Active'}
                 </span>
               </div>
               <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100 flex-wrap text-[10px] font-bold">
@@ -802,8 +625,8 @@ export const BusinessClubAdmin = () => {
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-gray-500 font-semibold mt-3 pt-3 border-t border-gray-100">
-                <span>{isAr ? 'إجمالي الحضور المسجل:' : 'Total Attendees:'}</span>
-                <span className="font-bold text-gray-800">{totalAttendeesCount} {isAr ? 'مشارك' : 'Attended'}</span>
+                <span>{isAr ? 'إجمالي الحجوزات:' : 'Event bookings:'}</span>
+                <span className="font-bold text-gray-800">{bookingsCount}</span>
               </div>
             </div>
           </div>
@@ -875,7 +698,7 @@ export const BusinessClubAdmin = () => {
               </select>
 
               <button
-                onClick={fetchAllClubData}
+                onClick={() => fetchAllClubData()}
                 className="p-2 bg-gray-100 hover:bg-gray-200 rounded-xl text-gray-600 transition-colors"
                 title="Refresh Table"
               >
@@ -1133,7 +956,7 @@ export const BusinessClubAdmin = () => {
               })
               .map((ev) => {
                 const eventDate = new Date(ev.event_date);
-                const rsvpCount = registrations.filter(r => r.event_id === ev.id).length || (ev.status === 'completed' ? Math.min(ev.max_attendees, 38) : 18);
+                const rsvpCount = registrations.filter(r => r.event_id === ev.id && r.status !== 'cancelled').length;
                 const isDone = ev.status === 'completed' || (ev.status !== 'cancelled' && new Date(ev.event_date) < new Date());
 
                 return (

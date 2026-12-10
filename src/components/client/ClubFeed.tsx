@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
+import { CENTRAL_SALES_PHONE } from '../../hooks/useWhatsAppRouter';
 
 interface ClubAnnouncement {
   id: string;
@@ -74,12 +75,21 @@ export const ClubFeed: React.FC<ClubFeedProps> = ({
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'tax_vat' | 'compliance' | 'events'>('all');
   const [registeringEventId, setRegisteringEventId] = useState<string | null>(null);
 
+  const [bookingMessage, setBookingMessage] = useState('');
+
   useEffect(() => {
     fetchFeedData();
+    // New posts and events appear without a refresh
+    const channel = supabase
+      .channel('club-feed')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'club_announcements' }, () => fetchFeedData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'club_events' }, () => fetchFeedData(true))
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
   }, [memberId, userId]);
 
-  const fetchFeedData = async () => {
-    setLoading(true);
+  const fetchFeedData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       // 1. Fetch active announcements
       const { data: annData, error: annError } = await supabase
@@ -128,46 +138,41 @@ export const ClubFeed: React.FC<ClubFeedProps> = ({
   };
 
   const handleRegisterEvent = async (event: ClubEvent) => {
-    if (!memberId && !userId) return;
+    setBookingMessage('');
+    if (!memberId) {
+      setBookingMessage(isAr ? 'انضم إلى النادي أولاً لحجز مقعد.' : 'Join the club first to book a seat.');
+      return;
+    }
     setRegisteringEventId(event.id);
 
     try {
-      const isAlreadyRegistered = registeredEventIds.has(event.id);
-
-      if (isAlreadyRegistered) {
-        // Cancel registration
-        let deleteQuery = supabase
-          .from('club_event_registrations')
-          .delete()
-          .eq('event_id', event.id);
-
-        if (memberId) {
-          deleteQuery = deleteQuery.eq('member_id', memberId);
-        }
-
-        await deleteQuery;
+      if (registeredEventIds.has(event.id)) {
+        const { error } = await supabase.rpc('club_cancel_booking', { p_event_id: event.id });
+        if (error) throw error;
         setRegisteredEventIds(prev => {
           const next = new Set(prev);
           next.delete(event.id);
           return next;
         });
       } else {
-        // Register member
-        const { error } = await supabase
-          .from('club_event_registrations')
-          .insert({
-            event_id: event.id,
-            member_id: memberId || null,
-            user_id: userId || null,
-            status: 'registered'
-          });
-
+        const { data: result, error } = await supabase.rpc('club_book_event', { p_event_id: event.id });
         if (error) throw error;
-
-        setRegisteredEventIds(prev => new Set(prev).add(event.id));
+        if (result === 'booked') {
+          setRegisteredEventIds(prev => new Set(prev).add(event.id));
+        } else {
+          const reasons: Record<string, [string, string]> = {
+            full: ['Sorry, this event is full.', 'عذراً، الفعالية مكتملة العدد.'],
+            closed: ['Booking for this event is closed.', 'انتهى التسجيل في هذه الفعالية.'],
+            suspended: ['Your membership is paused. Please contact us.', 'عضويتك موقوفة. يرجى التواصل معنا.'],
+            not_member: ['Join the club first to book a seat.', 'انضم إلى النادي أولاً لحجز مقعد.'],
+          };
+          const reason = reasons[result as string] || reasons.closed;
+          setBookingMessage(isAr ? reason[1] : reason[0]);
+        }
       }
     } catch (err: any) {
       console.error('Failed to update event registration:', err.message);
+      setBookingMessage(isAr ? 'تعذر الحفظ. حاول مرة أخرى.' : 'Could not save. Please try again.');
     } finally {
       setRegisteringEventId(null);
     }
@@ -285,6 +290,10 @@ export const ClubFeed: React.FC<ClubFeedProps> = ({
         </div>
       ) : (
         <div className="space-y-6">
+          {bookingMessage && (
+            <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">{bookingMessage}</p>
+          )}
+
           {/* ================= EVENTS CAROUSEL / FEED ================= */}
           {showEventsSection && events.length > 0 && (
             <div className="space-y-3">
@@ -467,7 +476,7 @@ export const ClubFeed: React.FC<ClubFeedProps> = ({
                       {/* Quick Advisory CTA */}
                       <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
                         <a
-                          href="https://wa.me/96890000000"
+                          href={`https://wa.me/${CENTRAL_SALES_PHONE}`}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-dark hover:underline"
