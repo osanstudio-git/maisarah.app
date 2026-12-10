@@ -146,7 +146,6 @@ export default function CRMPortal() {
     if (path.includes('/crm/quotations') || path.includes('/crm/engagement-letter')) return 'quotations';
     if (path.includes('/crm/clients')) return 'clients';
     if (path.includes('/crm/combo')) return 'combo_work';
-    if (path.includes('/crm/financials')) return 'financials';
     if (path.includes('/crm/reminders')) return 'reminders';
     if (path.includes('/crm/club')) return 'club';
     return 'dashboard';
@@ -161,7 +160,6 @@ export default function CRMPortal() {
     else if (tabId === 'pipeline') navigate('/crm/leads');
     else if (tabId === 'clients') navigate('/crm/clients');
     else if (tabId === 'combo_work') navigate('/crm/combo');
-    else if (tabId === 'financials') navigate('/crm/financials');
     else if (tabId === 'reminders') navigate('/crm/reminders');
     else if (tabId === 'club') navigate('/crm/club');
   };
@@ -2865,94 +2863,6 @@ This will add the client (if not already registered), a job task and an unpaid D
         );
       })()}
 
-
-      {/* 5. FINANCIAL CONTROLS TAB */}
-      {activeTab === 'financials' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* HOD Workspace: Quotation to Invoice pipeline */}
-          <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-              <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide">Quotations & Client Acceptance Pipeline</h3>
-                <p className="text-xs text-gray-500 font-bold">Build proposals, track acceptance, and auto-trigger HOD job assignment</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenCreateEngagementLetter()}
-                  className="bg-[#800000] hover:bg-[#660000] text-white text-xs font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-[#800000]/20 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Award size={14} className="text-amber-300" /> {isAr ? 'خطاب ارتباط جديد' : 'Engagement Letter'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openQuotationModalForLead()}
-                  className="bg-purple-700 hover:bg-purple-800 text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md shadow-purple-700/20 active:scale-95 transition-all cursor-pointer"
-                >
-                  <DollarSign size={14} /> {isAr ? 'عرض سعر جديد' : 'Build Quotation'}
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {quotations.map(q => (
-                <div key={q.id} className="p-4 bg-gray-50 rounded-2xl border border-gray-150 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-gray-900">{q.clientName}</span>
-                      <span className="text-[9px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded font-black uppercase">{q.quoteNumber || q.id}</span>
-                      <span className="text-[9px] bg-gray-100 border text-gray-600 px-1.5 py-0.5 rounded font-black uppercase">{q.type}</span>
-                    </div>
-                    <p className="text-xs text-gray-500 font-bold">{q.serviceType} · <span className="text-purple-700 font-black">{q.budget.toLocaleString()} OMR</span></p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {q.status === 'pending' || q.status === 'sent' || q.status === 'draft' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openEditQuotationModal(q)}
-                          className="bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl transition-all flex items-center gap-1"
-                        >
-                          <Edit size={12} /> {isAr ? 'تعديل' : 'Edit Quote'}
-                        </button>
-                        <button
-                          onClick={() => handleClientAcceptsQuote(q)}
-                          className="bg-green-700 hover:bg-green-800 text-white text-[10px] font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all flex items-center gap-1 shadow-sm"
-                        >
-                          <CheckCircle2 size={12} /> Client Accepted (Onboard & HOD Task)
-                        </button>
-                      </>
-                    ) : (
-                      <span className="text-[10px] bg-green-50 text-green-700 border border-green-150 px-2.5 py-1.5 rounded-xl font-black uppercase inline-flex items-center gap-1">
-                        <CheckCheckIcon size={12} /> Accepted & Invoiced (HOD Notified)
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Export verification instructions */}
-          <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-            <h4 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Export Regulatory Control</h4>
-            <div className="bg-gray-50 p-4 rounded-xl border border-gray-150 space-y-3 text-xs text-gray-600 leading-relaxed">
-              <p className="font-bold text-gray-900 flex items-center gap-1.5">
-                <ShieldCheck className="text-[#A11212]" size={16} /> Manager Signature Audit
-              </p>
-              <p>Under regulatory policy guidelines, corporate data spreadsheets cannot be downloaded without secondary authorization.</p>
-              <p>Please toggle the **VP Export Sign-off** inside the clients tab to enable full directory downloads.</p>
-            </div>
-
-            <div className="border-t border-gray-100 pt-4 text-center">
-              <span className={`inline-block px-3 py-1.5 rounded-full text-[10px] font-black uppercase ${isVpSignedOff ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                }`}>
-                {isVpSignedOff ? 'Export Authorized' : 'Export Restricted'}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 6. REMINDER DASHBOARD TAB */}
       {activeTab === 'reminders' && (

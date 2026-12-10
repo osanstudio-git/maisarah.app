@@ -181,7 +181,6 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
           { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
           { title: isAr ? 'خط تأهيل الفرص' : 'Lead Pipeline', icon: Target, path: '/crm/leads' },
           { title: isAr ? 'تكليف الأعمال' : 'Assign Work', icon: Layers, path: '/crm/combo' },
-          { title: isAr ? 'الاعتمادات المالية' : 'Financial Controls', icon: FileCheck, path: '/crm/financials' },
           { title: isAr ? 'التذكيرات والمهام' : 'Reminders & Tasks', icon: Clock, path: '/crm/reminders' },
           { title: isAr ? 'نادي الأعمال' : 'Business Club', icon: Star, path: '/crm/club' },
           { title: t('messaging.messages'), icon: MessageCircle, path: '/crm/messages' },
