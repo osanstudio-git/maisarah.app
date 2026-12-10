@@ -31,6 +31,7 @@ import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { clientIdForQuoteName } from '../../utils/clientMatch';
 import { createLeadForQuote } from '../../utils/quoteLead';
+import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
 import { addDSREntry } from '../../utils/dsrSync';
 import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
@@ -112,6 +113,8 @@ interface Quotation {
   budget: number;
   status: 'draft' | 'sent' | 'approved' | 'declined' | 'pending' | 'invoiced';
   created_at?: string;
+  createdBy?: string;
+  notes?: string;
 }
 
 interface Reminder {
@@ -314,6 +317,8 @@ export default function CRMPortal() {
     budget: row.total_amount ?? row.subtotal ?? 0,
     status: row.status ?? 'pending',
     created_at: row.created_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+    createdBy: row.created_by ?? undefined,
+    notes: row.notes ?? '',
   });
 
   const [staffList, setStaffList] = useState(DEFAULT_STAFF);
@@ -700,6 +705,8 @@ export default function CRMPortal() {
   const [quotationSearchQuery, setQuotationSearchQuery] = useState('');
   const [openQuoteMenuId, setOpenQuoteMenuId] = useState<string | null>(null);
   const [quotationStatusFilter, setQuotationStatusFilter] = useState<'all' | 'pending' | 'approved' | 'invoiced'>('all');
+  const [quoteTypeFilter, setQuoteTypeFilter] = useState<'all' | 'quote' | 'letter'>('all');
+  const [editingLetterId, setEditingLetterId] = useState<string | null>(null);
 
   // ── Document Studio Modal States ──────────────────────────────────────────
   const [engagementModalOpen, setEngagementModalOpen] = useState(false);
@@ -722,6 +729,7 @@ export default function CRMPortal() {
       vatAmount: 0,
       quoteNumber: `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`
     };
+    setEditingLetterId(null);
     setActiveDocumentClient(defaultData);
     setEngagementModalOpen(true);
     if (!location.pathname.includes('/crm/engagement-letter')) {
@@ -1052,8 +1060,8 @@ export default function CRMPortal() {
         const quoteClientId = clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
         // Not from a lead and not a registered client: add it to the lead pipeline
         let quoteLeadId: string | null = quoteForm.leadId || null;
+        const { data: auth } = await supabase.auth.getUser();
         if (!quoteLeadId && !quoteClientId) {
-          const { data: auth } = await supabase.auth.getUser();
           quoteLeadId = await createLeadForQuote({
             contactName: quoteForm.clientName,
             companyName: quoteForm.companyName,
@@ -1068,6 +1076,7 @@ export default function CRMPortal() {
 
         const { error } = await supabase.from('quotations').insert([{
           quote_number: quoteNum,
+          created_by: auth.user?.id || null,
           client_id: quoteClientId,
           lead_id: quoteLeadId,
           client_name: finalClientName,
@@ -2504,7 +2513,16 @@ This will add the client (if not already registered), a job task and an unpaid D
         const filterMatch = (q: Quotation, f: typeof quotationStatusFilter) =>
           f === 'all' || q.status === f || (f === 'pending' && isPending(q.status));
         const searchTerm = quotationSearchQuery.trim().toLowerCase();
-        const visibleQuotes = quotations
+        const isLetter = (q: Quotation) => /engagement letter/i.test(q.notes || '');
+        const ofType = quotations.filter(q => quoteTypeFilter === 'all' || isLetter(q) === (quoteTypeFilter === 'letter'));
+        const creatorName = (id?: string) => staffList.find(s => s.id === id)?.name || '';
+        const openSavedLetter = (q: Quotation) => {
+          setOpenQuoteMenuId(null);
+          setActiveDocumentClient(letterClientData({ notes: q.notes, clientName: q.clientName, total: q.budget, number: q.quoteNumber }));
+          setEditingLetterId(q.id);
+          setEngagementModalOpen(true);
+        };
+        const visibleQuotes = ofType
           .filter(q => filterMatch(q, quotationStatusFilter))
           .filter(q =>
             !searchTerm ||
@@ -2529,10 +2547,10 @@ This will add the client (if not already registered), a job task and an unpaid D
         };
 
         const tabs: { id: typeof quotationStatusFilter; en: string; ar: string; count: number }[] = [
-          { id: 'all', en: 'All', ar: 'الكل', count: quotations.length },
-          { id: 'pending', en: 'Pending', ar: 'قيد الانتظار', count: pendingCount },
-          { id: 'approved', en: 'Approved', ar: 'معتمدة', count: quotations.filter(q => q.status === 'approved').length },
-          { id: 'invoiced', en: 'Invoiced', ar: 'مفوترة', count: quotations.filter(q => q.status === 'invoiced').length },
+          { id: 'all', en: 'All', ar: 'الكل', count: ofType.length },
+          { id: 'pending', en: 'Pending', ar: 'قيد الانتظار', count: ofType.filter(q => filterMatch(q, 'pending')).length },
+          { id: 'approved', en: 'Approved', ar: 'معتمد', count: ofType.filter(q => filterMatch(q, 'approved')).length },
+          { id: 'invoiced', en: 'Invoiced', ar: 'مفوتر', count: ofType.filter(q => filterMatch(q, 'invoiced')).length },
         ];
 
         const docs: { kind: 'engagement' | 'bookkeeping' | 'invoice' | 'receipt'; en: string; ar: string }[] = [
@@ -2554,7 +2572,10 @@ This will add the client (if not already registered), a job task and an unpaid D
           };
           const quoteNumber = q.quoteNumber || q.id;
           const subtotal = q.subtotal || q.budget;
-          if (kind === 'engagement') {
+          if (kind === 'engagement' && isLetter(q)) {
+            openSavedLetter(q);
+          } else if (kind === 'engagement') {
+            setEditingLetterId(null);
             setActiveDocumentClient({ ...base, subtotal, vatAmount: q.vatAmount || 0, quoteNumber });
             setEngagementModalOpen(true);
           } else if (kind === 'bookkeeping') {
@@ -2658,6 +2679,27 @@ This will add the client (if not already registered), a job task and an unpaid D
 
             {/* List */}
             <div className="rounded-xl border border-gray-200 bg-white">
+              {/* Document type */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
+                <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5">
+                  {([
+                    { id: 'all', en: 'All documents', ar: 'كل المستندات', n: quotations.length },
+                    { id: 'quote', en: 'Quotations', ar: 'عروض الأسعار', n: quotations.filter(q => !isLetter(q)).length },
+                    { id: 'letter', en: 'Engagement letters', ar: 'خطابات الارتباط', n: quotations.filter(isLetter).length },
+                  ] as const).map(o => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => setQuoteTypeFilter(o.id)}
+                      className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${quoteTypeFilter === o.id ? 'bg-white text-[#A11212] shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+                    >
+                      {isAr ? o.ar : o.en}
+                      <span className="ms-1.5 text-xs text-gray-400">{o.n}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Toolbar */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
                 <div className="flex flex-wrap gap-1">
@@ -2723,6 +2765,9 @@ This will add the client (if not already registered), a job task and an unpaid D
 
                       <div className="text-sm text-gray-600 tabular-nums">
                         {q.created_at ? formatDateDMY(q.created_at) : '—'}
+                        {creatorName(q.createdBy) && (
+                          <p className="truncate text-xs text-gray-500">{isAr ? 'بواسطة' : 'By'} {creatorName(q.createdBy)}</p>
+                        )}
                       </div>
 
                       <div className="lg:text-end">
@@ -2765,7 +2810,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                         )}
                         <button
                           type="button"
-                          onClick={() => openEditQuotationModal(q)}
+                          onClick={() => (isLetter(q) ? openSavedLetter(q) : openEditQuotationModal(q))}
                           className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
                         >
                           <Edit size={13} />
@@ -4598,6 +4643,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         isOpen={engagementModalOpen}
         onClose={() => {
           setEngagementModalOpen(false);
+          setEditingLetterId(null);
           setActiveDocumentClient(null);
           if (location.pathname === '/crm/engagement-letter' || location.search.includes('create=engagement')) {
             navigate('/crm/quotations', { replace: true });
@@ -4606,19 +4652,32 @@ This will add the client (if not already registered), a job task and an unpaid D
         clientData={activeDocumentClient}
         onSave={async (letterData) => {
           try {
-            const { error } = await supabase.from('quotations').insert({
-              client_name: letterData.clientName || 'Arif for Construction and Projects LLC',
+            const fee = Number(letterData.totalFeeOMR) || 0;
+            const row = {
+              client_id: clientIdForQuoteName(letterData.clientName || '', clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))),
+              client_name: letterData.clientName || 'Client',
               client_type: 'B2B',
-              budget: letterData.totalFeeOMR || 450,
-              subtotal: letterData.totalFeeOMR || 450,
-              tax: 0,
-              status: 'pending',
-              service_type: 'Statutory Audit',
+              subtotal: fee,
+              vat_amount: 0,
+              total_amount: fee,
               services: ['Statutory Audit & Assurance'],
-              service_details: `Annual Statutory Audit Engagement for ${letterData.yearsCovered}. Total: OMR ${letterData.totalFeeOMR}`,
-              notes: `Audit Engagement Letter for ${letterData.clientName} (CR: ${letterData.clientCr}). Covers ${letterData.yearsCovered}.`
-            });
-            if (error) throw error;
+              service_details: `Annual Statutory Audit Engagement for ${letterData.yearsCovered}. Total: OMR ${fee}`,
+              notes: encodeLetterNotes(`Audit Engagement Letter for ${letterData.clientName} (CR: ${letterData.clientCr}). Covers ${letterData.yearsCovered}.`, letterData),
+            };
+            if (editingLetterId) {
+              const { data, error } = await supabase.from('quotations').update(row).eq('id', editingLetterId).select('id');
+              if (error) throw error;
+              if (!data?.length) throw new Error('You do not have permission to change this letter.');
+            } else {
+              const { data: auth } = await supabase.auth.getUser();
+              const { error } = await supabase.from('quotations').insert({
+                ...row,
+                quote_number: activeDocumentClient?.quoteNumber || `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+                status: 'pending',
+                created_by: auth.user?.id || null,
+              });
+              if (error) throw error;
+            }
             fetchAll(false);
             setEngagementModalOpen(false);
             if (location.pathname === '/crm/engagement-letter' || location.search.includes('create=engagement')) {

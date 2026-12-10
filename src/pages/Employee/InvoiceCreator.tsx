@@ -1,6 +1,6 @@
 import { clientIdForQuoteName } from '../../utils/clientMatch';
 import { createLeadForQuote } from '../../utils/quoteLead';
-import { encodeLetterNotes, parseLetterNotes } from '../../utils/letterStore';
+import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FileSignature, Plus, Search, Pencil, RefreshCw, X, Loader2 } from 'lucide-react';
@@ -224,25 +224,7 @@ export default function InvoiceCreator() {
   };
 
   const openLetter = (d: DocRow) => {
-    let saved = parseLetterNotes(d.notes);
-    if (!saved) {
-      // Saved before the full text was kept: rebuild from what was stored
-      const notes = d.notes || '';
-      const cr = notes.match(/[(]CR: ([^)]*)[)]/)?.[1];
-      const years = notes.match(/Covers (.+?)[.]?$/)?.[1];
-
-      setLetterClient({
-        clientName: d.client_name || '',
-        companyName: d.client_name || '',
-        crNumber: cr && cr !== 'undefined' ? cr : '',
-        yearsCovered: years,
-        totalAmount: Number(d.total_amount ?? d.subtotal ?? 0),
-        serviceType: 'Annual Statutory Audit',
-        quoteNumber: d.quote_number || '',
-      });
-    } else {
-      setLetterClient({ clientName: d.client_name || '', quoteNumber: d.quote_number || '', saved });
-    }
+    setLetterClient(letterClientData({ notes: d.notes, clientName: d.client_name, total: Number(d.total_amount ?? d.subtotal ?? 0), number: d.quote_number }));
     setEditingLetterId(d.id);
     setLetterOpen(true);
   };
