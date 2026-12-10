@@ -1,26 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Sparkles,
-  Award,
-  ShieldCheck,
-  Calendar,
-  MessageCircle,
-  Share2,
-  Users,
-  Building2,
-  BookOpen,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  MapPin,
-  ExternalLink,
-  ChevronDown,
-  Layers,
-  Send,
-  Lock,
-  PhoneCall,
-  LogIn
-} from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
@@ -28,6 +7,7 @@ import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
 import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
+import { CATEGORIES, labelOf } from '../../components/crm/club/shared';
 
 interface ClubAnnouncement {
   id: string;
@@ -36,7 +16,6 @@ interface ClubAnnouncement {
   content: string;
   content_ar?: string;
   category: string;
-  priority: string;
   published_at: string;
 }
 
@@ -44,420 +23,417 @@ interface ClubEvent {
   id: string;
   title: string;
   title_ar?: string;
-  description: string;
+  description?: string;
   description_ar?: string;
-  event_type: string;
   speaker_name?: string;
   event_date: string;
   location?: string;
-  is_free: boolean;
-  max_attendees?: number;
 }
+
+const darkButton = 'inline-flex items-center justify-center rounded-xl bg-[#1c1c1e] px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-[#A11212] cursor-pointer';
+const outlineButton = 'inline-flex items-center justify-center rounded-xl border border-[#1c1c1e] px-5 py-2.5 text-sm font-medium text-[#1c1c1e] transition-colors hover:bg-[#1c1c1e] hover:text-white cursor-pointer';
+
+const SectionTitle = ({ id, title, text }: { id?: string; title: string; text: string }) => (
+  <div id={id} className="flex scroll-mt-24 flex-col gap-3 sm:flex-row sm:items-center sm:gap-8">
+    <h2 className="w-fit shrink-0 rounded-md bg-[#A11212] px-2.5 py-1 text-2xl font-bold text-white sm:text-3xl">{title}</h2>
+    <p className="max-w-md text-sm leading-relaxed text-gray-600">{text}</p>
+  </div>
+);
+
+/** Simple line drawings for the benefit cards */
+const Drawing = ({ kind }: { kind: 'news' | 'events' | 'card' | 'support' }) => (
+  <svg viewBox="0 0 120 90" className="h-20 w-28 shrink-0 sm:h-24 sm:w-32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === 'news' && (
+      <>
+        <rect x="26" y="10" width="60" height="72" rx="6" />
+        <path d="M38 28h36M38 40h36M38 52h22" />
+        <circle cx="88" cy="62" r="16" className="fill-[#A11212]" stroke="none" />
+        <path d="M81 62l5 5 9-10" stroke="white" strokeWidth="3" />
+      </>
+    )}
+    {kind === 'events' && (
+      <>
+        <rect x="22" y="16" width="76" height="64" rx="8" />
+        <path d="M22 34h76M40 8v16M80 8v16" />
+        <path d="M36 48h8M56 48h8M76 48h8M36 64h8M56 64h8" />
+        <rect x="72" y="58" width="16" height="12" rx="3" className="fill-[#A11212]" stroke="none" />
+      </>
+    )}
+    {kind === 'card' && (
+      <>
+        <rect x="12" y="20" width="84" height="54" rx="8" transform="rotate(-8 54 47)" />
+        <rect x="24" y="24" width="84" height="54" rx="8" className="fill-[#A11212]" stroke="none" />
+        <path d="M36 40h28M36 64h40" stroke="white" />
+        <rect x="84" y="36" width="14" height="14" rx="2" fill="white" stroke="none" />
+      </>
+    )}
+    {kind === 'support' && (
+      <>
+        <circle cx="42" cy="45" r="26" />
+        <circle cx="78" cy="45" r="26" />
+        <circle cx="60" cy="45" r="8" className="fill-[#A11212]" stroke="none" />
+        <path d="M10 14l8 8M110 14l-8 8M60 6v8" />
+      </>
+    )}
+  </svg>
+);
 
 export const BusinessClubLanding = () => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
   const [searchParams] = useSearchParams();
   const refCode = searchParams.get('ref') || undefined;
 
   const { routeWhatsApp } = useWhatsAppRouter();
 
-  const [activeTab, setActiveTab] = useState<'bulletins' | 'events' | 'services'>('bulletins');
   const [announcements, setAnnouncements] = useState<ClubAnnouncement[]>([]);
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [openPost, setOpenPost] = useState('');
+  const [showAllNews, setShowAllNews] = useState(false);
+  const [showServices, setShowServices] = useState(false);
   const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(null);
   const openJoin = (eventId?: string) => setModal({ mode: 'join', eventId });
 
   useEffect(() => {
-    fetchClubData();
+    const load = async () => {
+      try {
+        const [annRes, evRes] = await Promise.all([
+          supabase
+            .from('club_announcements')
+            .select('*')
+            .eq('is_active', true)
+            .order('published_at', { ascending: false })
+            .limit(9),
+          supabase
+            .from('club_events')
+            // Visitors may not read the meeting link, so columns are listed
+            .select('id, title, title_ar, description, description_ar, speaker_name, event_date, location')
+            .eq('status', 'upcoming')
+            .gte('event_date', new Date().toISOString())
+            .order('event_date', { ascending: true })
+            .limit(6),
+        ]);
+        if (annRes.data) setAnnouncements(annRes.data);
+        if (evRes.data) setEvents(evRes.data);
+      } catch (err) {
+        console.warn('Error fetching club public data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    void load();
   }, []);
 
-  const fetchClubData = async () => {
-    setLoading(true);
-    try {
-      const [annRes, evRes] = await Promise.all([
-        supabase
-          .from('club_announcements')
-          .select('*')
-          .eq('is_active', true)
-          .order('published_at', { ascending: false })
-          .limit(10),
-        supabase
-          .from('club_events')
-          // Visitors may not read the meeting link, so columns are listed
-          .select('id, title, title_ar, description, description_ar, event_type, speaker_name, event_date, location, is_free, max_attendees')
-          .eq('status', 'upcoming')
-          .gte('event_date', new Date().toISOString())
-          .order('event_date', { ascending: true })
-          .limit(6)
-      ]);
+  const ask = (subject: string, message: string) =>
+    routeWhatsApp({ serviceName: subject, mode: 'presales', customMessage: message });
 
-      if (annRes.data) setAnnouncements(annRes.data);
-      if (evRes.data) setEvents(evRes.data);
-    } catch (err) {
-      console.warn('Error fetching club public data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const askGeneral = () => ask('Business Club', L(
+    `Hello Maisarah Team, I would like to know more about the Business Club.${refCode ? `\nRef: ${refCode}` : ''}`,
+    `مرحباً فريق ميسرة، أود معرفة المزيد عن نادي الأعمال.${refCode ? `\nالكود المرجعي: ${refCode}` : ''}`,
+  ));
 
-  const handleGeneralInquiry = () => {
-    routeWhatsApp({
-      serviceName: 'Business Club Advisory & Events',
-      mode: 'presales',
-      customMessage: isAr
-        ? `مرحباً فريق ميسرة، أود الاستفسار حول فعاليات نادي الأعمال وخدمات الامتثال الضريبي للشركات.\nالكود المرجعي: ${refCode || 'Direct'}`
-        : `Hello Maisarah Team, I would like to enquire about Business Club membership, tax updates, and executive masterclasses.\nRef: ${refCode || 'Direct'}`
-    });
-  };
+  const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+
+  const links: [string, string][] = [
+    ['benefits', L('Benefits', 'المزايا')],
+    ['news', L('News', 'الأخبار')],
+    ['events', L('Events', 'الفعاليات')],
+    ['services', L('Services', 'الخدمات')],
+  ];
+
+  const benefits = [
+    {
+      kind: 'news' as const,
+      title: L('Tax and VAT updates', 'تحديثات الضرائب والقيمة المضافة'),
+      text: L('Tax Authority news and important dates, in simple words.', 'أخبار جهاز الضرائب والمواعيد المهمة بلغة بسيطة.'),
+      action: L('Read the news', 'اقرأ الأخبار'),
+      onClick: () => goTo('news'),
+    },
+    {
+      kind: 'events' as const,
+      title: L('Workshops and events', 'ورش العمل والفعاليات'),
+      text: L('Learn from our team and meet other business owners.', 'تعلم من فريقنا وتعرف على أصحاب الأعمال.'),
+      action: L('See events', 'عرض الفعاليات'),
+      onClick: () => goTo('events'),
+    },
+    {
+      kind: 'card' as const,
+      title: L('Digital membership card', 'بطاقة العضوية الرقمية'),
+      text: L('Your own card with a QR code, always on your phone.', 'بطاقتك الخاصة برمز QR دائماً في هاتفك.'),
+      action: L('Get your card', 'احصل على بطاقتك'),
+      onClick: () => openJoin(),
+    },
+    {
+      kind: 'support' as const,
+      title: L('Business support', 'دعم الأعمال'),
+      text: L('Guidance on company setup, government steps and growth.', 'إرشاد في تأسيس الشركات والإجراءات الحكومية والنمو.'),
+      action: L('Ask us', 'اسألنا'),
+      onClick: askGeneral,
+    },
+  ];
+
+  const topics = [
+    L('VAT', 'القيمة المضافة'),
+    L('Corporate Tax', 'ضريبة الشركات'),
+    L('Audit', 'التدقيق'),
+    L('Bookkeeping', 'مسك الدفاتر'),
+    L('Company Setup', 'تأسيس الشركات'),
+    L('Liquidation', 'التصفية'),
+  ];
+
+  const steps = [
+    [L('Fill a short form', 'املأ نموذجاً قصيراً'), L('Your name, email and WhatsApp number.', 'اسمك وبريدك ورقم الواتساب.')],
+    [L('Open the email', 'افتح البريد'), L('Tap the sign-in link. No password needed.', 'اضغط رابط الدخول. لا حاجة لكلمة مرور.')],
+    [L('You are a member', 'أنت الآن عضو'), L('See your card, read news and book events.', 'شاهد بطاقتك واقرأ الأخبار واحجز الفعاليات.')],
+  ];
+
+  const date = (value: string, options: Intl.DateTimeFormatOptions) =>
+    new Date(value).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', options);
+
+  const shownNews = showAllNews ? announcements : announcements.slice(0, 3);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-inter" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="min-h-screen bg-white text-[#1c1c1e]" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Top bar */}
+      <header className="sticky top-0 z-40 border-b border-gray-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="flex min-w-0 items-center gap-2 cursor-pointer">
+            <img src="/logo.png" alt="Maisarah" className="h-11 w-20 shrink-0 object-cover" />
+            <span className="hidden border-s border-gray-200 ps-2 text-sm font-bold sm:block">{L('Business Club', 'نادي الأعمال')}</span>
+          </button>
 
-      {/* ── Public Top Bar ───────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-200/80 px-3 sm:px-8 py-2.5 sm:py-3.5 shadow-xs">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
-          {/* Brand Identity */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-brand-dark to-red-600 flex items-center justify-center text-white font-black text-sm shadow-md shadow-brand-dark/20 shrink-0">
-              <Sparkles size={18} className="text-amber-300" />
-            </div>
-            <div className="min-w-0">
-              <span className="text-[9px] font-black uppercase tracking-wider text-brand-dark hidden sm:block">
-                {isAr ? 'منصة ميسرة للحلول المالية' : 'MAISARAH AUDIT & TAX'}
-              </span>
-              <h1 className="text-xs sm:text-sm font-black text-gray-900 leading-tight truncate">
-                {isAr ? 'نادي أعمال ميسرة' : 'Maisarah Business Club'}
-              </h1>
-            </div>
-          </div>
+          <nav className="hidden items-center gap-6 text-sm text-gray-600 md:flex">
+            {links.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => goTo(id)} className="hover:text-[#A11212] cursor-pointer">{label}</button>
+            ))}
+          </nav>
 
-          {/* Action Row */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <LanguageSwitcher />
-
-            <button
-              type="button"
-              onClick={() => setModal({ mode: 'login' })}
-              className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-xs font-bold text-gray-700 hover:text-brand-dark hover:bg-gray-100 rounded-xl transition-all flex items-center gap-1.5 min-h-[36px] cursor-pointer"
-              title={isAr ? 'دخول الأعضاء' : 'Member sign in'}
-            >
-              <LogIn size={15} className="sm:hidden text-gray-700" />
-              <span className="hidden sm:inline">{isAr ? 'دخول الأعضاء' : 'Member sign in'}</span>
+            <button type="button" onClick={() => setModal({ mode: 'login' })} className="px-2 py-2 text-xs font-medium text-gray-700 hover:text-[#A11212] sm:text-sm cursor-pointer">
+              {L('Sign in', 'دخول')}
             </button>
-
-            <button
-              onClick={() => openJoin()}
-              className="px-3 sm:px-4 py-1.5 sm:py-2 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black shadow-md shadow-brand-dark/20 transition-all cursor-pointer active:scale-95 shrink-0 min-h-[36px] flex items-center justify-center"
-            >
-              {isAr ? 'انضم مجاناً' : 'Join Free'}
+            <button type="button" onClick={() => openJoin()} className={`${outlineButton} !px-3 !py-2 !text-xs sm:!px-5 sm:!text-sm`}>
+              {L('Join free', 'انضم مجاناً')}
             </button>
           </div>
         </div>
       </header>
 
-      {/* ── Personalized Referral Banner if ?ref= ────────────────────────────── */}
       {refCode && (
-        <div className="bg-gradient-to-r from-amber-500/15 via-red-500/10 to-amber-500/15 border-b border-amber-200/80 px-4 py-2 text-center text-xs font-bold text-brand-dark flex items-center justify-center gap-2">
-          <Award size={15} className="text-amber-600 shrink-0" />
-          <span className="leading-snug">
-            {isAr
-              ? `مرحباً بك! لقد تلقيت دعوة خاصة لزيارة نادي أعمال ميسرة (كود الدعوة: ${refCode})`
-              : `Welcome! You have been granted an exclusive VIP preview invite (Ref: ${refCode})`}
-          </span>
-        </div>
+        <p className="bg-[#A11212] px-4 py-2 text-center text-xs text-white">
+          {L(`You have been invited to the club (invite code: ${refCode})`, `تمت دعوتك إلى النادي (كود الدعوة: ${refCode})`)}
+        </p>
       )}
 
-      {/* ── Hero Section ────────────────────────────────────────────────────── */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-brand-dark text-white py-10 sm:py-20 px-4 sm:px-8">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-600/20 via-transparent to-transparent pointer-events-none" />
-
-        <div className="max-w-4xl mx-auto text-center space-y-4 sm:space-y-5 relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[11px] sm:text-xs font-black text-amber-300">
-            <Sparkles size={14} className="shrink-0" />
-            <span>{isAr ? 'مجتمع القيادات المالية والتنفيذية في سلطنة عمان' : 'Executive FinTech & Compliance Network in Oman'}</span>
+      <main className="mx-auto max-w-5xl space-y-16 px-4 py-10 sm:space-y-24 sm:px-6 sm:py-16">
+        {/* Hero */}
+        <section className="grid items-center gap-8 md:grid-cols-2">
+          <div className="space-y-5">
+            <h1 className="text-3xl font-bold leading-tight sm:text-5xl sm:leading-[1.15]">
+              {L('Helping your business stay ahead in Oman', 'نساعد أعمالك على التقدم في عُمان')}
+            </h1>
+            <p className="max-w-md text-sm leading-relaxed text-gray-600 sm:text-base">
+              {L(
+                'The Maisarah Business Club is free for companies, entrepreneurs and professionals. Get tax updates, join workshops and receive support for your business.',
+                'نادي أعمال ميسرة مجاني للشركات ورواد الأعمال والمهنيين. احصل على تحديثات الضرائب وشارك في ورش العمل واستفد من دعم لأعمالك.',
+              )}
+            </p>
+            <button type="button" onClick={() => openJoin()} className={darkButton}>{L('Join the club for free', 'انضم إلى النادي مجاناً')}</button>
           </div>
 
-          <h2 className="text-2xl sm:text-5xl font-black tracking-tight leading-snug sm:leading-tight">
-            {isAr ? (
-              <>
-                واكب مستجدات الضرائب والتدقيق مع <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-white to-amber-200">نادي أعمال ميسرة</span>
-              </>
-            ) : (
-              <>
-                Stay Ahead of Tax & Audit Mandates with <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-white to-amber-200">Maisarah Business Club</span>
-              </>
-            )}
-          </h2>
-
-          <p className="text-xs sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed">
-            {isAr
-              ? 'بوابتك الحصرية لمتابعة تعاميم جهاز الضرائب العماني، مواعيد إقرارات ضريبة القيمة المضافة، ورش العمل التنفيذية، واستشارات تأسيس وتدقيق الشركات.'
-              : 'Direct access to official Oman Tax Authority circulars, VAT compliance deadlines, corporate masterclasses, and certified audit advisory.'}
-          </p>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3 pt-3">
-            <button
-              onClick={() => openJoin()}
-              className="w-full sm:w-auto px-6 py-3.5 bg-gradient-to-r from-red-600 to-brand-dark hover:from-red-500 hover:to-red-700 text-white rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl shadow-red-900/30 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 min-h-[44px]"
-            >
-              <Award size={16} />
-              <span>{isAr ? 'احصل على تصريح العضوية المجاني' : 'Get Free Community Pass'}</span>
-            </button>
-
-            <button
-              onClick={handleGeneralInquiry}
-              className="w-full sm:w-auto px-6 py-3.5 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white rounded-2xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 min-h-[44px]"
-            >
-              <MessageCircle size={16} className="text-emerald-400" />
-              <span>{isAr ? 'تحدث مع مستشار الضرائب (واتساب)' : 'Consult Tax Advisor on WhatsApp'}</span>
-            </button>
-          </div>
-
-          {/* Social Proof Badges */}
-          <div className="pt-6 sm:pt-8 border-t border-white/10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-[10px] sm:text-[11px] text-slate-400 font-bold">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <ShieldCheck size={15} className="text-emerald-400 shrink-0" />
-              <span>{isAr ? 'مرخص بموجب اشتراطات وزارة التجارة وجهاز الضرائب' : 'Licensed under MoCIIP & OTA Guidelines'}</span>
-            </div>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <Building2 size={15} className="text-amber-400 shrink-0" />
-              <span>{isAr ? 'العضوية مجانية لكل أصحاب الأعمال في عمان' : 'Free for every business owner in Oman'}</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Main Content Container ───────────────────────────────────────────── */}
-      <main className="max-w-6xl mx-auto px-3 sm:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8">
-
-        {/* Navigation Tabs Bar - Fluid Horizontal Swipe on Mobile */}
-        <div className="w-full">
-          <div className="bg-white/95 backdrop-blur-md border border-gray-200/90 rounded-2xl p-1.5 flex items-center gap-1.5 shadow-xs max-w-xl mx-auto overflow-x-auto scrollbar-none snap-x touch-pan-x">
-            <button
-              onClick={() => setActiveTab('bulletins')}
-              className={`shrink-0 flex-1 min-w-[125px] sm:min-w-0 py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap snap-start ${
-                activeTab === 'bulletins'
-                  ? 'bg-brand-dark text-white shadow-md shadow-brand-dark/20'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-              }`}
-            >
-              <BookOpen size={14} className="shrink-0" />
-              <span>{isAr ? 'النشرات وتعاميم الضرائب' : 'Tax Bulletins'}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'bulletins' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
-                {announcements.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('events')}
-              className={`shrink-0 flex-1 min-w-[125px] sm:min-w-0 py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap snap-start ${
-                activeTab === 'events'
-                  ? 'bg-brand-dark text-white shadow-md shadow-brand-dark/20'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-              }`}
-            >
-              <Calendar size={14} className="shrink-0" />
-              <span>{isAr ? 'ورش العمل والندوات' : 'Masterclasses'}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'events' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'}`}>
-                {events.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('services')}
-              className={`shrink-0 flex-1 min-w-[125px] sm:min-w-0 py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap snap-start ${
-                activeTab === 'services'
-                  ? 'bg-brand-dark text-white shadow-md shadow-brand-dark/20'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-              }`}
-            >
-              <Layers size={14} className="shrink-0" />
-              <span>{isAr ? 'دليل الخدمات المعتمدة' : 'Services Directory'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* ── TAB 1: BULLETINS & TAX UPDATES ─────────────────────────────────── */}
-        {activeTab === 'bulletins' && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-gray-900">
-                  {isAr ? 'آخر التعاميم والتحديثات الضريبية' : 'Latest Regulatory Tax Bulletins'}
-                </h3>
-                <p className="text-xs text-gray-500 font-medium">
-                  {isAr ? 'متابعة دورية للقوانين والمواعيد النظامية الصادرة عن جهاز الضرائب' : 'Curated regulatory briefings and compliance alerts under Oman Tax Law'}
-                </p>
+          {/* Picture: a membership card with orbit lines */}
+          <div className="relative mx-auto aspect-[4/3] w-full max-w-sm" aria-hidden="true">
+            <svg viewBox="0 0 400 300" className="absolute inset-0 h-full w-full" fill="none">
+              <g stroke="#1c1c1e" strokeWidth="1.2" opacity="0.55">
+                <ellipse cx="200" cy="165" rx="185" ry="62" transform="rotate(16 200 165)" />
+                <ellipse cx="200" cy="165" rx="175" ry="48" transform="rotate(16 200 165)" />
+                <ellipse cx="200" cy="165" rx="160" ry="34" transform="rotate(16 200 165)" />
+              </g>
+              <path d="M70 215l9 24 24 9-24 9-9 24-9-24-24-9 24-9z" fill="#1c1c1e" />
+              <path d="M338 28l6 16 16 6-16 6-6 16-6-16-16-6 16-6z" fill="#A11212" />
+              <circle cx="58" cy="62" r="11" fill="#1c1c1e" />
+              <circle cx="92" cy="92" r="6" fill="#A11212" />
+              <circle cx="345" cy="245" r="15" fill="#A11212" />
+              <circle cx="372" cy="130" r="8" fill="#1c1c1e" />
+            </svg>
+            <div className="absolute left-1/2 top-1/2 w-[64%] -translate-x-1/2 -translate-y-1/2 -rotate-6 rounded-2xl bg-[#A11212] p-5 text-white shadow-2xl" dir="ltr">
+              <p className="text-[10px] tracking-[0.25em] opacity-80">MAISARAH</p>
+              <p className="text-lg font-bold">Business Club</p>
+              <div className="mt-8 flex items-end justify-between">
+                <div className="space-y-2">
+                  <div className="h-2 w-24 rounded bg-white/80" />
+                  <div className="h-2 w-16 rounded bg-white/40" />
+                </div>
+                <svg viewBox="0 0 7 7" className="h-12 w-12 rounded bg-white p-1" fill="#1c1c1e">
+                  <path d="M0 0h3v3H0zM4 0h3v3H4zM0 4h3v3H0zM4 4h1v1H4zM6 4h1v2H6zM5 5h1v1H5zM4 6h2v1H4z" />
+                </svg>
               </div>
-
-              <button
-                onClick={() => openJoin()}
-                className="self-start sm:self-auto px-3.5 py-2 bg-red-50 hover:bg-red-100 border border-red-200 text-brand-dark font-black text-xs rounded-xl flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
-              >
-                <Sparkles size={13} className="shrink-0" />
-                <span>{isAr ? 'اشترك في التنبيهات' : 'Subscribe to Alerts'}</span>
-              </button>
             </div>
+          </div>
+        </section>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {announcements.map(ann => {
-                const title = isAr && ann.title_ar ? ann.title_ar : ann.title;
-                const content = isAr && ann.content_ar ? ann.content_ar : ann.content;
+        {/* Topics */}
+        <ul className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-base font-bold text-gray-500 sm:justify-between sm:text-lg">
+          {topics.map(t => <li key={t}>{t}</li>)}
+        </ul>
 
-                return (
-                  <div key={ann.id} className="bg-white border border-gray-200/80 rounded-3xl p-4 sm:p-5 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                          {ann.category.replace('_', ' ')}
-                        </span>
-                        <span className="text-[10px] font-medium text-gray-400">
-                          {new Date(ann.published_at).toLocaleDateString()}
-                        </span>
+        {/* Benefits */}
+        <section className="space-y-8">
+          <SectionTitle id="benefits" title={L('Benefits', 'المزايا')} text={L('Everything members get, with no fees.', 'كل ما يحصل عليه الأعضاء بدون أي رسوم.')} />
+          <div className="grid gap-5 sm:grid-cols-2">
+            {benefits.map((b, i) => {
+              const dark = i === 1 || i === 2;
+              return (
+                <button
+                  key={b.kind}
+                  type="button"
+                  onClick={b.onClick}
+                  className={`group flex flex-col justify-between gap-6 rounded-3xl border border-[#1c1c1e] border-b-4 p-6 text-start transition-transform hover:-translate-y-1 sm:p-7 cursor-pointer ${dark ? 'bg-[#1c1c1e] text-white' : 'bg-white text-[#1c1c1e]'}`}
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className={`inline rounded box-decoration-clone px-1.5 text-lg font-bold leading-8 sm:text-xl ${dark ? 'bg-white text-[#1c1c1e]' : 'bg-[#A11212] text-white'}`}>{b.title}</span>
+                      <span className={`mt-3 block text-sm leading-relaxed ${dark ? 'text-gray-300' : 'text-gray-600'}`}>{b.text}</span>
+                    </span>
+                    <Drawing kind={b.kind} />
+                  </span>
+                  <span className="flex items-center gap-2 text-sm font-medium">
+                    <span className={`flex h-7 w-7 items-center justify-center rounded-full ${dark ? 'bg-white text-[#1c1c1e]' : 'bg-[#1c1c1e] text-white'}`}>
+                      <ArrowUpRight size={16} className="rtl:-scale-x-100" />
+                    </span>
+                    {b.action}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* How to join */}
+        <section className="rounded-3xl bg-gray-100 p-6 sm:p-10">
+          <h2 className="text-xl font-bold sm:text-2xl">{L('Join in three steps', 'انضم في ثلاث خطوات')}</h2>
+          <ol className="mt-6 grid gap-6 sm:grid-cols-3">
+            {steps.map(([title, text], i) => (
+              <li key={title}>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#A11212] text-sm font-bold text-white">{i + 1}</span>
+                <p className="mt-3 font-bold">{title}</p>
+                <p className="mt-1 text-sm text-gray-600">{text}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <button type="button" onClick={() => openJoin()} className={darkButton}>{L('Join now', 'انضم الآن')}</button>
+            <button type="button" onClick={askGeneral} className={outlineButton}>{L('Ask us on WhatsApp', 'اسألنا عبر الواتساب')}</button>
+          </div>
+        </section>
+
+        {/* News */}
+        <section className="space-y-8">
+          <SectionTitle id="news" title={L('News', 'الأخبار')} text={L('The latest tax and business updates from our team.', 'آخر تحديثات الضرائب والأعمال من فريقنا.')} />
+          {announcements.length === 0 ? (
+            <p className="rounded-3xl bg-[#1c1c1e] px-6 py-10 text-center text-sm text-gray-300">
+              {loading ? L('Loading…', 'جارٍ التحميل…') : L('New updates will appear here soon.', 'ستظهر التحديثات الجديدة هنا قريباً.')}
+            </p>
+          ) : (
+            <div className="rounded-3xl bg-[#1c1c1e] p-3 text-white sm:p-5">
+              <div className="grid gap-px bg-white/20 md:grid-cols-3">
+                {shownNews.map(post => {
+                  const title = isAr && post.title_ar ? post.title_ar : post.title;
+                  const content = isAr && post.content_ar ? post.content_ar : post.content;
+                  const open = openPost === post.id;
+                  return (
+                    <article key={post.id} className="flex flex-col justify-between gap-5 bg-[#1c1c1e] p-4 sm:p-5">
+                      <div>
+                        <p className="text-xs text-gray-400">{labelOf(CATEGORIES, post.category, isAr)} · {date(post.published_at, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                        <h3 className="mt-2 font-bold leading-snug">{title}</h3>
+                        <p className={`mt-2 whitespace-pre-line text-sm leading-relaxed text-gray-300 ${open ? '' : 'line-clamp-3'}`}>{content}</p>
                       </div>
-
-                      <h4 className="font-black text-sm text-gray-900 leading-snug line-clamp-2">
-                        {title}
-                      </h4>
-                      <p className="text-xs text-gray-500 mt-2 line-clamp-3 leading-relaxed">
-                        {content}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
-                      <button
-                        onClick={() => {
-                          routeWhatsApp({
-                            serviceName: title,
-                            mode: 'presales',
-                            customMessage: `Hello Maisarah Team, I read your bulletin regarding "${title}" and would like to ask a technical compliance question.`
-                          });
-                        }}
-                        className="text-xs font-bold text-brand-dark hover:underline flex items-center gap-1 py-1"
-                      >
-                        <MessageCircle size={14} className="text-emerald-600 shrink-0" />
-                        <span>{isAr ? 'استشارة حول هذا التعميم' : 'Enquire on this'}</span>
-                      </button>
-
-                      <button
-                        onClick={() => openJoin()}
-                        className="text-[11px] font-bold text-gray-400 hover:text-gray-700 py-1"
-                      >
-                        {isAr ? 'قراءة كاملة' : 'Full Text →'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* ── TAB 2: EVENTS & WORKSHOPS ───────────────────────────────────────── */}
-        {activeTab === 'events' && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-gray-900">
-                  {isAr ? 'ورش العمل والمؤتمرات التنفيذية' : 'Executive Masterclasses & Seminars'}
-                </h3>
-                <p className="text-xs text-gray-500 font-medium">
-                  {isAr ? 'جلسات تفاعلية مع خبراء المحاسبة والضرائب القانونيين' : 'Live interactive sessions with certified audit partners and tax counsels'}
-                </p>
+                      <div className="flex flex-wrap items-center gap-4 text-sm">
+                        <button type="button" onClick={() => setOpenPost(open ? '' : post.id)} className="font-medium text-[#ff8a8a] hover:underline cursor-pointer">
+                          {open ? L('Show less', 'عرض أقل') : L('Read more', 'اقرأ المزيد')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => ask(title, L(`Hello Maisarah Team, I have a question about "${title}".`, `مرحباً فريق ميسرة، لدي سؤال حول "${title}".`))}
+                          className="text-gray-400 hover:text-white cursor-pointer"
+                        >
+                          {L('Ask about this', 'اسأل عنه')}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+                {/* Fill the empty columns so the divider colour does not show */}
+                {Array.from({ length: (3 - (shownNews.length % 3)) % 3 }, (_, i) => <div key={i} className="hidden bg-[#1c1c1e] md:block" />)}
               </div>
             </div>
+          )}
+          {announcements.length > 3 && (
+            <button type="button" onClick={() => setShowAllNews(v => !v)} className={outlineButton}>
+              {showAllNews ? L('Show fewer', 'عرض أقل') : L('Show all news', 'عرض كل الأخبار')}
+            </button>
+          )}
+        </section>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        {/* Events */}
+        <section className="space-y-8">
+          <SectionTitle id="events" title={L('Events', 'الفعاليات')} text={L('Book your seat. Events are free for members.', 'احجز مقعدك. الفعاليات مجانية للأعضاء.')} />
+          {events.length === 0 ? (
+            <div className="rounded-3xl border border-gray-300 px-6 py-10 text-center">
+              <p className="text-sm text-gray-600">
+                {loading ? L('Loading…', 'جارٍ التحميل…') : L('The next event will be announced soon. Join the club so you do not miss it.', 'سيتم الإعلان عن الفعالية القادمة قريباً. انضم حتى لا تفوتك.')}
+              </p>
+              {!loading && <button type="button" onClick={() => openJoin()} className={`${darkButton} mt-4`}>{L('Join free', 'انضم مجاناً')}</button>}
+            </div>
+          ) : (
+            <ul className="space-y-4">
               {events.map(ev => {
                 const title = isAr && ev.title_ar ? ev.title_ar : ev.title;
                 const desc = isAr && ev.description_ar ? ev.description_ar : ev.description;
-                const eventDate = new Date(ev.event_date);
-
                 return (
-                  <div key={ev.id} className="bg-white border border-gray-200/80 rounded-3xl p-6 shadow-xs hover:shadow-xl transition-all flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          {ev.is_free ? (isAr ? 'حضور مجاني' : 'Complimentary') : 'VIP Only'}
-                        </span>
-                        <span className="text-xs font-black text-brand-dark flex items-center gap-1">
-                          <Calendar size={13} />
-                          <span>{eventDate.toLocaleDateString(isAr ? 'ar-OM' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-                        </span>
-                      </div>
-
-                      <h4 className="font-black text-base text-gray-900 leading-tight">
-                        {title}
-                      </h4>
-                      <p className="text-xs text-gray-600 mt-2 leading-relaxed">
-                        {desc}
+                  <li key={ev.id} className="flex flex-col gap-4 rounded-3xl border border-[#1c1c1e] border-b-4 p-5 sm:flex-row sm:items-center sm:gap-6">
+                    <div className="flex w-20 shrink-0 flex-col items-center rounded-2xl bg-[#A11212] py-3 text-white">
+                      <span className="text-2xl font-bold leading-none">{date(ev.event_date, { day: 'numeric' })}</span>
+                      <span className="mt-1 text-xs">{date(ev.event_date, { month: 'short' })}</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-lg font-bold leading-snug">{title}</h3>
+                      {desc && <p className="mt-1 line-clamp-2 text-sm text-gray-600">{desc}</p>}
+                      <p className="mt-2 text-xs text-gray-500">
+                        {[new Date(ev.event_date).toLocaleTimeString(isAr ? 'ar-OM' : 'en-GB', { hour: '2-digit', minute: '2-digit' }), ev.location, ev.speaker_name].filter(Boolean).join(' · ')}
                       </p>
-
-                      <div className="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-gray-100 text-[11px] text-gray-500 font-medium">
-                        <div className="flex items-center gap-1.5">
-                          <Users size={13} className="text-brand-dark" />
-                          <span>{ev.speaker_name || 'Maisarah Faculty'}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <MapPin size={13} className="text-emerald-600" />
-                          <span className="truncate">{ev.location}</span>
-                        </div>
-                      </div>
                     </div>
-
-                    <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
-                      <button
-                        onClick={() => openJoin(ev.id)}
-                        className="flex-1 sm:flex-initial py-2.5 px-4 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-md shadow-brand-dark/20 transition-all cursor-pointer min-h-[40px] active:scale-95"
-                      >
-                        <CheckCircle2 size={14} className="text-emerald-300 shrink-0" />
-                        <span>{isAr ? 'حجز مقعد مجاني' : 'Reserve Free Seat'}</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          routeWhatsApp({
-                            serviceName: title,
-                            mode: 'presales',
-                            customMessage: `Hello, I want to confirm registration for the masterclass: "${title}".`
-                          });
-                        }}
-                        className="p-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl transition-all min-h-[40px] min-w-[40px] flex items-center justify-center active:scale-95"
-                        title={isAr ? 'حجز عبر الواتساب' : 'WhatsApp RSVP'}
-                      >
-                        <MessageCircle size={16} />
-                      </button>
-                    </div>
-                  </div>
+                    <button type="button" onClick={() => openJoin(ev.id)} className={`${darkButton} shrink-0`}>{L('Book a free seat', 'احجز مقعداً مجانياً')}</button>
+                  </li>
                 );
               })}
-            </div>
-          </div>
-        )}
+            </ul>
+          )}
+        </section>
 
-        {/* ── TAB 3: SERVICES DIRECTORY ───────────────────────────────────────── */}
-        {activeTab === 'services' && (
-          <div className="space-y-4">
-            <div className="text-center max-w-xl mx-auto space-y-1 mb-6">
-              <h3 className="text-xl font-black text-gray-900">
-                {isAr ? 'دليل الخدمات والاستشارات المعتمدة' : 'Certified Corporate Services Catalog'}
-              </h3>
-              <p className="text-xs text-gray-500 font-medium">
-                {isAr
-                  ? 'خدمات شاملة في الضرائب، التدقيق، المحاسبة، وتأسيس الشركات مع المواعيد القانونية والأسعار'
-                  : 'End-to-end corporate solutions with statutory deadlines, scope of work, and pricing transparency.'}
-              </p>
-            </div>
-
-            <ServicesCatalogGrid />
-          </div>
-        )}
-
+        {/* Services */}
+        <section className="space-y-8">
+          <SectionTitle id="services" title={L('Services', 'الخدمات')} text={L('Need more than advice? Our team handles tax, audit, bookkeeping and company services.', 'تحتاج أكثر من نصيحة؟ فريقنا يتولى الضرائب والتدقيق والمحاسبة وخدمات الشركات.')} />
+          <button type="button" onClick={() => setShowServices(v => !v)} className={outlineButton}>
+            {showServices ? L('Hide services', 'إخفاء الخدمات') : L('View all services', 'عرض كل الخدمات')}
+          </button>
+          {showServices && <ServicesCatalogGrid />}
+        </section>
       </main>
 
-      {/* ── Registration / Inbound Lead Modal ─────────────────────────────────── */}
+      <footer className="bg-[#1c1c1e] text-gray-300">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-8 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="font-bold text-white">{L('Maisarah Business Club', 'نادي أعمال ميسرة')}</p>
+          <div className="flex flex-wrap gap-5">
+            <a href="https://wa.me/96872596534" target="_blank" rel="noreferrer" className="hover:text-white" dir="ltr">+968 7259 6534</a>
+            <a href="https://maisarah.net" target="_blank" rel="noreferrer" className="hover:text-white">maisarah.net</a>
+          </div>
+        </div>
+      </footer>
+
       <ClubInboundRegisterModal
         isOpen={!!modal}
         initialMode={modal?.mode}
@@ -465,7 +441,6 @@ export const BusinessClubLanding = () => {
         onClose={() => setModal(null)}
         referralCode={refCode}
       />
-
     </div>
   );
 };
