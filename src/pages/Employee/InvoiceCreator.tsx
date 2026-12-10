@@ -1,5 +1,6 @@
 import { clientIdForQuoteName } from '../../utils/clientMatch';
 import { createLeadForQuote } from '../../utils/quoteLead';
+import { encodeLetterNotes, parseLetterNotes } from '../../utils/letterStore';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FileSignature, Plus, Search, Pencil, RefreshCw, X, Loader2 } from 'lucide-react';
@@ -82,6 +83,7 @@ export default function InvoiceCreator() {
   const [pickName, setPickName] = useState('');
   const [letterOpen, setLetterOpen] = useState(false);
   const [letterClient, setLetterClient] = useState<any>(null);
+  const [editingLetterId, setEditingLetterId] = useState<string | null>(null);
 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -217,28 +219,62 @@ export default function InvoiceCreator() {
     setPickOpen(false);
     setPickClientId('');
     setPickName('');
+    setEditingLetterId(null);
+    setLetterOpen(true);
+  };
+
+  const openLetter = (d: DocRow) => {
+    let saved = parseLetterNotes(d.notes);
+    if (!saved) {
+      // Saved before the full text was kept: rebuild from what was stored
+      const notes = d.notes || '';
+      const cr = notes.match(/[(]CR: ([^)]*)[)]/)?.[1];
+      const years = notes.match(/Covers (.+?)[.]?$/)?.[1];
+
+      setLetterClient({
+        clientName: d.client_name || '',
+        companyName: d.client_name || '',
+        crNumber: cr && cr !== 'undefined' ? cr : '',
+        yearsCovered: years,
+        totalAmount: Number(d.total_amount ?? d.subtotal ?? 0),
+        serviceType: 'Annual Statutory Audit',
+        quoteNumber: d.quote_number || '',
+      });
+    } else {
+      setLetterClient({ clientName: d.client_name || '', quoteNumber: d.quote_number || '', saved });
+    }
+    setEditingLetterId(d.id);
     setLetterOpen(true);
   };
 
   const saveLetter = async (letter: any) => {
     try {
       const fee = Number(letter.totalFeeOMR) || 0;
-      const { error } = await supabase.from('quotations').insert({
-        quote_number: letterClient?.quoteNumber || null,
+      const row = {
         client_id: clientIdForQuoteName(letter.clientName || letterClient?.companyName || '', clients),
         client_name: letter.clientName || letterClient?.companyName || 'Client',
         client_type: 'B2B',
         subtotal: fee,
         vat_amount: 0,
         total_amount: fee,
-        status: 'pending',
         services: ['Statutory Audit & Assurance'],
         service_details: `Annual Statutory Audit Engagement for ${letter.yearsCovered}. Total: OMR ${fee}`,
-        notes: `Audit Engagement Letter for ${letter.clientName} (CR: ${letter.clientCr}). Covers ${letter.yearsCovered}.`,
-        created_by: user?.id || null,
-        department_id: effectiveDeptId,
-      });
-      if (error) throw error;
+        notes: encodeLetterNotes(`Audit Engagement Letter for ${letter.clientName} (CR: ${letter.clientCr}). Covers ${letter.yearsCovered}.`, letter),
+      };
+      if (editingLetterId) {
+        const { data, error } = await supabase.from('quotations').update(row).eq('id', editingLetterId).select('id');
+        if (error) throw error;
+        if (!data?.length) throw new Error(t('You do not have permission to change this letter.', 'لا توجد صلاحية لتعديل هذا الخطاب.'));
+      } else {
+        const { error } = await supabase.from('quotations').insert({
+          ...row,
+          quote_number: letterClient?.quoteNumber || null,
+          status: 'pending',
+          created_by: user?.id || null,
+          department_id: effectiveDeptId,
+        });
+        if (error) throw error;
+      }
       setMsg({ ok: true, text: t('Engagement letter saved.', 'تم حفظ خطاب الارتباط.') });
       setLetterOpen(false);
       await load();
@@ -360,7 +396,11 @@ export default function InvoiceCreator() {
                       <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full border text-[10px] font-black ${st.cls}`}>{t(st.en, st.ar)}</span></td>
                       <td className="px-4 py-3 text-gray-500">{formatDateDMY(d.created_at)}</td>
                       <td className="px-4 py-3 text-end">
-                        {!letter && (
+                        {letter ? (
+                          <button onClick={() => openLetter(d)} className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-700 hover:border-brand-dark hover:text-brand-dark cursor-pointer">
+                            <Pencil size={13} /> {t('View / Edit', 'عرض / تعديل')}
+                          </button>
+                        ) : (
                           <button onClick={() => openEditQuote(d)} title={t('Open', 'فتح')} className="p-1.5 rounded-lg text-gray-400 hover:text-brand-dark hover:bg-gray-100 cursor-pointer"><Pencil size={14} /></button>
                         )}
                       </td>

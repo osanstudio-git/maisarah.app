@@ -20,6 +20,8 @@ export interface EngagementLetterClientData {
   yearsCovered?: string;
   docTitle?: string;
   docSubtitle?: string;
+  /** A letter saved earlier: opens with exactly this content */
+  saved?: Record<string, any>;
 }
 
 interface EngagementLetterModalProps {
@@ -162,6 +164,38 @@ export default function EngagementLetterModal({
 
   // Sync clientData prop changes & department blueprint when opened
   useEffect(() => {
+    if (clientData?.saved) {
+      const s = clientData.saved;
+      if (s.docTitle !== undefined) setDocTitle(s.docTitle);
+      if (s.docSubtitle !== undefined) setDocSubtitle(s.docSubtitle);
+      if (s.letterDate !== undefined) setLetterDate(s.letterDate);
+      if (s.auditorName !== undefined) setAuditorName(s.auditorName);
+      if (s.auditorCr !== undefined) setAuditorCr(s.auditorCr);
+      if (s.clientName !== undefined) setClientName(s.clientName);
+      if (s.clientCr !== undefined) setClientCr(s.clientCr);
+      if (s.yearsCovered !== undefined) setYearsCovered(s.yearsCovered);
+      if (s.sec1Intro !== undefined) setSec1Intro(s.sec1Intro);
+      if (s.sec2ScopeP1 !== undefined) setSec2ScopeP1(s.sec2ScopeP1);
+      if (s.sec2ScopeP2 !== undefined) setSec2ScopeP2(s.sec2ScopeP2);
+      if (s.managementBullets !== undefined) setManagementBullets(s.managementBullets);
+      if (s.sec4AuditorP1 !== undefined) setSec4AuditorP1(s.sec4AuditorP1);
+      if (s.sec4AuditorP2 !== undefined) setSec4AuditorP2(s.sec4AuditorP2);
+      if (s.sec5ReportingP1 !== undefined) setSec5ReportingP1(s.sec5ReportingP1);
+      if (s.reportingBullets !== undefined) setReportingBullets(s.reportingBullets);
+      if (s.totalFeeOMR !== undefined) setTotalFeeOMR(s.totalFeeOMR);
+      if (s.feeHeadingCustom !== undefined) setFeeHeadingCustom(s.feeHeadingCustom);
+      if (s.feeInWords !== undefined) setFeeInWords(s.feeInWords);
+      if (s.paymentTerms !== undefined) setPaymentTerms(s.paymentTerms);
+      if (s.sec7Confidentiality !== undefined) setSec7Confidentiality(s.sec7Confidentiality);
+      if (s.sec8AcceptanceP1 !== undefined) setSec8AcceptanceP1(s.sec8AcceptanceP1);
+      if (s.sec8AcceptanceP2 !== undefined) setSec8AcceptanceP2(s.sec8AcceptanceP2);
+      if (s.auditorSignName !== undefined) setAuditorSignName(s.auditorSignName);
+      if (s.auditorSignDesignation !== undefined) setAuditorSignDesignation(s.auditorSignDesignation);
+      if (s.clientSignName !== undefined) setClientSignName(s.clientSignName);
+      if (s.clientSignDesignation !== undefined) setClientSignDesignation(s.clientSignDesignation);
+      if (s.signDate !== undefined) setSignDate(s.signDate);
+      return;
+    }
     if (clientData) {
       const name = clientData.companyName || clientData.clientName || 'Valued Corporate Client';
       const period = clientData.yearsCovered || defaultYears;
@@ -328,14 +362,31 @@ export default function EngagementLetterModal({
                     docTitle,
                     docSubtitle,
                     letterDate,
+                    auditorName,
+                    auditorCr,
                     clientName,
                     clientCr,
                     yearsCovered,
-                    totalFeeOMR,
-                    feeInWords,
                     sec1Intro,
+                    sec2ScopeP1,
+                    sec2ScopeP2,
                     managementBullets,
-                    paymentTerms
+                    sec4AuditorP1,
+                    sec4AuditorP2,
+                    sec5ReportingP1,
+                    reportingBullets,
+                    totalFeeOMR,
+                    feeHeadingCustom,
+                    feeInWords,
+                    paymentTerms,
+                    sec7Confidentiality,
+                    sec8AcceptanceP1,
+                    sec8AcceptanceP2,
+                    auditorSignName,
+                    auditorSignDesignation,
+                    clientSignName,
+                    clientSignDesignation,
+                    signDate,
                   });
                   onClose();
                 }}
