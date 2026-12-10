@@ -1,6 +1,7 @@
 import QuotationStudioModal from '../../components/crm/QuotationStudioModal';
 import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
 import { departmentOfService } from '../../utils/serviceCatalog';
+import { getAllDepartments } from '../../config/departments';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +30,8 @@ import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { clientIdForQuoteName } from '../../utils/clientMatch';
+import { createLeadForQuote } from '../../utils/quoteLead';
+import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
 import { addDSREntry } from '../../utils/dsrSync';
 import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
@@ -78,6 +81,7 @@ interface Client {
   partner_role?: string;
   servicesPackage: string[];
   overallManager: string; // The Account Owner
+  departments?: string[]; // Departments of the client's works
   delegatedServices: Record<string, string>; // e.g. {"Tax & VAT": "Khalfan Al-Abri", "Audit": "Ali Al-Harthy"}
   created_at: string;
   monthlyBilling: number;
@@ -173,6 +177,7 @@ export default function CRMPortal() {
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [selectedB2BFilter, setSelectedB2BFilter] = useState('all');
   const [clientManagerFilter, setClientManagerFilter] = useState('all');
+  const [showDsrWorksImport, setShowDsrWorksImport] = useState(false);
 
   // Sync route (/crm/b2b vs /crm/clients) with the sub-view
   useEffect(() => {
@@ -248,7 +253,8 @@ export default function CRMPortal() {
     row: any,
     servicesMap?: Map<string, string[]>,
     managerMap?: Map<string, string>,
-    billingMap?: Map<string, number>
+    billingMap?: Map<string, number>,
+    deptMap?: Map<string, string[]>
   ): Client => {
     const rawServices = row.services_package || [];
     const dbServices = servicesMap?.get(row.id) || [];
@@ -273,6 +279,7 @@ export default function CRMPortal() {
       partner_role: row.partner_role ?? undefined,
       servicesPackage: combinedServices,
       overallManager: computedManager,
+      departments: deptMap?.get(row.id) || [],
       delegatedServices: row.delegated_services ?? {},
       created_at: row.created_at?.slice(0, 10) ?? '',
       monthlyBilling: computedBilling,
@@ -353,10 +360,16 @@ export default function CRMPortal() {
       const clientServicesMap = new Map<string, string[]>();
       const clientManagerMap = new Map<string, string>();
       const clientBillingMap = new Map<string, number>();
+      const clientDeptMap = new Map<string, string[]>();
 
       if (servicesRes.data) {
         for (const s of servicesRes.data) {
           if (!s.client_id) continue;
+          if (s.department_id) {
+            const dl = clientDeptMap.get(s.client_id) || [];
+            if (!dl.includes(s.department_id)) dl.push(s.department_id);
+            clientDeptMap.set(s.client_id, dl);
+          }
           const cleanTitle = (s.title || '').split(' - ')[0].trim();
           if (cleanTitle) {
             const list = clientServicesMap.get(s.client_id) || [];
@@ -392,7 +405,7 @@ export default function CRMPortal() {
       }
 
       if (clientsRes.data) {
-        setClients(clientsRes.data.map(row => mapClient(row, clientServicesMap, clientManagerMap, clientBillingMap)));
+        setClients(clientsRes.data.filter((row: any) => !row.is_archived).map(row => mapClient(row, clientServicesMap, clientManagerMap, clientBillingMap, clientDeptMap)));
       }
       if (quotesRes.data) setQuotations(quotesRes.data.map(mapQuotation));
       if (b2bPartnersRes.data) {
@@ -1038,10 +1051,27 @@ export default function CRMPortal() {
       } else {
         const quoteNum = `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
+        const quoteClientId = clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
+        // Not from a lead and not a registered client: add it to the lead pipeline
+        let quoteLeadId: string | null = quoteForm.leadId || null;
+        if (!quoteLeadId && !quoteClientId) {
+          const { data: auth } = await supabase.auth.getUser();
+          quoteLeadId = await createLeadForQuote({
+            contactName: quoteForm.clientName,
+            companyName: quoteForm.companyName,
+            phone: quoteForm.phone,
+            email: quoteForm.email,
+            services: serviceNamesList,
+            value: totalAmt,
+            owner: auth.user?.user_metadata?.full_name,
+            userId: auth.user?.id,
+          });
+        }
+
         const { error } = await supabase.from('quotations').insert([{
           quote_number: quoteNum,
-          client_id: clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))),
-          lead_id: quoteForm.leadId || null,
+          client_id: quoteClientId,
+          lead_id: quoteLeadId,
           client_name: finalClientName,
           notes: quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Service Proposal',
           client_type: quoteForm.clientType,
@@ -1086,6 +1116,17 @@ export default function CRMPortal() {
     }
   };
 
+  const handleArchiveClient = async (client: Client) => {
+    const label = client.companyName || client.name;
+    const ok = window.confirm(isAr
+      ? `أرشفة العميل "${label}"؟ سيختفي من القائمة، ولا يتم حذف أي بيانات.`
+      : `Archive "${label}"? It will disappear from this list. No data is deleted.`);
+    if (!ok) return;
+    const { error } = await supabase.from('clients').update({ is_archived: true }).eq('id', client.id);
+    if (error) { alert(error.message); return; }
+    setClients(prev => prev.filter(c => c.id !== client.id));
+  };
+
   const handleClientAcceptsQuote = async (quotation: Quotation) => {
     const who = quotation.companyName || quotation.clientName;
     const ok = window.confirm(isAr
@@ -1093,7 +1134,7 @@ export default function CRMPortal() {
 سيتم إنشاء العميل ومهمة وقيد DSR وإشعار رئيس القسم والمحاسب.`
       : `Confirm that "${who}" accepted this quotation?
 
-This will create the client, a job task and an unpaid DSR entry, and notify the department head and the accountant.`);
+This will add the client (if not already registered), a job task and an unpaid DSR entry, and notify the department head and the accountant.`);
     if (!ok) return;
     try {
       await supabase.from('quotations').update({ status: 'approved' }).eq('id', quotation.id);
@@ -1105,16 +1146,29 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
         ]);
       }
 
-      const { data: newClient, error: clientErr } = await supabase.from('clients').insert([{
-        company_name: quotation.companyName || quotation.clientName,
-        contact_person: quotation.representativeName || quotation.clientName,
-        email: quotation.email || 'client@maisarah.om',
-        phone: quotation.phone || '+968 9000 0000',
-        monthly_billing: quotation.budget,
-        source: quotation.type === 'B2B' ? 'b2b' : 'direct',
-      }]).select().maybeSingle();
-
-      if (clientErr) console.warn('Client insert notice:', clientErr.message);
+      const existingClientId = clientIdForQuoteName(
+        quotation.companyName || quotation.clientName,
+        clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))
+      );
+      let newClient: { id: string } | null = existingClientId ? { id: existingClientId } : null;
+      if (!newClient) {
+        const { data: created, error: clientErr } = await supabase.from('clients').insert([{
+          company_name: quotation.companyName || quotation.clientName,
+          contact_person: quotation.representativeName || quotation.clientName,
+          email: quotation.email || '',
+          phone: quotation.phone || '',
+          monthly_billing: quotation.budget,
+          source: quotation.type === 'B2B' ? 'b2b' : 'direct',
+        }]).select().maybeSingle();
+        if (clientErr) console.warn('Client insert notice:', clientErr.message);
+        newClient = created;
+      }
+      if (newClient) {
+        await supabase.from('quotations').update({ client_id: newClient.id }).eq('id', quotation.id);
+        if (quotation.leadId) {
+          await supabase.from('crm_leads').update({ converted_client_id: newClient.id }).eq('id', quotation.leadId);
+        }
+      }
 
       const serviceName = quotation.serviceType || 'Bookkeeping & Tax';
       await supabase.from('client_jobs').insert([{
@@ -1155,7 +1209,7 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
           service: serviceName,
           company_name: quotation.companyName || quotation.clientName,
           client_id: newClient ? newClient.id : undefined,
-          cr_number: quotation.registrationNumber || '1454255',
+          cr_number: quotation.registrationNumber || '',
           amount: quotation.subtotal || quotation.budget,
           gov_fee: 0,
           profit: quotation.subtotal || quotation.budget,
@@ -1857,7 +1911,7 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
       return;
     }
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const header = ['Client', 'Company', 'CR Number', 'Phone', 'Email', 'Channel', 'B2B Partner', 'Services', 'Account Owner', 'Monthly (OMR)', 'Annual (OMR)', 'Portal Access', 'Client Since'];
+    const header = ['Client', 'Company', 'CR Number', 'Phone', 'Email', 'Channel', 'B2B Partner', 'Services', 'Department', 'Portal Access', 'Client Since'];
     const rows = filteredClients.map(c => [
       c.name,
       c.companyName || '',
@@ -1867,9 +1921,7 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
       c.b2b_partner_id || c.b2b_partner_name ? 'B2B' : 'Direct',
       c.b2b_partner_name || '',
       (c.servicesPackage || []).join('; '),
-      c.overallManager || '',
-      c.monthlyBilling,
-      c.yearlyBilling,
+      (c.departments || []).join('; '),
       c.portal_access_sent ? 'Active' : 'Not sent',
       c.created_at,
     ]);
@@ -2057,7 +2109,7 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
 
       // 3. Manager filter dropdown
       if (clientManagerFilter !== 'all') {
-        if (c.overallManager !== clientManagerFilter) return false;
+        if (!(c.departments || []).includes(clientManagerFilter)) return false;
       }
 
       // 4. Search query
@@ -2281,11 +2333,19 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                       onChange={(e) => setClientManagerFilter(e.target.value)}
                       className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
                     >
-                      <option value="all">{isAr ? 'كل المسؤولين' : 'All owners'}</option>
-                      {staffList.map(s => (
-                        <option key={s.id} value={s.name}>{s.name}</option>
+                      <option value="all">{isAr ? 'كل الأقسام' : 'All departments'}</option>
+                      {getAllDepartments().map(d => (
+                        <option key={d.id} value={d.id}>{isAr ? d.name_ar : d.name}</option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      onClick={() => setShowDsrWorksImport(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+                    >
+                      <FileText size={14} />
+                      {isAr ? 'أعمال من DSR' : 'Works from DSR'}
+                    </button>
                     <button
                       type="button"
                       onClick={handleExportData}
@@ -2305,8 +2365,7 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'العميل' : 'Client'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'القناة' : 'Channel'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الخدمات' : 'Services'}</th>
-                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'مسؤول الحساب' : 'Account owner'}</th>
-                        <th className="px-4 py-2.5 font-medium text-end">{isAr ? 'القيمة السنوية' : 'Annual value'}</th>
+                        <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'القسم' : 'Department'}</th>
                         <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'البوابة' : 'Portal'}</th>
                         <th className="w-32" />
                       </tr>
@@ -2331,6 +2390,9 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                                 <p className="truncate text-xs text-gray-500">
                                   {client.registrationNumber ? `CR ${client.registrationNumber}` : (client.phone || client.email || '—')}
                                 </p>
+                                {!client.registrationNumber && (
+                                  <span className="mt-0.5 inline-block rounded bg-amber-50 border border-amber-200 px-1.5 text-[10px] font-semibold text-amber-700">{isAr ? 'بيانات ناقصة' : 'Incomplete'}</span>
+                                )}
                               </div>
                             </div>
                           </td>
@@ -2357,13 +2419,18 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                               <span className="text-xs text-gray-300">—</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-gray-700">
-                            {client.overallManager || <span className="text-xs text-gray-300">{isAr ? 'غير محدد' : 'Unassigned'}</span>}
-                          </td>
-                          <td className="px-4 py-3 text-end tabular-nums text-gray-900">
-                            {client.yearlyBilling > 0
-                              ? <>OMR {fmtOmr(client.yearlyBilling)}</>
-                              : <span className="text-gray-300">—</span>}
+                          <td className="px-4 py-3">
+                            {(client.departments || []).length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {(client.departments || []).slice(0, 2).map((id: string) => {
+                                  const d = getAllDepartments().find(x => x.id === id);
+                                  return <span key={id} className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{d ? (isAr ? d.name_ar : d.name) : id}</span>;
+                                })}
+                                {(client.departments || []).length > 2 && <span className="text-xs text-gray-400">+{(client.departments || []).length - 2}</span>}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-gray-300">—</span>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             {client.portal_access_sent ? (
@@ -2387,6 +2454,14 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                               >
                                 {isAr ? 'تكليف عمل' : 'Assign work'}
                               </button>
+                              <button
+                                type="button"
+                                title={isAr ? 'أرشفة العميل' : 'Archive client'}
+                                onClick={e => { e.stopPropagation(); void handleArchiveClient(client); }}
+                                className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-400 hover:border-red-300 hover:text-red-600 cursor-pointer"
+                              >
+                                <Trash2 size={13} />
+                              </button>
                               <ChevronRight size={16} className="rtl:rotate-180" />
                             </div>
                           </td>
@@ -2395,7 +2470,7 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
 
                       {filteredClients.length === 0 && (
                         <tr>
-                          <td colSpan={7} className="px-6 py-14 text-center">
+                          <td colSpan={6} className="px-6 py-14 text-center">
                             <Users size={28} className="mx-auto mb-3 text-gray-300" />
                             <p className="text-sm font-medium text-gray-700">
                               {clients.length === 0
@@ -2544,7 +2619,6 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                       <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setOpenQuoteMenuId(null)} />
                       <div role="menu" className="absolute end-0 top-full z-20 mt-1 w-56 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
                         {([
-                          { kind: 'engagement', en: 'Engagement Letter', ar: 'خطاب ارتباط' },
                           { kind: 'bookkeeping', en: 'Bookkeeping Proposal', ar: 'عرض مسك الدفاتر' },
                           { kind: 'invoice', en: 'Tax Invoice', ar: 'فاتورة ضريبية' },
                           { kind: 'receipt', en: 'Payment Receipt', ar: 'إيصال دفع' },
@@ -2555,7 +2629,6 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
                             role="menuitem"
                             onClick={() => {
                               setOpenQuoteMenuId(null);
-                              if (d.kind === 'engagement') { handleOpenCreateEngagementLetter(); return; }
                               setActiveDocumentClient({ clientName: '', companyName: '', serviceType: '', totalAmount: 0, subtotal: 0, vatAmount: 0, quoteNumber: '' });
                               if (d.kind === 'bookkeeping') setBookkeepingProposalModalOpen(true);
                               else if (d.kind === 'invoice') setTaxInvoiceModalOpen(true);
@@ -4673,6 +4746,15 @@ This will create the client, a job task and an unpaid DSR entry, and notify the 
         onClose={() => setTaxInvoiceModalOpen(false)}
         clientData={activeDocumentClient}
       />
+
+      {showDsrWorksImport && (
+        <ImportWorksFromDSRModal
+          isAr={isAr}
+          clients={clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))}
+          onClose={() => setShowDsrWorksImport(false)}
+          onCreated={() => fetchAll(false)}
+        />
+      )}
 
       <PaymentReceiptModal
         isOpen={paymentReceiptModalOpen}

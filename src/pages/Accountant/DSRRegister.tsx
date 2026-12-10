@@ -1,5 +1,6 @@
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { ensureWorkForDSR } from '../../utils/dsrWorks';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
@@ -77,6 +78,9 @@ export default function DSRRegister() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
+  // "Also create a task" on the new DSR form: always starts unticked
+  const [alsoCreateTask, setAlsoCreateTask] = useState(false);
+  useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
   const [isInvoiceGeneratorOpen, setIsInvoiceGeneratorOpen] = useState(false);
   const [selectedEntryForInvoice, setSelectedEntryForInvoice] = useState<DSREntry | null>(null);
 
@@ -623,6 +627,15 @@ Cancel = add "${finalCompanyName}" as a new client`
             ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
             : `Saved locally, but cloud sync failed: ${syncRes.error}`
         );
+      }
+
+      if (alsoCreateTask) {
+        const work = await ensureWorkForDSR({ ...added, client_id: matchedClient?.id });
+        if (!work.id) {
+          alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
+        } else if (!work.created) {
+          alert(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
+        }
       }
 
       setIsAddModalOpen(false);
@@ -2216,6 +2229,10 @@ Cancel = add "${finalCompanyName}" as a new client`
               )}
 
               <div className="flex items-center justify-end gap-3 pt-3">
+                <label className="me-auto flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none">
+                  <input type="checkbox" checked={alsoCreateTask} onChange={e => setAlsoCreateTask(e.target.checked)} className="w-4 h-4 accent-[#A11212] cursor-pointer" />
+                  {isAr ? 'إنشاء مهمة أيضاً' : 'Also create a task'}
+                </label>
                 <button
                   type="button"
                   onClick={() => {

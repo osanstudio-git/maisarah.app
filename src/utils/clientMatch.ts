@@ -106,7 +106,7 @@ export function findExactClient(name: string, cr: string, clients: ClientLite[])
 
 /** Client id for a quotation's client name such as "Company (Contact)". Null when no single client matches. */
 export function clientIdForQuoteName(name: string, clients: ClientLite[]): string | null {
-  const base = (name || '').replace(/s*(.*)s*$/, '').trim();
+  const base = (name || '').replace(/\s*\(.*\)\s*$/, '').trim();
   if (!base) return null;
   return findExactClient(base, '', clients)?.id || findOnlyClientByName(base, clients)?.id || null;
 }
@@ -114,7 +114,7 @@ export function clientIdForQuoteName(name: string, clients: ClientLite[]): strin
 /** Whether a quotation belongs to a client: by saved client id, else by client name. */
 export function quoteBelongsToClient(q: { client_id?: string | null; client_name?: string | null }, client: ClientLite): boolean {
   if (q.client_id) return q.client_id === client.id;
-  const base = (q.client_name || '').replace(/s*(.*)s*$/, '').trim();
+  const base = (q.client_name || '').replace(/\s*\(.*\)\s*$/, '').trim();
   const key = coreName(base);
   return !!key && key === coreName(client.company_name);
 }

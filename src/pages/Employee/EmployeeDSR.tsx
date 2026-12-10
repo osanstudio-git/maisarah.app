@@ -2,6 +2,7 @@ import TaxPeriodFields from '../../components/common/TaxPeriodFields';
 import { taxServiceKind, taxPeriodSuffix, defaultTaxYear } from '../../utils/taxPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { ensureWorkForDSR } from '../../utils/dsrWorks';
 import { useTranslation } from 'react-i18next';
 import {
   FileSpreadsheet, Plus, Search, Filter, Download, CheckCircle2,
@@ -102,6 +103,9 @@ export default function EmployeeDSR() {
   const addFormRef = React.useRef<HTMLFormElement>(null);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
+  // "Also create a task" on the new DSR form: always starts unticked
+  const [alsoCreateTask, setAlsoCreateTask] = useState(false);
+  useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
   const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>({});
 
   // Local YYYY-MM-DD (Oman local timezone rather than UTC)
@@ -564,6 +568,15 @@ Cancel = add "${finalCompanyName}" as a new client`
         );
       } else {
         loadData();
+      }
+
+      if (alsoCreateTask) {
+        const work = await ensureWorkForDSR({ ...added, client_id: matchedClient?.id });
+        if (!work.id) {
+          alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
+        } else if (!work.created) {
+          alert(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
+        }
       }
 
       // Notify Accounts Portal via Supabase Realtime (non-blocking)
@@ -1769,6 +1782,10 @@ Cancel = add "${finalCompanyName}" as a new client`
               )}
 
               <div className="shrink-0 flex items-center justify-end gap-3 px-6 py-3 border-t border-gray-100 bg-white">
+                <label className="me-auto flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none">
+                  <input type="checkbox" checked={alsoCreateTask} onChange={e => setAlsoCreateTask(e.target.checked)} className="w-4 h-4 accent-[#A11212] cursor-pointer" />
+                  {isAr ? 'إنشاء مهمة أيضاً' : 'Also create a task'}
+                </label>
                 <button
                   type="button"
                   onClick={() => {

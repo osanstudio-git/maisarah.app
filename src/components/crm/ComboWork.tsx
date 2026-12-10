@@ -5,6 +5,7 @@ import { DEPARTMENTS } from '../../config/departments';
 import { ServiceSelect } from '../common/ServicePicker';
 import { plainService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
 import BillingCycleOptions from '../common/BillingCycleOptions';
+import WorkOverview from './WorkOverview';
 import { cycleLabel, paymentInfo, PAYMENT_STATUSES, type BillingCycle, type PaymentStatus } from '../../utils/billing';
 import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember, type WorkNotice } from '../../utils/assignWork';
 
@@ -381,11 +382,22 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       </div>
 
       {!client ? (
-        <p className={`${CARD} text-center text-xs font-medium text-gray-500`}>
-          {t('Choose a client to see their works and add new ones.', 'اختر عميلاً لعرض أعماله وإضافة أعمال جديدة.')}
-        </p>
+        <>
+          <p className={`${CARD} text-center text-xs font-medium text-gray-500`}>
+            {t('Choose a client to see their works and add new ones.', 'اختر عميلاً لعرض أعماله وإضافة أعمال جديدة.')}
+          </p>
+          {!embedded && (
+            <WorkOverview isAr={isAr} staff={staff} clients={clients} onOpenClient={onClientChange} onChanged={onChanged} lockDepartment={lock} />
+          )}
+        </>
       ) : (
         <>
+          {!embedded && (
+            <button type="button" onClick={() => onClientChange('')} className="text-xs font-bold text-gray-600 hover:text-[#A11212] cursor-pointer">
+              {t('← All assigned works', '→ كل الأعمال المسندة')}
+            </button>
+          )}
+
           {/* 2. New work */}
           <form onSubmit={assign} className={`${CARD} space-y-3`}>
             <h4 className="text-xs font-black uppercase tracking-wide text-[#A11212]">{t('New work', 'عمل جديد')}</h4>

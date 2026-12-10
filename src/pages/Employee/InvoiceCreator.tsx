@@ -1,4 +1,5 @@
 import { clientIdForQuoteName } from '../../utils/clientMatch';
+import { createLeadForQuote } from '../../utils/quoteLead';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FileSignature, Plus, Search, Pencil, RefreshCw, X, Loader2 } from 'lucide-react';
@@ -167,8 +168,20 @@ export default function InvoiceCreator() {
         setMsg({ ok: true, text: t('Quotation updated.', 'تم تحديث عرض السعر.') });
       } else {
         const num = `QT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        // Not a registered client: add it to the lead pipeline
+        const leadId = row.client_id ? null : await createLeadForQuote({
+          contactName: quoteForm.clientName,
+          companyName: quoteForm.companyName,
+          phone: quoteForm.phone,
+          email: quoteForm.email,
+          services: names,
+          value: total,
+          owner: user?.user_metadata?.full_name,
+          userId: user?.id,
+        });
         const { error } = await supabase.from('quotations').insert([{
           ...row,
+          ...(leadId ? { lead_id: leadId } : {}),
           quote_number: num,
           status: 'sent',
           valid_until: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
