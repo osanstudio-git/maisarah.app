@@ -63,7 +63,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { section: L('Clients', 'العملاء'), title: L('Clients', 'العملاء'), icon: Building2, path: '/manager/clients' },
         { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/manager/club' },
 
-        { section: L('Finance', 'المالية'), title: L('Finance Overview', 'الملخص المالي'), icon: Wallet, path: '/manager/finance' },
+        { section: L('Finance', 'المالية'), title: L('Sales & Collections', 'المبيعات والتحصيل'), icon: Wallet, path: '/manager/finance' },
         { title: L('Sales Register', 'سجل المبيعات'), icon: FileSpreadsheet, path: '/accountant/dsr' },
         { title: L('Cash Flow', 'التدفق النقدي'), icon: FileBarChart, path: '/accountant/cashflow' },
         { title: L('Profit & Loss', 'الأرباح والخسائر'), icon: TrendingUp, path: '/accountant/tally-pl' },

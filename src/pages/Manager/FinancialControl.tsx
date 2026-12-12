@@ -1,547 +1,419 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { supabase } from '../../lib/supabaseClient';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { AlertCircle, ClockAlert, Download, Loader2, MessageCircle, Search, ShoppingBag, Wallet } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { supabase } from '../../lib/supabaseClient';
 import {
-  RefreshCw,
-  Receipt,
-  Search,
-  MessageCircle,
-  Calendar,
-  ExternalLink
-} from 'lucide-react';
-import {
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  AreaChart,
-  Area
-} from 'recharts';
-import { getAllDepartments } from '../../config/departments';
-import { fetchCloudDSREntries, dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit, type DSREntry } from '../../utils/dsrSync';
+  dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry,
+} from '../../utils/dsrSync';
+import { dsrBelongsToClient } from '../../utils/clientMatch';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
-import { formatDateDMY } from '../../components/common/DateDMYInput';
-import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
-import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
+import { getDepartmentById } from '../../config/departments';
+import { daysSince, OLD_DAYS } from '../../utils/workAge';
 
-type Period = 'month' | 'quarter' | 'year' | 'all';
-type PipelineTab = 'all' | 'overdue' | 'pending' | 'settled';
+type Group = 'department' | 'employee' | 'service' | 'method';
+type List = 'collect' | 'received';
+type Age = 'any' | 'recent' | 'old';
+type Sort = 'oldest' | 'largest' | 'client';
 
-const invAmount = (i: any) => Number(i.total_amount) || Number(i.total) || Number(i.amount) || 0;
-const dsrCollected = (d: DSREntry) => dsrCollectedAmount(d);
-const isExpenseTx = (t: any) => t.type === 'expense' || t.type === 'debit' || String(t.amount).startsWith('-');
-const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
+const PAGE = 50;
+const card = 'rounded-xl border border-gray-200 bg-white';
+const control = 'rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#A11212] cursor-pointer disabled:opacity-50';
+const plain = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-50';
+const lower = (v?: string | null) => (v || '').trim().toLowerCase();
+const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
-const FinancialControl = () => {
+/** Still owed on a sale */
+const balanceOf = (d: DSREntry) =>
+  d.status === 'Partial' ? Number(d.remaining_balance || 0) : d.status === 'Unpaid' ? Number(d.amount || 0) : 0;
+/** Full value of a sale: what was paid plus what is still owed */
+const valueOf = (d: DSREntry) => (d.status === 'Unpaid' ? Number(d.amount || 0) : dsrCollectedAmount(d) + balanceOf(d));
+/** A B2B partner pays for the work they refer */
+const payerOf = (d: DSREntry) => d.b2b_partner_name || d.company_name || '—';
+
+export default function FinancialControl() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
 
-  const [invoices, setInvoices] = useState<any[]>([]);
-  const [receipts, setReceipts] = useState<any[]>([]);
-  const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
-  const [transactions, setTransactions] = useState<any[]>([]);
-  const [services, setServices] = useState<any[]>([]);
+  const [entries, setEntries] = useState<DSREntry[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [partners, setPartners] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
-  const [period, setPeriod] = useState<Period>('month');
-  const [pipelineTab, setPipelineTab] = useState<PipelineTab>('all');
-  const [pipelineSearch, setPipelineSearch] = useState('');
+  const [year, setYear] = useState<number | 'all'>(() => new Date().getFullYear());
+  const [month, setMonth] = useState<number | 'all'>(() => new Date().getMonth());
+  const [todayOnly, setTodayOnly] = useState(false);
+  const [group, setGroup] = useState<Group>('department');
+  const [list, setList] = useState<List>('collect');
+  const [age, setAge] = useState<Age>('any');
+  const [sort, setSort] = useState<Sort>('oldest');
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(PAGE);
 
-  const [showTaxInvoiceModal, setShowTaxInvoiceModal] = useState(false);
-  const [showReceiptModal, setShowReceiptModal] = useState(false);
-  const [selectedClientForDoc, setSelectedClientForDoc] = useState<any>(null);
-
-  // ── Data ───────────────────────────────────────────────────────────────────
-  const fetchFinancials = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
+  const load = useCallback(async () => {
     try {
-      // select('*') everywhere: a column missing in the database can no longer break the page
-      const [inv, rcp, tx, srv, cli, dsr, b2b] = await Promise.all([
-        supabase.from('invoices').select('*, clients(id, company_name, cr_number, phone, email)').order('created_at', { ascending: false }),
-        supabase.from('receipts').select('*').order('created_at', { ascending: false }),
-        supabase.from('transactions').select('*').order('created_at', { ascending: false }),
-        supabase.from('services').select('id, department_id'),
-        supabase.from('clients').select('id, company_name, cr_number, phone, email'),
+      const [dsr, cli, b2b] = await Promise.all([
         fetchCloudDSREntries(),
-        supabase.from('b2b_partners').select('*')
+        supabase.from('clients').select('*'),
+        supabase.from('b2b_partners').select('*'),
       ]);
+      setEntries(dsr || []);
+      if (!cli.error) setClients(cli.data || []);
       setPartners(b2b.data || []);
-      if (inv.error) console.warn('invoices:', inv.error.message);
-      if (rcp.error) console.warn('receipts:', rcp.error.message);
-      setInvoices(inv.data || []);
-      setReceipts(rcp.data || []);
-      setTransactions(tx.data || []);
-      setServices(srv.data || []);
-      setClients(cli.data || []);
-      setDsrEntries(dsr || []);
-    } catch (err) {
-      console.error('Fetch financials error:', err);
+      setLoadError(cli.error?.message || '');
+    } catch (err: any) {
+      setLoadError(err?.message || String(err));
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchFinancials();
-    const channel = supabase
-      .channel('manager-financial-control-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchFinancials(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts' }, () => fetchFinancials(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => fetchFinancials(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => fetchFinancials(true))
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [fetchFinancials]);
-
-  // ── Period ─────────────────────────────────────────────────────────────────
-  const range = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (period === 'month') return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
-    if (period === 'quarter') { const q = Math.floor(m / 3) * 3; return { from: iso(new Date(y, q, 1)), to: iso(new Date(y, q + 3, 0)) }; }
-    if (period === 'year') return { from: `${y}-01-01`, to: `${y}-12-31` };
-    return { from: '', to: '' };
-  }, [period]);
-  const inRange = useCallback((raw?: string | null) => {
-    if (!range.from) return true;
-    if (!raw) return false;
-    const d = String(raw).slice(0, 10);
-    return d >= range.from && d <= range.to;
-  }, [range]);
-
-  // ── Totals ─────────────────────────────────────────────────────────────────
-  const totals = useMemo(() => {
-    const dsrP = dsrEntries.filter(d => inRange(d.date));
-    const billed = dsrP.reduce((s, d) => s + Number(d.amount || 0), 0);
-    // Sales and profit are counted in the month the money was received, not the work date
-    const dsrPaidIn = dsrEntries.filter(d => inRange(dsrCollectedDate(d)));
-    const dsrColl = dsrPaidIn.reduce((s, d) => s + dsrCollected(d), 0);
-    const profit = dsrPaidIn.reduce((s, d) => s + dsrCollectedProfit(d), 0);
-    const invPaid = invoices
-      .filter(i => (i.status || '').toLowerCase() === 'paid' && inRange(i.created_at))
-      .reduce((s, i) => s + invAmount(i), 0);
-    const rcpSum = receipts
-      .filter(r => (r.status || '').toLowerCase() === 'verified' && inRange(r.payment_date || r.created_at))
-      .reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
-    // Invoices and receipts are normally generated from DSRs, so take the largest source instead of adding them
-    const collected = Math.max(dsrColl, invPaid, rcpSum);
-
-    const today = new Date(new Date().toDateString());
-    const openInv = invoices.filter(i => { const s = (i.status || '').toLowerCase(); return s !== 'paid' && s !== 'cancelled'; });
-    const overdueInv = openInv.filter(i => (i.status || '').toLowerCase() === 'overdue' || (i.due_date && new Date(i.due_date) < today));
-    const dsrOpen = dsrEntries.filter(d => d.status !== 'Paid');
-    const dsrOutstanding = dsrOpen.reduce((s, d) => s + Math.max(0, Number(d.amount || 0) - dsrCollected(d)), 0);
-    const invOutstanding = openInv.reduce((s, i) => s + invAmount(i), 0);
-    const pending = Math.max(dsrOutstanding, invOutstanding);
-
-    const expenses = transactions.filter(t => isExpenseTx(t) && inRange(t.created_at)).reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
-    const net = collected - expenses;
-    return {
-      billed, collected, profit, pending,
-      pendingCount: Math.max(dsrOpen.length, openInv.length),
-      overdue: overdueInv.reduce((s, i) => s + invAmount(i), 0),
-      overdueCount: overdueInv.length,
-      expenses, net,
-      margin: collected > 0 ? Math.round((net / collected) * 100) : 0,
-      entries: dsrP.length
+    void load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 600);
     };
-  }, [dsrEntries, invoices, receipts, transactions, inRange]);
+    const channel = supabase.channel('manager-sales-live');
+    ['dsr_entries', 'clients', 'b2b_partners']
+      .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
+    window.addEventListener('maisarah_dsr_updated', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('maisarah_dsr_updated', refresh);
+      supabase.removeChannel(channel);
+    };
+  }, [load]);
 
-  // ── Department contribution (from the DSR's own department) ────────────────
-  const deptRows = useMemo(() => {
-    const map = new Map<string, { billed: number; collected: number; count: number }>();
-    dsrEntries.forEach(d => {
-      const workIn = inRange(d.date);
-      const paidIn = inRange(dsrCollectedDate(d));
-      if (!workIn && !paidIn) return;
-      const id = d.department_id
-        ? normalizeDepartmentId(d.department_id)
-        : (guessDepartmentFromService(d.service) || 'unassigned');
-      const cur = map.get(id) || { billed: 0, collected: 0, count: 0 };
-      if (workIn) { cur.billed += Number(d.amount || 0); cur.count += 1; }
-      if (paidIn) cur.collected += dsrCollected(d);
-      map.set(id, cur);
-    });
-    const total = Array.from(map.values()).reduce((s, v) => s + v.collected, 0);
-    const depts = getAllDepartments();
-    const rows = depts.map(dp => {
-      const v = map.get(normalizeDepartmentId(dp.id)) || { billed: 0, collected: 0, count: 0 };
-      return { id: dp.id, name: isAr ? (dp.name_ar || dp.nameAr || dp.name) : dp.name, ...v, share: total > 0 ? Math.round((v.collected / total) * 100) : 0 };
-    });
-    const un = map.get('unassigned');
-    if (un) rows.push({ id: 'unassigned', name: isAr ? 'بدون قسم' : 'No department', ...un, share: total > 0 ? Math.round((un.collected / total) * 100) : 0 });
-    return rows.sort((a, b) => b.collected - a.collected);
-  }, [dsrEntries, inRange, isAr]);
-
-  // ── 6-month cash flow ──────────────────────────────────────────────────────
-  const trend = useMemo(() => {
-    const now = new Date();
-    return Array.from({ length: 6 }).map((_, idx) => {
-      const d = new Date(now.getFullYear(), now.getMonth() - (5 - idx), 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const dsrC = dsrEntries.filter(e => dsrCollectedDate(e).slice(0, 7) === key).reduce((s, e) => s + dsrCollected(e), 0);
-      const invC = invoices.filter(i => (i.status || '').toLowerCase() === 'paid' && String(i.created_at || '').slice(0, 7) === key).reduce((s, i) => s + invAmount(i), 0);
-      const rcpC = receipts.filter(r => String(r.payment_date || r.created_at || '').slice(0, 7) === key).reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
-      const exp = transactions.filter(t => isExpenseTx(t) && String(t.created_at || '').slice(0, 7) === key).reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
-      return {
-        name: d.toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: 'short' }),
-        collected: Math.max(dsrC, invC, rcpC),
-        expenses: exp
-      };
-    });
-  }, [dsrEntries, invoices, receipts, transactions, isAr]);
-  const trendHasData = trend.some(t => t.collected > 0 || t.expenses > 0);
-
-  // ── Receivables: unpaid invoices + unpaid / partial DSRs without an invoice ─
-  const receivables = useMemo(() => {
-    const today = new Date(new Date().toDateString());
-    const invNumbers = new Set(invoices.map(i => (i.invoice_number || '').toLowerCase()).filter(Boolean));
-    const rows: any[] = [];
-
-    invoices.forEach(inv => {
-      const s = (inv.status || '').toLowerCase();
-      if (s === 'cancelled') return;
-      const paid = s === 'paid';
-      const late = !paid && (s === 'overdue' || (inv.due_date && new Date(inv.due_date) < today));
-      rows.push({
-        id: `inv-${inv.id}`,
-        source: 'Invoice',
-        docNumber: inv.invoice_number || `INV-${String(inv.id).substring(0, 6).toUpperCase()}`,
-        clientName: inv.clients?.company_name || (inv.notes ? String(inv.notes).slice(0, 40) : (isAr ? 'عميل مباشر' : 'Direct client')),
-        cr: inv.clients?.cr_number || '',
-        phone: inv.clients?.phone || '',
-        amount: invAmount(inv),
-        date: inv.due_date || inv.issued_date || inv.created_at,
-        status: paid ? 'paid' : late ? 'overdue' : 'pending'
-      });
-    });
-
-    dsrEntries.forEach(d => {
-      if (d.status === 'Paid') return;
-      if (d.invoice_number && invNumbers.has(String(d.invoice_number).toLowerCase())) return;
-      const cl = clients.find(c => c.id === d.client_id);
-      const remaining = Math.max(0, Number(d.amount || 0) - dsrCollected(d));
-      if (remaining <= 0) return;
-      const ageDays = Math.floor((today.getTime() - new Date(d.date).getTime()) / 86400000);
-      rows.push({
-        id: `dsr-${d.id}`,
-        source: 'DSR',
-        docNumber: d.invoice_number || 'DSR',
-        clientName: d.b2b_partner_name || d.company_name || cl?.company_name || '—',
-        forCompany: d.b2b_partner_name ? `${d.company_name}${d.cr_number ? ` · CR ${d.cr_number}` : ''}` : '',
-        cr: d.b2b_partner_name ? '' : d.cr_number || cl?.cr_number || '',
-        phone: d.b2b_partner_name ? partners.find(p => p.id === d.b2b_partner_id)?.phone || '' : cl?.phone || '',
-        amount: remaining,
-        date: d.date,
-        status: ageDays > 30 ? 'overdue' : 'pending'
-      });
-    });
-
-    return rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-  }, [invoices, dsrEntries, clients, partners, isAr]);
-
-  const counts = useMemo(() => ({
-    all: receivables.length,
-    overdue: receivables.filter(r => r.status === 'overdue').length,
-    pending: receivables.filter(r => r.status === 'pending').length,
-    settled: receivables.filter(r => r.status === 'paid').length
-  }), [receivables]);
-
-  const shownRows = useMemo(() => {
-    const q = pipelineSearch.trim().toLowerCase();
-    return receivables.filter(r => {
-      if (pipelineTab === 'overdue' && r.status !== 'overdue') return false;
-      if (pipelineTab === 'pending' && r.status !== 'pending') return false;
-      if (pipelineTab === 'settled' && r.status !== 'paid') return false;
-      if (pipelineTab === 'all' && r.status === 'paid') return false;
-      return !q || r.clientName.toLowerCase().includes(q) || (r.forCompany || '').toLowerCase().includes(q) || r.docNumber.toLowerCase().includes(q) || r.cr.includes(q);
-    });
-  }, [receivables, pipelineTab, pipelineSearch]);
-
-  // ── Actions ────────────────────────────────────────────────────────────────
-  const handleWhatsAppReminder = (item: any) => {
-    const clean = (item.phone || '').replace(/[^0-9]/g, '');
-    if (!clean) { alert(isAr ? 'لا يوجد رقم هاتف لهذا العميل' : 'No phone number saved for this client'); return; }
-    const to = clean.startsWith('968') ? clean : `968${clean}`;
-    const msg = isAr
-      ? `تحية طيبة من ميسرة للحلول المالية والمحاسبية.\n\nنود تذكيركم بالمبلغ المستحق (${money(item.amount)} ر.ع) بخصوص (${item.docNumber}).\n\nشاكرين حسن تعاونكم.`
-      : `Dear ${item.clientName},\n\nGreetings from Maisarah. This is a friendly reminder of the outstanding amount of ${money(item.amount)} OMR (${item.docNumber}).\n\nThank you for your business.`;
-    window.open(`https://wa.me/${to}?text=${encodeURIComponent(msg)}`, '_blank');
+  /* ── Period ── */
+  const today = getLocalTodayDate();
+  const allTime = !todayOnly && year === 'all';
+  const inPeriod = (value?: string | null) => {
+    const day = String(value || '').slice(0, 10);
+    if (allTime) return true;
+    if (!day) return false;
+    if (todayOnly) return day === today;
+    if (!day.startsWith(`${year}-`)) return false;
+    return month === 'all' || Number(day.slice(5, 7)) === month + 1;
+  };
+  const thisYear = new Date().getFullYear();
+  const firstYear = Math.min(thisYear, ...entries.map(d => Number(String(d.date || '').slice(0, 4)) || thisYear));
+  const years = Array.from({ length: thisYear - firstYear + 1 }, (_, i) => thisYear - i);
+  const monthName = (m: number, style: 'long' | 'short') => new Date(2000, m, 1).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: style });
+  const shortDate = (value?: string | null) => {
+    const date = new Date(value || '');
+    return isNaN(date.getTime()) ? '—' : date.toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
-  const handleOpenReceipt = (item: any) => {
-    setSelectedClientForDoc({
-      companyName: item.clientName,
-      registrationNumber: item.cr,
-      contactPhone: item.phone,
-      totalAmount: item.amount,
-      quoteNumber: String(item.docNumber).replace('INV-', ''),
-      serviceName: 'Corporate Services Settlement'
-    });
-    setShowReceiptModal(true);
+  /* ── Totals ── */
+  const received = entries.filter(d => dsrCollectedAmount(d) > 0 && inPeriod(dsrCollectedDate(d)));
+  const newSales = entries.filter(d => inPeriod(d.date));
+  const owed = entries.filter(d => balanceOf(d) > 0);
+  const overdue = owed.filter(d => daysSince(d.date) > OLD_DAYS);
+  // Part-paid sales saved without the amount still owed
+  const unknownBalance = entries.filter(d => d.status === 'Partial' && !(balanceOf(d) > 0)).length;
+  const total = (rows: DSREntry[], of: (d: DSREntry) => number) => rows.reduce((sum, d) => sum + of(d), 0);
+  const receivedTotal = total(received, dsrCollectedAmount);
+
+  /* ── Money received each month of the chosen year ── */
+  const chartYear = year === 'all' || todayOnly ? thisYear : year;
+  const months = Array.from({ length: 12 }, (_, m) => {
+    const key = `${chartYear}-${String(m + 1).padStart(2, '0')}`;
+    return { m, name: monthName(m, 'short'), value: Number(total(entries.filter(d => dsrCollectedDate(d).startsWith(key)), dsrCollectedAmount).toFixed(3)) };
+  });
+  const chosenMonth = !todayOnly && year !== 'all' && month !== 'all' ? month : null;
+
+  /* ── Breakdown of the money received ── */
+  const groupName = (d: DSREntry) => {
+    if (group === 'employee') return d.employee_name || L('Unknown', 'غير معروف');
+    if (group === 'service') return d.service || L('Other', 'أخرى');
+    if (group === 'method') return d.payment_method || L('Not recorded', 'غير مسجلة');
+    const id = d.department_id ? normalizeDepartmentId(d.department_id) : guessDepartmentFromService(d.service);
+    const found = id ? getDepartmentById(id) : undefined;
+    return found ? (isAr ? found.name_ar || found.name : found.name) : L('No department', 'بدون قسم');
   };
+  const groups = Array.from(received.reduce((map, d) => {
+    const name = groupName(d);
+    const current = map.get(name) || { count: 0, value: 0 };
+    return map.set(name, { count: current.count + 1, value: current.value + dsrCollectedAmount(d) });
+  }, new Map<string, { count: number; value: number }>())).sort((a, b) => b[1].value - a[1].value);
+
+  /* ── Lists ── */
+  const phoneOf = (d: DSREntry) => {
+    if (d.b2b_partner_name) return partners.find(p => p.id === d.b2b_partner_id)?.phone || '';
+    const client = clients.find(c => c.id === d.client_id) || clients.find(c => dsrBelongsToClient(d, c));
+    return client?.representative_phone || client?.phone || '';
+  };
+  const q = lower(search);
+  const matches = (d: DSREntry) => !q || [d.company_name, d.b2b_partner_name, d.cr_number, d.employee_name, d.service].some(v => lower(v).includes(q));
+  const rows = list === 'collect'
+    ? owed
+      .filter(d => matches(d) && (age === 'any' || (daysSince(d.date) > OLD_DAYS) === (age === 'old')))
+      .sort((a, b) => sort === 'largest' ? balanceOf(b) - balanceOf(a) : sort === 'client' ? payerOf(a).localeCompare(payerOf(b)) : String(a.date).localeCompare(String(b.date)))
+    : received
+      .filter(matches)
+      .sort((a, b) => sort === 'largest' ? dsrCollectedAmount(b) - dsrCollectedAmount(a) : sort === 'client' ? payerOf(a).localeCompare(payerOf(b)) : dsrCollectedDate(b).localeCompare(dsrCollectedDate(a)));
+  const rowsTotal = total(rows, list === 'collect' ? balanceOf : dsrCollectedAmount);
+
+  const remind = (d: DSREntry) => {
+    const digits = phoneOf(d).replace(/\D/g, '');
+    if (!digits) return;
+    const number = digits.length === 8 ? `968${digits}` : digits;
+    const forCompany = d.b2b_partner_name ? ` (${d.company_name})` : '';
+    const text = L(
+      `Dear ${payerOf(d)},\n\nGreetings from Maisarah. This is a friendly reminder of the balance of ${omr(balanceOf(d))} OMR for ${d.service}${forCompany}, dated ${shortDate(d.date)}.\n\nThank you.`,
+      `تحية طيبة من ميسرة.\n\nنود تذكيركم بالمبلغ المتبقي (${omr(balanceOf(d))} ر.ع) مقابل ${d.service}${forCompany} بتاريخ ${shortDate(d.date)}.\n\nشاكرين لكم.`,
+    );
+    window.open(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, '_blank');
+  };
+
+  const exportRows = () => {
+    const sheet = XLSX.utils.json_to_sheet(rows.map(d => ({
+      'Sale date': d.date || '',
+      Client: d.company_name || '',
+      Partner: d.b2b_partner_name || '',
+      CR: d.cr_number || '',
+      Service: d.service || '',
+      Employee: d.employee_name || '',
+      Status: d.status,
+      'Paid (OMR)': dsrCollectedAmount(d).toFixed(3),
+      'Balance (OMR)': balanceOf(d).toFixed(3),
+      'Payment date': dsrCollectedDate(d),
+      'Payment method': d.payment_method || '',
+      ...(list === 'collect' ? { 'Days waiting': daysSince(d.date), Phone: phoneOf(d) } : {}),
+    })));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, list === 'collect' ? 'To collect' : 'Received');
+    XLSX.writeFile(book, list === 'collect' ? 'To_collect.xlsx' : 'Received.xlsx');
+  };
+
+  const showList = (next: List, nextAge: Age = 'any') => {
+    setList(next);
+    setAge(nextAge);
+    setSort('oldest');
+    setLimit(PAGE);
+  };
+
+  const periodLabel = todayOnly ? L('Today', 'اليوم')
+    : year === 'all' ? L('All time', 'كل الوقت')
+      : month === 'all' ? String(year)
+        : `${monthName(month, 'long')} ${year}`;
+
+  const stats = [
+    { label: L('Money received', 'المبالغ المستلمة'), note: `${periodLabel} · ${L(`Payments: ${received.length}`, `الدفعات: ${received.length}`)}`, value: receivedTotal, icon: Wallet, onClick: () => showList('received') },
+    { label: L('New sales', 'المبيعات الجديدة'), note: `${periodLabel} · ${L(`Sales: ${newSales.length}`, `المبيعات: ${newSales.length}`)}`, value: total(newSales, valueOf), icon: ShoppingBag, onClick: undefined },
+    { label: L('Still to collect', 'المتبقي للتحصيل'), note: `${L('All dates', 'كل التواريخ')} · ${L(`Sales: ${owed.length}`, `المبيعات: ${owed.length}`)}`, value: total(owed, balanceOf), icon: AlertCircle, onClick: () => showList('collect') },
+    { label: L(`Waiting over ${OLD_DAYS} days`, `متأخر أكثر من ${OLD_DAYS} يوماً`), note: L(`Sales: ${overdue.length}`, `المبيعات: ${overdue.length}`), value: total(overdue, balanceOf), icon: ClockAlert, onClick: () => showList('collect', 'old'), warn: overdue.length > 0 },
+  ];
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center h-[70vh]">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-dark" />
-      </div>
-    );
+    return <div className="flex justify-center py-24 text-gray-400"><Loader2 className="animate-spin" size={28} /></div>;
   }
 
-  const periodOptions: { id: Period; en: string; ar: string }[] = [
-    { id: 'month', en: 'This month', ar: 'هذا الشهر' },
-    { id: 'quarter', en: 'This quarter', ar: 'هذا الربع' },
-    { id: 'year', en: 'This year', ar: 'هذه السنة' },
-    { id: 'all', en: 'All time', ar: 'كل الفترات' }
-  ];
-  const links = [
-    { to: '/accountant/cashflow', en: 'Cash flow', ar: 'التدفق النقدي' },
-    { to: '/accountant/dsr', en: 'DSR register', ar: 'سجل DSR' },
-    { to: '/accountant/tally-pl', en: 'Tally P&L', ar: 'الأرباح والخسائر' },
-    { to: '/accountant/payroll', en: 'Payroll', ar: 'الرواتب' }
-  ];
-  const th = 'px-4 py-2.5 text-start text-xs font-semibold text-gray-500 whitespace-nowrap';
-  const td = 'px-4 py-3 text-sm text-gray-700';
-  const statusCls = (s: string) =>
-    s === 'paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : s === 'overdue' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200';
-  const statusLabel = (s: string) =>
-    s === 'paid' ? (isAr ? 'مسدد' : 'Paid') : s === 'overdue' ? (isAr ? 'متأخر' : 'Overdue') : (isAr ? 'قيد التحصيل' : 'Pending');
-  const tabs: { id: PipelineTab; en: string; ar: string }[] = [
-    { id: 'all', en: 'Open', ar: 'المفتوحة' },
-    { id: 'overdue', en: 'Overdue', ar: 'المتأخرة' },
-    { id: 'pending', en: 'Pending', ar: 'قيد التحصيل' },
-    { id: 'settled', en: 'Settled', ar: 'المسددة' }
-  ];
-
-  const kpis = [
-    { l: isAr ? 'المحصّل' : 'Collected', v: totals.collected, c: 'text-emerald-700', s: `${isAr ? 'ربح' : 'Profit'} ${money(totals.profit)} · ${money(totals.billed)} OMR ${isAr ? 'عمل منجز' : 'work done'} · ${totals.entries} ${isAr ? 'سجل' : 'entries'}`, accent: true },
-    { l: isAr ? 'مستحقات قيد التحصيل' : 'Outstanding', v: totals.pending, c: totals.pending > 0 ? 'text-amber-700' : 'text-gray-900', s: `${totals.pendingCount} ${isAr ? 'بند مفتوح' : 'open items'}` },
-    { l: isAr ? 'متأخرة (فواتير)' : 'Overdue invoices', v: totals.overdue, c: totals.overdue > 0 ? 'text-red-700' : 'text-gray-900', s: `${totals.overdueCount} ${isAr ? 'فاتورة' : 'invoices'}` },
-    { l: isAr ? 'المصروفات' : 'Expenses', v: totals.expenses, c: 'text-gray-900', s: `${isAr ? 'صافي' : 'Net'} ${money(totals.net)} OMR · ${totals.margin}%` }
-  ];
+  const head = 'px-3 py-2.5 text-start font-medium';
 
   return (
-    <div className="space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* ── Header ───────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-xl border border-gray-200 border-t-4 border-t-brand-dark px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">{isAr ? 'الملخص المالي' : 'Finance Overview'}</h1>
-          <p className="text-xs text-gray-500 mt-1">
-            {isAr ? 'التحصيل والمستحقات والمصروفات والتدفق النقدي' : 'Collections, receivables, expenses and cash flow'}
-          </p>
-        </div>
+    <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-500">{L('What was sold, what was paid and what is still to collect.', 'ما تم بيعه وما تم دفعه وما بقي للتحصيل.')}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Calendar className="absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={14} />
-            <select
-              value={period}
-              onChange={(e) => setPeriod(e.target.value as Period)}
-              className="appearance-none py-2 ps-8 pe-3 bg-white border border-gray-300 rounded-lg text-sm text-gray-700 outline-none focus:border-brand-dark cursor-pointer"
-            >
-              {periodOptions.map(p => <option key={p.id} value={p.id}>{isAr ? p.ar : p.en}</option>)}
-            </select>
-          </div>
           <button
-            onClick={() => fetchFinancials(true)}
-            className="p-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-600 rounded-lg cursor-pointer"
-            title={isAr ? 'تحديث' : 'Refresh'}
+            type="button"
+            aria-pressed={todayOnly}
+            onClick={() => setTodayOnly(v => !v)}
+            className={`cursor-pointer rounded-lg border px-3 py-2 text-sm font-medium ${todayOnly ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
           >
-            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+            {L('Today', 'اليوم')}
           </button>
-          {links.map(l => (
-            <Link key={l.to} to={l.to} className="px-3 py-2 bg-white hover:bg-red-50 hover:text-brand-dark hover:border-brand-dark/40 border border-gray-300 text-gray-700 rounded-lg text-sm flex items-center gap-1.5">
-              {isAr ? l.ar : l.en} <ExternalLink size={12} className="opacity-60" />
-            </Link>
-          ))}
+          <select
+            aria-label={L('Month', 'الشهر')}
+            value={year === 'all' ? 'all' : month}
+            disabled={year === 'all'}
+            onChange={e => { setTodayOnly(false); setMonth(e.target.value === 'all' ? 'all' : Number(e.target.value)); }}
+            className={control}
+          >
+            <option value="all">{L('All months', 'كل الأشهر')}</option>
+            {Array.from({ length: 12 }, (_, m) => <option key={m} value={m}>{monthName(m, 'long')}</option>)}
+          </select>
+          <select
+            aria-label={L('Year', 'السنة')}
+            value={year}
+            onChange={e => { setTodayOnly(false); setYear(e.target.value === 'all' ? 'all' : Number(e.target.value)); }}
+            className={control}
+          >
+            {years.map(y => <option key={y} value={y}>{y}</option>)}
+            <option value="all">{L('All time', 'كل الوقت')}</option>
+          </select>
         </div>
       </div>
 
-      {/* ── KPI strip ────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-xl border border-gray-200 grid grid-cols-2 xl:grid-cols-4 divide-x divide-y xl:divide-y-0 divide-gray-100 rtl:divide-x-reverse">
-        {kpis.map((k, i) => (
-          <div key={i} className="px-5 py-4">
-            <p className="text-xs text-gray-500">{k.l}</p>
-            <p className={`text-2xl font-semibold mt-1 ${k.c}`}>{money(k.v)} <span className="text-xs font-medium text-gray-400">OMR</span></p>
-            <p className="text-[11px] text-gray-400 mt-0.5">{k.s}</p>
-          </div>
+      {loadError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{L('Some data could not be loaded: ', 'تعذر تحميل بعض البيانات: ')}{loadError}</p>}
+      {unknownBalance > 0 && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {L(
+            `Part-paid sales with no balance recorded: ${unknownBalance}. They are not counted in "Still to collect". Ask the employee to enter the Contract Value.`,
+            `مبيعات مدفوعة جزئياً بدون مبلغ متبقٍ مسجل: ${unknownBalance}. لا تُحتسب ضمن المتبقي للتحصيل. اطلب من الموظف إدخال قيمة العقد.`,
+          )}
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {stats.map(s => (
+          <button key={s.label} type="button" onClick={s.onClick} className={`${card} p-1.5 text-start ${s.onClick ? 'cursor-pointer hover:border-gray-300' : 'cursor-default'}`}>
+            <span className="block rounded-lg bg-gray-50 p-3">
+              <span className="flex items-center gap-2 text-sm text-gray-500">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white text-[#A11212]"><s.icon size={14} /></span>
+                {s.label}
+              </span>
+              <span className={`mt-2 block text-2xl font-semibold ${s.warn ? 'text-[#A11212]' : 'text-gray-900'}`}>{omr(s.value)} <span className="text-xs font-medium text-gray-400">OMR</span></span>
+              <span className="block text-xs text-gray-500">{s.note}</span>
+            </span>
+          </button>
         ))}
       </div>
 
-      {/* ── Department + cash flow ───────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'إيرادات الأقسام' : 'Revenue by department'}</h3>
-            <Link to="/manager/departments" className="text-xs text-brand-dark hover:underline">{isAr ? 'التفاصيل' : 'Details'}</Link>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <section className={`${card} p-4 lg:col-span-3`}>
+          <h2 className="text-sm font-semibold text-gray-900">{L(`Money received each month, ${chartYear}`, `المبالغ المستلمة شهرياً، ${chartYear}`)}</h2>
+          <p className="mb-2 text-xs text-gray-500">{L('Click a month to see it.', 'اضغط على الشهر لعرضه.')}</p>
+          <div style={{ width: '100%', height: 250 }} dir="ltr">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+              <BarChart data={months} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
+                <Tooltip formatter={(v: any) => [`${omr(Number(v))} OMR`, L('Received', 'المستلم')]} cursor={{ fill: '#F9FAFB' }} />
+                <Bar dataKey="value" isAnimationActive={false} radius={[4, 4, 0, 0]} cursor="pointer" onClick={(_: unknown, index: number) => { setTodayOnly(false); setYear(chartYear); setMonth(index); }}>
+                  {months.map(m => <Cell key={m.m} fill={chosenMonth === null || chosenMonth === m.m ? '#A11212' : '#E5B8B8'} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
-          {deptRows.every(r => r.billed === 0 && r.collected === 0) ? (
-            <div className="p-8 text-center text-sm text-gray-400 border border-dashed border-gray-200 rounded-lg bg-gray-50/60">
-              {isAr ? 'لا توجد سجلات DSR في هذه الفترة' : 'No DSR entries in this period'}
-            </div>
-          ) : (
-            <div className="space-y-3.5">
-              {deptRows.filter(r => r.collected > 0 || r.billed > 0 || r.id !== 'unassigned').slice(0, 8).map(r => (
-                <div key={r.id}>
-                  <div className="flex justify-between text-sm mb-1 gap-2">
-                    <span className="text-gray-800 truncate">{r.name} <span className="text-gray-400">· {r.count}</span></span>
-                    <span className="font-semibold text-gray-900 shrink-0">{money(r.collected)} <span className="text-gray-400 font-normal text-xs">OMR · {r.share}%</span></span>
-                  </div>
-                  <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-brand-dark rounded-full" style={{ width: `${r.share}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        </section>
 
-        <div className="lg:col-span-3 bg-white rounded-xl border border-gray-200 p-5">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'التدفق النقدي (6 أشهر)' : 'Cash flow (6 months)'}</h3>
-            <div className="flex items-center gap-3 text-[11px] text-gray-500">
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />{isAr ? 'المحصّل' : 'Collected'}</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-brand-dark" />{isAr ? 'المصروفات' : 'Expenses'}</span>
-            </div>
+        <section className={`${card} p-4 lg:col-span-2`}>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-gray-900">{L('Where the money came from', 'مصدر المبالغ')}</h2>
+            <select aria-label={L('Group by', 'تصنيف حسب')} value={group} onChange={e => setGroup(e.target.value as Group)} className={control}>
+              <option value="department">{L('By department', 'حسب القسم')}</option>
+              <option value="employee">{L('By employee', 'حسب الموظف')}</option>
+              <option value="service">{L('By service', 'حسب الخدمة')}</option>
+              <option value="method">{L('By payment method', 'حسب طريقة الدفع')}</option>
+            </select>
           </div>
-          {!trendHasData ? (
-            <div className="h-60 flex items-center justify-center text-sm text-gray-400">{isAr ? 'لا توجد بيانات بعد' : 'No data yet'}</div>
-          ) : (
-            <div style={{ width: '100%', height: 240 }}>
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <AreaChart data={trend} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="fcColl" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                  <Tooltip formatter={(v: any) => `${money(Number(v))} OMR`} />
-                  <Area type="monotone" dataKey="collected" stroke="#10B981" strokeWidth={2} fill="url(#fcColl)" />
-                  <Area type="monotone" dataKey="expenses" stroke="#A11212" strokeWidth={2} fill="none" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── Receivables ──────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-5 pt-4">
-          <h3 className="text-sm font-semibold text-gray-900">{isAr ? 'المستحقات والتحصيل' : 'Receivables & collections'}</h3>
-          <p className="text-xs text-gray-500 mt-0.5">
-            {isAr ? 'الفواتير غير المسددة وسجلات DSR غير المسددة. DSR المتأخرة تعني أكثر من 30 يوماً.' : 'Unpaid invoices and unpaid DSR entries. A DSR counts as overdue after 30 days.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 mt-3 border-b border-gray-200">
-          <div className="flex gap-5 overflow-x-auto">
-            {tabs.map(tb => {
-              const on = pipelineTab === tb.id;
-              const n = tb.id === 'all' ? counts.overdue + counts.pending : counts[tb.id === 'settled' ? 'settled' : tb.id];
+          <div className="mt-3 max-h-64 space-y-3 overflow-y-auto">
+            {groups.map(([name, g]) => {
+              const share = receivedTotal ? Math.round((g.value / receivedTotal) * 100) : 0;
               return (
-                <button
-                  key={tb.id}
-                  onClick={() => setPipelineTab(tb.id)}
-                  className={`py-2.5 -mb-px border-b-2 text-sm font-medium whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    on ? 'border-brand-dark text-brand-dark' : 'border-transparent text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  {isAr ? tb.ar : tb.en}
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${on ? 'bg-red-50 text-brand-dark' : 'bg-gray-100 text-gray-600'}`}>{n}</span>
-                </button>
+                <div key={name}>
+                  <div className="mb-1 flex justify-between gap-2 text-sm">
+                    <span className="truncate text-gray-800">{name} <span className="text-xs text-gray-400">{L(`Payments: ${g.count}`, `الدفعات: ${g.count}`)}</span></span>
+                    <span className="shrink-0 font-semibold text-gray-900">{omr(g.value)} <span className="text-xs font-normal text-gray-400">{share}%</span></span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full bg-[#A11212]" style={{ width: `${share}%` }} /></div>
+                </div>
               );
             })}
+            {groups.length === 0 && <p className="py-8 text-center text-sm text-gray-500">{L('No money received in this period.', 'لا توجد مبالغ مستلمة في هذه الفترة.')}</p>}
           </div>
-          <div className="relative pb-2">
-            <Search className="absolute start-3 top-[1.1rem] -translate-y-1/2 text-gray-400" size={15} />
-            <input
-              value={pipelineSearch}
-              onChange={(e) => setPipelineSearch(e.target.value)}
-              placeholder={isAr ? 'بحث بالعميل أو الرقم' : 'Search client or number'}
-              className="ps-9 pe-3 py-1.5 border border-gray-300 rounded-lg text-sm outline-none focus:border-brand-dark w-56"
-            />
-          </div>
-        </div>
-
-        {shownRows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-gray-400">{isAr ? 'لا توجد بنود مطابقة' : 'Nothing to show here'}</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>
-                  <th className={th}>{isAr ? 'المرجع' : 'Reference'}</th>
-                  <th className={th}>{isAr ? 'العميل' : 'Client'}</th>
-                  <th className={th}>{isAr ? 'المبلغ' : 'Amount (OMR)'}</th>
-                  <th className={th}>{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th className={th}>{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className={`${th} text-end`}>{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {shownRows.map(r => (
-                  <tr key={r.id} className="hover:bg-gray-50">
-                    <td className={td}>
-                      <p className="font-mono text-gray-900">{r.docNumber}</p>
-                      <p className="text-[11px] text-gray-400">{r.source === 'DSR' ? 'DSR' : (isAr ? 'فاتورة' : 'Invoice')}</p>
-                    </td>
-                    <td className={td}>
-                      <p className="font-medium text-gray-900">{r.clientName}</p>
-                      {r.cr && <p className="text-xs text-gray-400 font-mono">CR {r.cr}</p>}
-                      {r.forCompany && <p className="text-xs text-gray-400">{isAr ? 'عن:' : 'for'} {r.forCompany}</p>}
-                    </td>
-                    <td className={`${td} font-semibold text-gray-900`}>{money(r.amount)}</td>
-                    <td className={td}>{r.date ? formatDateDMY(String(r.date)) : '—'}</td>
-                    <td className={td}>
-                      <span className={`px-2 py-0.5 rounded border text-xs font-medium ${statusCls(r.status)}`}>{statusLabel(r.status)}</span>
-                    </td>
-                    <td className={`${td} text-end`}>
-                      <div className="flex items-center justify-end gap-1.5">
-                        {r.status !== 'paid' && (
-                          <button
-                            onClick={() => handleWhatsAppReminder(r)}
-                            className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg cursor-pointer"
-                            title={isAr ? 'تذكير واتساب' : 'WhatsApp reminder'}
-                          >
-                            <MessageCircle size={14} />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => handleOpenReceipt(r)}
-                          className="px-3 py-1.5 bg-white hover:bg-red-50 hover:text-brand-dark border border-gray-300 text-gray-700 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
-                        >
-                          <Receipt size={13} />
-                          {isAr ? 'سند قبض' : 'Receipt'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        </section>
       </div>
 
-      <TaxInvoiceModal isOpen={showTaxInvoiceModal} onClose={() => setShowTaxInvoiceModal(false)} clientData={selectedClientForDoc} />
-      <PaymentReceiptModal isOpen={showReceiptModal} onClose={() => setShowReceiptModal(false)} clientData={selectedClientForDoc} />
+      <section className={`${card} p-3`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-gray-200 p-0.5">
+            {([['collect', L('To collect', 'للتحصيل')], ['received', L('Received', 'المستلمة')]] as [List, string][]).map(([id, text]) => (
+              <button key={id} type="button" onClick={() => showList(id)} className={`cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium ${list === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{text}</button>
+            ))}
+          </div>
+          <div className="relative min-w-[200px] flex-1">
+            <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={search} onChange={e => { setSearch(e.target.value); setLimit(PAGE); }} placeholder={L('Search client, CR, employee or service', 'ابحث بالعميل أو السجل أو الموظف أو الخدمة')} className="w-full rounded-lg border border-gray-200 py-2 pe-3 ps-9 text-sm outline-none focus:border-[#A11212]" />
+          </div>
+          {list === 'collect' && (
+            <select aria-label={L('Age', 'المدة')} value={age} onChange={e => setAge(e.target.value as Age)} className={control}>
+              <option value="any">{L('Any age', 'كل المدد')}</option>
+              <option value="recent">{L(`Up to ${OLD_DAYS} days`, `حتى ${OLD_DAYS} يوماً`)}</option>
+              <option value="old">{L(`Over ${OLD_DAYS} days`, `أكثر من ${OLD_DAYS} يوماً`)}</option>
+            </select>
+          )}
+          <select aria-label={L('Order', 'الترتيب')} value={sort} onChange={e => setSort(e.target.value as Sort)} className={control}>
+            <option value="oldest">{list === 'collect' ? L('Waiting longest', 'الأطول انتظاراً') : L('Latest first', 'الأحدث أولاً')}</option>
+            <option value="largest">{L('Largest amount', 'الأكبر مبلغاً')}</option>
+            <option value="client">{L('Client A to Z', 'العميل أ - ي')}</option>
+          </select>
+          <button type="button" onClick={exportRows} disabled={!rows.length} className={plain}><Download size={15} /> {L('Export Excel', 'تصدير إكسل')}</button>
+        </div>
+
+        <p className="mt-2 px-1 text-sm text-gray-500">
+          {list === 'collect' ? L('All dates', 'كل التواريخ') : periodLabel} · {L(`Sales: ${rows.length}`, `المبيعات: ${rows.length}`)} · <span className="font-semibold text-gray-900">{omr(rowsTotal)} OMR</span>
+        </p>
+
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-xs text-gray-500">
+              <tr>
+                <th className={`rounded-s-lg ${head}`}>{L('Client', 'العميل')}</th>
+                <th className={`hidden md:table-cell ${head}`}>{L('Service', 'الخدمة')}</th>
+                <th className={`hidden lg:table-cell ${head}`}>{L('Employee', 'الموظف')}</th>
+                <th className={head}>{list === 'collect' ? L('Waiting', 'مدة الانتظار') : L('Paid on', 'تاريخ الدفع')}</th>
+                <th className="px-3 py-2.5 text-end font-medium">{list === 'collect' ? L('Balance', 'المتبقي') : L('Amount', 'المبلغ')}</th>
+                <th className="rounded-e-lg px-3 py-2.5 text-end font-medium">{list === 'received' && L('Method', 'الطريقة')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {rows.slice(0, limit).map(d => {
+                const days = daysSince(d.date);
+                const phone = list === 'collect' ? phoneOf(d) : '';
+                return (
+                  <tr key={d.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-3">
+                      <span className="block font-medium text-gray-900">{payerOf(d)}</span>
+                      <span className="block text-xs text-gray-500">
+                        {d.b2b_partner_name ? `${L('for', 'عن')} ${d.company_name}` : d.cr_number ? `CR ${d.cr_number}` : ''}
+                      </span>
+                      <span className="block text-xs text-gray-500 md:hidden">{d.service}</span>
+                    </td>
+                    <td className="hidden px-3 py-3 text-gray-700 md:table-cell">{d.service || '—'}</td>
+                    <td className="hidden px-3 py-3 text-gray-700 lg:table-cell">{d.employee_name || '—'}</td>
+                    <td className="whitespace-nowrap px-3 py-3">
+                      {list === 'collect' ? (
+                        <>
+                          <span className={`block ${days > OLD_DAYS ? 'font-semibold text-red-600' : 'text-gray-900'}`}>{L(`${days} days`, `${days} يوم`)}</span>
+                          <span className="block text-xs text-gray-500">{shortDate(d.date)}</span>
+                        </>
+                      ) : <span className="text-gray-700">{shortDate(dsrCollectedDate(d))}</span>}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-end">
+                      <span className="block font-semibold text-gray-900">{omr(list === 'collect' ? balanceOf(d) : dsrCollectedAmount(d))}</span>
+                      {list === 'collect' && d.status === 'Partial' && <span className="block text-xs text-gray-500">{L('Paid', 'المدفوع')} {omr(dsrCollectedAmount(d))}</span>}
+                    </td>
+                    <td className="px-3 py-3 text-end text-gray-700">
+                      {list === 'received' ? (d.payment_method || '—') : (
+                        <button type="button" onClick={() => remind(d)} disabled={!phone} title={phone ? L('WhatsApp reminder', 'تذكير واتساب') : L('No phone number', 'لا يوجد رقم')} className="cursor-pointer rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-green-700 disabled:cursor-default disabled:opacity-30">
+                          <MessageCircle size={15} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-500">{list === 'collect' ? L('Nothing to collect.', 'لا يوجد ما يجب تحصيله.') : L('No money received in this period.', 'لا توجد مبالغ مستلمة في هذه الفترة.')}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {rows.length > limit && (
+          <button type="button" onClick={() => setLimit(n => n + PAGE)} className={`${plain} mt-3 w-full`}>{L('Show more', 'عرض المزيد')}</button>
+        )}
+      </section>
     </div>
   );
-};
-
-export default FinancialControl;
+}
