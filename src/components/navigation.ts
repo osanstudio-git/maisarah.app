@@ -1,6 +1,6 @@
 import {
   Activity, AlertOctagon, BarChart2, Bot, Briefcase, Building2, Calendar, ClipboardCheck, Clock, CreditCard, DoorOpen,
-  FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Landmark, Layers, MessageCircle, Send, Star,
+  FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Layers, MessageCircle, Send, Star,
   Target, TrendingUp, UserPlus, Users, Wallet,
 } from 'lucide-react';
 
@@ -45,7 +45,6 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'مسير الرواتب المعتمد (WPS)' : 'Payroll Sheet (WPS)', icon: CreditCard, path: '/accountant/payroll' },
         { title: isAr ? 'قوائم تالي (Tally P&L)' : 'Tally Monthly P&L', icon: TrendingUp, path: '/accountant/tally-pl' },
         { title: isAr ? 'تحليل التدفق النقدي (Cash Flow)' : 'Cash Flow Analysis', icon: FileBarChart, path: '/accountant/cashflow' },
-        { title: isAr ? 'المطابقة البنكية الذكية' : 'Bank Reconciliation', icon: Landmark, path: '/accountant/reconciliation' },
         { title: isAr ? 'إدارة الفواتير والتحصيل' : 'Invoice Management', icon: FileText, path: '/accountant/invoices' },
         { title: isAr ? 'مدفوعات ودفعات العملاء' : 'Client Payments', icon: CreditCard, path: '/accountant/clients' },
         { title: isAr ? 'تتبع وتوثيق المصروفات' : 'Expense Tracking', icon: Wallet, path: '/accountant/expenses' },

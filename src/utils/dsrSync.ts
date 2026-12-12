@@ -34,10 +34,6 @@ export interface DSREntry {
   receipt_number?: string;
   payment_reference?: string;
   verified_by_accountant?: boolean;
-  reconciled?: boolean;
-  reconciled_at?: string;
-  bank_reference?: string;
-  bank_name?: string;
   pending_sync?: boolean;
   created_at?: string;
 }
@@ -471,9 +467,6 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             receipt_number: row.receipt_number || matchedLocal?.receipt_number || '',
             payment_reference: refText,
             verified_by_accountant: Boolean(row.verified_by_accountant),
-            reconciled: Boolean(matchedLocal?.reconciled),
-            bank_reference: matchedLocal?.bank_reference || '',
-            bank_name: matchedLocal?.bank_name || '',
             pending_sync: false,
             created_at: row.created_at,
           };
@@ -739,16 +732,6 @@ function withBalanceReceived(existing: DSREntry, patch: Partial<DSREntry>): Part
     total_agreed_amount: Math.max(Number(existing.total_agreed_amount) || 0, collected),
     remaining_balance: 0,
   };
-}
-
-/**
- * Whether a bank deposit settles a sale. For a part-paid sale only a deposit equal to the balance
- * does; a deposit matching the money already received is the earlier payment.
- */
-export function depositSettlesSale(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'remaining_balance'>, credit: number): boolean {
-  if (d.status !== 'Partial') return true;
-  const owed = Number(d.remaining_balance) || 0;
-  return owed > 0 && Math.abs(credit - owed) < 0.005 && Math.abs(credit - dsrCollectedAmount(d)) >= 0.005;
 }
 
 /**

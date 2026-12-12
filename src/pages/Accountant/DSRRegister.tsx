@@ -4,12 +4,11 @@ import { ensureWorkForDSR } from '../../utils/dsrWorks';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
-import { Link } from 'react-router-dom';
 import {
   FileSpreadsheet, Plus, Search, Filter, Download, CheckCircle2,
   AlertCircle, Clock, Edit2, Trash2, Check, X, ShieldCheck, Printer,
   Building2, DollarSign, Wallet, ArrowUpRight, TrendingUp, RefreshCw,
-  FileText, Receipt, CheckSquare, Eye, Sparkles, Calendar, Landmark, Loader2,
+  FileText, Receipt, CheckSquare, Eye, Sparkles, Calendar, Loader2,
   Users, Layers, BarChart3, Upload
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -31,7 +30,7 @@ import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import { matchStaff, useStaffList, type StaffMember } from '../../utils/staffList';
 import { MatrixTable } from '../../components/dsr/MatrixTable';
-import { guessDepartmentFromService } from '../../utils/dsrDepartment';
+import { departmentOfSale, guessDepartmentFromService } from '../../utils/dsrDepartment';
 import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
 
 const PAGE_SIZE = 50;
@@ -91,11 +90,6 @@ const formOf = (e: DSREntry, staff: StaffMember[]): ReturnType<typeof emptyForm>
     payment_reference: e.payment_reference || '',
     accountant_note: e.accountant_note || '',
   };
-};
-
-const departmentOfSale = (e: DSREntry) => {
-  const id = e.department_id ? normalizeDepartmentId(e.department_id) : guessDepartmentFromService(e.service);
-  return SERVICE_DEPARTMENT_IDS.includes(id) ? id : 'other';
 };
 
 export default function DSRRegister() {
@@ -773,10 +767,6 @@ export default function DSRRegister() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-500">{isAr ? 'كل خدمة تم بيعها وما تم دفعه.' : 'Every service sold and what has been paid.'}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Link to="/accountant/reconciliation" className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-            <Landmark size={15} />
-            {isAr ? 'المطابقة البنكية' : 'Bank Reconciliation'}
-          </Link>
           <button type="button" onClick={() => setIsImportModalOpen(true)} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <Upload size={15} />
             {isAr ? 'استيراد إكسل' : 'Import Excel'}
@@ -1208,16 +1198,6 @@ export default function DSRRegister() {
                             <ShieldCheck size={12} className="text-emerald-600" />
                             {isAr ? 'معتمد ومقفل' : 'Verified'}
                           </button>
-                          {e.reconciled && (
-                            <Link
-                              to="/accountant/reconciliation"
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[9px] font-bold transition"
-                              title={e.bank_reference ? `Bank: ${e.bank_name || 'Bank'} | Ref: ${e.bank_reference}` : 'Reconciled with Bank Statement'}
-                            >
-                              <Landmark size={9} />
-                              {isAr ? 'مطابق بنكياً' : 'Bank Matched'}
-                            </Link>
-                          )}
                         </div>
                       ) : (
                         <div className="flex flex-col items-center gap-1">
@@ -1234,15 +1214,6 @@ export default function DSRRegister() {
                             )}
                             {isAr ? 'اعتماد وقفل' : 'Verify & Lock'}
                           </button>
-                          {e.reconciled && (
-                            <Link
-                              to="/accountant/reconciliation"
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-bold"
-                            >
-                              <Landmark size={9} />
-                              {isAr ? 'مطابق بنكياً' : 'Bank Matched'}
-                            </Link>
-                          )}
                         </div>
                       )}
                     </td>

@@ -50,7 +50,6 @@ import InvoiceManagement from './pages/Accountant/InvoiceManagement';
 import ExpenseTracking from './pages/Accountant/ExpenseTracking';
 import ClientPayments from './pages/Accountant/ClientPayments';
 import DSRRegister from './pages/Accountant/DSRRegister';
-import BankReconciliation from './pages/Accountant/BankReconciliation';
 
 // Manager Views
 import ManagerDashboard from './pages/Manager/ManagerDashboard';
@@ -140,7 +139,6 @@ function App() {
               <Route path="/accountant/payroll" element={<AccountantPayroll />} />
               <Route path="/accountant/tally-pl" element={<TallyProfitLoss />} />
               <Route path="/accountant/cashflow" element={<CashFlowAnalysis />} />
-              <Route path="/accountant/reconciliation" element={<BankReconciliation />} />
               <Route path="/accountant/invoices" element={<InvoiceManagement />} />
               <Route path="/accountant/expenses" element={<ExpenseTracking />} />
               <Route path="/accountant/clients" element={<ClientPayments />} />

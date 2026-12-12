@@ -2,6 +2,12 @@ import { getAllDepartments } from '../config/departments';
 import { isServiceMatchingDepartment, normalizeDepartmentId } from './departmentScoping';
 import { SERVICE_DEPARTMENT_IDS } from './serviceCatalog';
 
+/** The department a sale is reported under: the saved one, else a guess from the service; else 'other' */
+export function departmentOfSale(sale: { department_id?: string | null; service?: string | null }): string {
+  const id = sale.department_id ? normalizeDepartmentId(sale.department_id) : guessDepartmentFromService(sale.service);
+  return SERVICE_DEPARTMENT_IDS.includes(id) ? id : 'other';
+}
+
 /**
  * Best-effort guess of the department a free-text service belongs to, using the
  * services configured on each department. Returns '' when nothing matches.
