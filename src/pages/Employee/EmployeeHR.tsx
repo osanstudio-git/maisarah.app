@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import EmployeeTimesheet from '../../components/employee/EmployeeTimesheet';
+import MyRequests from '../../components/employee/MyRequests';
 import NumericInput from '../../components/common/NumericInput';
 
 interface AttendanceLog {
@@ -59,8 +60,8 @@ export default function EmployeeHR() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Active Tab: Timesheet (default) | Overview & Leave | Payslips
-  const initialTab = (searchParams.get('tab') as 'timesheet' | 'overview' | 'payslips') || 'timesheet';
-  const [activeTab, setActiveTab] = useState<'timesheet' | 'overview' | 'payslips'>(initialTab);
+  const initialTab = (searchParams.get('tab') as 'timesheet' | 'overview' | 'requests' | 'payslips') || 'timesheet';
+  const [activeTab, setActiveTab] = useState<'timesheet' | 'overview' | 'requests' | 'payslips'>(initialTab);
 
   // --- Dynamic Employee Profile ---
   const [employeeProfile, setEmployeeProfile] = useState<{
@@ -1191,6 +1192,22 @@ function formatDisplayTime(rawTime?: string | null): string {
         <button
           type="button"
           onClick={() => {
+            setActiveTab('requests');
+            setSearchParams({ tab: 'requests' });
+          }}
+          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+            activeTab === 'requests'
+              ? 'bg-[#A11212] text-white shadow-md shadow-red-900/20'
+              : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200'
+          }`}
+        >
+          <Send size={15} />
+          <span>{isAr ? 'طلباتي' : 'My Requests'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
             setActiveTab('payslips');
             setSearchParams({ tab: 'payslips' });
           }}
@@ -1473,6 +1490,8 @@ function formatDisplayTime(rawTime?: string | null): string {
 
       </div>
       )}
+
+      {activeTab === 'requests' && <MyRequests isAr={isAr} />}
 
       {/* --- Tab 3: Payslips Dedicated Tab --- */}
       {activeTab === 'payslips' && (

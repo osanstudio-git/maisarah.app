@@ -1,538 +1,335 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  CheckCircle2,
-  XCircle,
-  FileText,
-  FileSignature,
-  DollarSign,
-  AlertCircle,
-  Clock,
-  Building2,
-  User,
-  MessageSquareDiff,
-  Download,
-  Eye,
-  Check,
-  RefreshCw
-} from 'lucide-react';
+import { CalendarDays, Check, FileText, Loader2, RotateCcw, X } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
+import { requestTypeName, saveDecision, type Decision } from '../../utils/staffRequests';
 
-type ApprovalType = 'quote' | 'contract' | 'expense' | 'hr';
-type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested';
-
-interface ApprovalRequest {
-  id: string;
-  dbId?: string | number;
-  tableName?: 'hr_leave_requests' | 'quotations' | 'hr_contracts' | 'hr_requests';
-  type: ApprovalType;
-  title: string;
-  department: string;
-  submitter: string;
-  amount?: number;
-  client?: string;
-  status: ApprovalStatus;
-  date: string;
-  description: string;
-  urgency: 'high' | 'medium' | 'low';
+interface LeaveRow extends Decision {
+  id: string | number;
+  employee_id: string;
+  type?: string | null;
+  start_date: string;
+  end_date: string;
+  days?: number | null;
+  notes?: string | null;
+  manager_approval?: string | null;
+  hr_approval?: string | null;
+  created_at?: string | null;
 }
 
-const getTypeConfig = (type: ApprovalType) => {
-  switch (type) {
-    case 'quote': return { icon: DollarSign, color: 'text-blue-600', bg: 'bg-blue-50', label: 'Quote / Proposal' };
-    case 'contract': return { icon: FileSignature, color: 'text-purple-600', bg: 'bg-purple-50', label: 'Contract' };
-    case 'expense': return { icon: FileText, color: 'text-orange-600', bg: 'bg-orange-50', label: 'Administrative / Expense' };
-    case 'hr': return { icon: User, color: 'text-green-600', bg: 'bg-green-50', label: 'HR / Leave' };
-  }
+interface RequestRow extends Decision {
+  id: string | number;
+  employee_id: string;
+  type?: string | null;
+  details?: string | null;
+  status?: string | null;
+  submitted_date?: string | null;
+  created_at?: string | null;
+}
+
+interface Person { name: string; loginId: string }
+interface Balance { employee_id: string; annual?: number | null; sick?: number | null }
+
+type Kind = 'all' | 'leave' | 'request';
+type State = 'waiting' | 'approved' | 'rejected' | 'with_hr';
+type Item =
+  | { kind: 'leave'; key: string; row: LeaveRow; state: State; date: string }
+  | { kind: 'request'; key: string; row: RequestRow; state: State; date: string };
+
+const card = 'rounded-xl border border-gray-200 bg-white';
+const lower = (v?: string | null) => (v || '').trim().toLowerCase();
+
+const leaveState = (l: LeaveRow): State => {
+  const manager = lower(l.manager_approval);
+  const hr = lower(l.hr_approval);
+  if (manager === 'rejected' || hr === 'rejected') return 'rejected';
+  if (hr === 'approved') return 'approved';
+  return manager === 'approved' ? 'with_hr' : 'waiting';
 };
 
-const ExecutiveApprovals = () => {
-  const { t, i18n } = useTranslation();
+const requestState = (r: RequestRow): State => {
+  const status = lower(r.status);
+  return status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'waiting';
+};
+
+export default function ExecutiveApprovals() {
+  const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const { user } = useAuth();
 
-  const [filter, setFilter] = useState<ApprovalType | 'all'>('all');
-  const [statusTab, setStatusTab] = useState<'pending' | 'all'>('pending');
-  const [requests, setRequests] = useState<ApprovalRequest[]>([]);
-  const [selectedReq, setSelectedReq] = useState<ApprovalRequest | null>(null);
+  const [leaves, setLeaves] = useState<LeaveRow[]>([]);
+  const [requests, setRequests] = useState<RequestRow[]>([]);
+  const [balances, setBalances] = useState<Balance[]>([]);
+  const [people, setPeople] = useState<Record<string, Person>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [tab, setTab] = useState<'waiting' | 'history'>('waiting');
+  const [kind, setKind] = useState<Kind>('all');
+  const [rejecting, setRejecting] = useState('');
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState('');
 
-  // ── Fetch Approvals (Cross-Portal Live DB Aggregator) ──────────────────────
-  const fetchApprovals = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    try {
-      const [
-        { data: dbLeaves },
-        { data: dbQuotes },
-        { data: dbContracts },
-        { data: dbAdminReqs },
-        { data: dbProfiles },
-        { data: dbHrEmployees }
-      ] = await Promise.all([
-        supabase.from('hr_leave_requests').select('*').order('created_at', { ascending: false }),
-        supabase.from('quotations').select('*').order('created_at', { ascending: false }),
-        supabase.from('hr_contracts').select('*').order('created_at', { ascending: false }),
-        supabase.from('hr_requests').select('*').order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*'),
-        supabase.from('hr_employees').select('*')
-      ]);
+  const load = useCallback(async () => {
+    const [leave, req, bal, prof, hr] = await Promise.all([
+      supabase.from('hr_leave_requests').select('*').order('created_at', { ascending: false }),
+      supabase.from('hr_requests').select('*').order('created_at', { ascending: false }),
+      supabase.from('hr_leave_balances').select('*'),
+      supabase.from('profiles').select('id, full_name, email'),
+      supabase.from('hr_employees').select('*'),
+    ]);
 
-      const profMap = new Map<string, string>();
-      (dbProfiles || []).forEach(p => {
-        profMap.set(p.id, p.full_name || p.email?.split('@')[0] || 'Staff Member');
-      });
-      (dbHrEmployees || []).forEach(h => {
-        if (!profMap.has(h.id)) {
-          profMap.set(h.id, h.full_name || h.name || 'Staff Member');
-        }
-      });
+    // An id in HR records may be a login id or an HR employee id
+    const map: Record<string, Person> = {};
+    const loginByEmail = new Map<string, string>();
+    (prof.data || []).forEach((p: any) => {
+      map[p.id] = { name: p.full_name || p.email || '', loginId: p.id };
+      if (p.email) loginByEmail.set(lower(p.email), p.id);
+    });
+    (hr.data || []).forEach((h: any) => {
+      if (!map[h.id]) map[h.id] = { name: h.full_name || h.email || '', loginId: loginByEmail.get(lower(h.email)) || '' };
+    });
 
-      const aggregated: ApprovalRequest[] = [];
-
-      // 1. Map Live HR Leave Requests from Supabase
-      (dbLeaves || []).forEach((leave: any) => {
-        const submitterName = profMap.get(leave.employee_id) || leave.employee_name || 'Staff Member';
-        const mgrStatus = (leave.manager_approval || 'Pending').toLowerCase();
-        const hrStatus = (leave.hr_approval || 'Pending').toLowerCase();
-
-        const rawStatus: ApprovalStatus =
-          (mgrStatus === 'approved' || hrStatus === 'approved') ? 'approved' :
-          (mgrStatus === 'rejected' || hrStatus === 'rejected') ? 'rejected' :
-          'pending';
-
-        aggregated.push({
-          id: `LV-${String(leave.id).padStart(4, '0')}`,
-          dbId: leave.id,
-          tableName: 'hr_leave_requests',
-          type: 'hr',
-          title: isAr ? `طلب إجازة: ${leave.type || 'اعتيادية'}` : `${leave.type || 'Annual'} Leave Request`,
-          department: isAr ? 'الموارد البشرية والعمليات' : 'Human Resources & Operations',
-          submitter: submitterName,
-          status: rawStatus,
-          date: leave.created_at || new Date().toISOString(),
-          description: `${leave.days || 1} ${isAr ? 'أيام' : 'days'} (${leave.start_date || ''} -> ${leave.end_date || ''}). ${isAr ? 'ملاحظات:' : 'Notes:'} ${leave.notes || (isAr ? 'لا توجد ملاحظات إضافية.' : 'No extra notes provided.')}`,
-          urgency: (leave.days && Number(leave.days) > 5) ? 'high' : 'medium'
-        });
-      });
-
-      // 2. Map Live CRM Quotations & Proposals
-      (dbQuotes || []).forEach((q: any) => {
-        const rawStatus = (q.status || 'pending').toLowerCase();
-        aggregated.push({
-          id: `QT-${String(q.id).slice(0, 6).toUpperCase()}`,
-          dbId: q.id,
-          tableName: 'quotations',
-          type: 'quote',
-          title: q.title || (isAr ? 'عرض سعر خدمات مهنية' : 'Professional Services Proposal'),
-          department: q.department || 'Audit',
-          submitter: q.created_by || 'CRM Officer',
-          client: q.client_name || q.client_company || 'Corporate Client',
-          amount: Number(q.total_amount || q.amount || 0),
-          status: rawStatus === 'approved' ? 'approved' : rawStatus === 'rejected' ? 'rejected' : 'pending',
-          date: q.created_at || new Date().toISOString(),
-          description: q.notes || q.description || (isAr ? 'عرض سعر واستشارات مقدم للعميل يتطلب المراجعة والاعتماد التنفيذي.' : 'Client service proposal submitted for executive approval and terms validation.'),
-          urgency: (Number(q.total_amount || 0) > 5000) ? 'high' : 'medium'
-        });
-      });
-
-      // 3. Map Live HR Contracts & Visas
-      (dbContracts || []).forEach((c: any) => {
-        const submitterName = profMap.get(c.employee_id) || 'Staff Member';
-        const rawStatus = (c.status || 'active').toLowerCase();
-        aggregated.push({
-          id: `CT-${String(c.id).slice(0, 6).toUpperCase()}`,
-          dbId: c.id,
-          tableName: 'hr_contracts',
-          type: 'contract',
-          title: isAr ? `عقد توظيف / تجديد: ${c.type || 'دوام كامل'}` : `Employment Contract: ${c.type || 'Full Time'}`,
-          department: 'Internal Support & Administration',
-          submitter: submitterName,
-          status: rawStatus === 'approved' || rawStatus === 'active' ? 'approved' : rawStatus === 'rejected' ? 'rejected' : 'pending',
-          date: c.created_at || new Date().toISOString(),
-          description: `${isAr ? 'فترة التجربة:' : 'Probation:'} ${c.probation_months || 3} ${isAr ? 'أشهر' : 'months'}, ${isAr ? 'فترة الإشعار:' : 'Notice:'} ${c.notice_days || 30} ${isAr ? 'يوم' : 'days'}. ${isAr ? 'تاريخ البدء:' : 'Start Date:'} ${c.start_date || ''}`,
-          urgency: 'medium'
-        });
-      });
-
-      // 4. Map Live Administrative / Asset Requests
-      (dbAdminReqs || []).forEach((req: any) => {
-        const submitterName = profMap.get(req.employee_id) || 'Employee';
-        const rawStatus = (req.status || 'pending').toLowerCase();
-        aggregated.push({
-          id: `REQ-${String(req.id).slice(0, 6).toUpperCase()}`,
-          dbId: req.id,
-          tableName: 'hr_requests',
-          type: 'expense',
-          title: isAr ? `طلب إداري / أصول: ${req.type || 'طلب عام'}` : `Administrative Request: ${req.type || 'General'}`,
-          department: 'Internal Support & Administration',
-          submitter: submitterName,
-          status: rawStatus === 'approved' ? 'approved' : rawStatus === 'rejected' ? 'rejected' : 'pending',
-          date: req.submitted_date || req.created_at || new Date().toISOString(),
-          description: req.details || (isAr ? 'طلب إداري مقدم للمدير التنفيذي.' : 'Official request submitted for management authorization.'),
-          urgency: 'low'
-        });
-      });
-
-      setRequests(aggregated);
-
-      setSelectedReq(prev => {
-        if (!prev && aggregated.length > 0) return aggregated[0];
-        if (prev) {
-          const matched = aggregated.find(a => a.id === prev.id);
-          return matched || aggregated[0] || null;
-        }
-        return null;
-      });
-    } catch (err) {
-      console.error('Error fetching executive approvals:', err);
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, [isAr]);
+    // Keep what is already on screen when a reload fails
+    if (!leave.error) setLeaves((leave.data as LeaveRow[]) || []);
+    if (!req.error) setRequests((req.data as RequestRow[]) || []);
+    setBalances((bal.data as Balance[]) || []);
+    setPeople(map);
+    setLoadError((leave.error || req.error || prof.error)?.message || '');
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    fetchApprovals();
-
-    // ── Supabase Realtime Channels Across All 4 Approval Tables ──────────────
-    const channel = supabase
-      .channel('manager-approvals-cross-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_leave_requests' }, () => fetchApprovals(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, () => fetchApprovals(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_contracts' }, () => fetchApprovals(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_requests' }, () => fetchApprovals(true))
-      .subscribe();
-
+    void load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 500);
+    };
+    const channel = supabase.channel('manager-approvals-live');
+    ['hr_leave_requests', 'hr_requests', 'hr_leave_balances', 'profiles']
+      .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
     return () => {
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [fetchApprovals]);
+  }, [load]);
 
-  // ── Handle Action with Immediate DB Sync ──────────────────────────────────
-  const handleAction = async (id: string, action: ApprovalStatus) => {
-    const target = requests.find(r => r.id === id);
-    if (!target) return;
+  const nameOf = (id: string) => people[id]?.name || L('Unknown staff', 'موظف غير معروف');
+  const shortDate = (value?: string | null) => {
+    const date = new Date(value || '');
+    return isNaN(date.getTime()) ? '—' : date.toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  const titleOf = (item: Item) => {
+    if (item.kind === 'request') return requestTypeName(item.row.type || L('Request', 'طلب'), isAr);
+    const type = (item.row.type || 'Annual').replace(/\s*leave\s*$/i, '');
+    return L(`${type} leave`, `إجازة: ${item.row.type || 'اعتيادية'}`);
+  };
 
-    // 1. Optimistic UI update
-    setRequests(prev => prev.map(r => r.id === id ? { ...r, status: action } : r));
-    if (selectedReq?.id === id) {
-      setSelectedReq(prev => prev ? { ...prev, status: action } : null);
+  const items: Item[] = [
+    ...leaves.map(row => ({ kind: 'leave' as const, key: `l${row.id}`, row, state: leaveState(row), date: row.created_at || row.start_date })),
+    ...requests.map(row => ({ kind: 'request' as const, key: `r${row.id}`, row, state: requestState(row), date: row.created_at || row.submitted_date || '' })),
+  ];
+  const ofKind = items.filter(i => kind === 'all' || i.kind === kind);
+  const waiting = ofKind.filter(i => i.state === 'waiting').sort((a, b) => a.date.localeCompare(b.date));
+  const history = ofKind.filter(i => i.state !== 'waiting').sort((a, b) => String(b.row.decided_at || b.date).localeCompare(String(a.row.decided_at || a.date)));
+  const shown = tab === 'waiting' ? waiting : history;
+
+  /** Leave days left, and who else is away on the same dates */
+  const leaveFacts = (l: LeaveRow) => {
+    const balance = balances.find(b => b.employee_id === l.employee_id);
+    const type = lower(l.type);
+    const left = type.includes('annual') ? Number(balance?.annual ?? 30) : type.includes('sick') ? Number(balance?.sick ?? 15) : null;
+    const away = leaves.filter(o =>
+      o.id !== l.id && o.employee_id !== l.employee_id && leaveState(o) !== 'rejected'
+      && o.start_date <= l.end_date && o.end_date >= l.start_date);
+    return { left, away };
+  };
+
+  /** Returns false when the employee could not be told */
+  const tellEmployee = async (item: Item, approved: boolean, note: string) => {
+    const loginId = people[item.row.employee_id]?.loginId;
+    if (!loginId) return false;
+    const what = titleOf(item);
+    const next = item.kind === 'leave' && approved ? L(' HR will now confirm it.', ' ستقوم الموارد البشرية بتأكيدها.') : '';
+    const { error } = await supabase.from('notifications').insert([{
+      recipient_id: loginId,
+      user_id: loginId,
+      type: 'general',
+      title: approved ? L('Request approved', 'تمت الموافقة على طلبك') : L('Request rejected', 'تم رفض طلبك'),
+      message: approved
+        ? L(`Your ${what} was approved.${next}`, `تمت الموافقة على ${what}.${next}`)
+        : L(`Your ${what} was rejected. Reason: ${note}`, `تم رفض ${what}. السبب: ${note}`),
+      ref_table: item.kind === 'leave' ? 'hr_leave_requests' : 'hr_requests',
+    }]);
+    return !error;
+  };
+
+  const decide = async (item: Item, decision: 'Approved' | 'Rejected' | 'Pending', note = '') => {
+    setSaving(item.key);
+    setNotice(null);
+    const undo = decision === 'Pending';
+    const record: Decision = {
+      decided_by: undo ? null : String(user?.user_metadata?.full_name || user?.email || ''),
+      decided_at: undo ? null : new Date().toISOString(),
+      decision_note: undo ? null : note || null,
+    };
+    const result = item.kind === 'leave'
+      ? await saveDecision('hr_leave_requests', item.row.id, { manager_approval: decision }, record)
+      : await saveDecision('hr_requests', item.row.id, { status: decision }, record);
+
+    if (result.error) {
+      setNotice({ text: result.error, bad: true });
+    } else {
+      const told = undo ? true : await tellEmployee(item, decision === 'Approved', note);
+      const warnings = [
+        !result.recorded && L('Who and why were not saved: run approvals_setup.sql.', 'لم يُحفظ من قرر والسبب: شغّل approvals_setup.sql.'),
+        !told && L('The employee could not be notified.', 'تعذر إشعار الموظف.'),
+      ].filter(Boolean).join(' ');
+      setNotice({
+        text: `${undo ? L('Moved back to Waiting.', 'أُعيد إلى الانتظار.') : L('Saved.', 'تم الحفظ.')} ${warnings}`.trim(),
+        bad: !!warnings,
+      });
+      setRejecting('');
+      setReason('');
+      await load();
     }
+    setSaving('');
+  };
 
-    // 2. Direct Supabase DB Update
-    if (target.tableName && target.dbId) {
-      try {
-        if (target.tableName === 'hr_leave_requests') {
-          const approvalVal = action === 'approved' ? 'Approved' : action === 'rejected' ? 'Rejected' : 'Pending';
-          const { error } = await supabase
-            .from('hr_leave_requests')
-            .update({
-              manager_approval: approvalVal,
-              hr_approval: approvalVal
-            })
-            .eq('id', target.dbId);
-          if (error) console.error('Failed to update hr_leave_requests:', error);
-        } else if (target.tableName === 'quotations') {
-          const qStatus = action === 'approved' ? 'approved' : action === 'rejected' ? 'rejected' : 'draft';
-          const { error } = await supabase
-            .from('quotations')
-            .update({ status: qStatus })
-            .eq('id', target.dbId);
-          if (error) console.error('Failed to update quotations:', error);
-        } else if (target.tableName === 'hr_contracts') {
-          const cStatus = action === 'approved' ? 'Active' : action === 'rejected' ? 'Rejected' : 'Pending';
-          const { error } = await supabase
-            .from('hr_contracts')
-            .update({ status: cStatus })
-            .eq('id', target.dbId);
-          if (error) console.error('Failed to update hr_contracts:', error);
-        } else if (target.tableName === 'hr_requests') {
-          const rStatus = action === 'approved' ? 'Approved' : action === 'rejected' ? 'Rejected' : 'Pending';
-          const { error } = await supabase
-            .from('hr_requests')
-            .update({ status: rStatus })
-            .eq('id', target.dbId);
-          if (error) console.error('Failed to update hr_requests:', error);
-        }
-      } catch (err) {
-        console.error(`Failed to update ${target.tableName} status:`, err);
-      }
+  const undo = (item: Item) => {
+    if (window.confirm(L(`Undo the decision on ${nameOf(item.row.employee_id)}'s ${titleOf(item)}?`, `التراجع عن القرار بخصوص ${titleOf(item)} للموظف ${nameOf(item.row.employee_id)}؟`))) {
+      void decide(item, 'Pending');
     }
   };
 
-  const filteredRequests = requests.filter(r => {
-    const typeMatch = filter === 'all' || r.type === filter;
-    const statusMatch = statusTab === 'all' || r.status === 'pending';
-    return typeMatch && statusMatch;
-  });
+  const badge = (state: State) => {
+    const all: Record<State, [string, string]> = {
+      waiting: [L('Waiting', 'بالانتظار'), 'bg-amber-50 text-amber-700'],
+      with_hr: [L('Approved, waiting for HR', 'تمت الموافقة، بانتظار الموارد البشرية'), 'bg-blue-50 text-blue-700'],
+      approved: [L('Approved', 'معتمد'), 'bg-green-50 text-green-700'],
+      rejected: [L('Rejected', 'مرفوض'), 'bg-red-50 text-red-700'],
+    };
+    const [text, tone] = all[state];
+    return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${tone}`}>{text}</span>;
+  };
 
-  const pendingCount = requests.filter(r => (filter === 'all' || r.type === filter) && r.status === 'pending').length;
-  const allCount = requests.filter(r => filter === 'all' || r.type === filter).length;
+  if (loading) {
+    return <div className="flex justify-center py-24 text-gray-400"><Loader2 className="animate-spin" size={28} /></div>;
+  }
 
   return (
-    <div className="space-y-6 pb-10 h-[calc(100vh-6rem)] flex flex-col" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 shrink-0">
-        <div>
-          <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
-            <CheckCircle2 className="text-brand-dark" size={32} />
-            {isAr ? 'الموافقات' : 'Approvals'}
-          </h1>
-          <p className="text-sm text-gray-500 mt-2 font-medium">
-            {isAr ? 'المركز الموحد لمراجعة واعتماد الطلبات والعقود وعروض الأسعار لحظياً' : 'Real-time centralized hub for authorizing proposals, contracts, leaves, and requests'}
-          </p>
+    <div className="mx-auto max-w-4xl space-y-4 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex rounded-lg border border-gray-200 bg-white p-0.5">
+          {([['waiting', L('Waiting', 'بالانتظار'), waiting.length], ['history', L('History', 'السجل'), history.length]] as const).map(([id, text, count]) => (
+            <button key={id} type="button" onClick={() => { setTab(id); setRejecting(''); }} className={`rounded-md px-4 py-1.5 text-sm font-medium cursor-pointer ${tab === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+              {text} ({count})
+            </button>
+          ))}
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="flex bg-white rounded-2xl p-1 shadow-sm border border-gray-100 flex-wrap">
-            {[
-              { id: 'all', label: isAr ? 'الكل' : 'All' },
-              { id: 'hr', label: isAr ? 'الإجازات' : 'HR & Leave' },
-              { id: 'quote', label: isAr ? 'عروض الأسعار' : 'Quotes' },
-              { id: 'contract', label: isAr ? 'العقود' : 'Contracts' },
-              { id: 'expense', label: isAr ? 'الطلبات الإدارية' : 'Admin & Assets' }
-            ].map(f => (
-              <button
-                key={f.id}
-                onClick={() => setFilter(f.id as any)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black tracking-wider uppercase transition-all ${filter === f.id ? 'bg-brand-dark text-white' : 'text-gray-500 hover:bg-gray-50'}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => fetchApprovals()}
-            className="p-2.5 bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 rounded-xl shadow-sm transition-all"
-            title={isAr ? 'تحديث' : 'Refresh'}
-          >
-            <RefreshCw size={16} />
-          </button>
-        </div>
+        <select aria-label={L('Type', 'النوع')} value={kind} onChange={e => setKind(e.target.value as Kind)} className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#A11212] cursor-pointer">
+          <option value="all">{L('All types', 'كل الأنواع')}</option>
+          <option value="leave">{L('Leave', 'الإجازات')}</option>
+          <option value="request">{L('Staff requests', 'طلبات الموظفين')}</option>
+        </select>
       </div>
 
-      {/* ── Split Pane Layout ─────────────────────────────────────────── */}
-      <div className="flex-1 flex gap-6 overflow-hidden min-h-[500px]">
-        
-        {/* LEFT PANE: The Queue */}
-        <div className="w-1/3 min-w-[320px] bg-white rounded-[2rem] border border-gray-100 shadow-sm flex flex-col overflow-hidden">
-          <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
-            <div className="flex bg-gray-200/70 p-1 rounded-xl gap-1">
-              <button
-                onClick={() => setStatusTab('pending')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${statusTab === 'pending' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
-              >
-                {isAr ? 'قيد الانتظار' : 'Pending'} ({pendingCount})
-              </button>
-              <button
-                onClick={() => setStatusTab('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${statusTab === 'all' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
-              >
-                {isAr ? 'السجل / الكل' : 'History / All'} ({allCount})
-              </button>
-            </div>
-            <span className="text-[11px] font-bold text-gray-400">
-              {filteredRequests.length} {isAr ? 'عنصر' : 'items'}
-            </span>
-          </div>
+      {loadError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{L('Some data could not be loaded: ', 'تعذر تحميل بعض البيانات: ')}{loadError}</p>}
+      {notice && <p role="status" className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${notice.bad ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-green-200 bg-green-50 text-green-800'}`}>{notice.text}</p>}
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2">
-            {loading ? (
-              <div className="p-10 flex justify-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-dark" />
-              </div>
-            ) : filteredRequests.length === 0 ? (
-              <div className="text-center p-8 text-gray-400">
-                <CheckCircle2 size={36} className="mx-auto mb-2 text-green-500 opacity-60" />
-                <p className="font-bold text-sm text-gray-600">
-                  {statusTab === 'pending' 
-                    ? (isAr ? 'لا توجد طلبات معلقة بانتظار الاعتماد' : 'All caught up! No pending approvals.')
-                    : (isAr ? 'لا توجد عناصر مسجلة' : 'No approval records found.')}
-                </p>
-                <p className="text-xs text-gray-400 mt-1">
-                  {isAr ? 'أي طلبات إجازة أو عروض أسعار جديدة ستظهر هنا لحظياً' : 'New leave requests and proposals will appear here in real time'}
-                </p>
-              </div>
-            ) : (
-              filteredRequests.map(req => {
-                const config = getTypeConfig(req.type);
-                const Icon = config.icon;
-                const isSelected = selectedReq?.id === req.id;
-                
-                return (
-                  <div
-                    key={req.id}
-                    onClick={() => setSelectedReq(req)}
-                    className={`p-4 rounded-2xl cursor-pointer border transition-all ${isSelected ? 'border-brand-dark bg-brand-dark/5 shadow-md' : 'border-gray-100 bg-white hover:border-gray-300 hover:shadow-sm'} ${req.status !== 'pending' ? 'opacity-80' : ''}`}
-                  >
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="flex items-center gap-2">
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${config.bg} ${config.color}`}>
-                          <Icon size={14} />
-                        </div>
-                        <span className={`text-[9px] font-black uppercase tracking-widest ${isSelected ? 'text-brand-dark' : 'text-gray-400'}`}>
-                          {req.id}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {req.status === 'approved' && (
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-green-100 text-green-700">
-                            {isAr ? 'معتمد' : 'Approved'}
-                          </span>
-                        )}
-                        {req.status === 'rejected' && (
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-700">
-                            {isAr ? 'مرفوض' : 'Rejected'}
-                          </span>
-                        )}
-                        {req.urgency === 'high' && req.status === 'pending' && (
-                          <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" title="High Urgency" />
-                        )}
-                      </div>
-                    </div>
-                    
-                    <h3 className={`font-black text-sm mb-1 line-clamp-1 ${isSelected ? 'text-brand-dark' : 'text-gray-900'}`}>
-                      {req.title}
-                    </h3>
-                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest truncate">
-                      {req.submitter} &bull; {req.department}
-                    </p>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+      {shown.length === 0 && (
+        <p className={`${card} px-4 py-12 text-center text-sm text-gray-500`}>
+          {tab === 'waiting' ? L('Nothing is waiting for you.', 'لا يوجد ما ينتظر قرارك.') : L('No decisions yet.', 'لا توجد قرارات بعد.')}
+        </p>
+      )}
 
-        {/* RIGHT PANE: Details & Actions */}
-        <div className="flex-1 bg-white rounded-[2rem] border border-gray-100 shadow-sm flex flex-col overflow-hidden relative">
-          {!selectedReq ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-gray-400 p-8">
-              <FileText size={64} className="mb-4 opacity-10" />
-              <p className="font-bold">{isAr ? 'حدد طلباً لعرض التفاصيل' : 'Select a request to view details'}</p>
-            </div>
-          ) : (
-            <>
-              {/* Detail Header */}
-              <div className="p-8 border-b border-gray-100">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <span className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest ${getTypeConfig(selectedReq.type).bg} ${getTypeConfig(selectedReq.type).color}`}>
-                      {getTypeConfig(selectedReq.type).label}
-                    </span>
-                    <span className="text-[10px] font-bold text-gray-400">
-                      {new Date(selectedReq.date).toLocaleString()}
-                    </span>
-                  </div>
-
-                  <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                    selectedReq.status === 'approved' ? 'bg-green-100 text-green-700' :
-                    selectedReq.status === 'rejected' ? 'bg-red-100 text-red-700' :
-                    selectedReq.status === 'changes_requested' ? 'bg-amber-100 text-amber-700' :
-                    'bg-blue-100 text-blue-700'
-                  }`}>
-                    {selectedReq.status === 'approved' ? (isAr ? 'تم الاعتماد' : 'Approved') :
-                     selectedReq.status === 'rejected' ? (isAr ? 'مرفوض' : 'Rejected') :
-                     selectedReq.status === 'changes_requested' ? (isAr ? 'مطلوب تعديل' : 'Changes Requested') :
-                     (isAr ? 'بانتظار القرار' : 'Pending Decision')}
-                  </span>
-                </div>
-                
-                <h2 className="text-3xl font-black text-gray-900 mb-2">{selectedReq.title}</h2>
-                <div className="flex items-center gap-4 text-sm font-bold text-gray-500">
-                  <span className="flex items-center gap-1.5"><User size={16} /> {selectedReq.submitter}</span>
-                  <span className="flex items-center gap-1.5"><Building2 size={16} /> {selectedReq.department}</span>
-                </div>
-              </div>
-
-              {/* Detail Body */}
-              <div className="flex-1 overflow-y-auto p-8 space-y-6 bg-gray-50/30">
-                
-                {/* Highlights Grid */}
-                {(selectedReq.amount !== undefined && selectedReq.amount > 0) || selectedReq.client ? (
-                  <div className="grid grid-cols-2 gap-4">
-                    {selectedReq.amount !== undefined && selectedReq.amount > 0 && (
-                      <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">{isAr ? 'القيمة' : 'Amount'}</p>
-                        <p className="text-2xl font-black text-brand-dark">{selectedReq.amount.toLocaleString()} <span className="text-sm">OMR</span></p>
-                      </div>
-                    )}
-                    {selectedReq.client && (
-                      <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">{isAr ? 'العميل' : 'Client'}</p>
-                        <p className="text-lg font-black text-gray-900 truncate">{selectedReq.client}</p>
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-
-                {/* Description */}
+      {shown.map(item => {
+        const facts = item.kind === 'leave' && item.state === 'waiting' ? leaveFacts(item.row) : null;
+        const days = item.kind === 'leave' ? Number(item.row.days || 1) : 0;
+        const busy = saving === item.key;
+        // HR has already confirmed or refused this leave, so only HR can change it
+        const hrDecided = item.kind === 'leave' && ['approved', 'rejected'].includes(lower(item.row.hr_approval));
+        const text = item.kind === 'leave' ? item.row.notes : item.row.details;
+        return (
+          <article key={item.key} className={`${card} p-4`}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-[#A11212]">
+                  {item.kind === 'leave' ? <CalendarDays size={16} /> : <FileText size={16} />}
+                </span>
                 <div>
-                  <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{isAr ? 'التفاصيل والبيان' : 'Description'}</h3>
-                  <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-                    <p className="text-sm font-medium text-gray-700 leading-relaxed">
-                      {selectedReq.description}
-                    </p>
-                  </div>
+                  <h2 className="font-semibold text-gray-900">{nameOf(item.row.employee_id)}</h2>
+                  <p className="text-sm text-gray-600">{titleOf(item)} · {L('sent', 'أُرسل')} {shortDate(item.date)}</p>
                 </div>
-
-                {/* Status Notice if Already Actioned */}
-                {selectedReq.status !== 'pending' && (
-                  <div className={`p-4 rounded-2xl border flex items-center justify-between ${
-                    selectedReq.status === 'approved' ? 'bg-green-50 border-green-200 text-green-800' :
-                    selectedReq.status === 'rejected' ? 'bg-red-50 border-red-200 text-red-800' :
-                    'bg-amber-50 border-amber-200 text-amber-800'
-                  }`}>
-                    <div className="flex items-center gap-3">
-                      {selectedReq.status === 'approved' ? <CheckCircle2 className="text-green-600" size={24} /> : <XCircle className="text-red-600" size={24} />}
-                      <div>
-                        <p className="font-bold text-sm">
-                          {selectedReq.status === 'approved' 
-                            ? (isAr ? 'تم توقيع واعتماد هذا الطلب رسمياً في قاعدة البيانات' : 'This request has been authorized & signed in the database.')
-                            : (isAr ? 'تم رفض هذا الطلب رسمياً' : 'This request was rejected by Executive Management.')}
-                        </p>
-                        <p className="text-xs opacity-75">
-                          {isAr ? 'تم تحديث حالة الطلب لحظياً لدى مقدم الطلب' : 'Status has synced in real-time to the submitter portal'}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => handleAction(selectedReq.id, 'pending')}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white shadow-sm border border-gray-200 hover:bg-gray-50 text-gray-700"
-                    >
-                      {isAr ? 'إعادة فتح الطلب' : 'Reopen Request'}
-                    </button>
-                  </div>
-                )}
               </div>
+              {badge(item.state)}
+            </div>
 
-              {/* ── Action Bar ────────────────────────────────────────────── */}
-              {selectedReq.status === 'pending' ? (
-                <div className="p-6 bg-white border-t border-gray-100 flex gap-4">
-                  <button 
-                    onClick={() => handleAction(selectedReq.id, 'rejected')}
-                    className="flex-1 py-4 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 font-black text-sm tracking-widest uppercase flex items-center justify-center gap-2 transition-colors border border-red-100"
-                  >
-                    <XCircle size={18} /> {isAr ? 'رفض' : 'Reject'}
-                  </button>
-                  <button 
-                    onClick={() => handleAction(selectedReq.id, 'changes_requested')}
-                    className="flex-1 py-4 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-600 font-black text-sm tracking-widest uppercase flex items-center justify-center gap-2 transition-colors border border-amber-100"
-                  >
-                    <MessageSquareDiff size={18} /> {isAr ? 'طلب تعديل' : 'Request Changes'}
-                  </button>
-                  <button 
-                    onClick={() => handleAction(selectedReq.id, 'approved')}
-                    className="flex-[2] py-4 rounded-2xl bg-brand-dark hover:bg-gray-900 text-white font-black text-sm tracking-widest uppercase flex items-center justify-center gap-2 transition-colors shadow-lg shadow-gray-200"
-                  >
-                    <Check size={18} /> {isAr ? 'اعتماد وتوقيع' : 'Approve & Sign'}
-                  </button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
-      </div>
+            {item.kind === 'leave' && (
+              <p className="mt-3 text-sm font-medium text-gray-900">
+                {shortDate(item.row.start_date)} – {shortDate(item.row.end_date)} · {L(`Days: ${days}`, `الأيام: ${days}`)}
+              </p>
+            )}
+            {text && <p className="mt-2 whitespace-pre-line rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{text}</p>}
+
+            {facts && (
+              <div className="mt-2 space-y-1 text-sm">
+                {facts.left !== null && (
+                  <p className={days > facts.left ? 'font-semibold text-red-600' : 'text-gray-600'}>
+                    {L(`Days left of this leave: ${facts.left}`, `الرصيد المتبقي: ${facts.left}`)}
+                    {days > facts.left && L(' — not enough for this request', ' — لا يكفي لهذا الطلب')}
+                  </p>
+                )}
+                <p className={facts.away.length ? 'text-amber-700' : 'text-gray-600'}>
+                  {facts.away.length === 0
+                    ? L('No one else is away on these dates.', 'لا يوجد موظف آخر في إجازة بهذه التواريخ.')
+                    : `${L('Also away: ', 'في إجازة أيضاً: ')}${facts.away.map(o => `${nameOf(o.employee_id)} (${shortDate(o.start_date)} – ${shortDate(o.end_date)}${leaveState(o) === 'waiting' ? L(', not approved yet', '، لم تعتمد بعد') : ''})`).join(' · ')}`}
+                </p>
+              </div>
+            )}
+
+            {tab === 'history' && (item.row.decided_by || item.row.decision_note) && (
+              <p className="mt-2 text-xs text-gray-500">
+                {item.row.decided_by && `${L('Decided by', 'القرار من')} ${item.row.decided_by} · ${shortDate(item.row.decided_at)}`}
+                {item.row.decision_note && ` · ${L('Reason:', 'السبب:')} ${item.row.decision_note}`}
+              </p>
+            )}
+
+            {item.state === 'waiting' && rejecting !== item.key && (
+              <div className="mt-3 flex justify-end gap-2">
+                <button type="button" disabled={busy} onClick={() => { setRejecting(item.key); setReason(''); }} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 cursor-pointer disabled:opacity-50">
+                  <X size={15} /> {L('Reject', 'رفض')}
+                </button>
+                <button type="button" disabled={busy} onClick={() => void decide(item, 'Approved')} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-5 py-2 text-sm font-medium text-white hover:bg-[#800e0e] cursor-pointer disabled:opacity-50">
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {L('Approve', 'اعتماد')}
+                </button>
+              </div>
+            )}
+
+            {item.state === 'waiting' && rejecting === item.key && (
+              <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (reason.trim()) void decide(item, 'Rejected', reason.trim()); }}>
+                <input autoFocus required value={reason} onChange={e => setReason(e.target.value)} placeholder={L('Short reason (the employee will see it)', 'سبب مختصر (سيراه الموظف)')} className="min-w-[200px] flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
+                <button type="button" onClick={() => setRejecting('')} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 cursor-pointer">{L('Back', 'رجوع')}</button>
+                <button type="submit" disabled={busy || !reason.trim()} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white cursor-pointer disabled:opacity-50">{L('Reject', 'رفض')}</button>
+              </form>
+            )}
+
+            {item.state !== 'waiting' && (hrDecided ? (
+              <p className="mt-2 text-end text-xs text-gray-500">{L('HR has decided. Only HR can change it.', 'قررت الموارد البشرية، ولا يغيّره غيرها.')}</p>
+            ) : (
+              <div className="mt-2 flex justify-end">
+                <button type="button" disabled={busy} onClick={() => undo(item)} className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-900 cursor-pointer disabled:opacity-50">
+                  <RotateCcw size={13} /> {L('Undo', 'تراجع')}
+                </button>
+              </div>
+            ))}
+          </article>
+        );
+      })}
     </div>
   );
-};
-
-export default ExecutiveApprovals;
+}

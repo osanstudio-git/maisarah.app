@@ -129,7 +129,7 @@ export default function HRLeave() {
           startDate: req.start_date || '',
           endDate: req.end_date || '',
           days: Number(req.days || 1),
-          managerApproval: (req.manager_approval as any) || 'Approved',
+          managerApproval: (req.manager_approval as any) || 'Pending',
           hrApproval: (req.hr_approval as any) || 'Pending',
           notes: req.notes || '',
           sickLeaveDetails: req.sick_leave_details || '',
@@ -202,6 +202,9 @@ export default function HRLeave() {
     const targetReq = requests.find(r => r.id === requestId);
     if (!targetReq) return;
 
+    // The manager approves first, then HR confirms
+    if (action === 'Approve' && targetReq.managerApproval !== 'Approved') return;
+
     const newHrStatus = action === 'Approve' ? 'Approved' : 'Rejected';
 
     // Optimistic UI update
@@ -212,8 +215,7 @@ export default function HRLeave() {
       const { error: reqErr } = await supabase
         .from('hr_leave_requests')
         .update({
-          hr_approval: newHrStatus,
-          manager_approval: 'Approved' // Ensure both are aligned if HR approves directly
+          hr_approval: newHrStatus
         })
         .eq('id', requestId);
 
@@ -278,7 +280,7 @@ export default function HRLeave() {
         start_date: newReq.startDate,
         end_date: newReq.endDate,
         days: Number(newReq.days),
-        manager_approval: 'Approved',
+        manager_approval: 'Pending',
         hr_approval: 'Pending',
         notes: newReq.notes || null,
         sick_leave_details: newReq.type.includes('Sick') ? 'Tier-1 Omani Labor Law Schedule' : null
@@ -301,7 +303,7 @@ export default function HRLeave() {
           startDate: data.start_date,
           endDate: data.end_date,
           days: Number(data.days),
-          managerApproval: 'Approved',
+          managerApproval: 'Pending',
           hrApproval: 'Pending',
           notes: data.notes || '',
           sickLeaveDetails: data.sick_leave_details || '',
@@ -328,7 +330,7 @@ export default function HRLeave() {
     }
   };
 
-  const pendingRequests = requests.filter(req => req.hrApproval === 'Pending');
+  const pendingRequests = requests.filter(req => req.hrApproval === 'Pending' && req.managerApproval !== 'Rejected');
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
@@ -432,7 +434,11 @@ export default function HRLeave() {
                       </p>
                     )}
 
-                    {req.hrApproval === 'Pending' ? (
+                    {req.hrApproval === 'Pending' && req.managerApproval !== 'Rejected' ? (
+                      <>
+                      {req.managerApproval !== 'Approved' && (
+                        <p className="mt-3 text-[11px] font-bold text-amber-700">{isAr ? 'بانتظار موافقة المدير' : 'Waiting for the manager to approve'}</p>
+                      )}
                       <div className="flex gap-2 mt-4 pt-3 border-t border-gray-200/60">
                         <button
                           onClick={() => handleAction(req.id, 'Reject')}
@@ -442,11 +448,15 @@ export default function HRLeave() {
                         </button>
                         <button
                           onClick={() => handleAction(req.id, 'Approve')}
-                          className="flex-1 bg-[#A11212] hover:bg-[#800e0e] text-white text-[10px] font-black uppercase tracking-widest py-2 rounded-xl transition-colors cursor-pointer shadow-xs"
+                          disabled={req.managerApproval !== 'Approved'}
+                          className="disabled:opacity-40 disabled:cursor-not-allowed flex-1 bg-[#A11212] hover:bg-[#800e0e] text-white text-[10px] font-black uppercase tracking-widest py-2 rounded-xl transition-colors cursor-pointer shadow-xs"
                         >
                           {isAr ? 'اعتماد' : 'APPROVE'}
                         </button>
                       </div>
+                      </>
+                    ) : req.managerApproval === 'Rejected' ? (
+                      <p className="mt-3 pt-3 border-t border-gray-200/60 text-[11px] font-bold text-red-700">{isAr ? 'رفضه المدير' : 'Rejected by the manager'}</p>
                     ) : (
                       <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-200/60">
                         <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md ${
