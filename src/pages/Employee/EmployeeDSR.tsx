@@ -2026,7 +2026,19 @@ Cancel = add "${finalCompanyName}" as a new client`
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'حالة السداد' : 'Payment Status'}</label>
                   <select
                     value={editingEntry.status}
-                    onChange={e => setEditingEntry({ ...editingEntry, status: e.target.value as any })}
+                    onChange={e => {
+                      const status = e.target.value as DSREntry['status'];
+                      const saved = entries.find(x => x.id === editingEntry.id);
+                      const owed = Number(saved?.remaining_balance) || 0;
+                      // Part-paid to Paid: show the full amount as collected, and undo it if changed back
+                      let amount = editingEntry.amount;
+                      if (saved?.status === 'Partial' && owed > 0) {
+                        const full = Number((Number(saved.amount) + owed).toFixed(3));
+                        if (status === 'Paid' && amount === saved.amount) amount = full;
+                        else if (status !== 'Paid' && amount === full) amount = saved.amount;
+                      }
+                      setEditingEntry({ ...editingEntry, status, amount });
+                    }}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
                   >
                     <option value="Paid">{isAr ? 'مدفوع (Paid)' : 'Paid'}</option>

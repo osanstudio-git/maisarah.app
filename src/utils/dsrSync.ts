@@ -633,6 +633,7 @@ function applyLocalDSRUpdate(
   if (idx === -1) return null;
 
   const existing = current[idx];
+  patch = withBalanceReceived(existing, patch);
   const updatedAmount = patch.amount !== undefined ? Number(patch.amount) : existing.amount;
   const updatedGovFee = patch.gov_fee !== undefined ? Number(patch.gov_fee) : existing.gov_fee;
   const updatedProfit = Number((updatedAmount - updatedGovFee).toFixed(3));
@@ -701,6 +702,34 @@ function applyLocalDSRUpdate(
   }
 
   return { updatedEntry, cloudUpdate };
+}
+
+/**
+ * Marking a part-paid sale "Paid" without giving new figures means the rest has arrived,
+ * so it is added to the money received.
+ */
+function withBalanceReceived(existing: DSREntry, patch: Partial<DSREntry>): Partial<DSREntry> {
+  const owed = Number(existing.remaining_balance) || 0;
+  if (existing.status !== 'Partial' || patch.status !== 'Paid' || owed <= 0) return patch;
+  if (patch.amount !== undefined || patch.paid_amount !== undefined) return patch;
+  const collected = Number((dsrCollectedAmount(existing) + owed).toFixed(3));
+  return {
+    ...patch,
+    amount: collected,
+    paid_amount: collected,
+    total_agreed_amount: Math.max(Number(existing.total_agreed_amount) || 0, collected),
+    remaining_balance: 0,
+  };
+}
+
+/**
+ * Whether a bank deposit settles a sale. For a part-paid sale only a deposit equal to the balance
+ * does; a deposit matching the money already received is the earlier payment.
+ */
+export function depositSettlesSale(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'remaining_balance'>, credit: number): boolean {
+  if (d.status !== 'Partial') return true;
+  const owed = Number(d.remaining_balance) || 0;
+  return owed > 0 && Math.abs(credit - owed) < 0.005 && Math.abs(credit - dsrCollectedAmount(d)) >= 0.005;
 }
 
 /**

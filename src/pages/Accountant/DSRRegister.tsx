@@ -439,7 +439,8 @@ export default function DSRRegister() {
       invoice_issued: true,
       invoice_number: invNum,
       receipt_number: recNum,
-      status: 'Paid',
+      // Issuing documents for a part payment does not mean the balance has arrived
+      ...(selectedEntryForInvoice.status === 'Partial' ? {} : { status: 'Paid' as const }),
       payment_date: selectedEntryForInvoice.payment_date || getLocalTodayDate(),
       payment_method: selectedEntryForInvoice.payment_method || 'Mobile Payment',
       verified_by_accountant: true,

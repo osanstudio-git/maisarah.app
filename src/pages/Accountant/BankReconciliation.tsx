@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  getDSREntries, updateDSREntry, addDSREntry, fetchCloudDSREntries, type DSREntry
+  getDSREntries, updateDSREntry, addDSREntry, fetchCloudDSREntries, depositSettlesSale, type DSREntry
 } from '../../utils/dsrSync';
 import NumericInput from '../../components/common/NumericInput';
 
@@ -500,6 +500,9 @@ export default function BankReconciliation() {
   const handleConfirmReconcile = (txn: BankTransaction) => {
     if (!txn.matchedDsrId) return;
 
+    const sale = getDSREntries().find(d => d.id === txn.matchedDsrId);
+    const settles = !sale || depositSettlesSale(sale, txn.credit);
+
     // Update DSR Entry
     updateDSREntry(txn.matchedDsrId, {
       reconciled: true,
@@ -507,8 +510,7 @@ export default function BankReconciliation() {
       verified_by_accountant: true,
       bank_reference: txn.reference,
       bank_name: txn.bankName,
-      status: 'Paid',
-      payment_date: txn.date,
+      ...(settles ? { status: 'Paid' as const, payment_date: txn.date } : {}),
       accountant_note: `Reconciled with ${txn.bankName} (Ref: ${txn.reference})`,
     });
 
@@ -518,7 +520,13 @@ export default function BankReconciliation() {
     );
 
     loadDSR();
-    notify('success', isAr ? `تم تأكيد مطابقة العملية ${txn.reference} وقفل القيد بنجاح` : `Reconciled transaction ${txn.reference} successfully`);
+    if (settles) {
+      notify('success', isAr ? `تم تأكيد مطابقة العملية ${txn.reference} وقفل القيد بنجاح` : `Reconciled transaction ${txn.reference} successfully`);
+    } else {
+      notify('info', isAr
+        ? `تمت مطابقة العملية ${txn.reference}. بقي القيد "جزئي" لأن الإيداع لا يساوي الرصيد المتبقي.`
+        : `Reconciled ${txn.reference}. The sale stays Partial because this deposit is not the remaining balance.`);
+    }
   };
 
   // 1-Click Auto Reconcile All High Confidence Matches
@@ -535,14 +543,15 @@ export default function BankReconciliation() {
     let count = 0;
     readyToReconcile.forEach(txn => {
       if (txn.matchedDsrId) {
+        const sale = getDSREntries().find(d => d.id === txn.matchedDsrId);
+        const settles = !sale || depositSettlesSale(sale, txn.credit);
         updateDSREntry(txn.matchedDsrId, {
           reconciled: true,
           reconciled_at: new Date().toISOString(),
           verified_by_accountant: true,
           bank_reference: txn.reference,
           bank_name: txn.bankName,
-          status: 'Paid',
-          payment_date: txn.date,
+          ...(settles ? { status: 'Paid' as const, payment_date: txn.date } : {}),
           accountant_note: `Auto-reconciled with ${txn.bankName} (Ref: ${txn.reference})`,
         });
         count++;
