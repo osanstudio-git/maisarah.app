@@ -44,7 +44,7 @@ const startView = (): View => {
 const Window = ({ title, onClose, wide, isAr, children }: {
   title: string; onClose: () => void; wide?: boolean; isAr: boolean; children: React.ReactNode;
 }) => (
-  <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/50 p-4" dir={isAr ? 'rtl' : 'ltr'}>
+  <div className="fixed inset-0 z-[60] !mt-0 flex items-start justify-center overflow-y-auto bg-black/50 p-4" dir={isAr ? 'rtl' : 'ltr'}>
     <div className={`my-6 w-full rounded-xl bg-white shadow-2xl ${wide ? 'max-w-5xl' : 'max-w-lg'}`}>
       <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
         <h3 className="text-base font-semibold text-gray-900">{title}</h3>

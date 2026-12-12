@@ -1,753 +1,490 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import {
+  CheckCircle2, ChevronRight, ClockAlert, Download, FolderOpen, Loader2, Mail, Phone, Search, Wallet, X,
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabaseClient';
 import {
-  fetchCloudDSREntries,
-  getDSRDateRange,
-  dsrCollectedAmount,
-  dsrCollectedDate,
-  type DSREntry,
+  dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry,
 } from '../../utils/dsrSync';
+import { loadStaff, type StaffMember } from '../../utils/assignWork';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
-import { getAllDepartments } from '../../config/departments';
-import * as XLSX from 'xlsx';
-import {
-  Users,
-  Search,
-  RefreshCw,
-  Briefcase,
-  CheckCircle2,
-  Clock,
-  FileSpreadsheet,
-  X,
-  Download,
-  ChevronRight,
-  Phone,
-  Mail,
-  AlertTriangle,
-} from 'lucide-react';
+import { getDepartmentById } from '../../config/departments';
+import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
 
-interface StaffProfile {
+interface Profile {
   id: string;
-  full_name: string;
+  full_name: string | null;
   email?: string | null;
   phone?: string | null;
   role?: string | null;
   department_id?: string | null;
+  department?: string | null;
 }
 
-interface ServiceRow {
+interface Work {
   id: string;
-  title: string;
+  title: string | null;
   status: string;
-  priority?: string | null;
-  due_date?: string | null;
-  created_at?: string;
-  client_id?: string | null;
-  employee_id?: string | null;
-  department_id?: string | null;
-  charge_amount?: number | null;
-  budget?: number | null;
-  clients?: {
-    id?: string;
-    company_name?: string | null;
-    full_name?: string | null;
-    cr_number?: string | null;
-    is_archived?: boolean | null;
-  } | null;
+  created_at?: string | null;
+  completed_at?: string | null;
+  employee_id: string | null;
+  clients?: { company_name?: string | null; full_name?: string | null; is_archived?: boolean | null } | null;
 }
+
+type Sort = 'open' | 'old' | 'money' | 'done' | 'name';
+type WorkView = 'open' | 'completed' | 'all';
+
+/** Managers and HR do not do client work, so they are not listed here */
+const HIDDEN_ROLES = ['manager', 'hr'];
+
+const card = 'rounded-xl border border-gray-200 bg-white';
+const control = 'rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#A11212] cursor-pointer disabled:opacity-50';
+const lower = (v?: string | null) => (v || '').trim().toLowerCase();
+const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+const balanceOf = (d: DSREntry) =>
+  d.status === 'Partial' ? Number(d.remaining_balance || 0) : d.status === 'Unpaid' ? Number(d.amount || 0) : 0;
+
+const isFrom = (d: DSREntry, p: Profile) =>
+  d.employee_id ? d.employee_id === p.id : !!lower(p.full_name) && lower(d.employee_name) === lower(p.full_name);
 
 export default function EmployeeWorks() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
 
-  const [employees, setEmployees] = useState<StaffProfile[]>([]);
-  const [services, setServices] = useState<ServiceRow[]>([]);
-
-  const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [members, setMembers] = useState<StaffMember[]>([]);
+  const [works, setWorks] = useState<Work[]>([]);
+  const [entries, setEntries] = useState<DSREntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
-  // Filters
-  const [searchTerm, setSearchTerm] = useState('');
-  const [deptFilter, setDeptFilter] = useState('all');
-  const [periodFilter, setPeriodFilter] = useState<'all' | 'this_month' | 'last_month' | 'today'>('all');
-  const [sortBy, setSortBy] = useState<'active' | 'revenue' | 'name'>('active');
+  const [search, setSearch] = useState('');
+  const [department, setDepartment] = useState('any');
+  const [sort, setSort] = useState<Sort>('open');
 
-  // Selected Employee Drawer
+  // Period for completed works and money. "all" means no limit.
+  const [year, setYear] = useState<number | 'all'>(() => new Date().getFullYear());
+  const [month, setMonth] = useState<number | 'all'>(() => new Date().getMonth());
+  const [todayOnly, setTodayOnly] = useState(false);
+
   // The dashboard links here with ?emp=<id> to open one employee
-  const [selectedEmpId, setSelectedEmpId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('emp'));
-  const [drawerTab, setDrawerTab] = useState<'tasks' | 'dsr'>('tasks');
-  const [taskStatusFilter, setTaskStatusFilter] = useState<'all' | 'active' | 'completed' | 'overdue'>('all');
+  const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('emp'));
+  const [tab, setTab] = useState<'works' | 'sales'>('works');
+  const [workView, setWorkView] = useState<WorkView>('open');
 
-  const departments = useMemo(() => getAllDepartments(), []);
-
-  const getDeptLabel = useCallback(
-    (rawDept?: string | null) => {
-      if (!rawDept) return isAr ? 'عام' : 'General';
-      const norm = normalizeDepartmentId(rawDept);
-      const found = departments.find(d => d.id === norm);
-      if (!found) return rawDept;
-      return isAr ? (found.name_ar || found.nameAr || found.name) : found.name;
-    },
-    [departments, isAr]
-  );
-
-  const loadAllData = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    else setRefreshing(true);
-
+  const load = useCallback(async () => {
     try {
-      const [profRes, svcRes, cloudDsrs] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('id, full_name, email, phone, role, department_id')
-          .order('full_name'),
-        supabase
-          .from('services')
-          .select('id, title, status, priority, due_date, created_at, client_id, employee_id, department_id, charge_amount, budget, clients(*)')
-          .order('created_at', { ascending: false }),
+      const [prof, staff, svc, dsr] = await Promise.all([
+        supabase.from('profiles').select('*').order('full_name'),
+        loadStaff(),
+        supabase.from('services').select('*, clients(*)'),
         fetchCloudDSREntries(),
       ]);
-
-      const allProfiles = ((profRes.data as StaffProfile[]) || []).filter(
-        p => p.role !== 'client'
-      );
-      const activeServices = ((svcRes.data as any[]) || [])
-        .map(s => ({
-          ...s,
-          clients: Array.isArray(s.clients) ? (s.clients[0] || null) : (s.clients || null),
-        }))
-        .filter(s => s.status !== 'cancelled' && !s.clients?.is_archived);
-
-      setEmployees(allProfiles);
-      setServices(activeServices);
-      setDsrEntries(cloudDsrs || []);
-    } catch (err) {
-      console.error('Error loading employee works:', err);
+      const error = prof.error?.message || svc.error?.message || '';
+      // Keep what is already on screen when a reload fails
+      if (!prof.error) setProfiles(((prof.data as Profile[]) || []).filter(p => p.role !== 'client'));
+      if (!svc.error) setWorks(((svc.data as Work[]) || []).filter(w => w.status !== 'cancelled' && !w.clients?.is_archived));
+      setMembers(staff);
+      setEntries(dsr || []);
+      setLoadError(error);
+    } catch (err: any) {
+      setLoadError(err?.message || String(err));
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    loadAllData();
-
-    const channel = supabase
-      .channel('manager-employee-works-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => loadAllData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => loadAllData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => loadAllData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => loadAllData(true))
-      .subscribe();
-
+    void load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 600);
+    };
+    const channel = supabase.channel('manager-employee-works-live');
+    ['services', 'clients', 'dsr_entries', 'profiles']
+      .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
+    window.addEventListener('maisarah_dsr_updated', refresh);
     return () => {
+      clearTimeout(timer);
+      window.removeEventListener('maisarah_dsr_updated', refresh);
       supabase.removeChannel(channel);
     };
-  }, [loadAllData]);
+  }, [load]);
 
-  // Period bounds for DSR filtering
-  const periodBounds = useMemo(() => {
-    if (periodFilter === 'all') return { start: '', end: '' };
-    return getDSRDateRange(periodFilter);
-  }, [periodFilter]);
+  /* ── Period ── */
+  const today = getLocalTodayDate();
+  const allTime = !todayOnly && year === 'all';
+  const inPeriod = (value?: string | null) => {
+    const day = String(value || '').slice(0, 10);
+    if (allTime) return true;
+    if (!day) return false;
+    if (todayOnly) return day === today;
+    if (!day.startsWith(`${year}-`)) return false;
+    return month === 'all' || Number(day.slice(5, 7)) === month + 1;
+  };
+  const completedDay = (w: Work) => (w.completed_at ? getLocalTodayDate(new Date(w.completed_at)) : '');
+  const doneInPeriod = (w: Work) => w.status === 'completed' && inPeriod(completedDay(w));
+  const receivedInPeriod = (d: DSREntry) => {
+    const day = dsrCollectedDate(d);
+    return day && inPeriod(day) ? dsrCollectedAmount(d) : 0;
+  };
 
-  const matchesPeriod = useCallback(
-    (dateStr?: string | null) => {
-      if (periodFilter === 'all') return true;
-      if (!dateStr) return false;
-      const cleanDate = String(dateStr).split('T')[0];
-      if (periodBounds.start && cleanDate < periodBounds.start) return false;
-      if (periodBounds.end && cleanDate > periodBounds.end) return false;
-      return true;
-    },
-    [periodFilter, periodBounds]
-  );
+  const thisYear = new Date().getFullYear();
+  const firstYear = Math.min(thisYear, ...entries.map(d => Number(String(d.date || '').slice(0, 4)) || thisYear));
+  const years = Array.from({ length: thisYear - firstYear + 1 }, (_, i) => thisYear - i);
 
-  // Build per-employee summaries
-  const employeeRows = useMemo(() => {
-    const now = new Date();
-
-    return employees.map(emp => {
-      const empNameLow = (emp.full_name || '').trim().toLowerCase();
-
-      const empServices = services.filter(s => s.employee_id === emp.id);
-      const activeTasks = empServices.filter(s => s.status !== 'completed');
-      const completedTasks = empServices.filter(s => s.status === 'completed');
-      const overdueTasks = activeTasks.filter(s => {
-        return s.status === 'delayed';
-      });
-
-      const empDsrs = dsrEntries.filter(d => {
-        const isEmp =
-          (d.employee_id && d.employee_id === emp.id) ||
-          Boolean(empNameLow && (d.employee_name || '').trim().toLowerCase() === empNameLow);
-        if (!isEmp) return false;
-        return matchesPeriod(d.date) || matchesPeriod(dsrCollectedDate(d));
-      });
-
-      // Sales are counted in the period the money was received (payment date)
-      const dsrRevenue = empDsrs
-        .filter(d => matchesPeriod(dsrCollectedDate(d)))
-        .reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
-      const dsrPaid = dsrRevenue;
-
-      return {
-        emp,
-        deptNorm: normalizeDepartmentId(emp.department_id),
-        services: empServices,
-        activeCount: activeTasks.length,
-        completedCount: completedTasks.length,
-        overdueCount: overdueTasks.length,
-        dsrs: empDsrs,
-        dsrCount: empDsrs.length,
-        dsrRevenue,
-        dsrPaid,
-      };
-    });
-  }, [employees, services, dsrEntries, matchesPeriod]);
-
-  // Filtered & sorted rows
-  const filteredRows = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    return employeeRows
-      .filter(row => {
-        if (deptFilter !== 'all' && row.deptNorm !== normalizeDepartmentId(deptFilter)) {
-          return false;
-        }
-        if (q) {
-          const nameMatch = (row.emp.full_name || '').toLowerCase().includes(q);
-          const emailMatch = (row.emp.email || '').toLowerCase().includes(q);
-          const roleMatch = (row.emp.role || '').toLowerCase().includes(q);
-          if (!nameMatch && !emailMatch && !roleMatch) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'revenue') return b.dsrRevenue - a.dsrRevenue;
-        if (sortBy === 'name') return (a.emp.full_name || '').localeCompare(b.emp.full_name || '');
-        return b.activeCount - a.activeCount || b.dsrCount - a.dsrCount;
-      });
-  }, [employeeRows, deptFilter, searchTerm, sortBy]);
-
-  // Top summary KPIs
-  const summaryTotals = useMemo(() => {
-    return {
-      staffCount: filteredRows.length,
-      activeTasks: filteredRows.reduce((s, r) => s + r.activeCount, 0),
-      completedTasks: filteredRows.reduce((s, r) => s + r.completedCount, 0),
-      totalDsrRevenue: filteredRows.reduce((s, r) => s + r.dsrRevenue, 0),
+  /* ── Departments ── */
+  const departmentIds = (p: Profile) => {
+    const own = p.department_id || p.department;
+    const extra = members.find(m => m.id === p.id)?.departments || [];
+    return Array.from(new Set([...(own ? [normalizeDepartmentId(own)] : []), ...extra]));
+  };
+  const departmentName = (id?: string) => {
+    if (!id) return L('No department', 'بدون قسم');
+    const found = getDepartmentById(id);
+    return found ? (isAr ? found.name_ar || found.name : found.name) : id.replace(/_/g, ' ');
+  };
+  const roleName = (role?: string | null) => {
+    const names: Record<string, string> = {
+      employee: L('Employee', 'موظف'),
+      accountant: L('Accountant', 'محاسب'),
+      crm: 'CRM',
+      department_head: L('Department head', 'رئيس قسم'),
     };
-  }, [filteredRows]);
+    return names[role || ''] || (role || '').replace(/_/g, ' ') || names.employee;
+  };
 
-  const selectedRow = useMemo(
-    () => employeeRows.find(r => r.emp.id === selectedEmpId) || null,
-    [employeeRows, selectedEmpId]
-  );
+  /* ── One line per employee ── */
+  const listed = profiles.filter(p => !HIDDEN_ROLES.includes(p.role || ''));
+  const rows = listed.map(p => {
+    const mine = works.filter(w => w.employee_id === p.id);
+    const sales = entries.filter(d => isFrom(d, p));
+    return {
+      profile: p,
+      name: p.full_name || p.email || L('Staff', 'موظف'),
+      departments: departmentIds(p),
+      works: mine,
+      open: mine.filter(w => w.status !== 'completed').length,
+      old: mine.filter(isOpenOld).length,
+      done: mine.filter(doneInPeriod).length,
+      money: sales.reduce((sum, d) => sum + receivedInPeriod(d), 0),
+      newSales: sales.filter(d => inPeriod(d.date)).length,
+      sales: sales.filter(d => inPeriod(d.date) || receivedInPeriod(d) > 0),
+    };
+  });
 
-  const selectedFilteredTasks = useMemo(() => {
-    if (!selectedRow) return [];
-    const now = new Date();
-    return selectedRow.services.filter(s => {
-      if (taskStatusFilter === 'active') return s.status !== 'completed';
-      if (taskStatusFilter === 'completed') return s.status === 'completed';
-      if (taskStatusFilter === 'overdue') {
-        if (s.status === 'completed') return false;
-        return s.status === 'delayed';
-      }
-      return true;
-    });
-  }, [selectedRow, taskStatusFilter]);
+  const usedDepartments = Array.from(new Set(rows.flatMap(r => r.departments)));
+  const q = lower(search);
+  const shown = rows
+    .filter(r => department === 'any' || (department === 'none' ? r.departments.length === 0 : r.departments.includes(department)))
+    .filter(r => !q || lower(r.name).includes(q) || lower(r.profile.email).includes(q))
+    .sort((a, b) => (sort === 'name' ? 0 : b[sort] - a[sort]) || a.name.localeCompare(b.name));
 
-  const handleExportEmployeeDSR = () => {
-    if (!selectedRow) return;
-    const rows = selectedRow.dsrs.map(d => ({
+  // What belongs to nobody in this list, so the totals can be explained
+  const otherMoney = entries
+    .filter(d => !listed.some(p => isFrom(d, p)))
+    .reduce((sum, d) => sum + receivedInPeriod(d), 0);
+  const otherOpen = works.filter(w => w.status !== 'completed' && !listed.some(p => p.id === w.employee_id)).length;
+
+  const stats = [
+    { label: L('Open works', 'الأعمال المفتوحة'), icon: FolderOpen, value: String(shown.reduce((s, r) => s + r.open, 0)) },
+    { label: L(`Open over ${OLD_DAYS} days`, `مفتوحة أكثر من ${OLD_DAYS} يوماً`), icon: ClockAlert, value: String(shown.reduce((s, r) => s + r.old, 0)), warn: shown.some(r => r.old > 0) },
+    { label: L('Completed works', 'الأعمال المنجزة'), icon: CheckCircle2, value: String(shown.reduce((s, r) => s + r.done, 0)) },
+    { label: L('Money received (OMR)', 'المبالغ المستلمة (ر.ع.)'), icon: Wallet, value: omr(shown.reduce((s, r) => s + r.money, 0)) },
+  ];
+
+  const selected = rows.find(r => r.profile.id === selectedId) || null;
+  const open = (id: string) => {
+    setSelectedId(id);
+    setTab('works');
+    setWorkView('open');
+  };
+
+  const clientName = (w: Work) => w.clients?.company_name || w.clients?.full_name || L('No client', 'بدون عميل');
+  const shortDate = (value?: string | null) => {
+    const date = new Date(value || '');
+    return isNaN(date.getTime()) ? '—' : date.toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  const statusBadge = (status: string) => {
+    const all: Record<string, [string, string]> = {
+      pending: [L('Pending', 'قيد الانتظار'), 'bg-gray-100 text-gray-700'],
+      started: [L('Ongoing', 'جارٍ'), 'bg-blue-50 text-blue-700'],
+      ongoing: [L('Ongoing', 'جارٍ'), 'bg-blue-50 text-blue-700'],
+      under_review: [L('Under review', 'قيد المراجعة'), 'bg-purple-50 text-purple-700'],
+      delayed: [L('Delayed', 'متأخر'), 'bg-amber-50 text-amber-700'],
+      completed: [L('Completed', 'منجز'), 'bg-green-50 text-green-700'],
+    };
+    const [text, tone] = all[status] || [status, 'bg-gray-100 text-gray-700'];
+    return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${tone}`}>{text}</span>;
+  };
+  const paymentBadge = (status: DSREntry['status']) => {
+    const all = {
+      Paid: [L('Paid', 'مدفوع'), 'bg-green-50 text-green-700'],
+      Partial: [L('Part paid', 'مدفوع جزئياً'), 'bg-amber-50 text-amber-700'],
+      Unpaid: [L('Unpaid', 'غير مدفوع'), 'bg-red-50 text-red-700'],
+    };
+    const [text, tone] = all[status] || [status, 'bg-gray-100 text-gray-700'];
+    return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{text}</span>;
+  };
+
+  const panelWorks = (selected?.works || [])
+    .filter(w => workView === 'all' || (workView === 'open' ? w.status !== 'completed' : doneInPeriod(w)))
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const panelSales = [...(selected?.sales || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+  const exportSales = () => {
+    if (!selected) return;
+    const sheet = XLSX.utils.json_to_sheet(panelSales.map(d => ({
       Date: d.date || '',
       Client: d.company_name || '',
       CR: d.cr_number || '',
       Service: d.service || '',
       Status: d.status || '',
-      'Amount (OMR)': Number(d.amount || 0).toFixed(3),
+      'Received (OMR)': receivedInPeriod(d).toFixed(3),
+      'Balance (OMR)': balanceOf(d).toFixed(3),
+      'Payment date': dsrCollectedDate(d),
       'Gov Fee (OMR)': Number(d.gov_fee || 0).toFixed(3),
       'Net Profit (OMR)': Number(d.profit || 0).toFixed(3),
       'Payment Method': d.payment_method || '',
       Note: d.accountant_note || '',
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'DSR');
-    XLSX.writeFile(wb, `${(selectedRow.emp.full_name || 'Employee').replace(/\s+/g, '_')}_DSR.xlsx`);
+    })));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'DSR');
+    XLSX.writeFile(book, `${selected.name.replace(/\s+/g, '_')}_sales.xlsx`);
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center h-[65vh]">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#800000]" />
-      </div>
-    );
+    return <div className="flex justify-center py-24 text-gray-400"><Loader2 className="animate-spin" size={28} /></div>;
   }
 
   return (
-    <div className="space-y-6 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Header */}
-      <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900">
-            {isAr ? 'أعمال الموظفين' : 'Staff Workload'}
-          </h1>
-          <p className="text-xs text-gray-500 font-medium mt-1">
-            {isAr
-              ? 'اختر أي موظف لعرض مهامه وسجلاته اليومية (DSR).'
-              : 'Click any employee to view their tasks and daily DSR records.'}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => loadAllData(true)}
-          disabled={refreshing}
-          className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer disabled:opacity-60"
-        >
-          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-          <span>{isAr ? 'تحديث' : 'Refresh'}</span>
-        </button>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
-          <div className="flex items-center justify-between text-gray-400 mb-2">
-            <span className="text-[11px] font-bold uppercase">{isAr ? 'الموظفون' : 'Employees'}</span>
-            <Users size={16} />
-          </div>
-          <p className="text-2xl font-black text-gray-900">{summaryTotals.staffCount}</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
-          <div className="flex items-center justify-between text-blue-500 mb-2">
-            <span className="text-[11px] font-bold uppercase text-gray-400">{isAr ? 'المهام الجارية' : 'Active Tasks'}</span>
-            <Clock size={16} />
-          </div>
-          <p className="text-2xl font-black text-blue-700">{summaryTotals.activeTasks}</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
-          <div className="flex items-center justify-between text-emerald-500 mb-2">
-            <span className="text-[11px] font-bold uppercase text-gray-400">{isAr ? 'المهام المكتملة' : 'Completed Tasks'}</span>
-            <CheckCircle2 size={16} />
-          </div>
-          <p className="text-2xl font-black text-emerald-700">{summaryTotals.completedTasks}</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
-          <div className="flex items-center justify-between text-[#800000] mb-2">
-            <span className="text-[11px] font-bold uppercase text-gray-400">{isAr ? 'إجمالي إيراد DSR' : 'DSR Revenue'}</span>
-            <FileSpreadsheet size={16} />
-          </div>
-          <p className="text-2xl font-black text-[#800000]">
-            {summaryTotals.totalDsrRevenue.toFixed(3)} <span className="text-xs font-bold">OMR</span>
-          </p>
-        </div>
-      </div>
-
-      {/* Filters & Employee List */}
-      <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className={`absolute ${isAr ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2 text-gray-400`} size={15} />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث باسم الموظف أو البريد...' : 'Search employees...'}
-              className={`w-full ${isAr ? 'pr-10 pl-4' : 'pl-10 pr-4'} py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-[#800000]`}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              value={deptFilter}
-              onChange={e => setDeptFilter(e.target.value)}
-              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-[#800000] cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
-              {departments.map(d => (
-                <option key={d.id} value={d.id}>
-                  {isAr ? (d.name_ar || d.nameAr || d.name) : d.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={periodFilter}
-              onChange={e => setPeriodFilter(e.target.value as any)}
-              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-[#800000] cursor-pointer"
-            >
-              <option value="all">{isAr ? 'كل الفترات (DSR)' : 'All Time (DSR)'}</option>
-              <option value="today">{isAr ? 'اليوم' : 'Today'}</option>
-              <option value="this_month">{isAr ? 'هذا الشهر' : 'This Month'}</option>
-              <option value="last_month">{isAr ? 'الشهر الماضي' : 'Last Month'}</option>
-            </select>
-
-            <select
-              value={sortBy}
-              onChange={e => setSortBy(e.target.value as any)}
-              className="px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:border-[#800000] cursor-pointer"
-            >
-              <option value="active">{isAr ? 'الترتيب: المهام الجارية' : 'Sort: Active Tasks'}</option>
-              <option value="revenue">{isAr ? 'الترتيب: الإيراد' : 'Sort: Revenue'}</option>
-              <option value="name">{isAr ? 'الترتيب: الاسم' : 'Sort: Name'}</option>
-            </select>
-          </div>
-        </div>
-
-        {filteredRows.length === 0 ? (
-          <div className="p-16 text-center text-gray-400">
-            <Users size={40} className="mx-auto mb-3 opacity-25" />
-            <p className="text-sm font-bold text-gray-600">
-              {isAr ? 'لا يوجد موظفون مطابقون للبحث' : 'No employees found'}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-start text-xs">
-              <thead className="bg-gray-50/80 border-b border-gray-100 text-[10px] font-black uppercase text-gray-500 tracking-wider">
-                <tr>
-                  <th className="px-5 py-3.5 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                  <th className="px-5 py-3.5 text-start">{isAr ? 'القسم' : 'Department'}</th>
-                  <th className="px-5 py-3.5 text-center">{isAr ? 'جارية' : 'Active'}</th>
-                  <th className="px-5 py-3.5 text-center">{isAr ? 'مكتملة' : 'Completed'}</th>
-                  <th className="px-5 py-3.5 text-center">{isAr ? 'متأخرة' : 'Overdue'}</th>
-                  <th className="px-5 py-3.5 text-end">{isAr ? 'سجلات DSR والإيراد' : 'DSR & Revenue'}</th>
-                  <th className="px-5 py-3.5 text-end">{isAr ? 'التفاصيل' : 'Action'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {filteredRows.map(row => (
-                  <tr
-                    key={row.emp.id}
-                    onClick={() => {
-                      setSelectedEmpId(row.emp.id);
-                      setDrawerTab('tasks');
-                      setTaskStatusFilter('all');
-                    }}
-                    className="hover:bg-rose-50/30 transition-colors cursor-pointer group"
-                  >
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 text-[#800000] font-black flex items-center justify-center text-sm shrink-0">
-                          {(row.emp.full_name || '?').charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-black text-gray-900 text-sm truncate group-hover:text-[#800000]">
-                            {row.emp.full_name || 'Staff'}
-                          </p>
-                          <p className="text-[11px] font-medium text-gray-400 capitalize truncate">
-                            {row.emp.role?.replace('_', ' ') || 'Employee'}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <span className="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 font-bold text-[11px]">
-                        {getDeptLabel(row.emp.department_id)}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4 text-center">
-                      <span className={`px-2.5 py-0.5 rounded-full font-black text-[11px] ${
-                        row.activeCount > 0 ? 'bg-blue-50 text-blue-700 border border-blue-100' : 'text-gray-400'
-                      }`}>
-                        {row.activeCount}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4 text-center">
-                      <span className="px-2.5 py-0.5 rounded-full font-black text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-100">
-                        {row.completedCount}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4 text-center">
-                      {row.overdueCount > 0 ? (
-                        <span className="px-2.5 py-0.5 rounded-full font-black text-[11px] bg-red-50 text-red-700 border border-red-200">
-                          {row.overdueCount}
-                        </span>
-                      ) : (
-                        <span className="text-gray-300 font-bold">0</span>
-                      )}
-                    </td>
-
-                    <td className="px-5 py-4 text-end whitespace-nowrap">
-                      <p className="font-mono font-black text-gray-900">{row.dsrRevenue.toFixed(3)} OMR</p>
-                      <p className="text-[10px] font-bold text-gray-400">
-                        {row.dsrCount} {isAr ? 'سجلات' : 'entries'}
-                      </p>
-                    </td>
-
-                    <td className="px-5 py-4 text-end">
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gray-100 group-hover:bg-[#800000] text-gray-700 group-hover:text-white font-bold text-[11px] transition-colors cursor-pointer"
-                      >
-                        <span>{isAr ? 'عرض' : 'View'}</span>
-                        <ChevronRight size={13} className="rtl:rotate-180" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Employee Detail Drawer */}
-      {selectedRow && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-end"
-          onClick={() => setSelectedEmpId(null)}
-        >
-          <div
-            className="w-full max-w-3xl bg-white h-full shadow-2xl flex flex-col overflow-hidden"
-            onClick={e => e.stopPropagation()}
+    <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-500">{L('Who is doing what. Click a name to see the works and sales.', 'من يعمل على ماذا. اضغط على الاسم لعرض الأعمال والمبيعات.')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={todayOnly}
+            onClick={() => setTodayOnly(v => !v)}
+            className={`rounded-lg border px-3 py-2 text-sm font-medium cursor-pointer ${todayOnly ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
           >
-            {/* Drawer Header */}
-            <div className="p-6 bg-gradient-to-r from-[#800000] to-[#5a0b11] text-white flex items-start justify-between gap-4 shrink-0">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-lg shrink-0">
-                  {(selectedRow.emp.full_name || '?').charAt(0).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-black truncate">{selectedRow.emp.full_name}</h2>
-                  <p className="text-xs text-rose-100 font-semibold mt-0.5">
-                    {getDeptLabel(selectedRow.emp.department_id)} • {selectedRow.emp.role?.replace('_', ' ') || 'Employee'}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-rose-100/90">
-                    {selectedRow.emp.email && (
-                      <span className="inline-flex items-center gap-1">
-                        <Mail size={11} />
-                        {selectedRow.emp.email}
-                      </span>
-                    )}
-                    {selectedRow.emp.phone && (
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        <Phone size={11} />
-                        {selectedRow.emp.phone}
-                      </span>
-                    )}
-                  </div>
+            {L('Today', 'اليوم')}
+          </button>
+          <select
+            aria-label={L('Month', 'الشهر')}
+            value={year === 'all' ? 'all' : month}
+            disabled={year === 'all'}
+            onChange={e => { setTodayOnly(false); setMonth(e.target.value === 'all' ? 'all' : Number(e.target.value)); }}
+            className={control}
+          >
+            <option value="all">{L('All months', 'كل الأشهر')}</option>
+            {Array.from({ length: 12 }, (_, m) => (
+              <option key={m} value={m}>{new Date(2000, m, 1).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: 'long' })}</option>
+            ))}
+          </select>
+          <select
+            aria-label={L('Year', 'السنة')}
+            value={year}
+            onChange={e => { setTodayOnly(false); setYear(e.target.value === 'all' ? 'all' : Number(e.target.value)); }}
+            className={control}
+          >
+            {years.map(y => <option key={y} value={y}>{y}</option>)}
+            <option value="all">{L('All time', 'كل الوقت')}</option>
+          </select>
+        </div>
+      </div>
+
+      {loadError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{L('Some data could not be loaded: ', 'تعذر تحميل بعض البيانات: ')}{loadError}</p>}
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {stats.map(s => (
+          <div key={s.label} className={`${card} p-1.5`}>
+            <div className="rounded-lg bg-gray-50 p-3">
+              <span className="flex items-center gap-2 text-sm text-gray-500">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white text-[#A11212]"><s.icon size={14} /></span>
+                {s.label}
+              </span>
+              <span className={`mt-2 block text-2xl font-semibold ${s.warn ? 'text-[#A11212]' : 'text-gray-900'}`}>{s.value}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <section className={`${card} p-3`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder={L('Search employee', 'ابحث عن موظف')} className="w-full rounded-lg border border-gray-200 py-2 pe-3 ps-9 text-sm outline-none focus:border-[#A11212]" />
+          </div>
+          <select aria-label={L('Department', 'القسم')} value={department} onChange={e => setDepartment(e.target.value)} className={control}>
+            <option value="any">{L('All departments', 'كل الأقسام')}</option>
+            {usedDepartments.map(id => <option key={id} value={id}>{departmentName(id)}</option>)}
+            {rows.some(r => r.departments.length === 0) && <option value="none">{departmentName()}</option>}
+          </select>
+          <select aria-label={L('Order', 'الترتيب')} value={sort} onChange={e => setSort(e.target.value as Sort)} className={control}>
+            <option value="open">{L('Most open works', 'الأكثر أعمالاً مفتوحة')}</option>
+            <option value="old">{L(`Most over ${OLD_DAYS} days`, 'الأكثر تأخراً')}</option>
+            <option value="done">{L('Most completed', 'الأكثر إنجازاً')}</option>
+            <option value="money">{L('Most money received', 'الأكثر تحصيلاً')}</option>
+            <option value="name">{L('Name A to Z', 'الاسم أ - ي')}</option>
+          </select>
+        </div>
+
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-xs text-gray-500">
+              <tr>
+                <th className="rounded-s-lg px-3 py-2.5 text-start font-medium">{L('Employee', 'الموظف')}</th>
+                <th className="hidden px-3 py-2.5 text-start font-medium md:table-cell">{L('Department', 'القسم')}</th>
+                <th className="px-3 py-2.5 text-center font-medium">{L('Open', 'مفتوحة')}</th>
+                <th className="px-3 py-2.5 text-center font-medium">{L(`Over ${OLD_DAYS} days`, `أكثر من ${OLD_DAYS} يوماً`)}</th>
+                <th className="hidden px-3 py-2.5 text-center font-medium sm:table-cell">{L('Completed', 'منجزة')}</th>
+                <th className="px-3 py-2.5 text-end font-medium">{L('Money received', 'المبالغ المستلمة')}</th>
+                <th className="rounded-e-lg px-2 py-2.5" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {shown.map(r => (
+                <tr key={r.profile.id} onClick={() => open(r.profile.id)} className="cursor-pointer hover:bg-gray-50">
+                  <td className="px-3 py-3">
+                    <button type="button" className="text-start font-medium text-gray-900 cursor-pointer">{r.name}</button>
+                    <span className="block text-xs text-gray-500">{roleName(r.profile.role)}</span>
+                    {r.open === 0 && <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">{L('No open work', 'لا يوجد عمل مفتوح')}</span>}
+                  </td>
+                  <td className="hidden px-3 py-3 text-gray-600 md:table-cell">{r.departments.length ? r.departments.map(departmentName).join(', ') : departmentName()}</td>
+                  <td className="px-3 py-3 text-center font-medium text-gray-900">{r.open}</td>
+                  <td className={`px-3 py-3 text-center ${r.old ? 'font-semibold text-red-600' : 'text-gray-400'}`}>{r.old}</td>
+                  <td className="hidden px-3 py-3 text-center text-gray-700 sm:table-cell">{r.done}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-end">
+                    <span className="block font-medium text-gray-900">{omr(r.money)}</span>
+                    <span className="block text-xs text-gray-500">{L(`Sales: ${r.newSales}`, `المبيعات: ${r.newSales}`)}</span>
+                  </td>
+                  <td className="px-2 py-3 text-gray-400"><ChevronRight size={15} className="rtl:rotate-180" /></td>
+                </tr>
+              ))}
+              {shown.length === 0 && (
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-500">{L('No employees found.', 'لا يوجد موظفون.')}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {(otherMoney > 0 || otherOpen > 0) && (
+          <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-500">
+            {L('Not in this list (manager, HR, unassigned or unknown name): ', 'خارج هذه القائمة (المدير أو الموارد البشرية أو غير معين أو اسم غير معروف): ')}
+            {otherMoney > 0 && L(`${omr(otherMoney)} OMR received`, `مبالغ مستلمة ${omr(otherMoney)} ر.ع.`)}
+            {otherMoney > 0 && otherOpen > 0 && ' · '}
+            {otherOpen > 0 && <Link to="/manager/operations" className="underline hover:text-gray-900">{L(`Open works: ${otherOpen}`, `أعمال مفتوحة: ${otherOpen}`)}</Link>}
+          </p>
+        )}
+      </section>
+
+      {selected && (
+        <div className="fixed inset-0 z-50 !mt-0 flex justify-end bg-black/40" onClick={() => setSelectedId(null)}>
+          <div role="dialog" aria-modal="true" aria-label={selected.name} className="flex h-full w-full max-w-2xl flex-col bg-white shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 p-5">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-semibold text-gray-900">{selected.name}</h2>
+                <p className="text-sm text-gray-500">{roleName(selected.profile.role)} · {selected.departments.length ? selected.departments.map(departmentName).join(', ') : departmentName()}</p>
+                <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-gray-500">
+                  {selected.profile.email && <span className="inline-flex items-center gap-1"><Mail size={12} /> {selected.profile.email}</span>}
+                  {selected.profile.phone && <span className="inline-flex items-center gap-1" dir="ltr"><Phone size={12} /> {selected.profile.phone}</span>}
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedEmpId(null)}
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+              <button type="button" onClick={() => setSelectedId(null)} aria-label={L('Close', 'إغلاق')} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 cursor-pointer"><X size={18} /></button>
             </div>
 
-            {/* Quick Stats */}
-            <div className="grid grid-cols-3 gap-3 p-4 bg-gray-50 border-b border-gray-100 shrink-0">
-              <div className="bg-white p-3 rounded-xl border border-gray-100 text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase">{isAr ? 'المهام الجارية' : 'Active Tasks'}</p>
-                <p className="text-lg font-black text-blue-700 mt-0.5">{selectedRow.activeCount}</p>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-gray-100 text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase">{isAr ? 'مكتملة' : 'Completed'}</p>
-                <p className="text-lg font-black text-emerald-700 mt-0.5">{selectedRow.completedCount}</p>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-gray-100 text-center">
-                <p className="text-[10px] font-bold text-gray-400 uppercase">{isAr ? 'إيراد DSR' : 'DSR Total'}</p>
-                <p className="text-sm font-black text-[#800000] mt-1 font-mono">
-                  {selectedRow.dsrRevenue.toFixed(3)} OMR
-                </p>
-              </div>
+            <div className="grid grid-cols-4 gap-2 border-b border-gray-100 p-4 text-center">
+              {[
+                [L('Open', 'مفتوحة'), selected.open],
+                [L(`Over ${OLD_DAYS} days`, `أكثر من ${OLD_DAYS}`), selected.old],
+                [L('Completed', 'منجزة'), selected.done],
+                [L('Received', 'المستلم'), omr(selected.money)],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded-lg bg-gray-50 p-2">
+                  <p className="text-xs text-gray-500">{label}</p>
+                  <p className="mt-0.5 font-semibold text-gray-900">{value}</p>
+                </div>
+              ))}
             </div>
 
-            {/* Drawer Tabs */}
-            <div className="px-6 pt-3 border-b border-gray-100 flex items-center justify-between gap-2 bg-white shrink-0">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab('tasks')}
-                  className={`px-4 py-2.5 text-xs font-black border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
-                    drawerTab === 'tasks'
-                      ? 'border-[#800000] text-[#800000]'
-                      : 'border-transparent text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  <Briefcase size={14} />
-                  <span>{isAr ? `المهام (${selectedRow.services.length})` : `Tasks (${selectedRow.services.length})`}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab('dsr')}
-                  className={`px-4 py-2.5 text-xs font-black border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
-                    drawerTab === 'dsr'
-                      ? 'border-[#800000] text-[#800000]'
-                      : 'border-transparent text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  <FileSpreadsheet size={14} />
-                  <span>{isAr ? `سجلات DSR (${selectedRow.dsrCount})` : `DSR Logs (${selectedRow.dsrCount})`}</span>
-                </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+              <div className="flex rounded-lg border border-gray-200 p-0.5">
+                {(['works', 'sales'] as const).map(id => (
+                  <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-md px-4 py-1.5 text-sm font-medium cursor-pointer ${tab === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+                    {id === 'works' ? L('Works', 'الأعمال') : L(`Sales (${panelSales.length})`, `المبيعات (${panelSales.length})`)}
+                  </button>
+                ))}
               </div>
-
-              {drawerTab === 'dsr' && selectedRow.dsrs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleExportEmployeeDSR}
-                  className="mb-1 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download size={13} />
-                  <span>{isAr ? 'تصدير إكسل' : 'Export Excel'}</span>
+              {tab === 'works' && (
+                <select aria-label={L('Show', 'عرض')} value={workView} onChange={e => setWorkView(e.target.value as WorkView)} className={control}>
+                  <option value="open">{L('Open works', 'المفتوحة')}</option>
+                  <option value="completed">{L('Completed works', 'المنجزة')}</option>
+                  <option value="all">{L('All works', 'كل الأعمال')}</option>
+                </select>
+              )}
+              {tab === 'sales' && panelSales.length > 0 && (
+                <button type="button" onClick={exportSales} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer">
+                  <Download size={14} /> {L('Export Excel', 'تصدير إكسل')}
                 </button>
               )}
             </div>
 
-            {/* Drawer Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
-              {drawerTab === 'tasks' && (
-                <>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {[
-                      { id: 'all', label: isAr ? 'الكل' : 'All' },
-                      { id: 'active', label: isAr ? 'جارية' : 'Active' },
-                      { id: 'completed', label: isAr ? 'مكتملة' : 'Completed' },
-                      { id: 'overdue', label: isAr ? 'متأخرة' : 'Overdue' },
-                    ].map(f => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setTaskStatusFilter(f.id as any)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                          taskStatusFilter === f.id
-                            ? 'bg-[#800000] text-white'
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
+            <div className="flex-1 overflow-auto p-4">
+              {tab === 'works' && (
+                <ul className="divide-y divide-gray-100">
+                  {panelWorks.map(w => (
+                    <li key={w.id} className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-900">{w.title}</p>
+                        <p className="text-xs text-gray-500">{clientName(w)}</p>
+                        <p className={`text-xs ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
+                          {L('Assigned', 'كُلّف')} {shortDate(w.created_at)}
+                          {w.status !== 'completed' && ` · ${L(`${daysSince(w.created_at)} days`, `${daysSince(w.created_at)} يوم`)}`}
+                          {w.status === 'completed' && w.completed_at && ` · ${L('Completed', 'أُنجز')} ${shortDate(w.completed_at)}`}
+                        </p>
+                      </div>
+                      {statusBadge(w.status)}
+                    </li>
+                  ))}
+                  {panelWorks.length === 0 && <li className="py-10 text-center text-sm text-gray-500">{L('No works here.', 'لا توجد أعمال.')}</li>}
+                </ul>
+              )}
+
+              {tab === 'sales' && (panelSales.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-500">{L('No sales in this period.', 'لا توجد مبيعات في هذه الفترة.')}</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-xs text-gray-500">
+                    <tr>
+                      <th className="rounded-s-lg px-2 py-2 text-start font-medium">{L('Client', 'العميل')}</th>
+                      <th className="px-2 py-2 text-start font-medium">{L('Payment', 'الدفع')}</th>
+                      <th className="px-2 py-2 text-end font-medium">{L('Received', 'المستلم')}</th>
+                      <th className="rounded-e-lg px-2 py-2 text-end font-medium">{L('Balance', 'المتبقي')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {panelSales.map(d => (
+                      <tr key={d.id}>
+                        <td className="px-2 py-2.5">
+                          <span className="block font-medium text-gray-900">{d.company_name || '—'}</span>
+                          <span className="block text-xs text-gray-500">{d.service || '—'} · {shortDate(d.date)}</span>
+                        </td>
+                        <td className="px-2 py-2.5">{paymentBadge(d.status)}</td>
+                        <td className="px-2 py-2.5 text-end text-gray-900">{receivedInPeriod(d) ? omr(receivedInPeriod(d)) : '—'}</td>
+                        <td className={`px-2 py-2.5 text-end ${balanceOf(d) ? 'font-medium text-red-600' : 'text-gray-400'}`}>{balanceOf(d) ? omr(balanceOf(d)) : '—'}</td>
+                      </tr>
                     ))}
-                  </div>
-
-                  {selectedFilteredTasks.length === 0 ? (
-                    <div className="p-10 text-center bg-gray-50 rounded-2xl border border-gray-100 text-xs font-bold text-gray-400">
-                      {isAr ? 'لا توجد مهام في هذا القسم.' : 'No tasks found.'}
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {selectedFilteredTasks.map(task => {
-                        const isOverdue =
-                          task.status !== 'completed' &&
-                          task.status === 'delayed';
-                        const fee = Number(task.charge_amount) || Number(task.budget) || 0;
-                        return (
-                          <div
-                            key={task.id}
-                            className="p-4 rounded-2xl border border-gray-100 bg-gray-50/70 flex flex-wrap items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <p className="text-xs font-black text-gray-900 truncate">{task.title}</p>
-                                {isOverdue && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-red-50 text-red-700 border border-red-200">
-                                    <AlertTriangle size={10} />
-                                    {isAr ? 'متأخرة' : 'Overdue'}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
-                                {task.clients?.company_name || task.clients?.full_name || (isAr ? 'عميل عام' : 'General Client')}
-                              </p>
-                            </div>
-
-                            <div className="flex items-center gap-2.5 shrink-0">
-                              {fee > 0 && (
-                                <span className="font-mono font-bold text-xs text-gray-800">
-                                  {fee.toFixed(3)} OMR
-                                </span>
-                              )}
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                                task.status === 'completed'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : task.status === 'under_review'
-                                    ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                    : 'bg-blue-50 text-blue-700 border border-blue-200'
-                              }`}>
-                                {(task.status || 'pending').replace('_', ' ')}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {drawerTab === 'dsr' && (
-                selectedRow.dsrs.length === 0 ? (
-                  <div className="p-10 text-center bg-gray-50 rounded-2xl border border-gray-100 text-xs font-bold text-gray-400">
-                    {isAr ? 'لا توجد سجلات DSR في هذه الفترة.' : 'No DSR entries found for this period.'}
-                  </div>
-                ) : (
-                  <div className="border border-gray-100 rounded-2xl overflow-hidden">
-                    <table className="w-full text-start text-xs">
-                      <thead className="bg-gray-50 text-[10px] font-black uppercase text-gray-500 border-b border-gray-100">
-                        <tr>
-                          <th className="px-3.5 py-2.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                          <th className="px-3.5 py-2.5 text-start">{isAr ? 'العميل' : 'Client'}</th>
-                          <th className="px-3.5 py-2.5 text-start">{isAr ? 'الخدمة' : 'Service'}</th>
-                          <th className="px-3.5 py-2.5 text-start">{isAr ? 'الدفع' : 'Payment'}</th>
-                          <th className="px-3.5 py-2.5 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100">
-                        {selectedRow.dsrs.map(d => (
-                          <tr key={d.id} className="hover:bg-gray-50/70">
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-gray-500 whitespace-nowrap">
-                              {d.date || '—'}
-                            </td>
-                            <td className="px-3.5 py-2.5 font-bold text-gray-900">{d.company_name || '—'}</td>
-                            <td className="px-3.5 py-2.5 text-gray-700">{d.service || '—'}</td>
-                            <td className="px-3.5 py-2.5">
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                d.status === 'Paid'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : d.status === 'Partial'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}>
-                                {d.status}
-                              </span>
-                            </td>
-                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-gray-900 whitespace-nowrap">
-                              {Number(d.amount || 0).toFixed(3)} OMR
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )
-              )}
-            </div>
-
-            {/* Drawer Footer */}
-            <div className="p-4 border-t border-gray-100 bg-gray-50 flex justify-end shrink-0">
-              <button
-                type="button"
-                onClick={() => setSelectedEmpId(null)}
-                className="px-5 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-xl text-xs font-bold transition cursor-pointer"
-              >
-                {isAr ? 'إغلاق' : 'Close'}
-              </button>
+                  </tbody>
+                </table>
+              ))}
             </div>
           </div>
         </div>

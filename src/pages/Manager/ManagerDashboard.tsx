@@ -115,7 +115,7 @@ export default function ManagerDashboard() {
 
       setEntries(dsr || []);
       setWorks(((svc.data as Work[]) || []).filter(w => w.status !== 'cancelled' && !w.clients?.is_archived));
-      setStaff(((prof.data as Staff[]) || []).filter(p => p.role !== 'client' && p.role !== 'manager'));
+      setStaff(((prof.data as Staff[]) || []).filter(p => p.role !== 'client'));
       setLeaves(leaveRows);
       setWaiting(approvals.count);
       setLoadError(svc.error?.message || prof.error?.message || leave.error?.message || approvals.error);
@@ -174,7 +174,9 @@ export default function ManagerDashboard() {
   const belongsTo = (d: DSREntry, p: Staff) =>
     d.employee_id ? d.employee_id === p.id : !!lower(p.full_name) && lower(d.employee_name) === lower(p.full_name);
 
-  const team = staff.map(p => {
+  // Managers and HR do not do client work, so the team table leaves them out
+  const workers = staff.filter(p => p.role !== 'manager' && p.role !== 'hr');
+  const team = workers.map(p => {
     const mine = works.filter(w => w.employee_id === p.id);
     return {
       id: p.id,
@@ -188,9 +190,9 @@ export default function ManagerDashboard() {
     };
   }).sort((a, b) => (b.sales + b.done) - (a.sales + a.done) || b.money - a.money || b.old - a.old);
 
-  // Money entered under a name that has no staff account, so the totals still add up
-  const unlinkedSales = newEntries.filter(d => !staff.some(p => belongsTo(d, p)));
-  const unlinkedMoney = received.filter(d => !staff.some(p => belongsTo(d, p))).reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
+  // Money from anyone not in the table, so the totals still add up
+  const unlinkedSales = newEntries.filter(d => !workers.some(p => belongsTo(d, p)));
+  const unlinkedMoney = received.filter(d => !workers.some(p => belongsTo(d, p))).reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
 
   const monthName = (m: number, style: 'long' | 'short') =>
     new Date(2000, m, 1).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: style });
@@ -424,7 +426,7 @@ export default function ManagerDashboard() {
               })}
               {(unlinkedSales.length > 0 || unlinkedMoney > 0) && (
                 <tr className="text-gray-500">
-                  <td className="px-3 py-3">{L('Name not linked to a staff account', 'اسم غير مرتبط بحساب موظف')}</td>
+                  <td className="px-3 py-3">{L('Others (manager, HR or unknown name)', 'آخرون (المدير أو الموارد البشرية أو اسم غير معروف)')}</td>
                   <td className="px-3 py-3">{unlinkedSales.length}</td>
                   <td className="px-3 py-3">{omr(unlinkedMoney)}</td>
                   <td colSpan={5} />

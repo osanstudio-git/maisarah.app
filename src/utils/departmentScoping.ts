@@ -17,7 +17,7 @@ export interface ScopedDepartmentInfo {
 export function normalizeDepartmentId(rawDept?: string | null): string {
   if (!rawDept) return 'bookkeeping';
   // Display names too: "Tax & VAT" -> tax_vat, "Income Tax" -> income_tax
-  const clean = rawDept.toLowerCase().trim().replace(/[s&-]+/g, '_');
+  const clean = rawDept.toLowerCase().trim().replace(/[\s&-]+/g, '_');
 
   // Bookkeeping / Accounting
   if (clean === 'accounting' || clean === 'bookkeeping' || clean === 'accounts' || clean === 'finance') {
