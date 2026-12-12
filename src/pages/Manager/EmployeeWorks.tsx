@@ -75,7 +75,8 @@ export default function EmployeeWorks() {
   const [sortBy, setSortBy] = useState<'active' | 'revenue' | 'name'>('active');
 
   // Selected Employee Drawer
-  const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
+  // The dashboard links here with ?emp=<id> to open one employee
+  const [selectedEmpId, setSelectedEmpId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('emp'));
   const [drawerTab, setDrawerTab] = useState<'tasks' | 'dsr'>('tasks');
   const [taskStatusFilter, setTaskStatusFilter] = useState<'all' | 'active' | 'completed' | 'overdue'>('all');
 
