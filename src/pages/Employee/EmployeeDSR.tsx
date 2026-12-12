@@ -670,12 +670,19 @@ Cancel = add "${finalCompanyName}" as a new client`
     try {
       const cleanCR = rawCrDigits.slice(0, 7);
       const { date: editedDate, ...editableRest } = editingEntry;
+      const amount = Number(editingEntry.amount);
+      const collected = editingEntry.status === 'Unpaid' ? 0 : amount;
+      const total = Math.max(Number(editingEntry.total_agreed_amount) || 0, amount);
+      const settled = editingEntry.status === 'Paid' && (editingEntry.payment_terms || 'Full Upfront') === 'Full Upfront';
       const patch: Partial<DSREntry> = {
         ...editableRest,
         ...(editingEntry.verified_by_accountant ? {} : { date: editedDate }),
         cr_number: cleanCR,
-        amount: Number(editingEntry.amount),
+        amount,
         gov_fee: Number(editingEntry.gov_fee),
+        total_agreed_amount: total,
+        paid_amount: collected,
+        remaining_balance: settled ? 0 : Math.max(0, Number((total - collected).toFixed(3))),
       };
 
       const { error: syncErr } = await updateDSREntryAsync(editingEntry.id, patch);

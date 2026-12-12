@@ -443,9 +443,9 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             status: resolvedStatus,
             work_status: matchedLocal?.work_status || 'In Progress',
             payment_terms: matchedLocal?.payment_terms || 'Full Upfront',
-            total_agreed_amount: Number(matchedLocal?.total_agreed_amount ?? parsedAmt ?? 0),
+            total_agreed_amount: Number(row.total_agreed_amount ?? matchedLocal?.total_agreed_amount ?? parsedAmt ?? 0),
             paid_amount: Number(row.paid_amount ?? matchedLocal?.paid_amount ?? (resolvedStatus === 'Unpaid' ? 0 : parsedAmt)),
-            remaining_balance: Number(matchedLocal?.remaining_balance ?? (resolvedStatus === 'Unpaid' ? parsedAmt : 0)),
+            remaining_balance: Number(row.remaining_balance ?? matchedLocal?.remaining_balance ?? (resolvedStatus === 'Unpaid' ? parsedAmt : 0)),
             installment_number: matchedLocal?.installment_number || '',
             payment_date: resolvedPayDate,
             payment_method: resolvedPayMethod,
@@ -462,6 +462,17 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             created_at: row.created_at,
           };
         });
+
+      // A part payment saved before the balance was stored: the device that entered it fills it in
+      data.forEach((row: any) => {
+        const mine = localMap.get(row.id);
+        if (row.status === 'Partial' && row.remaining_balance === null && Number(mine?.remaining_balance) > 0) {
+          void updateCloudRow(row.id, {
+            total_agreed_amount: Number(mine!.total_agreed_amount),
+            remaining_balance: Number(mine!.remaining_balance),
+          });
+        }
+      });
 
       // Preserve genuine unsynced local entries (including UUID drafts with pending_sync)
       const cloudIds = new Set(cloudEntries.map(e => e.id));
@@ -637,9 +648,12 @@ function applyLocalDSRUpdate(
       : existing.paid_amount !== undefined
       ? existing.paid_amount
       : updatedAmount;
+  const nowPaid = patch.status === 'Paid' && existing.status !== 'Paid';
   const remaining =
     patch.remaining_balance !== undefined
       ? Number(patch.remaining_balance)
+      : nowPaid
+      ? 0
       : Math.max(0, Number((totalAgreed - paidAmt).toFixed(3)));
 
   const updatedEntry: DSREntry = {
@@ -667,6 +681,9 @@ function applyLocalDSRUpdate(
   if (patch.payment_method !== undefined) cloudUpdate.payment_method = patch.payment_method || null;
   if (patch.payment_date !== undefined) cloudUpdate.payment_date = patch.payment_date || null;
   if (patch.paid_amount !== undefined) cloudUpdate.paid_amount = Number(patch.paid_amount) || 0;
+  const moneyChanged = [patch.amount, patch.status, patch.paid_amount, patch.total_agreed_amount, patch.remaining_balance]
+    .some(v => v !== undefined);
+  if (moneyChanged) Object.assign(cloudUpdate, balanceColumns(updatedEntry));
   if (patch.payment_reference !== undefined) cloudUpdate.payment_reference = patch.payment_reference || null;
   if (patch.accountant_note !== undefined) cloudUpdate.accountant_note = patch.accountant_note;
   if (patch.verified_by_accountant !== undefined) cloudUpdate.verified_by_accountant = Boolean(patch.verified_by_accountant);
@@ -684,6 +701,16 @@ function applyLocalDSRUpdate(
   }
 
   return { updatedEntry, cloudUpdate };
+}
+
+/**
+ * Contract value and amount still owed, as saved in the database. A part payment with nothing
+ * left to pay means this device does not know the balance, so it must not overwrite it.
+ */
+function balanceColumns(e: Pick<DSREntry, 'status' | 'amount' | 'total_agreed_amount' | 'remaining_balance'>) {
+  const remaining = Number(e.remaining_balance ?? (e.status === 'Unpaid' ? e.amount : 0)) || 0;
+  if (e.status === 'Partial' && remaining <= 0) return {};
+  return { total_agreed_amount: Number(e.total_agreed_amount ?? e.amount) || 0, remaining_balance: remaining };
 }
 
 /** Update a DSR row in the cloud; a column that does not exist yet is skipped instead of failing the whole save. */
@@ -926,6 +953,7 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
       invoice_issued: Boolean(entry.invoice_issued),
       payment_reference: paymentRef || null,
       accountant_note: noteDetails,
+      ...balanceColumns(entry),
     };
 
     if (isUUID(entry.id)) fullPayload.id = entry.id;
