@@ -1,1499 +1,486 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Ban, CheckCircle2, ClockAlert, Edit3, FolderOpen, Loader2, PauseCircle, Plus, Search, UserPlus, X } from 'lucide-react';
 import ComboWork from '../../components/crm/ComboWork';
 import { ServiceSelect } from '../../components/common/ServicePicker';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabaseClient';
-import { useTranslation } from 'react-i18next';
-import {
-  Activity,
-  Search,
-  Filter,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  PlayCircle,
-  Calendar,
-  Building2,
-  User,
-  Mail,
-  Phone,
-  MoreVertical,
-  Zap,
-  ShieldAlert,
-  ArrowRight,
-  ArrowLeft,
-  UserCheck,
-  Plus,
-  Edit,
-  Trash2,
-  UserPlus,
-  X,
-  RefreshCw,
-  FileText,
-  Sparkles,
-  LayoutGrid,
-  List,
-  Flame,
-  CheckCheck,
-  Bell,
-  Send,
-  Layers,
-  Award
-} from 'lucide-react';
 import { getAllDepartments } from '../../config/departments';
-import { autoCreateDSREntryFromTask, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from '../../utils/dsrSync';
+import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
+import { getLocalTodayDate } from '../../utils/dsrSync';
 
-const DEPARTMENT_CODES: Record<string, string> = {
-  audit: 'AUD',
-  tax_vat: 'TAX',
-  bookkeeping: 'BKP',
-  business_advisory: 'ADV',
-  client_success: 'CS',
-  innovation_dev: 'INN',
-  internal_support: 'ADM',
-  management: 'MGT'
-};
-
-
-interface ServiceRecord {
+interface Work {
   id: string;
-  title: string;
+  title: string | null;
+  status: string;
   description?: string | null;
-  status: 'ongoing' | 'completed' | 'delayed' | 'under_review';
-  created_at: string;
-  due_date: string | null;
-  priority?: 'urgent' | 'high' | 'medium' | 'low';
-  client_id: string;
+  department_id?: string | null;
+  client_id: string | null;
   employee_id: string | null;
-  clients: {
-    id?: string;
-    company_name: string;
-    email?: string | null;
-    phone?: string | null;
-  } | null;
-  profiles: {
-    id?: string;
-    full_name: string;
-    role?: string | null;
-    department_id?: string | null;
-  } | null;
+  created_at: string;
+  completed_at?: string | null;
+  clients?: { company_name?: string | null; is_archived?: boolean | null } | null;
 }
 
-const SERVICE_STATUS_STYLES = {
-  ongoing: { icon: PlayCircle, color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-200/80', dot: 'bg-blue-500', label_en: 'Ongoing', label_ar: 'قيد التنفيذ' },
-  completed: { icon: CheckCircle2, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200/80', dot: 'bg-emerald-500', label_en: 'Completed', label_ar: 'مكتمل' },
-  delayed: { icon: AlertTriangle, color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-200/80', dot: 'bg-rose-600', label_en: 'Delayed', label_ar: 'متأخر' },
-  under_review: { icon: Clock, color: 'text-amber-700', bg: 'bg-amber-50', border: 'border-amber-200/80', dot: 'bg-amber-500', label_en: 'Review', label_ar: 'قيد المراجعة' },
+interface Client { id: string; company_name: string; cr_number?: string | null; }
+
+type View = 'open' | 'old' | 'delayed' | 'done_month' | 'completed' | 'all';
+type Sort = 'oldest' | 'newest' | 'client' | 'staff';
+type Assigned = 'any' | 'this_month' | 'last_month' | 'three_months' | 'this_year';
+
+const PAGE = 50;
+const card = 'rounded-xl border border-gray-200 bg-white';
+const control = 'rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer';
+const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]';
+const primary = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2 text-sm font-medium text-white hover:bg-[#860e0e] disabled:opacity-50 cursor-pointer';
+const plain = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer';
+
+/** The dashboard links here with ?view=old */
+const startView = (): View => {
+  const v = new URLSearchParams(window.location.search).get('view');
+  return v === 'old' || v === 'delayed' || v === 'done_month' ? v : 'open';
 };
 
+const Window = ({ title, onClose, wide, isAr, children }: {
+  title: string; onClose: () => void; wide?: boolean; isAr: boolean; children: React.ReactNode;
+}) => (
+  <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/50 p-4" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className={`my-6 w-full rounded-xl bg-white shadow-2xl ${wide ? 'max-w-5xl' : 'max-w-lg'}`}>
+      <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
+        <h3 className="text-base font-semibold text-gray-900">{title}</h3>
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 cursor-pointer"><X size={18} /></button>
+      </div>
+      <div className="p-5">{children}</div>
+    </div>
+  </div>
+);
 
-const OperationsCenter = () => {
-  const { t, i18n } = useTranslation();
+export default function ManagerServiceTracker() {
+  const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
 
-  const [services, setServices] = useState<ServiceRecord[]>([]);
-  const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
-  const [employees, setEmployees] = useState<any[]>([]);
-  const [clients, setClients] = useState<any[]>([]);
+  const [works, setWorks] = useState<Work[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [deptFilter, setDeptFilter] = useState<string>('all');
-  const [employeeFilter, setEmployeeFilter] = useState<string>('all');
-  const [priorityFilter, setPriorityFilter] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
-  const [selectedEmployeeOverviewId, setSelectedEmployeeOverviewId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
 
-  // Modals & Menu State
-  const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [view, setView] = useState<View>(startView);
+  const [sort, setSort] = useState<Sort>('oldest');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('any');
+  const [department, setDepartment] = useState('any');
+  const [person, setPerson] = useState('any');
+  const [assigned, setAssigned] = useState<Assigned>('any');
+  const [limit, setLimit] = useState(PAGE);
+
   const [showAssign, setShowAssign] = useState(false);
   const [assignClientId, setAssignClientId] = useState('');
-  const [editingService, setEditingService] = useState<ServiceRecord | null>(null);
-  const [reassignService, setReassignService] = useState<ServiceRecord | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Work | null>(null);
+  const [form, setForm] = useState({ title: '', client_id: '', employee_id: '', description: '', department_id: '' });
+  const [moving, setMoving] = useState<Work | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  // Form State
-  const [formData, setFormData] = useState({
-    title: '',
-    client_id: '',
-    employee_id: '',
-    description: '',
-    priority: 'medium' as 'urgent' | 'high' | 'medium' | 'low',
-    status: 'ongoing' as 'ongoing' | 'completed' | 'delayed' | 'under_review'
-  });
-
-  // ── Fetch Core Data ────────────────────────────────────────────────────────
-  const fetchServices = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
+  const load = useCallback(async () => {
     try {
-      const [
-        { data: sData, error: sErr },
-        { data: pData, error: pErr },
-        { data: cData, error: cErr },
-        cloudDsrs
-      ] = await Promise.all([
-        supabase
-          .from('services')
-          .select(`
-            id, 
-            title, 
-            status, 
-            description,
-            created_at, 
-            due_date, 
-            client_id,
-            employee_id,
-            clients (
-              id,
-              company_name,
-              email,
-              phone,
-              is_archived
-            ),
-            profiles:profiles!employee_id (
-              id,
-              full_name,
-              role
-            )
-          `)
-          .order('created_at', { ascending: false }),
-        supabase.from('profiles').select('id, full_name, role, department_id').order('full_name'),
-        supabase.from('clients').select('id, company_name, email, phone').eq('is_archived', false).order('company_name'),
-        fetchCloudDSREntries()
+      const [svc, cli, people] = await Promise.all([
+        supabase.from('services').select('*, clients(*)'),
+        supabase.from('clients').select('*').eq('is_archived', false).order('company_name'),
+        loadStaff(),
       ]);
-
-      if (sErr) console.error('Error fetching services:', sErr);
-      if (pErr) console.error('Error fetching profiles:', pErr);
-      if (cErr) console.error('Error fetching clients:', cErr);
-
-      if (sData) {
-        const activeOnly = (sData as any[]).filter(s => s.status !== 'cancelled' && !s.clients?.is_archived);
-        setServices(activeOnly);
-      }
-      if (pData) setEmployees(pData);
-      if (cData) setClients(cData);
-      if (cloudDsrs) setDsrEntries(cloudDsrs);
+      setWorks(((svc.data as Work[]) || []).filter(w => w.status !== 'cancelled' && !w.clients?.is_archived));
+      setClients((cli.data as Client[]) || []);
+      setStaff(people);
+      setLoadError((svc.error || cli.error)?.message || '');
     } catch (err) {
-      console.error('Fetch services error:', err);
+      setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
-      if (!isSilent) setLoading(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchServices();
-
-    // ── Live Supabase Realtime Subscription ──────────────────────────────────
-    const channel = supabase
-      .channel('manager-operations-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchServices(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => fetchServices(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => fetchServices(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchServices(true))
-      .subscribe();
-
+    void load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 500);
+    };
+    const channel = supabase.channel('manager-work-tracker');
+    ['services', 'clients', 'profiles'].forEach(table =>
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
     return () => {
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [fetchServices]);
+  }, [load]);
 
-  // Click outside / scroll listener to close action menu
   useEffect(() => {
-    const handleClose = () => {
-      setActiveMenuId(null);
-      setMenuPos(null);
-    };
-    if (activeMenuId) {
-      window.addEventListener('click', handleClose);
-      window.addEventListener('scroll', handleClose, true);
-      window.addEventListener('resize', handleClose);
-    }
-    return () => {
-      window.removeEventListener('click', handleClose);
-      window.removeEventListener('scroll', handleClose, true);
-      window.removeEventListener('resize', handleClose);
-    };
-  }, [activeMenuId]);
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-  // Open / Toggle Action Menu with exact screen positioning
-  const handleOpenMenu = (e: React.MouseEvent, svcId: string) => {
-    e.stopPropagation();
-    if (activeMenuId === svcId) {
-      setActiveMenuId(null);
-      setMenuPos(null);
-    } else {
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      const menuWidth = 208;
-      const menuHeight = 145;
+  useEffect(() => setLimit(PAGE), [view, sort, search, status, department, person, assigned]);
 
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const top = spaceBelow < menuHeight ? rect.top - menuHeight + 2 : rect.bottom + 4;
-      const left = isAr ? Math.max(12, rect.left) : Math.min(window.innerWidth - menuWidth - 12, rect.right - menuWidth);
+  const departments = getAllDepartments();
+  const departmentName = (id: string) => {
+    const found = departments.find(d => d.id === id);
+    return found ? (isAr ? found.name_ar : found.name) : L('Not set', 'غير محدد');
+  };
+  const departmentOf = (w: Work) => serviceDepartment(w.department_id);
+  const staffName = (id: string | null) => staff.find(s => s.id === id)?.name || '';
+  const clientName = (w: Work) => w.clients?.company_name || '—';
+  const openCount = (id: string) => works.filter(w => w.employee_id === id && w.status !== 'completed').length;
 
-      setMenuPos({ top, left });
-      setActiveMenuId(svcId);
-    }
+  const month = getLocalTodayDate().slice(0, 7);
+  const doneThisMonth = (w: Work) =>
+    w.status === 'completed' && !!w.completed_at && getLocalTodayDate(new Date(w.completed_at)).startsWith(month);
+
+  const inView: Record<View, (w: Work) => boolean> = {
+    open: w => w.status !== 'completed',
+    old: isOpenOld,
+    delayed: w => w.status === 'delayed',
+    done_month: doneThisMonth,
+    completed: w => w.status === 'completed',
+    all: () => true,
   };
 
-  // ── Map service title to department ────────────────────────────────────────
-  const getDepartmentForService = (title: string) => {
-    const depts = getAllDepartments();
-    for (const d of depts) {
-      if (d.services.some(s => (title || '').toLowerCase().includes(s.toLowerCase()))) return d;
-    }
-    return depts[0];
-  };
+  const assignedSince = useMemo(() => {
+    if (assigned === 'any') return { from: '', to: '' };
+    const now = new Date();
+    const first = (back: number) => getLocalTodayDate(new Date(now.getFullYear(), now.getMonth() - back, 1));
+    if (assigned === 'this_month') return { from: first(0), to: '' };
+    if (assigned === 'last_month') return { from: first(1), to: first(0) };
+    if (assigned === 'three_months') return { from: first(2), to: '' };
+    return { from: `${now.getFullYear()}-01-01`, to: '' };
+  }, [assigned]);
 
-  // ── Employee Workload & Capacity Calculation ──────────────────────────────
-  const employeeWorkload = useMemo(() => {
-    const map: Record<string, { total: number; active: number; overdue: number; deptName: string }> = {};
-    employees.forEach(emp => {
-      const dept = getAllDepartments().find(d => d.id === emp.department_id);
-      map[emp.id] = {
-        total: 0,
-        active: 0,
-        overdue: 0,
-        deptName: isAr ? (dept?.name_ar || 'عام') : (dept?.name_en || 'General')
-      };
+  const query = search.trim().toLowerCase();
+  const shown = works
+    .filter(w => {
+      if (!inView[view](w)) return false;
+      if (status !== 'any' && w.status !== status) return false;
+      if (department !== 'any' && departmentOf(w) !== department) return false;
+      if (person === 'none' && w.employee_id) return false;
+      if (person !== 'any' && person !== 'none' && w.employee_id !== person) return false;
+      const day = w.created_at ? getLocalTodayDate(new Date(w.created_at)) : '';
+      if (assignedSince.from && day < assignedSince.from) return false;
+      if (assignedSince.to && day >= assignedSince.to) return false;
+      return !query || [w.title, w.description, clientName(w), staffName(w.employee_id)]
+        .some(v => (v || '').toLowerCase().includes(query));
+    })
+    .sort((a, b) => {
+      if (sort === 'client') return clientName(a).localeCompare(clientName(b));
+      if (sort === 'staff') return staffName(a.employee_id).localeCompare(staffName(b.employee_id));
+      const diff = String(a.created_at).localeCompare(String(b.created_at));
+      return sort === 'oldest' ? diff : -diff;
     });
 
-    services.forEach(s => {
-      if (s.employee_id && map[s.employee_id]) {
-        map[s.employee_id].total += 1;
-        if (s.status === 'ongoing' || s.status === 'under_review') {
-          map[s.employee_id].active += 1;
-        }
-        if (s.status === 'delayed') {
-          map[s.employee_id].overdue += 1;
-        }
-      }
-    });
-    return map;
-  }, [employees, services, isAr]);
-
-  // ── Quick Status Transition for Kanban & Rows ─────────────────────────────
-  const handleQuickStatusChange = async (serviceId: string, newStatus: ServiceRecord['status']) => {
-    setServices(prev => prev.map(s => s.id === serviceId ? { ...s, status: newStatus } : s));
-    try {
-      await supabase.from('services').update({ status: newStatus }).eq('id', serviceId);
-      setToastMessage(isAr ? '✓ تم تحديث حالة المهمة' : '✓ Task status updated');
-      setTimeout(() => setToastMessage(null), 2500);
-    } catch (err) {
-      console.warn('Status update notice:', err);
-    }
+  const usedDepartments = Array.from(new Set(works.map(departmentOf).filter(Boolean)));
+  const filtered = !!query || status !== 'any' || department !== 'any' || person !== 'any' || assigned !== 'any';
+  const clearFilters = () => {
+    setSearch('');
+    setStatus('any');
+    setDepartment('any');
+    setPerson('any');
+    setAssigned('any');
   };
 
-  // ── Reassign Employee with Instant Notification ───────────────────────────
-  const handleReassignSubmit = async (serviceId: string, newEmployeeId: string) => {
-    setIsSubmitting(true);
-    const assignedEmp = employees.find(e => e.id === newEmployeeId);
-    const targetService = services.find(s => s.id === serviceId);
+  const statusLabel: Record<string, { text: string; tone: string }> = {
+    pending: { text: L('Not started', 'لم يبدأ'), tone: 'bg-gray-100 text-gray-700' },
+    started: { text: L('Ongoing', 'قيد التنفيذ'), tone: 'bg-blue-50 text-blue-700' },
+    ongoing: { text: L('Ongoing', 'قيد التنفيذ'), tone: 'bg-blue-50 text-blue-700' },
+    in_progress: { text: L('Ongoing', 'قيد التنفيذ'), tone: 'bg-blue-50 text-blue-700' },
+    under_review: { text: L('In review', 'للمراجعة'), tone: 'bg-amber-50 text-amber-700' },
+    delayed: { text: L('Delayed', 'متأخر'), tone: 'bg-red-50 text-red-700' },
+    completed: { text: L('Completed', 'مكتمل'), tone: 'bg-green-50 text-green-700' },
+  };
 
-    // Optimistic Update
-    setServices(prev => prev.map(s => s.id === serviceId ? {
-      ...s,
-      employee_id: newEmployeeId,
-      profiles: assignedEmp ? { full_name: assignedEmp.full_name, role: assignedEmp.role, department_id: assignedEmp.department_id } : null
-    } : s));
-
-    const { error } = await supabase
-      .from('services')
-      .update({ employee_id: newEmployeeId })
-      .eq('id', serviceId);
-
-    if (!error && newEmployeeId && targetService) {
-      try {
-        await supabase.from('notifications').insert([{
-          user_id: newEmployeeId,
-          recipient_id: newEmployeeId,
-          ref_id: serviceId,
-          ref_table: 'services',
-          title: isAr ? 'تم إسناد مهمة جديدة إليك' : 'Task Reassigned to You',
-          message: isAr
-            ? `قام المدير بإسناد المهمة (${targetService.title}) للعميل (${targetService.clients?.company_name || 'العميل'}) إليك.`
-            : `Manager reassigned "${targetService.title}" for ${targetService.clients?.company_name || 'Client'} to you.`,
-          type: 'job_assigned'
-        }]);
-      } catch (notifErr) {
-        console.warn('Notif error:', notifErr);
-      }
+  const ageText = (w: Work) => {
+    if (w.status === 'completed') {
+      return w.completed_at ? L(`Done ${new Date(w.completed_at).toLocaleDateString('en-GB')}`, `أنجز ${new Date(w.completed_at).toLocaleDateString('en-GB')}`) : L('Done', 'منجز');
     }
+    const days = daysSince(w.created_at);
+    return days === 0 ? L('Today', 'اليوم') : days === 1 ? L('1 day', 'يوم واحد') : L(`${days} days`, `${days} يوم`);
+  };
 
-    setToastMessage(isAr
-      ? `✓ تم إسناد المهمة إلى (${assignedEmp?.full_name || 'الموظف'}) وإرسال إشعار فوري.`
-      : `✓ Task assigned to ${assignedEmp?.full_name || 'Staff'} & notification dispatched.`
-    );
-    setTimeout(() => setToastMessage(null), 4000);
+  /** Tells the new person, and reports it if the message could not be sent */
+  const tell = async (employeeId: string, work: { id: string; title: string | null }, client: string) => {
+    const failed = await sendWorkNotices([{
+      recipientId: employeeId,
+      serviceId: work.id,
+      title: L('New work assigned to you', 'تم إسناد عمل جديد إليك'),
+      message: L(`${work.title} for ${client}`, `${work.title} للعميل ${client}`),
+    }]);
+    return failed ? L(' The notification could not be sent.', ' تعذر إرسال الإشعار.') : '';
+  };
 
-    setIsSubmitting(false);
-    setReassignService(null);
+  const changeEmployee = async (employeeId: string) => {
+    if (!moving) return;
+    setBusy(true);
+    const { error } = await supabase.from('services').update({ employee_id: employeeId }).eq('id', moving.id);
     if (error) {
-      console.error('Failed to reassign:', error);
-      fetchServices(true);
+      setNotice({ text: error.message, bad: true });
+    } else {
+      const warning = await tell(employeeId, moving, clientName(moving));
+      setNotice({ text: L(`Assigned to ${staffName(employeeId)}.`, `تم الإسناد إلى ${staffName(employeeId)}.`) + warning });
+      void load();
     }
+    setBusy(false);
+    setMoving(null);
   };
 
-  // ── Create or Edit Submit with Workload & Notification ────────────────────
-  const handleCreateOrEditSubmit = async (e: React.FormEvent) => {
+  const openEdit = (w: Work) => {
+    setForm({
+      title: w.title || '',
+      client_id: w.client_id || '',
+      employee_id: w.employee_id || '',
+      description: w.description || '',
+      department_id: '',
+    });
+    setEditing(w);
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.title.trim()) {
-      alert(isAr ? 'يرجى كتابة أو اختيار اسم الخدمة' : 'Please enter or select a service title');
+    if (!editing || !form.title.trim()) return;
+    setBusy(true);
+    const { error } = await supabase.from('services').update({
+      title: form.title.trim(),
+      client_id: form.client_id || null,
+      employee_id: form.employee_id || null,
+      description: form.description || null,
+      // Only when a different service was picked from the list
+      ...(form.department_id ? { department_id: form.department_id } : {}),
+    }).eq('id', editing.id);
+    setBusy(false);
+    if (error) {
+      setNotice({ text: error.message, bad: true });
       return;
     }
+    let warning = '';
+    if (form.employee_id && form.employee_id !== editing.employee_id) {
+      const client = clients.find(c => c.id === form.client_id)?.company_name || clientName(editing);
+      warning = await tell(form.employee_id, { id: editing.id, title: form.title }, client);
+    }
+    setEditing(null);
+    setNotice({ text: L('Work saved.', 'تم الحفظ.') + warning });
+    void load();
+  };
 
-    setIsSubmitting(true);
-    try {
-      const selectedClientId = formData.client_id || clients[0]?.id || null;
-      const selectedEmployeeId = formData.employee_id || employees[0]?.id || null;
-      const selectedClientObj = clients.find(c => c.id === selectedClientId);
-      const selectedEmployeeObj = employees.find(e => e.id === selectedEmployeeId);
-
-      if (editingService) {
-        // Edit existing
-        const { error } = await supabase
-          .from('services')
-          .update({
-            title: formData.title,
-            client_id: selectedClientId,
-            employee_id: selectedEmployeeId,
-            description: formData.description || null,
-            status: formData.status
-          })
-          .eq('id', editingService.id);
-
-        if (error) throw error;
-        setToastMessage(isAr ? '✓ تم تحديث بيانات العملية بنجاح' : '✓ Operation updated successfully');
-      }
-
-      setTimeout(() => setToastMessage(null), 4000);
-      setShowCreateModal(false);
-      setEditingService(null);
-      fetchServices(true);
-    } catch (err: any) {
-      console.error('Save service error:', err);
-      alert(err.message || 'Operation failed');
-    } finally {
-      setIsSubmitting(false);
+  const cancelWork = async (w: Work) => {
+    if (!window.confirm(L(`Cancel "${w.title}" for ${clientName(w)}? It will leave the list but stay in the records.`, `إلغاء "${w.title}" للعميل ${clientName(w)}؟ سيختفي من القائمة ويبقى في السجلات.`))) return;
+    const { error } = await supabase.from('services').update({ status: 'cancelled' }).eq('id', w.id);
+    if (error) setNotice({ text: error.message, bad: true });
+    else {
+      setNotice({ text: L('Work cancelled.', 'تم إلغاء العمل.') });
+      void load();
     }
   };
 
-  // ── Delete Service ─────────────────────────────────────────────────────────
-  const handleDeleteService = async (serviceId: string) => {
-    if (!window.confirm(isAr ? 'هل أنت متأكد من حذف هذه العملية؟' : 'Are you sure you want to delete this operation?')) return;
+  const stats: { id: View; label: string; icon: typeof FolderOpen; value: number; warn?: boolean }[] = [
+    { id: 'open', label: L('Open works', 'الأعمال المفتوحة'), icon: FolderOpen, value: works.filter(inView.open).length },
+    { id: 'old', label: L(`Open over ${OLD_DAYS} days`, `مفتوحة أكثر من ${OLD_DAYS} يوماً`), icon: ClockAlert, value: works.filter(inView.old).length, warn: true },
+    { id: 'delayed', label: L('Delayed', 'متأخرة'), icon: PauseCircle, value: works.filter(inView.delayed).length, warn: true },
+    { id: 'done_month', label: L('Completed this month', 'منجزة هذا الشهر'), icon: CheckCircle2, value: works.filter(inView.done_month).length },
+  ];
 
-    setServices(prev => prev.filter(s => s.id !== serviceId));
-    setActiveMenuId(null);
-    setMenuPos(null);
-
-    const { error } = await supabase
-      .from('services')
-      .delete()
-      .eq('id', serviceId);
-
-    if (error) {
-      console.error('Failed to delete service:', error);
-      fetchServices(true);
-    }
-  };
-
-  const filtered = services.filter(s => {
-    const matchesSearch =
-      (s.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.description || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.clients?.company_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.clients?.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.profiles?.full_name || '').toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
-    const mappedDept = getDepartmentForService(s.title);
-    const matchesDept = deptFilter === 'all' || mappedDept.id === deptFilter;
-    const matchesEmployee = employeeFilter === 'all' || s.employee_id === employeeFilter;
-
-    return matchesSearch && matchesStatus && matchesDept && matchesEmployee;
-  });
-
-  const statusCounts = useMemo(() => {
-    return {
-      all: services.length,
-      ongoing: services.filter(s => s.status === 'ongoing').length,
-      under_review: services.filter(s => s.status === 'under_review').length,
-      delayed: services.filter(s => s.status === 'delayed').length,
-      completed: services.filter(s => s.status === 'completed').length,
-    };
-  }, [services]);
-
-  const stats = {
-    active: services.filter(s => s.status === 'ongoing' || s.status === 'under_review').length,
-    bottlenecks: services.filter(s => s.status === 'delayed').length,
-    completedToday: services.filter(s => s.status === 'completed' && new Date(s.created_at).toDateString() === new Date().toDateString()).length,
-  };
+  if (loading) {
+    return <div className="flex justify-center py-24 text-gray-400"><Loader2 className="animate-spin" size={28} /></div>;
+  }
 
   return (
-    <div className="space-y-6 pb-12 font-sans bg-[#fbf9f9]/80 -m-4 md:-m-6 p-4 md:p-6 min-h-screen text-slate-800" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* ── Instant Notification Feedback Toast ──────────────────────────── */}
-      {toastMessage && (
-        <div className="fixed top-6 start-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 border border-rose-900/40 backdrop-blur-md animate-in fade-in slide-in-from-top-4 duration-200">
-          <div className="w-7 h-7 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold shrink-0 shadow-xs">
-            <CheckCheck size={16} />
-          </div>
-          <span className="text-xs font-bold tracking-tight">{toastMessage}</span>
+    <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-gray-900">{L('Work Tracker', 'متابعة الأعمال')}</h1>
+          <p className="mt-1 text-sm text-gray-500">{L('See every client work and who is doing it.', 'كل أعمال العملاء ومن يقوم بها.')}</p>
         </div>
-      )}
-
-      {/* ── Top Executive Command Banner & View Switcher ─────────────────── */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_4px_20px_-4px_rgba(136,19,55,0.06)] border border-rose-100/60">
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 text-red-900 text-[10px] font-black border border-rose-200/60 mb-1">
-              <Building2 size={11} className="text-red-800" />
-              <span>{isAr ? 'ميسرة للاستشارات والتدقيق المالي' : 'Maisarah Financial & Auditing'}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                {isAr ? 'متابعة الأعمال' : 'Work Tracker'}
-              </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-black border border-emerald-200/60">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                {isAr ? 'مزامنة حية ومباشرة' : 'Live Real-Time Stream'}
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm font-medium text-slate-400">
-              {isAr
-                ? 'متابعة تدفق إنجاز العمليات والخدمات، تخصيص استيعاب المستشارين، ومراقبة الالتزام بمواعيد التسليم SLA'
-                : 'Live monitoring of client deliverables, consultant capacity distribution & delivery progress'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-start lg:justify-end">
-            {/* View Mode Switcher */}
-            <div className="bg-rose-50/70 p-1 rounded-2xl flex items-center gap-1 border border-rose-100/80">
-              <button
-                onClick={() => setViewMode('table')}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-gradient-to-r from-red-950 via-rose-900 to-red-900 text-white shadow-xs font-black'
-                    : 'text-slate-500 hover:text-red-900'
-                }`}
-              >
-                <List size={14} />
-                <span>{isAr ? 'جدول البيانات' : 'Table'}</span>
-              </button>
-
-              <button
-                onClick={() => setViewMode('kanban')}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'kanban'
-                    ? 'bg-gradient-to-r from-red-950 via-rose-900 to-red-900 text-white shadow-xs font-black'
-                    : 'text-slate-500 hover:text-red-900'
-                }`}
-              >
-                <LayoutGrid size={14} />
-                <span>{isAr ? 'لوحة كانبان' : 'Kanban'}</span>
-              </button>
-            </div>
-
-            {/* Sync Button */}
-            <button
-              onClick={() => fetchServices()}
-              className="px-3.5 py-2 bg-white border border-rose-100/80 rounded-2xl text-slate-600 hover:text-red-900 hover:border-rose-200 shadow-xs transition-all cursor-pointer flex items-center gap-2 text-xs font-bold"
-              title={isAr ? 'تحديث البيانات' : 'Sync Operations'}
-            >
-              <RefreshCw size={14} className={loading ? 'animate-spin text-red-900' : 'text-slate-400'} />
-              <span className="hidden sm:inline">{isAr ? 'تحديث' : 'Sync'}</span>
-            </button>
-
-            {/* + Assign New Task Button with Signature Maisarah Red */}
-            <button
-              onClick={() => { setAssignClientId(''); setShowAssign(true); }}
-              className="px-4 sm:px-5 py-2 sm:py-2.5 bg-gradient-to-r from-red-950 via-rose-900 to-red-900 hover:from-red-900 hover:to-rose-950 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-red-950/25 transition-all cursor-pointer hover:-translate-y-0.5"
-            >
-              <Plus size={16} />
-              <span>{isAr ? 'إسناد مهمة جديدة' : 'Assign New Task'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Section 1: Executive 4-Pulse Real-Time Metrics ────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Active Deliverables (Signature Maisarah Red Hero) */}
-        <div className="bg-gradient-to-br from-red-950 via-rose-900 to-red-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg shadow-red-950/25 flex flex-col justify-between min-h-[120px] transition-transform hover:-translate-y-0.5 border border-red-800/40 relative overflow-hidden">
-          <div className="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="flex items-center justify-between relative z-10 mb-2">
-            <span className="text-[10px] font-black uppercase tracking-wider text-rose-200">
-              {isAr ? 'العمليات النشطة' : 'Active Deliverables'}
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-white/10 text-white flex items-center justify-center shadow-xs">
-              <Activity size={16} />
-            </div>
-          </div>
-          <div className="relative z-10">
-            <div className="flex items-baseline justify-between gap-1.5 my-0.5">
-              <span className="text-3xl font-black tracking-tight text-white">{stats.active}</span>
-              <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-0.5 shrink-0 shadow-xs">
-                {isAr ? 'قيد التنفيذ والمراجعة' : 'In Production'}
-              </span>
-            </div>
-            <p className="text-[10px] text-rose-200/80 mt-1">
-              {isAr ? `${services.length} إجمالي المعاملات المسجلة` : `${services.length} Total Registered Files`}
-            </p>
-          </div>
-        </div>
-
-        {/* Card 2: SLA Bottlenecks & Critical Delivery Alerts */}
-        <div className={`rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-h-[120px] transition-transform hover:-translate-y-0.5 border relative overflow-hidden ${
-          stats.bottlenecks > 0
-            ? 'bg-gradient-to-br from-rose-800 via-red-900 to-red-950 text-white border-rose-600/50 shadow-lg shadow-red-950/25'
-            : 'bg-white border-rose-100/80 text-slate-900 shadow-xs'
-        }`}>
-          <div className="flex items-center justify-between relative z-10 mb-2">
-            <span className={`text-[10px] font-black uppercase tracking-wider ${stats.bottlenecks > 0 ? 'text-rose-200' : 'text-slate-400'}`}>
-              {isAr ? 'أعمال متعثرة' : 'Delayed work'}
-            </span>
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shadow-xs ${
-              stats.bottlenecks > 0 ? 'bg-white/20 text-white' : 'bg-rose-50 text-red-900'
-            }`}>
-              <ShieldAlert size={16} />
-            </div>
-          </div>
-          <div className="relative z-10">
-            <div className="flex items-baseline justify-between gap-1.5 my-0.5">
-              <span className={`text-3xl font-black tracking-tight ${stats.bottlenecks > 0 ? 'text-white' : 'text-slate-900'}`}>
-                {stats.bottlenecks}
-              </span>
-              <span className={`font-black text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-0.5 shrink-0 ${
-                stats.bottlenecks > 0
-                  ? 'bg-rose-950/70 text-white border border-rose-400/40'
-                  : 'bg-emerald-100 text-emerald-800 border border-emerald-200/60'
-              }`}>
-                {stats.bottlenecks > 0 ? (isAr ? 'يتطلب تدخل' : 'Action Needed') : (isAr ? 'ضمن الوقت' : '100% On Track')}
-              </span>
-            </div>
-            <p className={`text-[10px] mt-1 ${stats.bottlenecks > 0 ? 'text-rose-200/80' : 'text-slate-400'}`}>
-              {stats.bottlenecks > 0
-                ? (isAr ? 'أعمال محددة كمتعثرة' : 'Tasks marked as delayed')
-                : (isAr ? 'لا توجد أعمال متعثرة' : 'No delayed work')}
-            </p>
-          </div>
-        </div>
-
-        {/* Card 3: Today's Completed Throughput */}
-        <div className="bg-white border border-rose-100/80 rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-h-[120px] transition-transform hover:-translate-y-0.5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-              {isAr ? 'إنجاز اليوم' : 'Completed Today'}
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
-              <CheckCircle2 size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="flex items-baseline justify-between gap-1.5 my-0.5">
-              <span className="text-3xl font-black text-emerald-700 tracking-tight">{stats.completedToday}</span>
-              <span className="bg-emerald-100 text-emerald-800 font-black text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-0.5 shrink-0 border border-emerald-200/60">
-                {isAr ? 'مكتمل' : 'Deliverables Done'}
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-1">
-              {isAr ? 'معاملات منجزة ومسلمة للعميل' : 'Delivered & finalized for clients'}
-            </p>
-          </div>
-        </div>
-
-        {/* Card 4: Staff Workload & Team Capacity */}
-        <div className="bg-white border border-rose-100/80 rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-h-[120px] transition-transform hover:-translate-y-0.5 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-              {isAr ? 'توزيع ضغط الفريق' : 'Team Capacity'}
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-rose-50 text-red-900 flex items-center justify-center shadow-xs">
-              <UserCheck size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="flex items-baseline justify-between gap-1.5 my-0.5">
-              <span className="text-3xl font-black text-slate-900 tracking-tight">
-                {employees.length} <span className="text-xs text-slate-400 font-normal">{isAr ? 'مستشار' : 'Staff'}</span>
-              </span>
-              <span className="bg-rose-100 text-red-900 font-black text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-0.5 shrink-0 border border-rose-200/60">
-                {isAr ? 'توزيع متوازن' : 'Load Balanced'}
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-1">
-              {isAr ? 'إسناد مباشر وذكي حسب السعة' : 'Direct capacity-aware allocation'}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Section 2: Department Quick Filter Pills ─────────────────────── */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar">
-        <button
-          onClick={() => setDeptFilter('all')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${
-            deptFilter === 'all'
-              ? 'bg-gradient-to-r from-red-950 via-rose-900 to-red-900 text-white shadow-sm shadow-red-950/20'
-              : 'bg-white border border-rose-100/80 text-slate-600 hover:text-red-900 hover:bg-rose-50/50 shadow-2xs'
-          }`}
-        >
-          {isAr ? 'جميع الأقسام' : 'All Departments'}
+        <button type="button" onClick={() => { setAssignClientId(''); setShowAssign(true); }} className={primary}>
+          <Plus size={16} /> {L('Assign work', 'تكليف عمل')}
         </button>
+      </div>
 
-        {getAllDepartments().map(d => (
-          <button
-            key={d.id}
-            onClick={() => setDeptFilter(d.id)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-              deptFilter === d.id
-                ? 'bg-gradient-to-r from-red-950 via-rose-900 to-red-900 text-white shadow-sm shadow-red-950/20 font-black'
-                : 'bg-white border border-rose-100/80 text-slate-600 hover:text-red-900 hover:bg-rose-50/50 shadow-2xs'
-            }`}
-          >
-            <span>{d.name}</span>
+      {loadError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{L('Some data could not be loaded: ', 'تعذر تحميل بعض البيانات: ')}{loadError}</p>}
+      {notice && <p role="status" className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${notice.bad ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-800'}`}>{notice.text}</p>}
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {stats.map(s => (
+          <button key={s.id} type="button" onClick={() => { clearFilters(); setView(s.id); }} className={`${card} p-1.5 text-start cursor-pointer ${view === s.id ? 'border-[#A11212]' : 'hover:border-gray-300'}`}>
+            <span className="block rounded-lg bg-gray-50 p-3">
+              <span className="flex items-center gap-2 text-sm text-gray-500">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white text-[#A11212]"><s.icon size={14} /></span>
+                {s.label}
+              </span>
+              <span className={`mt-2 block text-2xl font-semibold ${s.warn && s.value ? 'text-[#A11212]' : 'text-gray-900'}`}>{s.value}</span>
+            </span>
           </button>
         ))}
       </div>
 
-      {/* ── Section 3: Interactive Filter & Search Command Bar ───────────── */}
-      <div className="bg-white rounded-2xl shadow-xs border border-rose-100/80 p-3 flex flex-wrap gap-3 items-center justify-between">
-        {/* Quick Status Stage Filters */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-              statusFilter === 'all'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-slate-50 text-slate-600 hover:bg-rose-50 hover:text-red-900 border border-slate-200/60'
-            }`}
-          >
-            <span>{isAr ? 'الكل' : 'All'}</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-              statusFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
-            }`}>
-              {statusCounts.all}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('ongoing')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-              statusFilter === 'ongoing'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-blue-50/70 text-blue-700 hover:bg-blue-100 border border-blue-200/60'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-            <span>{isAr ? 'قيد التنفيذ' : 'Ongoing'}</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-              statusFilter === 'ongoing' ? 'bg-white/20 text-white' : 'bg-blue-200/70 text-blue-800'
-            }`}>
-              {statusCounts.ongoing}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('under_review')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-              statusFilter === 'under_review'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-amber-50/70 text-amber-700 hover:bg-amber-100 border border-amber-200/60'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-            <span>{isAr ? 'للمراجعة' : 'In Review'}</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-              statusFilter === 'under_review' ? 'bg-white/20 text-white' : 'bg-amber-200/70 text-amber-800'
-            }`}>
-              {statusCounts.under_review}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('delayed')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-              statusFilter === 'delayed'
-                ? 'bg-red-700 text-white shadow-xs'
-                : 'bg-rose-50/70 text-red-800 hover:bg-rose-100 border border-rose-200/60'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-            <span>{isAr ? 'متعثرة' : 'Delayed'}</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-              statusFilter === 'delayed' ? 'bg-white/20 text-white' : 'bg-rose-200/80 text-red-900'
-            }`}>
-              {statusCounts.delayed}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('completed')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-              statusFilter === 'completed'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>{isAr ? 'مكتملة' : 'Completed'}</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-              statusFilter === 'completed' ? 'bg-white/20 text-white' : 'bg-emerald-200/70 text-emerald-800'
-            }`}>
-              {statusCounts.completed}
-            </span>
-          </button>
-        </div>
-
-        {/* Search Bar with Red Focus */}
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Search className={`absolute ${isAr ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2 text-slate-400`} size={15} />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث باسم الخدمة، الشركة أو المستشار المسؤول...' : 'Search by deliverable, client, or staff...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={`w-full ${isAr ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-2 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-red-900 focus:bg-white focus:ring-2 focus:ring-red-900/10 text-xs font-bold transition-all text-slate-800`}
-          />
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              className={`absolute ${isAr ? 'left-2.5' : 'right-2.5'} top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5`}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
-
-        {/* Employee Filter Dropdown & DSR Drilldown */}
-        <div className="flex items-center gap-2">
-          <select
-            value={employeeFilter}
-            onChange={(e) => setEmployeeFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-red-900 cursor-pointer max-w-[220px]"
-          >
-            <option value="all">{isAr ? 'جميع الموظفين' : 'All Employees'}</option>
-            {employees.map(emp => {
-              const w = employeeWorkload[emp.id];
-              return (
-                <option key={emp.id} value={emp.id}>
-                  {emp.full_name || 'Staff'} ({w ? `${w.total} ${isAr ? 'مهام' : 'Tasks'}` : '0'})
-                </option>
-              );
-            })}
+      <section className={`${card} p-3`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-gray-200 p-0.5">
+            {([['open', L('Open', 'مفتوحة')], ['completed', L('Completed', 'منجزة')], ['all', L('All', 'الكل')]] as [View, string][]).map(([id, text]) => (
+              <button key={id} type="button" onClick={() => { setView(id); setStatus('any'); }} className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${view === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+                {text}
+              </button>
+            ))}
+          </div>
+          <div className="relative min-w-[200px] flex-1">
+            <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder={L('Search client, work or employee', 'ابحث بالعميل أو العمل أو الموظف')} className={`${input} ps-9`} />
+          </div>
+          <select aria-label={L('Order', 'الترتيب')} value={sort} onChange={e => setSort(e.target.value as Sort)} className={control}>
+            <option value="oldest">{L('Oldest first', 'الأقدم أولاً')}</option>
+            <option value="newest">{L('Newest first', 'الأحدث أولاً')}</option>
+            <option value="client">{L('Client A to Z', 'العميل أ - ي')}</option>
+            <option value="staff">{L('Employee A to Z', 'الموظف أ - ي')}</option>
           </select>
-
-          {employeeFilter !== 'all' && (
-            <button
-              type="button"
-              onClick={() => setSelectedEmployeeOverviewId(employeeFilter)}
-              className="px-3 py-2 bg-red-900 hover:bg-red-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-            >
-              <UserCheck size={14} />
-              <span>{isAr ? 'سجل الأعمال و DSR' : 'Works & DSR'}</span>
-            </button>
-          )}
         </div>
-      </div>
-
-      {/* ── View Mode 1: Executive Table View ────────────────────────────── */}
-      {viewMode === 'table' ? (
-        <div className="bg-white rounded-3xl shadow-[0_4px_20px_-4px_rgba(136,19,55,0.06)] border border-rose-100/60 overflow-hidden min-h-[380px]">
-          {loading ? (
-            <div className="p-20 flex flex-col justify-center items-center gap-3">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-red-900" />
-              <p className="text-xs text-slate-400 font-bold">{isAr ? 'جاري مزامنة خط العمليات...' : 'Syncing operations data...'}</p>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="p-12 lg:p-16 text-center space-y-3">
-              <div className="w-14 h-14 rounded-2xl bg-rose-50 text-red-900 mx-auto flex items-center justify-center border border-rose-200/60 shadow-xs">
-                <Activity size={26} />
-              </div>
-              <h3 className="text-base font-black text-slate-900">{isAr ? 'لا توجد مهام مطابقة للبحث' : 'No Matching Operations Found'}</h3>
-              <p className="text-xs text-slate-400 font-medium max-w-sm mx-auto">
-                {isAr ? 'جرب تغيير معايير البحث أو القسم أو قم بإسناد مهمة جديدة للفريق' : 'Adjust your search filters or click "+ Assign New Task" to register a deliverable'}
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-start whitespace-nowrap">
-                <thead className="bg-rose-50/40 border-b border-rose-100/80">
-                  <tr>
-                    <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider w-24">
-                      {isAr ? 'الرقم / الكود' : '# / ID'}
-                    </th>
-                    <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
-                      {isAr ? 'الشركة (العميل)' : 'Client / Company'}
-                    </th>
-                    <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
-                      {isAr ? 'القسم والخدمة' : 'Dept & Service'}
-                    </th>
-                    <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
-                      {isAr ? 'المسؤول المباشر وضغط العمل' : 'Assignee & Workload'}
-                    </th>
-                    <th className="px-6 py-4 text-start text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
-                      {isAr ? 'الحالة' : 'State'}
-                    </th>
-                    <th className="px-6 py-4 text-end text-[10px] font-black uppercase text-rose-950/70 tracking-wider">
-                      {isAr ? 'إجراءات' : 'Actions'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-rose-100/40 text-xs">
-                  {filtered.map((svc, index) => {
-                    const status = SERVICE_STATUS_STYLES[svc.status] || SERVICE_STATUS_STYLES.ongoing;
-                    const dept = getDepartmentForService(svc.title);
-                    const deptCode = DEPARTMENT_CODES[dept.id] || 'OPS';
-                    const isSelected = activeMenuId === svc.id;
-                    const empLoad = svc.employee_id ? employeeWorkload[svc.employee_id] : null;
-
-                    return (
-                      <tr key={svc.id} className="group hover:bg-rose-50/30 transition-colors">
-                        {/* 1. Sequence & Department Code */}
-                        <td className="px-6 py-4">
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-50/70 border border-rose-200/60 text-red-950 font-black text-xs">
-                            <span className="text-[10px] text-red-900 uppercase tracking-wider font-extrabold">{deptCode}</span>
-                            <span className="text-slate-400 font-bold">#{index + 1}</span>
-                          </div>
-                        </td>
-
-                        {/* 2. Company */}
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-red-950 to-rose-900 text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0">
-                              {(svc.clients?.company_name || 'C').charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <span className="font-black text-slate-900 tracking-tight block truncate max-w-[200px]">
-                                {svc.clients?.company_name || (isAr ? 'عميل عام' : 'Corporate Client')}
-                              </span>
-                              {svc.clients?.email && (
-                                <span className="text-[10px] text-slate-400 block truncate max-w-[200px]">
-                                  {svc.clients.email}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* 3. Department & Service Deliverable */}
-                        <td className="px-6 py-4">
-                          <p className="text-[10px] font-black text-red-900 uppercase tracking-widest mb-0.5">{dept.name}</p>
-                          <p className="font-bold text-slate-900 truncate max-w-[240px]" title={svc.title}>{svc.title}</p>
-                          {svc.description && (
-                            <p className="text-[10px] text-slate-400 truncate max-w-[240px] mt-0.5">{svc.description}</p>
-                          )}
-                        </td>
-
-                        {/* 4. Handled By (Assignee) with Workload Indicator */}
-                        <td className="px-6 py-4">
-                          <button
-                            onClick={() => setReassignService(svc)}
-                            className="flex items-center gap-2.5 hover:opacity-85 transition-all cursor-pointer text-start group/btn"
-                            title={isAr ? 'تغيير المسؤول وإرسال إشعار فوري' : 'Reassign & notify staff'}
-                          >
-                            <div className="w-8 h-8 rounded-full bg-rose-50 border border-rose-200/70 flex items-center justify-center text-xs font-black text-red-900 group-hover/btn:bg-red-900 group-hover/btn:text-white transition-colors shrink-0">
-                              {svc.profiles?.full_name ? svc.profiles.full_name.charAt(0).toUpperCase() : '?'}
-                            </div>
-                            <div className="min-w-0">
-                              <span className="font-black text-slate-800 group-hover/btn:text-red-900 group-hover/btn:underline block truncate">
-                                {svc.profiles?.full_name || (isAr ? 'غير مسند' : 'Unassigned')}
-                              </span>
-                              {empLoad && (
-                                <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.2 rounded-md mt-0.5 ${
-                                  empLoad.active <= 2
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : empLoad.active <= 5
-                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                      : 'bg-rose-50 text-red-700 border border-rose-200'
-                                }`}>
-                                  {empLoad.active} {isAr ? 'مهام جارية' : 'active tasks'}
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        </td>
-
-                        {/* 6. State / Status */}
-                        <td className="px-6 py-4">
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200/60">
-                            <span className={`w-2 h-2 rounded-full ${status.dot}`} />
-                            <span className="font-black text-slate-800 text-[11px] uppercase tracking-tight">
-                              {isAr ? status.label_ar : status.label_en}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* 7. Actions Menu Button */}
-                        <td className="px-6 py-4 text-end">
-                          <button
-                            onClick={(e) => handleOpenMenu(e, svc.id)}
-                            className={`p-2 rounded-xl transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-gradient-to-r from-red-950 to-rose-900 text-white shadow-xs'
-                                : 'text-slate-400 hover:text-red-900 hover:bg-rose-50'
-                            }`}
-                            title={isAr ? 'إجراءات' : 'Actions'}
-                          >
-                            <MoreVertical size={16} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <select aria-label={L('Status', 'الحالة')} value={status} onChange={e => { setStatus(e.target.value); if (e.target.value !== 'any') setView('all'); }} className={control}>
+            <option value="any">{L('Any status', 'كل الحالات')}</option>
+            {['pending', 'ongoing', 'under_review', 'delayed', 'completed'].map(s => <option key={s} value={s}>{statusLabel[s].text}</option>)}
+          </select>
+          <select aria-label={L('Department', 'القسم')} value={department} onChange={e => setDepartment(e.target.value)} className={control}>
+            <option value="any">{L('All departments', 'كل الأقسام')}</option>
+            {usedDepartments.map(id => <option key={id} value={id}>{departmentName(id)}</option>)}
+          </select>
+          <select aria-label={L('Employee', 'الموظف')} value={person} onChange={e => setPerson(e.target.value)} className={control}>
+            <option value="any">{L('All employees', 'كل الموظفين')}</option>
+            <option value="none">{L('Not assigned', 'غير معين')}</option>
+            {staff.map(s => <option key={s.id} value={s.id}>{s.name} ({openCount(s.id)})</option>)}
+          </select>
+          <select aria-label={L('Assigned', 'تاريخ التكليف')} value={assigned} onChange={e => setAssigned(e.target.value as Assigned)} className={control}>
+            <option value="any">{L('Assigned any time', 'كل الأوقات')}</option>
+            <option value="this_month">{L('Assigned this month', 'هذا الشهر')}</option>
+            <option value="last_month">{L('Assigned last month', 'الشهر الماضي')}</option>
+            <option value="three_months">{L('Last 3 months', 'آخر ٣ أشهر')}</option>
+            <option value="this_year">{L('This year', 'هذه السنة')}</option>
+          </select>
+          {filtered && <button type="button" onClick={clearFilters} className="text-sm font-medium text-[#A11212] hover:underline cursor-pointer">{L('Clear filters', 'مسح الفلاتر')}</button>}
+          <span className="ms-auto text-sm text-gray-500">{L(`${shown.length} works`, `${shown.length} عمل`)}</span>
         </div>
-      ) : (
-        /* ── View Mode 2: Interactive Kanban Board ───────────────────────── */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          {(['ongoing', 'under_review', 'delayed', 'completed'] as const).map(colStatus => {
-            const colTasks = filtered.filter(s => s.status === colStatus);
-            const colStyle = SERVICE_STATUS_STYLES[colStatus];
 
-            return (
-              <div key={colStatus} className="bg-slate-50/70 rounded-3xl p-4 border border-rose-100/60 flex flex-col h-[700px]">
-                {/* Column Header */}
-                <div className="flex items-center justify-between pb-3 border-b border-rose-100/60 mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${colStyle.dot}`} />
-                    <h4 className="font-black text-slate-900 text-sm">
-                      {isAr ? colStyle.label_ar : colStyle.label_en}
-                    </h4>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-white text-slate-800 text-xs font-black border border-rose-100/80 shadow-2xs">
-                    {colTasks.length}
-                  </span>
-                </div>
-
-                {/* Cards Area */}
-                <div className="flex-1 overflow-y-auto space-y-3 custom-scrollbar pe-1">
-                  {colTasks.length === 0 ? (
-                    <div className="h-40 border-2 border-dashed border-rose-100/80 rounded-2xl flex items-center justify-center text-xs text-slate-400 font-bold bg-white/40">
-                      {isAr ? 'لا توجد مهام في هذه المرحلة' : 'No tasks in this stage'}
-                    </div>
-                  ) : (
-                    colTasks.map(task => {
-                      const dept = getDepartmentForService(task.title);
-                      const empLoad = task.employee_id ? employeeWorkload[task.employee_id] : null;
-
-                      return (
-                        <div
-                          key={task.id}
-                          className="bg-white p-4 rounded-2xl border border-rose-100/70 hover:border-red-900/40 shadow-xs hover:shadow-md transition-all space-y-3 group"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-50 text-red-900 border border-rose-200/60 uppercase tracking-wider">
-                              {dept.name}
-                            </span>
-                          </div>
-
-                          <div>
-                            <h5 className="font-black text-slate-900 text-xs line-clamp-2" title={task.title}>
-                              {task.title}
-                            </h5>
-                            <p className="text-[11px] font-bold text-slate-500 mt-1 flex items-center gap-1.5">
-                              <Building2 size={12} className="text-red-900/70 shrink-0" />
-                              <span className="truncate">{task.clients?.company_name || 'Corporate Client'}</span>
-                            </p>
-                          </div>
-
-                          {/* Assignee & Workload */}
-                          <div className="pt-2 border-t border-rose-100/40 flex items-center justify-between">
-                            <button
-                              onClick={() => setReassignService(task)}
-                              className="flex items-center gap-1.5 text-start hover:opacity-85 transition cursor-pointer"
-                              title="Click to reassign"
-                            >
-                              <div className="w-6 h-6 rounded-full bg-rose-50 text-red-900 border border-rose-200/60 flex items-center justify-center text-[10px] font-black">
-                                {task.profiles?.full_name ? task.profiles.full_name.charAt(0) : '?'}
-                              </div>
-                              <span className="text-[11px] font-bold text-slate-800 truncate max-w-[100px]">
-                                {task.profiles?.full_name || 'Unassigned'}
-                              </span>
-                            </button>
-
-                            {empLoad && (
-                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
-                                empLoad.active <= 2
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : empLoad.active <= 5
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-rose-50 text-red-700 border border-rose-200'
-                              }`}>
-                                {empLoad.active} {isAr ? 'مهام' : 'tasks'}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Quick Kanban Action Progression */}
-                          <div className="flex items-center justify-between pt-1 gap-1">
-                            {colStatus !== 'ongoing' && (
-                              <button
-                                onClick={() => handleQuickStatusChange(task.id, 'ongoing')}
-                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
-                                title="Move to Ongoing"
-                              >
-                                {isAr ? <ArrowRight size={11} /> : <ArrowLeft size={11} />}
-                                {isAr ? 'قيد التنفيذ' : 'Ongoing'}
-                              </button>
-                            )}
-
-                            {colStatus !== 'under_review' && colStatus !== 'completed' && (
-                              <button
-                                onClick={() => handleQuickStatusChange(task.id, 'under_review')}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-[10px] font-bold transition flex items-center gap-1 ms-auto cursor-pointer border border-amber-200/60"
-                                title="Move to Review"
-                              >
-                                {isAr ? 'للمراجعة' : 'Review'}
-                                {isAr ? <ArrowLeft size={11} /> : <ArrowRight size={11} />}
-                              </button>
-                            )}
-
-                            {colStatus !== 'completed' && (
-                              <button
-                                onClick={() => handleQuickStatusChange(task.id, 'completed')}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[10px] font-bold transition flex items-center gap-1 ms-auto cursor-pointer border border-emerald-200/60"
-                                title="Mark as Completed"
-                              >
-                                <CheckCheck size={11} />
-                                {isAr ? 'إكمال' : 'Done'}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── Global Fixed Actions Popover Menu ─────────────────────────────── */}
-      {activeMenuId && menuPos && (
-        <div
-          style={{
-            position: 'fixed',
-            top: `${menuPos.top}px`,
-            left: `${menuPos.left}px`,
-            zIndex: 9999
-          }}
-          onClick={(e) => e.stopPropagation()}
-          className="w-56 bg-white rounded-2xl shadow-2xl border border-rose-100/80 py-1.5 text-start animate-scale-up"
-        >
-          <div className="px-3 py-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 border-b border-rose-100/60">
-            {isAr ? 'الإجراءات السريعة' : 'Quick Actions'}
-          </div>
-
-          <div className="p-1 space-y-0.5">
-            <button
-              onClick={() => {
-                const svc = services.find(s => s.id === activeMenuId);
-                setActiveMenuId(null);
-                setMenuPos(null);
-                if (svc) setReassignService(svc);
-              }}
-              className="w-full px-3 py-2 text-xs font-bold text-slate-700 hover:bg-rose-50 hover:text-red-900 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors"
-            >
-              <UserPlus size={15} className="text-red-900" />
-              <span>{isAr ? 'إعادة تعيين المسؤول وإشعاره' : 'Reassign & Notify'}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                const svc = services.find(s => s.id === activeMenuId);
-                setActiveMenuId(null);
-                setMenuPos(null);
-                if (svc) {
-                  setEditingService(svc);
-                  setFormData({
-                    title: svc.title,
-                    client_id: svc.client_id || '',
-                    employee_id: svc.employee_id || '',
-                    description: svc.description || '',
-                    priority: svc.priority || 'medium',
-                    status: svc.status
-                  });
-                  setShowCreateModal(true);
-                }
-              }}
-              className="w-full px-3 py-2 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors"
-            >
-              <Edit size={15} className="text-blue-600" />
-              <span>{isAr ? 'تعديل تفاصيل المهمة' : 'Edit Deliverable'}</span>
-            </button>
-          </div>
-
-          <div className="p-1 border-t border-rose-100/60">
-            <button
-              onClick={() => {
-                const id = activeMenuId;
-                setActiveMenuId(null);
-                setMenuPos(null);
-                handleDeleteService(id);
-              }}
-              className="w-full px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors"
-            >
-              <Trash2 size={15} className="text-rose-600" />
-              <span>{isAr ? 'حذف العملية' : 'Delete Operation'}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── Create / Edit Operation Modal with Maisarah Red Identity ──────── */}
-      {showAssign && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
-          <div className="my-6 w-full max-w-5xl rounded-3xl border border-rose-100/80 bg-gray-50 p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-black text-slate-900">{isAr ? 'تكليف الأعمال' : 'Assign work'}</h3>
-              <button type="button" onClick={() => setShowAssign(false)} aria-label="Close" className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"><X size={20} /></button>
-            </div>
-            <ComboWork
-              embedded
-              isAr={isAr}
-              clients={clients.map((c: any) => ({ id: c.id, name: c.company_name, companyName: c.company_name, registrationNumber: c.cr_number }))}
-              clientId={assignClientId}
-              onClientChange={setAssignClientId}
-              onChanged={() => fetchServices(true)}
-            />
-          </div>
-        </div>
-      )}
-
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
-          <div className="bg-white rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden p-6 animate-scale-up border border-rose-100/80">
-            <div className="flex justify-between items-center mb-5 pb-3 border-b border-rose-100/60">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-wider text-red-900">
-                  {isAr ? 'مركز العمليات الذكي' : 'Maisarah Operations'}
-                </span>
-                <h3 className="text-lg font-black text-slate-900 flex items-center gap-2 mt-0.5">
-                  <Activity className="text-red-900" size={19} />
-                  {editingService
-                    ? (isAr ? 'تعديل تفاصيل العملية' : 'Edit Deliverable')
-                    : (isAr ? 'إسناد مهمة جديدة للمستشار' : 'Assign New Client Deliverable')}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer hover:bg-slate-100 transition"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateOrEditSubmit} className="space-y-4 text-start">
-              {/* Service Title */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center justify-between">
-                  <span>{isAr ? 'عنوان المهمة / الخدمة' : 'Service Deliverable Title'}</span>
-                  </label>
-                <ServiceSelect required isAr={isAr} value={formData.title} onChange={title => setFormData(prev => ({ ...prev, title }))} />
-              </div>
-
-              {/* Client & Assignee with Workload Indicators */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'العميل (الشركة)' : 'Client (Company)'}
-                  </label>
-                  <select
-                    value={formData.client_id}
-                    onChange={(e) => setFormData({ ...formData, client_id: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-red-900 focus:bg-white cursor-pointer text-slate-900"
-                  >
-                    {clients.length === 0 ? (
-                      <option value="">{isAr ? 'لا يوجد عملاء متاحين' : 'No clients found'}</option>
-                    ) : (
-                      clients.map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.company_name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'المسؤول المباشر (مع مؤشر العبء)' : 'Assignee (Workload Aware)'}
-                  </label>
-                  <select
-                    value={formData.employee_id}
-                    onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-red-900 focus:bg-white cursor-pointer text-slate-900"
-                  >
-                    {employees.length === 0 ? (
-                      <option value="">{isAr ? 'لا يوجد موظفين متاحين' : 'No employees found'}</option>
-                    ) : (
-                      employees.map(e => {
-                        const load = employeeWorkload[e.id];
-                        const count = load ? load.active : 0;
-                        const capacityTag = count <= 2 ? '🟢 Available' : count <= 5 ? '🟡 Moderate' : '🔴 Busy';
-                        return (
-                          <option key={e.id} value={e.id}>
-                            {e.full_name} — {capacityTag} ({count} active)
-                          </option>
-                        );
-                      })
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              {/* Status */}
-              <div className="grid grid-cols-1 gap-4">
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'حالة العملية' : 'Status'}
-                  </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-red-900 focus:bg-white cursor-pointer text-slate-900"
-                  >
-                    <option value="ongoing">Ongoing (قيد التنفيذ)</option>
-                    <option value="under_review">Review (قيد المراجعة)</option>
-                    <option value="delayed">Delayed (متأخر)</option>
-                    <option value="completed">Completed (مكتمل)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Description / Scope */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'ملاحظات ونطاق العمل' : 'Deliverable Scope / Notes'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder={isAr ? 'أضف أي تفاصيل أو متطلبات للمهمة...' : 'Add any deliverable details or specific requirements...'}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium outline-none focus:border-red-900 focus:bg-white resize-none text-slate-900"
-                />
-              </div>
-
-              <div className="pt-3 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors cursor-pointer text-xs"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="flex-1 py-3 bg-gradient-to-r from-red-950 via-rose-900 to-red-900 hover:from-red-900 hover:to-rose-950 text-white rounded-xl font-black text-xs uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shadow-md shadow-red-950/20 flex items-center justify-center gap-2"
-                >
-                  <Send size={14} />
-                  <span>{isSubmitting ? '...' : (isAr ? 'إسناد وإرسال الإشعار' : 'Assign & Notify')}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── Reassign Modal with Workload Intelligence & Maisarah Red ─────── */}
-      {reassignService && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden p-6 animate-scale-up border border-rose-100/80 text-start">
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-rose-100/60">
-              <div>
-                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
-                  <UserCheck size={18} className="text-red-900" />
-                  {isAr ? 'إعادة إسناد المهمة وإشعار المستشار' : 'Reassign Assignee & Notify'}
-                </h3>
-                <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-                  {isAr ? 'اختر المستشار الأنسب استيعاباً' : 'Select optimal staff by capacity'}
-                </p>
-              </div>
-              <button
-                onClick={() => setReassignService(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="bg-rose-50/50 p-3 rounded-2xl mb-4 border border-rose-100/70">
-              <p className="text-xs font-black text-slate-900">{reassignService.title}</p>
-              <p className="text-[10px] text-slate-500 font-bold mt-0.5">
-                {isAr ? 'العميل:' : 'Client:'} {reassignService.clients?.company_name || 'Corporate Client'}
-              </p>
-            </div>
-
-            <div className="space-y-2 max-h-72 overflow-y-auto pe-1 custom-scrollbar">
-              {employees.map(emp => {
-                const load = employeeWorkload[emp.id];
-                const activeCount = load ? load.active : 0;
-                const isCurrent = reassignService.employee_id === emp.id;
-
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-xs text-gray-500">
+              <tr>
+                <th className="rounded-s-lg px-3 py-2.5 text-start font-medium">{L('Client', 'العميل')}</th>
+                <th className="hidden px-3 py-2.5 text-start font-medium md:table-cell">{L('Work', 'العمل')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Assigned to', 'المسؤول')}</th>
+                <th className="hidden px-3 py-2.5 text-start font-medium sm:table-cell">{L('Age', 'المدة')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Status', 'الحالة')}</th>
+                <th className="rounded-e-lg px-3 py-2.5" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {shown.slice(0, limit).map(w => {
+                const state = statusLabel[w.status] || { text: w.status, tone: 'bg-gray-100 text-gray-700' };
                 return (
-                  <button
-                    key={emp.id}
-                    onClick={() => handleReassignSubmit(reassignService.id, emp.id)}
-                    className={`w-full text-start p-3 rounded-2xl border transition-all flex items-center justify-between cursor-pointer ${
-                      isCurrent
-                        ? 'border-red-900 bg-rose-50/60 ring-1 ring-red-900'
-                        : 'border-slate-100 hover:border-rose-200 hover:bg-rose-50/30'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-rose-50 border border-rose-200 text-red-900 font-black flex items-center justify-center text-xs">
-                        {emp.full_name ? emp.full_name.charAt(0) : '?'}
-                      </div>
-                      <div>
-                        <p className="text-xs font-black text-slate-900">{emp.full_name}</p>
-                        <p className="text-[10px] font-bold text-slate-400 capitalize">{emp.role || 'Staff'}</p>
-                      </div>
-                    </div>
-
-                    <div className="text-end">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black ${
-                        activeCount <= 2
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : activeCount <= 5
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-rose-50 text-red-700 border border-rose-200'
-                      }`}>
-                        {activeCount} {isAr ? 'مهام جارية' : 'active'}
-                      </span>
-                    </div>
-                  </button>
+                  <tr key={w.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-3">
+                      <span className="block font-medium text-gray-900">{clientName(w)}</span>
+                      <span className="block text-xs text-gray-500 md:hidden">{w.title}</span>
+                    </td>
+                    <td className="hidden px-3 py-3 md:table-cell">
+                      <span className="block text-gray-900">{w.title}</span>
+                      <span className="block text-xs text-gray-500">{departmentName(departmentOf(w))}</span>
+                    </td>
+                    <td className={`px-3 py-3 ${w.employee_id ? 'text-gray-700' : 'font-medium text-amber-700'}`}>
+                      {staffName(w.employee_id) || L('Not assigned', 'غير معين')}
+                    </td>
+                    <td className={`hidden whitespace-nowrap px-3 py-3 sm:table-cell ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-600'}`}>{ageText(w)}</td>
+                    <td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${state.tone}`}>{state.text}</span></td>
+                    <td className="whitespace-nowrap px-3 py-3 text-end">
+                      {w.status !== 'completed' && (
+                        <button type="button" onClick={() => setMoving(w)} title={L('Change employee', 'تغيير الموظف')} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 cursor-pointer"><UserPlus size={15} /></button>
+                      )}
+                      <button type="button" onClick={() => openEdit(w)} title={L('Edit', 'تعديل')} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 cursor-pointer"><Edit3 size={15} /></button>
+                      {w.status !== 'completed' && (
+                        <button type="button" onClick={() => void cancelWork(w)} title={L('Cancel work', 'إلغاء العمل')} className="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"><Ban size={15} /></button>
+                      )}
+                    </td>
+                  </tr>
                 );
               })}
-            </div>
-          </div>
+              {shown.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-500">{L('No works match.', 'لا توجد أعمال مطابقة.')}</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
+        {shown.length > limit && (
+          <button type="button" onClick={() => setLimit(n => n + PAGE)} className={`${plain} mt-3 w-full`}>{L('Show more', 'عرض المزيد')}</button>
+        )}
+      </section>
+
+      {showAssign && (
+        <Window title={L('Assign work', 'تكليف الأعمال')} onClose={() => setShowAssign(false)} isAr={isAr} wide>
+          <ComboWork
+            embedded
+            isAr={isAr}
+            clients={clients.map(c => ({ id: c.id, name: c.company_name, companyName: c.company_name, registrationNumber: c.cr_number || undefined }))}
+            clientId={assignClientId}
+            onClientChange={setAssignClientId}
+            onChanged={() => void load()}
+          />
+        </Window>
       )}
 
-      {/* ── Employee Portfolio, Tasks & DSR Drilldown Modal ───────────────── */}
-      {selectedEmployeeOverviewId && (() => {
-        const emp = employees.find((e: any) => e.id === selectedEmployeeOverviewId);
-        const empServices = services.filter((s: any) => s.employee_id === selectedEmployeeOverviewId);
-        const empDsrs = dsrEntries.filter((d: DSREntry) => {
-          if (d.employee_id && emp?.id && d.employee_id === emp.id) return true;
-          const empName = (emp?.full_name || '').trim().toLowerCase();
-          return Boolean(empName && (d.employee_name || '').trim().toLowerCase() === empName);
-        });
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[88vh] shadow-2xl overflow-hidden flex flex-col border border-rose-100/80 text-start">
-              <div className="px-6 py-4 bg-gradient-to-r from-[#800000] to-[#5a0b11] text-white flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-base">
-                    {(emp?.full_name || '?').charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <h3 className="text-base font-black">{emp?.full_name || (isAr ? 'الموظف' : 'Employee')}</h3>
-                    <p className="text-[11px] text-rose-100/85 font-bold uppercase tracking-wider">
-                      {emp?.role || 'Staff'} • {empServices.length} {isAr ? 'مهام' : 'Tasks'} • {empDsrs.length} {isAr ? 'سجلات DSR' : 'DSR Logs'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setSelectedEmployeeOverviewId(null)}
-                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                >
-                  <X size={18} />
+      {moving && (
+        <Window title={L('Change employee', 'تغيير الموظف')} onClose={() => setMoving(null)} isAr={isAr}>
+          <p className="mb-3 text-sm text-gray-600">{moving.title} · {clientName(moving)}</p>
+          <ul className="max-h-80 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
+            {staff.map(s => (
+              <li key={s.id}>
+                <button type="button" disabled={busy || s.id === moving.employee_id} onClick={() => void changeEmployee(s.id)} className="flex w-full items-center justify-between px-3 py-2.5 text-start text-sm hover:bg-gray-50 disabled:opacity-50 cursor-pointer">
+                  <span className="font-medium text-gray-900">{s.name}{s.id === moving.employee_id ? ` (${L('current', 'الحالي')})` : ''}</span>
+                  <span className="text-xs text-gray-500">{L(`${openCount(s.id)} open works`, `${openCount(s.id)} أعمال مفتوحة`)}</span>
                 </button>
-              </div>
+              </li>
+            ))}
+          </ul>
+        </Window>
+      )}
 
-              <div className="p-6 overflow-y-auto space-y-6 custom-scrollbar">
-                {/* Assigned Tasks / Deliverables */}
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
-                    {isAr ? `المهام والخدمات المسندة (${empServices.length})` : `Assigned Works & Deliverables (${empServices.length})`}
-                  </h4>
-                  {empServices.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic bg-slate-50 rounded-xl p-3 border border-slate-100">
-                      {isAr ? 'لا توجد مهام مسندة.' : 'No service tasks assigned.'}
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {empServices.map((srv: any) => (
-                        <div key={srv.id} className="p-3 rounded-2xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="text-xs font-black text-slate-900 truncate">{srv.title}</p>
-                            <p className="text-[11px] font-semibold text-slate-500 truncate">
-                              {srv.clients?.company_name || srv.clients?.full_name || '—'}
-                            </p>
-                          </div>
-                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
-                            srv.status === 'completed'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : srv.status === 'in_progress'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}>
-                            {(srv.status || 'pending').replace('_', ' ')}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Live DSR Submissions */}
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-2.5">
-                    {isAr ? `سجلات العمل اليومية DSR (${empDsrs.length})` : `Daily Service Register (DSR) Logs (${empDsrs.length})`}
-                  </h4>
-                  {empDsrs.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic bg-slate-50 rounded-xl p-3 border border-slate-100">
-                      {isAr ? 'لا توجد سجلات DSR مسجلة.' : 'No DSR logs recorded yet.'}
-                    </p>
-                  ) : (
-                    <div className="border border-slate-100 rounded-2xl overflow-hidden">
-                      <table className="w-full text-start text-xs">
-                        <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-500 border-b border-slate-100">
-                          <tr>
-                            <th className="px-3 py-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                            <th className="px-3 py-2 text-start">{isAr ? 'العميل' : 'Client'}</th>
-                            <th className="px-3 py-2 text-start">{isAr ? 'الخدمة' : 'Service'}</th>
-                            <th className="px-3 py-2 text-start">{isAr ? 'حالة العمل' : 'Work Status'}</th>
-                            <th className="px-3 py-2 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {empDsrs.slice(0, 25).map((dsr: DSREntry) => (
-                            <tr key={dsr.id} className="hover:bg-slate-50/60">
-                              <td className="px-3 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">{dsr.date || '—'}</td>
-                              <td className="px-3 py-2 font-bold text-slate-800">{dsr.company_name || '—'}</td>
-                              <td className="px-3 py-2 text-slate-700">{dsr.service || '—'}</td>
-                              <td className="px-3 py-2">
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-700">
-                                  {dsr.work_status || '—'}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2 text-end font-mono font-bold text-slate-900">
-                                {Number(dsr.amount || 0).toFixed(3)} OMR
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
+      {editing && (
+        <Window title={L('Edit work', 'تعديل العمل')} onClose={() => setEditing(null)} isAr={isAr}>
+          <form onSubmit={saveEdit} className="space-y-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-gray-600">{L('Service', 'الخدمة')}</span>
+              <ServiceSelect required isAr={isAr} value={form.title} onChange={(title, departmentId) => setForm(f => ({ ...f, title, department_id: departmentId }))} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-gray-600">{L('Client', 'العميل')}</span>
+              <select required value={form.client_id} onChange={e => setForm(f => ({ ...f, client_id: e.target.value }))} className={input}>
+                <option value="">{L('Choose a client', 'اختر العميل')}</option>
+                {clients.map(c => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-gray-600">{L('Assigned to', 'المسؤول')}</span>
+              <select value={form.employee_id} onChange={e => setForm(f => ({ ...f, employee_id: e.target.value }))} className={input}>
+                <option value="">{L('Not assigned', 'غير معين')}</option>
+                {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-gray-600">{L('Notes', 'ملاحظات')}</span>
+              <textarea rows={3} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className={input} />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setEditing(null)} className={plain}>{L('Close', 'إغلاق')}</button>
+              <button type="submit" disabled={busy} className={primary}>{busy ? L('Saving…', 'جارٍ الحفظ…') : L('Save', 'حفظ')}</button>
             </div>
-          </div>
-        );
-      })()}
-
+          </form>
+        </Window>
+      )}
     </div>
   );
-};
-
-export default OperationsCenter;
-
+}

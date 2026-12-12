@@ -8,6 +8,7 @@ import {
   dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry,
 } from '../../utils/dsrSync';
 import { APPROVAL_TABLES, countPendingApprovals } from '../../utils/pendingApprovals';
+import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
 
 type Period = 'today' | 'week' | 'month' | 'year';
 
@@ -16,7 +17,7 @@ interface Work {
   id: string;
   title: string | null;
   status: string;
-  due_date: string | null;
+  created_at?: string | null;
   completed_at?: string | null;
   employee_id: string | null;
   clients?: { company_name?: string | null; is_archived?: boolean | null } | null;
@@ -157,15 +158,10 @@ export default function ManagerDashboard() {
   const includesToday = from <= today && today <= to;
 
   const completedOn = (w: Work) => (w.status === 'completed' && w.completed_at ? getLocalTodayDate(new Date(w.completed_at)) : '');
-  const isOverdue = useCallback(
-    (w: Work) => w.status !== 'completed' && (w.status === 'delayed' || (!!w.due_date && w.due_date.slice(0, 10) < today)),
-    [today],
-  );
-
   const received = entries.filter(d => inPeriod(dsrCollectedDate(d)));
   const newEntries = entries.filter(d => inPeriod(d.date));
   const doneWorks = works.filter(w => inPeriod(completedOn(w)));
-  const overdue = works.filter(isOverdue).sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+  const oldWorks = works.filter(isOpenOld).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const moneyReceived = received.reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
   const newSales = newEntries.reduce((sum, d) => sum + Number(d.amount || 0), 0);
   const unpaid = entries.filter(d => d.status === 'Unpaid' || d.status === 'Partial');
@@ -187,10 +183,10 @@ export default function ManagerDashboard() {
       money: received.filter(d => belongsTo(d, p)).reduce((sum, d) => sum + dsrCollectedAmount(d), 0),
       done: doneWorks.filter(w => w.employee_id === p.id).length,
       open: mine.filter(w => w.status !== 'completed').length,
-      overdue: mine.filter(isOverdue).length,
+      old: mine.filter(isOpenOld).length,
       away: onLeave.has(p.id),
     };
-  }).sort((a, b) => (b.sales + b.done) - (a.sales + a.done) || b.money - a.money || b.overdue - a.overdue);
+  }).sort((a, b) => (b.sales + b.done) - (a.sales + a.done) || b.money - a.money || b.old - a.old);
 
   // Money entered under a name that has no staff account, so the totals still add up
   const unlinkedSales = newEntries.filter(d => !staff.some(p => belongsTo(d, p)));
@@ -259,8 +255,8 @@ export default function ManagerDashboard() {
       note: compare(doneWorks.length, works.filter(w => wasBefore(completedOn(w))).length),
     },
     {
-      label: L('Overdue works', 'أعمال متأخرة'), icon: AlertTriangle, value: String(overdue.length), unit: '', to: '/manager/operations',
-      note: { text: L(`Now, out of ${openWorks} open works`, `حالياً من أصل ${openWorks} عمل مفتوح`), tone: overdue.length ? 'text-red-600' : 'text-gray-500' },
+      label: L(`Open over ${OLD_DAYS} days`, `مفتوحة أكثر من ${OLD_DAYS} يوماً`), icon: AlertTriangle, value: String(oldWorks.length), unit: '', to: '/manager/operations?view=old',
+      note: { text: L(`Now, out of ${openWorks} open works`, `حالياً من أصل ${openWorks} عمل مفتوح`), tone: oldWorks.length ? 'text-red-600' : 'text-gray-500' },
     },
   ];
 
@@ -392,7 +388,7 @@ export default function ManagerDashboard() {
                 <th className="px-3 py-2.5 text-start font-medium">{L('Received (OMR)', 'المستلم')}</th>
                 <th className="px-3 py-2.5 text-start font-medium">{L('Completed', 'منجزة')}</th>
                 <th className="px-3 py-2.5 text-start font-medium">{L('Open', 'مفتوحة')}</th>
-                <th className="px-3 py-2.5 text-start font-medium">{L('Overdue', 'متأخرة')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L(`Over ${OLD_DAYS} days`, `أكثر من ${OLD_DAYS} يوماً`)}</th>
                 <th className="px-3 py-2.5 text-start font-medium">{L('Status', 'الحالة')}</th>
                 <th className="rounded-e-lg px-3 py-2.5" />
               </tr>
@@ -418,7 +414,7 @@ export default function ManagerDashboard() {
                     <td className="px-3 py-3 text-gray-700">{omr(t.money)}</td>
                     <td className="px-3 py-3 text-gray-700">{t.done}</td>
                     <td className="px-3 py-3 text-gray-700">{t.open}</td>
-                    <td className={`px-3 py-3 ${t.overdue ? 'font-semibold text-red-600' : 'text-gray-400'}`}>{t.overdue}</td>
+                    <td className={`px-3 py-3 ${t.old ? 'font-semibold text-red-600' : 'text-gray-400'}`}>{t.old}</td>
                     <td className="px-3 py-3">
                       <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${state.tone}`}>{state.text}</span>
                     </td>
@@ -505,23 +501,23 @@ export default function ManagerDashboard() {
             <span className="text-gray-700">{L('Not yet paid', 'غير محصل')} ({unpaid.length})</span>
             <span className="font-semibold text-[#A11212]" dir="ltr">OMR {omr(unpaidTotal)}</span>
           </button>
-          {overdue.length === 0 ? (
-            <p className="px-4 py-6 text-center text-sm text-gray-500">{L('No overdue works.', 'لا توجد أعمال متأخرة.')}</p>
+          {oldWorks.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-gray-500">{L(`No work has been open over ${OLD_DAYS} days.`, `لا توجد أعمال مفتوحة أكثر من ${OLD_DAYS} يوماً.`)}</p>
           ) : (
             <ul className="divide-y divide-gray-100">
-              {overdue.slice(0, 5).map(w => (
+              {oldWorks.slice(0, 5).map(w => (
                 <li key={w.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-gray-900">{w.clients?.company_name || w.title}</span>
                     <span className="block truncate text-xs text-gray-500">{w.title} · {staff.find(p => p.id === w.employee_id)?.full_name || L('Unassigned', 'غير معين')}</span>
                   </span>
-                  <span className="shrink-0 text-xs text-[#A11212]">{w.due_date ? new Date(w.due_date).toLocaleDateString('en-GB') : L('Delayed', 'متأخر')}</span>
+                  <span className="shrink-0 text-xs text-[#A11212]">{L(`${daysSince(w.created_at)} days`, `${daysSince(w.created_at)} يوم`)}</span>
                 </li>
               ))}
-              {overdue.length > 5 && (
+              {oldWorks.length > 5 && (
                 <li>
-                  <button type="button" onClick={() => navigate('/manager/operations')} className="w-full px-4 py-2.5 text-sm font-medium text-[#A11212] hover:bg-gray-50 cursor-pointer">
-                    {L(`See all ${overdue.length}`, `عرض الكل (${overdue.length})`)}
+                  <button type="button" onClick={() => navigate('/manager/operations?view=old')} className="w-full px-4 py-2.5 text-sm font-medium text-[#A11212] hover:bg-gray-50 cursor-pointer">
+                    {L(`See all ${oldWorks.length}`, `عرض الكل (${oldWorks.length})`)}
                   </button>
                 </li>
               )}
