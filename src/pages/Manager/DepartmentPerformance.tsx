@@ -516,7 +516,7 @@ const DepartmentPerformance = () => {
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
             <Layers className="text-brand-dark" size={22} />
-            {isAr ? 'أداء الأقسام' : 'Department Performance'}
+            {isAr ? 'أداء الأقسام' : 'Departments'}
           </h1>
           <p className="text-xs text-gray-500 mt-1">
             {isAr ? 'الإيرادات والعملاء والفريق والأعمال لكل قسم' : 'Revenue, clients, team and deliverables for each department'}

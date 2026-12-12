@@ -951,7 +951,7 @@ const ClientManagement = () => {
           </div>
           <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
             <Briefcase className="text-brand-dark" size={32} />
-            {isAr ? 'ذكاء العملاء والمحافظ' : 'Client Intelligence Hub'}
+            {isAr ? 'العملاء' : 'Clients'}
           </h1>
           <p className="text-xs text-gray-500 mt-1.5 font-medium">
             {isAr 

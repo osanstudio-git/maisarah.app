@@ -1940,7 +1940,7 @@ const EmployeeManagement = () => {
         <div>
           <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
             <Users className="text-brand-dark" size={32} />
-            {isAr ? 'إدارة الموارد البشرية' : 'HR & Workforce'}
+            {isAr ? 'الموظفون' : 'Employees'}
           </h1>
           <p className="text-sm text-gray-500 mt-2 font-medium">
             {isAr ? 'مراقبة أداء الموظفين، الحضور، وتوزيع المهام' : 'Monitor employee performance, attendance, and task distribution'}

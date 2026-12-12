@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabaseClient';
 import {
   dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry,
 } from '../../utils/dsrSync';
+import { APPROVAL_TABLES, countPendingApprovals } from '../../utils/pendingApprovals';
 
 type Period = 'today' | 'week' | 'month';
 
@@ -26,7 +27,6 @@ interface Leave {
   manager_approval?: string | null;
   hr_approval?: string | null;
 }
-type Row = { status?: string | null };
 
 const card = 'rounded-xl border border-gray-200 bg-white';
 const lower = (v?: string | null) => (v || '').trim().toLowerCase();
@@ -66,32 +66,22 @@ export default function ManagerDashboard() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [dsr, svc, prof, leave, quotes, contracts, requests] = await Promise.all([
+      const [dsr, svc, prof, leave, approvals] = await Promise.all([
         fetchCloudDSREntries(),
         supabase.from('services').select('*, clients(*)'),
         supabase.from('profiles').select('id, full_name, role').order('full_name'),
         supabase.from('hr_leave_requests').select('*'),
-        supabase.from('quotations').select('status'),
-        supabase.from('hr_contracts').select('status'),
-        supabase.from('hr_requests').select('status'),
+        countPendingApprovals(),
       ]);
 
       const leaveRows = (leave.data as Leave[]) || [];
-      const open = (rows: Row[] | null, closed: string[]) =>
-        (rows || []).filter(r => !closed.includes(lower(r.status) || 'pending')).length;
 
       setEntries(dsr || []);
       setWorks(((svc.data as Work[]) || []).filter(w => w.status !== 'cancelled' && !w.clients?.is_archived));
       setStaff(((prof.data as Staff[]) || []).filter(p => p.role !== 'client' && p.role !== 'manager'));
       setLeaves(leaveRows);
-      // Same rules as the Executive Approvals page
-      setWaiting(
-        leaveRows.filter(l => leaveState(l) === 'pending').length
-        + open(quotes.data, ['approved', 'rejected'])
-        + ((contracts.data as Row[]) || []).filter(c => !['approved', 'active', 'rejected'].includes(lower(c.status) || 'active')).length
-        + open(requests.data, ['approved', 'rejected']),
-      );
-      setLoadError((svc.error || prof.error || leave.error || quotes.error || contracts.error || requests.error)?.message || '');
+      setWaiting(approvals.count);
+      setLoadError(svc.error?.message || prof.error?.message || leave.error?.message || approvals.error);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -108,7 +98,7 @@ export default function ManagerDashboard() {
       timer = setTimeout(() => void load(), 600);
     };
     const channel = supabase.channel('manager-dashboard-live');
-    ['dsr_entries', 'services', 'clients', 'profiles', 'hr_leave_requests', 'hr_requests', 'hr_contracts', 'quotations']
+    ['dsr_entries', 'services', 'clients', 'profiles', ...APPROVAL_TABLES]
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
     channel.subscribe();
     window.addEventListener('maisarah_dsr_updated', refresh);

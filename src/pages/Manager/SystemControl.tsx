@@ -172,7 +172,7 @@ const SystemControl = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <h2 className="text-2xl font-black text-gray-900 flex items-center gap-2 tracking-tight uppercase">
           <Settings className="text-brand-dark" size={28}/>
-          {t('manager.systemControl')}
+          {isAr ? 'سجل النشاطات' : 'Activity Log'}
         </h2>
         <span className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider ${
           hierarchyMode === 'direct_employee' 

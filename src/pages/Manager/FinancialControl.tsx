@@ -336,7 +336,7 @@ const FinancialControl = () => {
       {/* ── Header ───────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-200 border-t-4 border-t-brand-dark px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">{isAr ? 'الرقابة المالية' : 'Financial Control'}</h1>
+          <h1 className="text-xl font-semibold text-gray-900">{isAr ? 'الملخص المالي' : 'Finance Overview'}</h1>
           <p className="text-xs text-gray-500 mt-1">
             {isAr ? 'التحصيل والمستحقات والمصروفات والتدفق النقدي' : 'Collections, receivables, expenses and cash flow'}
           </p>

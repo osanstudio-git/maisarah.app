@@ -312,7 +312,7 @@ const ExecutiveReports = () => {
         <div>
           <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
             <FileBarChart className="text-brand-dark" size={32} />
-            {isAr ? 'التقارير والتحليلات الاستراتيجية' : 'Executive Reports & Strategic Analytics'}
+            {isAr ? 'التقارير' : 'Reports'}
           </h1>
           <p className="text-sm text-gray-500 mt-2 font-medium">
             {isAr ? 'مركز موحد يجمع تقارير الأداء الرسمية والتصدير مع ذكاء الأعمال والتحليلات الاستراتيجية' : 'Unified hub combining official performance reports, exports, and strategic BI analytics'}

@@ -274,7 +274,7 @@ const ExecutiveApprovals = () => {
         <div>
           <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
             <CheckCircle2 className="text-brand-dark" size={32} />
-            {isAr ? 'الاعتمادات التنفيذية' : 'Executive Approvals'}
+            {isAr ? 'الموافقات' : 'Approvals'}
           </h1>
           <p className="text-sm text-gray-500 mt-2 font-medium">
             {isAr ? 'المركز الموحد لمراجعة واعتماد الطلبات والعقود وعروض الأسعار لحظياً' : 'Real-time centralized hub for authorizing proposals, contracts, leaves, and requests'}

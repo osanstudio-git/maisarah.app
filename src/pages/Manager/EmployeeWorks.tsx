@@ -294,7 +294,7 @@ export default function EmployeeWorks() {
       <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-black text-gray-900">
-            {isAr ? 'أعمال الموظفين' : 'Employee Works'}
+            {isAr ? 'أعمال الموظفين' : 'Staff Workload'}
           </h1>
           <p className="text-xs text-gray-500 font-medium mt-1">
             {isAr
