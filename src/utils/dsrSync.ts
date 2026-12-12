@@ -1089,13 +1089,13 @@ export async function deleteDSRsByClientId(
   const unpaidOnly = options?.unpaidOnly ?? false;
   const current = getDSREntries();
   const cNameLower = (clientCompanyName || '').trim().toLowerCase();
-  const clientCr = (options?.crNumber || '').replace(/D/g, '');
+  const clientCr = (options?.crNumber || '').replace(/\D/g, '');
 
   // A linked entry belongs to its linked client only. An unlinked one matches by name,
   // but never when it carries a different CR (same name, different company).
   const isThisClients = (e: { client_id?: string | null; company_name?: string | null; cr_number?: string | null }) => {
     if (e.client_id) return e.client_id === clientId;
-    const cr = (e.cr_number || '').replace(/D/g, '');
+    const cr = (e.cr_number || '').replace(/\D/g, '');
     if (cr) return cr === clientCr;
     return !!cNameLower && (e.company_name || '').trim().toLowerCase() === cNameLower;
   };
