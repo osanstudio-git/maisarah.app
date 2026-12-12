@@ -5,7 +5,8 @@ import {
   KeyRound, Lock, Eye, EyeOff
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { getMenuItems } from './navigation';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -35,6 +36,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   const { signOut, user, role, secondaryRoles, switchPortal } = useAuth();
   const isAr = i18n.language === 'ar';
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const isClient = role === 'client';
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -233,10 +235,15 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     }
   };
 
+  // Name of the open page, taken from the menu (longest matching address wins)
+  const page = getMenuItems(role, isAr, t)
+    .filter(i => pathname === i.path || pathname.startsWith(`${i.path}/`))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+
   return (
     <header 
       dir={isAr ? 'rtl' : 'ltr'}
-      className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between sticky top-0 z-50 shadow-xs"
+      className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between border-b border-gray-200 bg-white px-4 sm:px-6"
     >
       <div className="flex items-center gap-4">
         {!isClient && (
@@ -247,12 +254,10 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
             <Menu size={24} />
           </button>
         )}
-        <div className={isAr ? 'text-right' : 'text-left'}>
-          <h2 className="text-2xl font-bold text-gray-800">
-            {isAr ? `مرحباً، ${displayName}` : `Welcome, ${displayName}`}
-          </h2>
-          <p className="text-sm text-gray-500 hidden sm:block">{t('topNav.subtitle')}</p>
-        </div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-800 sm:text-base">
+          {page && <page.icon size={17} strokeWidth={1.8} className="shrink-0 text-gray-500" />}
+          {page ? page.title : isAr ? `مرحباً، ${displayName}` : `Welcome, ${displayName}`}
+        </h2>
       </div>
 
       <div className="flex items-center gap-2 sm:gap-4">
@@ -266,11 +271,11 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
                 setIsProfileOpen(false);
                 setIsNotificationsOpen(false);
               }}
-              className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-red-50 to-amber-50 hover:from-red-100 hover:to-amber-100 border border-red-200/80 rounded-2xl text-xs font-black text-brand-dark transition-all shadow-xs cursor-pointer active:scale-95"
+              className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
               title={isAr ? 'تبديل مساحة العمل' : 'Switch Workspace'}
             >
-              <Layers size={15} className="text-brand-dark animate-pulse" />
-              <span className="hidden md:inline font-black">{isAr ? 'تبديل مساحة العمل' : 'Switch Workspace'}</span>
+              <Layers size={15} className="text-gray-500" />
+              <span className="hidden md:inline">{isAr ? 'تبديل مساحة العمل' : 'Switch Workspace'}</span>
               <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-brand-dark text-white font-bold">{availablePortals.length}</span>
               <ChevronDown size={14} className="text-brand-dark" />
             </button>
@@ -335,12 +340,12 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
               setIsProfileOpen(false);
               setIsPortalDropdownOpen(false);
             }}
-            className="relative p-2 hover:bg-red-50 rounded-full transition-colors cursor-pointer text-brand-dark"
+            className="relative rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:bg-gray-50 cursor-pointer"
             title={isAr ? 'الإشعارات المباشرة' : 'Live Notifications'}
           >
-            <Bell size={20} />
+            <Bell size={17} />
             {unreadCount > 0 && (
-              <span className={`absolute top-1 w-4 h-4 bg-red-600 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-white ${isAr ? 'left-2' : 'right-2'} animate-bounce`}>
+              <span className={`absolute top-1 w-4 h-4 bg-red-600 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-white ${isAr ? 'left-2' : 'right-2'}`}>
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -426,7 +431,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
               setIsNotificationsOpen(false);
             }}
           >
-            <div className="w-9 h-9 rounded-full bg-brand-dark flex items-center justify-center text-white font-bold flex-shrink-0 text-sm">
+            <div className="w-8 h-8 rounded-full bg-brand-dark flex items-center justify-center text-white font-semibold flex-shrink-0 text-sm">
               {displayName.charAt(0).toUpperCase() || 'U'}
             </div>
             <div className={isAr ? 'text-right' : 'text-left'}>

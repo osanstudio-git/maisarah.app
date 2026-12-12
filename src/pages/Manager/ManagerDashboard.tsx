@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Loader2, RefreshCw } from 'lucide-react';
+import { Calendar, CheckCircle2, ChevronRight, Loader2, RefreshCw, TrendingUp, Wallet, AlertTriangle } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import {
   dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry,
@@ -52,6 +53,8 @@ export default function ManagerDashboard() {
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const firstName = String(user?.user_metadata?.full_name || '').split(' ')[0];
 
   const [period, setPeriod] = useState<Period>('today');
   const [entries, setEntries] = useState<DSREntry[]>([]);
@@ -175,11 +178,48 @@ export default function ManagerDashboard() {
 
   const periodName = { today: L('today', 'اليوم'), week: L('this week', 'هذا الأسبوع'), month: L('this month', 'هذا الشهر') }[period];
 
+  /* ── The same number of days in the period before, for comparison ── */
+  const earlier = (value: string) => {
+    const d = new Date(`${value}T12:00:00`);
+    if (period === 'month') d.setMonth(d.getMonth() - 1, Math.min(d.getDate(), 28));
+    else d.setDate(d.getDate() - (period === 'week' ? 7 : 1));
+    return getLocalTodayDate(d);
+  };
+  const beforeFrom = earlier(from);
+  const beforeTo = earlier(today);
+  const wasBefore = (value?: string | null) => {
+    const day = String(value || '').slice(0, 10);
+    return !!day && day >= beforeFrom && day <= beforeTo;
+  };
+  const compare = (now: number, before: number, money = false) => {
+    const diff = now - before;
+    const name = { today: L('yesterday', 'أمس'), week: L('last week', 'الأسبوع الماضي'), month: L('last month', 'الشهر الماضي') }[period];
+    const size = money ? omr(Math.abs(diff)) : String(Math.abs(diff));
+    if (Math.abs(diff) < 0.0005) return { text: L(`Same as ${name}`, `مثل ${name}`), tone: 'text-gray-500' };
+    return {
+      text: L(`${diff > 0 ? '+' : '-'}${size} from ${name}`, `${diff > 0 ? '+' : '-'}${size} عن ${name}`),
+      tone: diff > 0 ? 'text-green-700' : 'text-red-600',
+    };
+  };
+
+  const openWorks = works.filter(w => w.status !== 'completed').length;
   const stats = [
-    { label: L('Money received', 'المبالغ المستلمة'), value: `OMR ${omr(moneyReceived)}`, sub: `${L('Payments', 'الدفعات')}: ${received.length}`, to: '/accountant/dsr', alert: false },
-    { label: L('New sales', 'المبيعات الجديدة'), value: `OMR ${omr(newSales)}`, sub: `${L('Entries', 'القيود')}: ${newEntries.length}`, to: '/accountant/dsr', alert: false },
-    { label: L('Works completed', 'الأعمال المنجزة'), value: String(doneWorks.length), sub: periodName, to: '/manager/operations', alert: false },
-    { label: L('Overdue works', 'أعمال متأخرة'), value: String(overdue.length), sub: L('all open works', 'من كل الأعمال'), to: '/manager/operations', alert: overdue.length > 0 },
+    {
+      label: L('Money received', 'المبالغ المستلمة'), icon: Wallet, value: omr(moneyReceived), unit: 'OMR', to: '/accountant/dsr',
+      note: compare(moneyReceived, entries.filter(d => wasBefore(dsrCollectedDate(d))).reduce((sum, d) => sum + dsrCollectedAmount(d), 0), true),
+    },
+    {
+      label: L('New sales', 'المبيعات الجديدة'), icon: TrendingUp, value: omr(newSales), unit: 'OMR', to: '/accountant/dsr',
+      note: compare(newSales, entries.filter(d => wasBefore(d.date)).reduce((sum, d) => sum + Number(d.amount || 0), 0), true),
+    },
+    {
+      label: L('Works completed', 'الأعمال المنجزة'), icon: CheckCircle2, value: String(doneWorks.length), unit: '', to: '/manager/operations',
+      note: compare(doneWorks.length, works.filter(w => wasBefore(completedOn(w))).length),
+    },
+    {
+      label: L('Overdue works', 'أعمال متأخرة'), icon: AlertTriangle, value: String(overdue.length), unit: '', to: '/manager/operations',
+      note: { text: L(`Out of ${openWorks} open works`, `من أصل ${openWorks} عمل مفتوح`), tone: overdue.length ? 'text-red-600' : 'text-gray-500' },
+    },
   ];
 
   if (loading) {
@@ -187,25 +227,32 @@ export default function ManagerDashboard() {
   }
 
   return (
-    <div className="space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-gray-900">
-          {new Date().toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-        </h1>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border border-gray-300 bg-white p-0.5">
+    <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-gray-900">
+            {L('Welcome back', 'مرحباً بعودتك')}{firstName ? `, ${firstName}` : ''}
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">{L('Sales and work updates from your team.', 'المبيعات وتحديثات العمل من فريقك.')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="hidden items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 sm:flex">
+            <Calendar size={15} />
+            {new Date().toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
+          </span>
+          <div className="flex rounded-lg border border-gray-200 bg-white p-0.5">
             {([['today', L('Today', 'اليوم')], ['week', L('Week', 'الأسبوع')], ['month', L('Month', 'الشهر')]] as [Period, string][]).map(([id, text]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setPeriod(id)}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${period === id ? 'bg-[#A11212] text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${period === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
               >
                 {text}
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => void load()} title={L('Refresh', 'تحديث')} className="rounded-lg border border-gray-300 bg-white p-2.5 text-gray-600 hover:bg-gray-50 cursor-pointer">
+          <button type="button" onClick={() => void load()} title={L('Refresh', 'تحديث')} className="rounded-lg border border-gray-200 bg-white p-2.5 text-gray-600 hover:bg-gray-50 cursor-pointer">
             <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
           </button>
         </div>
@@ -217,12 +264,22 @@ export default function ManagerDashboard() {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {stats.map(s => (
-          <button key={s.label} type="button" onClick={() => navigate(s.to)} className={`${card} p-4 text-start hover:border-gray-400 cursor-pointer`}>
-            <span className="block text-xs text-gray-500">{s.label}</span>
-            <span className={`mt-1.5 block text-xl font-semibold sm:text-2xl ${s.alert ? 'text-[#A11212]' : 'text-gray-900'}`} dir="ltr">{s.value}</span>
-            <span className="block text-xs text-gray-400">{s.sub}</span>
+          <button key={s.label} type="button" onClick={() => navigate(s.to)} className={`${card} flex flex-col p-1.5 text-start hover:border-gray-300 cursor-pointer`}>
+            <span className="block rounded-lg bg-gray-50 p-3">
+              <span className="flex items-center gap-2 text-sm text-gray-500">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white text-[#A11212]">
+                  <s.icon size={14} />
+                </span>
+                {s.label}
+              </span>
+              <span className="mt-2 flex items-baseline gap-1.5" dir="ltr">
+                {s.unit && <span className="text-xs font-medium text-gray-400">{s.unit}</span>}
+                <span className="text-2xl font-semibold text-gray-900">{s.value}</span>
+              </span>
+            </span>
+            <span className={`block px-2 pb-1 pt-2 text-xs ${s.note.tone}`}>{s.note.text}</span>
           </button>
         ))}
       </div>
@@ -242,50 +299,66 @@ export default function ManagerDashboard() {
       </div>
 
       {/* Team updates */}
-      <section className={card}>
-        <h2 className="border-b border-gray-200 px-4 py-3 text-sm font-semibold text-gray-900">
-          {L('Team updates', 'تحديثات الفريق')} · {periodName}
-        </h2>
+      <section className={`${card} p-3`}>
+        <div className="flex items-center justify-between px-1 pb-3">
+          <h2 className="text-base font-semibold text-gray-900">{L('Team updates', 'تحديثات الفريق')} · {periodName}</h2>
+          <button type="button" onClick={() => navigate('/manager/employee-works')} className="text-sm text-gray-500 underline hover:text-gray-900 cursor-pointer">
+            {L('View all', 'عرض الكل')}
+          </button>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-xs text-gray-500">
               <tr>
-                <th className="px-4 py-2 text-start font-medium">{L('Employee', 'الموظف')}</th>
-                <th className="px-3 py-2 text-center font-medium">{L('Sales entries', 'قيود البيع')}</th>
-                <th className="px-3 py-2 text-center font-medium">{L('Received (OMR)', 'المستلم')}</th>
-                <th className="px-3 py-2 text-center font-medium">{L('Completed', 'منجزة')}</th>
-                <th className="px-3 py-2 text-center font-medium">{L('Open', 'مفتوحة')}</th>
-                <th className="px-3 py-2 text-center font-medium">{L('Overdue', 'متأخرة')}</th>
+                <th className="rounded-s-lg px-3 py-2.5 text-start font-medium">{L('Employee', 'الموظف')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Sales entries', 'قيود البيع')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Received (OMR)', 'المستلم')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Completed', 'منجزة')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Open', 'مفتوحة')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Overdue', 'متأخرة')}</th>
+                <th className="px-3 py-2.5 text-start font-medium">{L('Status', 'الحالة')}</th>
+                <th className="rounded-e-lg px-3 py-2.5" />
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {team.map(t => (
-                <tr key={t.id} onClick={() => navigate(`/manager/employee-works?emp=${t.id}`)} className="cursor-pointer hover:bg-gray-50">
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <span className="font-medium text-gray-900">{t.name}</span>
-                    {t.away ? (
-                      <span className="ms-2 text-xs text-blue-600">{L('On leave', 'في إجازة')}</span>
-                    ) : t.sales + t.done === 0 && t.money === 0 ? (
-                      <span className="ms-2 text-xs text-amber-700">{L('No update', 'لا يوجد تحديث')}</span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2.5 text-center">{t.sales}</td>
-                  <td className="px-3 py-2.5 text-center" dir="ltr">{omr(t.money)}</td>
-                  <td className="px-3 py-2.5 text-center">{t.done}</td>
-                  <td className="px-3 py-2.5 text-center">{t.open}</td>
-                  <td className={`px-3 py-2.5 text-center ${t.overdue ? 'font-semibold text-[#A11212]' : 'text-gray-400'}`}>{t.overdue}</td>
-                </tr>
-              ))}
+              {team.map(t => {
+                const state = t.away
+                  ? { text: L('On leave', 'في إجازة'), tone: 'bg-blue-50 text-blue-700' }
+                  : t.sales + t.done === 0 && t.money === 0
+                    ? { text: L('No update', 'لا تحديث'), tone: 'bg-amber-50 text-amber-700' }
+                    : { text: L('Updated', 'محدّث'), tone: 'bg-green-50 text-green-700' };
+                return (
+                  <tr key={t.id} onClick={() => navigate(`/manager/employee-works?emp=${t.id}`)} className="cursor-pointer hover:bg-gray-50">
+                    <td className="whitespace-nowrap px-3 py-3">
+                      <span className="flex items-center gap-2.5">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-red-50 text-xs font-semibold text-[#A11212]">
+                          {t.name.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="font-medium text-gray-900">{t.name}</span>
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 text-gray-700">{t.sales}</td>
+                    <td className="px-3 py-3 text-gray-700">{omr(t.money)}</td>
+                    <td className="px-3 py-3 text-gray-700">{t.done}</td>
+                    <td className="px-3 py-3 text-gray-700">{t.open}</td>
+                    <td className={`px-3 py-3 ${t.overdue ? 'font-semibold text-red-600' : 'text-gray-400'}`}>{t.overdue}</td>
+                    <td className="px-3 py-3">
+                      <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${state.tone}`}>{state.text}</span>
+                    </td>
+                    <td className="px-3 py-3 text-end text-sm text-gray-500">{L('View', 'عرض')}</td>
+                  </tr>
+                );
+              })}
               {(unlinkedSales.length > 0 || unlinkedMoney > 0) && (
                 <tr className="text-gray-500">
-                  <td className="px-4 py-2.5">{L('Name not linked to a staff account', 'اسم غير مرتبط بحساب موظف')}</td>
-                  <td className="px-3 py-2.5 text-center">{unlinkedSales.length}</td>
-                  <td className="px-3 py-2.5 text-center" dir="ltr">{omr(unlinkedMoney)}</td>
-                  <td colSpan={3} />
+                  <td className="px-3 py-3">{L('Name not linked to a staff account', 'اسم غير مرتبط بحساب موظف')}</td>
+                  <td className="px-3 py-3">{unlinkedSales.length}</td>
+                  <td className="px-3 py-3">{omr(unlinkedMoney)}</td>
+                  <td colSpan={5} />
                 </tr>
               )}
               {team.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500">{L('No employees found.', 'لا يوجد موظفون.')}</td></tr>
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">{L('No employees found.', 'لا يوجد موظفون.')}</td></tr>
               )}
             </tbody>
           </table>

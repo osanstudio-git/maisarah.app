@@ -1,60 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { 
-  Home, 
-  Users, 
-  FileText, 
-  Briefcase,
-  LogOut,
-  BarChart2,
-  Settings,
-  Receipt,
-  Wallet,
-  MessageCircle,
-  Folder,
-  Building2,
-  Layers,
-  PieChart,
-  ClipboardCheck,
-  Activity,
-  FileBarChart,
-  Target,
-  Clock,
-  Calendar,
-  UserPlus,
-  Star,
-  FileCheck,
-  AlertOctagon,
-  TrendingUp,
-  DoorOpen,
-  Bot,
-  Bell,
-  CreditCard,
-  Send,
-  FileSpreadsheet,
-  Landmark
-} from 'lucide-react';
+import { ChevronDown, LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
 import { APPROVAL_TABLES, countPendingApprovals } from '../utils/pendingApprovals';
+import { getMenuItems, type MenuItem } from './navigation';
 
-interface MenuItem {
-  title: string;
-  icon: any;
-  path: string;
-  /** Heading shown above this item and the ones after it */
-  section?: string;
-  badge?: number;
-}
+/** Which folded sections the user has opened or closed */
+const OPEN_KEY = 'maisarah_menu_sections';
+const readOpen = (): Record<string, boolean> => {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_KEY) || '{}');
+  } catch {
+    return {};
+  }
+};
 
 const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: () => void }) => {
   const { t, i18n } = useTranslation();
-  const { role, user, signOut } = useAuth();
+  const { role, signOut } = useAuth();
   const isAr = i18n.language === 'ar';
   const location = useLocation();
   const [waiting, setWaiting] = useState(0);
-  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const [open, setOpen] = useState<Record<string, boolean>>(readOpen);
 
   // Number beside Approvals for the manager, kept up to date
   useEffect(() => {
@@ -71,132 +40,21 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
     };
   }, [role, location.pathname]);
 
-  // Define menus based on role
-  const getMenuItems = (): MenuItem[] => {
-    switch (role) {
-      case 'department_head':
-        return [
-          { title: isAr ? 'لوحة قيادة القسم' : 'Dashboard', icon: BarChart2, path: '/hod/dashboard' },
-          { title: isAr ? 'قيادة الفريق' : 'Team Leadership', icon: Users, path: '/hod/team-leadership' },
-          { title: isAr ? 'توجيه المهام' : 'Work Routing', icon: Send, path: '/hod/work-routing' },
-          { title: isAr ? 'رقابة الجودة والاعتمادات' : 'Quality Control', icon: ClipboardCheck, path: '/hod/quality-control' },
-          { title: isAr ? 'دليل عملاء القسم' : 'Client Directory', icon: Building2, path: '/hod/client-directory' },
-          { title: isAr ? 'تنسيق المشروعات المشتركة' : 'Coordination Hub', icon: Layers, path: '/hod/coordination' },
-          { title: isAr ? 'تقارير الأداء والأرشيف' : 'Performance Reports', icon: FileBarChart, path: '/hod/performance' },
-        ];
-      case 'employee':
-        return [
-          { title: t('employee.dashboardTitle'), icon: Home, path: '/employee' },
-          { title: isAr ? 'سجل العمليات اليومي (DSR)' : 'My DSR Register', icon: FileSpreadsheet, path: '/employee/dsr' },
-          { title: t('employee.clientManager'), icon: Users, path: '/employee/clients' },
-          { title: isAr ? 'العروض وخطابات الارتباط' : 'Quotes & Engagement', icon: FileText, path: '/employee/invoices' },
-          { title: t('employee.tasksView'), icon: Briefcase, path: '/employee/tasks' },
-          { title: isAr ? 'الحضور والإجازات' : 'Attendance & Leave', icon: Clock, path: '/employee/hr' },
-          { title: t('messaging.messages'), icon: MessageCircle, path: '/employee/messages' },
-          { title: t('vault.documents'), icon: Folder, path: '/employee/documents' },
-        ];
-      case 'accountant':
-        return [
-          { title: isAr ? 'لوحة تحكم المحاسب' : 'Accountant Dashboard', icon: Home, path: '/accountant' },
-          { title: isAr ? 'سجل الخدمات اليومي (DSR)' : 'DSR Daily Register', icon: FileSpreadsheet, path: '/accountant/dsr' },
-          { title: isAr ? 'مسير الرواتب المعتمد (WPS)' : 'Payroll Sheet (WPS)', icon: CreditCard, path: '/accountant/payroll' },
-          { title: isAr ? 'قوائم تالي (Tally P&L)' : 'Tally Monthly P&L', icon: TrendingUp, path: '/accountant/tally-pl' },
-          { title: isAr ? 'تحليل التدفق النقدي (Cash Flow)' : 'Cash Flow Analysis', icon: FileBarChart, path: '/accountant/cashflow' },
-          { title: isAr ? 'المطابقة البنكية الذكية' : 'Bank Reconciliation', icon: Landmark, path: '/accountant/reconciliation' },
-          { title: isAr ? 'إدارة الفواتير والتحصيل' : 'Invoice Management', icon: FileText, path: '/accountant/invoices' },
-          { title: isAr ? 'مدفوعات ودفعات العملاء' : 'Client Payments', icon: CreditCard, path: '/accountant/clients' },
-          { title: isAr ? 'تتبع وتوثيق المصروفات' : 'Expense Tracking', icon: Wallet, path: '/accountant/expenses' },
-          { title: isAr ? 'المراسلات والتواصل' : 'Messages', icon: MessageCircle, path: '/accountant/messages' },
-          { title: isAr ? 'أرشيف الوثائق والمستندات' : 'Documents', icon: Folder, path: '/accountant/documents' },
-        ];
-      case 'manager':
-        return [
-          { title: L('Dashboard', 'لوحة التحكم'), icon: BarChart2, path: '/manager' },
+  // Group the items under their section headings
+  const groups: { title: string; items: MenuItem[] }[] = [];
+  getMenuItems(role, isAr, t, waiting).forEach(item => {
+    if (item.section || groups.length === 0) groups.push({ title: item.section || '', items: [] });
+    groups[groups.length - 1].items.push(item);
+  });
 
-          { section: L('Work', 'العمل'), title: L('Work Tracker', 'متابعة الأعمال'), icon: Activity, path: '/manager/operations' },
-          { title: L('Staff Workload', 'أعمال الموظفين'), icon: Briefcase, path: '/manager/employee-works' },
-          { title: L('Approvals', 'الموافقات'), icon: ClipboardCheck, path: '/manager/approvals', badge: waiting },
+  // Work and Clients start open; the rest start folded to keep the menu short
+  const isGroupOpen = (title: string, index: number, items: MenuItem[]) =>
+    !title || (open[title] ?? (index < 3 || items.some(i => i.path === location.pathname)));
 
-          { section: L('Clients', 'العملاء'), title: L('Clients', 'العملاء'), icon: Building2, path: '/manager/clients' },
-          { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/manager/club' },
-
-          { section: L('Finance', 'المالية'), title: L('Finance Overview', 'الملخص المالي'), icon: Wallet, path: '/manager/finance' },
-          { title: L('Sales Register', 'سجل المبيعات'), icon: FileSpreadsheet, path: '/accountant/dsr' },
-          { title: L('Cash Flow', 'التدفق النقدي'), icon: FileBarChart, path: '/accountant/cashflow' },
-          { title: L('Profit & Loss', 'الأرباح والخسائر'), icon: TrendingUp, path: '/accountant/tally-pl' },
-          { title: L('Payroll', 'الرواتب'), icon: CreditCard, path: '/accountant/payroll' },
-
-          { section: L('HR', 'الموارد البشرية'), title: L('Employees', 'الموظفون'), icon: Users, path: '/manager/hr' },
-          { title: L('Attendance', 'الحضور'), icon: Clock, path: '/hr/attendance' },
-          { title: L('Leave', 'الإجازات'), icon: Calendar, path: '/hr/leave' },
-
-          { section: L('Reports', 'التقارير'), title: L('Reports', 'التقارير'), icon: FileBarChart, path: '/manager/reports' },
-          { title: L('Departments', 'أداء الأقسام'), icon: Layers, path: '/manager/departments' },
-          { title: L('Activity Log', 'سجل النشاطات'), icon: FileText, path: '/manager/activity-log' },
-
-          { section: L('Other', 'أخرى'), title: t('messaging.messages'), icon: MessageCircle, path: '/manager/messages' },
-          { title: t('vault.documents'), icon: Folder, path: '/manager/documents' },
-        ];
-      case 'hr':
-        return [
-          { title: isAr ? 'لوحة القيادة' : 'HR Dashboard',         icon: BarChart2,      path: '/hr/dashboard' },
-          { title: isAr ? 'ملفات الموظفين' : 'Employee Files',       icon: Users,          path: '/hr/employees' },
-          { title: isAr ? 'الحضور والانصراف' : 'Attendance',        icon: Clock,          path: '/hr/attendance' },
-          { title: isAr ? 'إدارة الإجازات' : 'Leave Management',    icon: Calendar,       path: '/hr/leave' },
-          { title: isAr ? 'الطلبات الإلكترونية' : 'Online Requests', icon: ClipboardCheck, path: '/hr/requests' },
-          { title: isAr ? 'الرواتب' : 'Payroll',                   icon: CreditCard,     path: '/hr/payroll' },
-          { title: isAr ? 'تقييم الأداء' : 'Performance',          icon: Star,           path: '/hr/performance' },
-          { title: isAr ? 'إدارة العقود' : 'Contracts',            icon: FileCheck,      path: '/hr/contracts' },
-          { title: isAr ? 'إدارة الوثائق' : 'Documents',           icon: Folder,         path: '/hr/documents' },
-          { title: isAr ? 'الجزاءات والمكافآت' : 'Disciplinary',    icon: AlertOctagon,   path: '/hr/disciplinary' },
-          { title: isAr ? 'التوظيف والتهيئة' : 'Recruitment & Onboarding', icon: UserPlus, path: '/hr/recruitment' },
-          { title: isAr ? 'انتهاء الخدمة' : 'Termination',         icon: DoorOpen,       path: '/hr/termination' },
-          { title: isAr ? 'التقارير' : 'Reports',                  icon: FileBarChart,   path: '/hr/reports' },
-          { title: isAr ? 'مساعد الذكاء الاصطناعي' : 'AI Assistant', icon: Bot,           path: '/hr/ai' },
-        ];
-      case 'sales':
-        return [
-          { title: isAr ? 'بوابة المبيعات الميدانية' : 'Field Sales Portal', icon: Target, path: '/sales' },
-          { title: isAr ? 'خط تأهيل وإدارة الفرص' : 'Lead Pipeline & Intake', icon: Layers, path: '/crm/leads' },
-          { title: isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B Hub', icon: Building2, path: '/crm/clients' },
-          { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
-          { title: t('messaging.messages'), icon: MessageCircle, path: '/crm/messages' },
-          { title: t('vault.documents'), icon: Folder, path: '/crm/documents' },
-        ];
-      case 'crm':
-        return [
-          { title: isAr ? 'لوحة قيادة CRM' : 'CRM Dashboard', icon: Home, path: '/crm/dashboard' },
-          { title: isAr ? 'المبيعات الميدانية' : 'Field Sales', icon: Target, path: '/sales' },
-          { title: isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B Hub', icon: Building2, path: '/crm/clients' },
-          { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
-          { title: isAr ? 'خط تأهيل الفرص' : 'Lead Pipeline', icon: Target, path: '/crm/leads' },
-          { title: isAr ? 'تكليف الأعمال' : 'Assign Work', icon: Layers, path: '/crm/combo' },
-          { title: isAr ? 'نادي الأعمال' : 'Business Club', icon: Star, path: '/crm/club' },
-          { title: t('messaging.messages'), icon: MessageCircle, path: '/crm/messages' },
-          { title: t('vault.documents'), icon: Folder, path: '/crm/documents' },
-        ];
-      case 'client':
-        return [
-          { title: t('client.dashboardTitle'), icon: Home, path: '/client' },
-          { title: t('messaging.messages'), icon: MessageCircle, path: '/client/messages' },
-          { title: t('vault.documents'), icon: Folder, path: '/client/documents' },
-        ];
-      default:
-        return []; // Fallback for no role / loading
-    }
-  };
-
-  const menuItems = getMenuItems();
-  const userName = user?.user_metadata?.full_name || user?.email || '';
-  const roleNames: Record<string, string> = {
-    manager: L('Manager', 'المدير'),
-    employee: L('Staff', 'موظف'),
-    accountant: L('Accountant', 'محاسب'),
-    hr: L('HR', 'الموارد البشرية'),
-    crm: 'CRM',
-    sales: L('Sales', 'المبيعات'),
-    department_head: L('Department Head', 'رئيس القسم'),
-    client: L('Client', 'عميل'),
+  const toggleGroup = (title: string, value: boolean) => {
+    const next = { ...open, [title]: value };
+    setOpen(next);
+    localStorage.setItem(OPEN_KEY, JSON.stringify(next));
   };
 
   return (
@@ -210,60 +68,78 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
       <aside
         dir={isAr ? 'rtl' : 'ltr'}
         className={`
-          fixed top-0 h-screen w-64 bg-white text-gray-700 border-e border-gray-200 flex flex-col z-50 transition-transform duration-300
+          fixed top-0 h-screen w-64 bg-[#A11212] text-white flex flex-col z-50 transition-transform duration-300
           ${isAr ? 'right-0' : 'left-0'}
           ${isOpen ? 'translate-x-0' : isAr ? 'translate-x-full' : '-translate-x-full'}
           lg:translate-x-0
         `}
       >
-        <div className="flex h-16 shrink-0 items-center justify-center border-b border-gray-200 px-4">
-          <img src="/logo.png" alt="Maisarah" className="h-14 w-32 object-cover" />
+        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/10 px-4">
+          <span className="flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
+            <img src="/logo.png" alt="" className="h-9 w-14 object-cover" />
+          </span>
+          <span className="truncate text-base font-bold">{isAr ? 'ميسرة' : 'Maisarah'}</span>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-3 [scrollbar-width:thin]">
-          <ul className="space-y-0.5">
-            {menuItems.map(item => (
-              <li key={item.path}>
-                {item.section && (
-                  <p className="px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">{item.section}</p>
+        <nav className="flex-1 overflow-y-auto px-3 py-3 [scrollbar-color:rgba(255,255,255,0.25)_transparent] [scrollbar-width:thin]">
+          {groups.map((group, index) => {
+            const shown = isGroupOpen(group.title, index, group.items);
+            return (
+              <div key={group.title || 'top'} className={index ? 'mt-4' : ''}>
+                {group.title && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.title, !shown)}
+                    aria-expanded={shown}
+                    className="flex w-full items-center justify-between px-3 pb-1.5 text-xs font-medium text-white/55 hover:text-white cursor-pointer"
+                  >
+                    {group.title}
+                    <ChevronDown size={13} className={`transition-transform ${shown ? '' : isAr ? 'rotate-90' : '-rotate-90'}`} />
+                  </button>
                 )}
-                <NavLink
-                  to={item.path}
-                  onClick={() => {
-                    if (window.innerWidth < 1024) toggleSidebar();
-                  }}
-                  end
-                  className={({ isActive }) => `
-                    flex items-center gap-3 rounded-md border-s-[3px] px-3 py-1.5 text-sm transition-colors
-                    ${isActive
-                      ? 'border-[#A11212] bg-red-50 font-semibold text-[#A11212]'
-                      : 'border-transparent font-medium text-gray-700 hover:bg-gray-100 hover:text-gray-900'}
-                  `}
-                >
-                  <item.icon size={17} className="shrink-0 opacity-80" />
-                  <span className="truncate">{item.title}</span>
-                  {!!item.badge && (
-                    <span className="ms-auto rounded-full bg-[#A11212] px-1.5 text-[11px] font-semibold leading-5 text-white">{item.badge}</span>
-                  )}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
+                {shown && (
+                  <ul className="space-y-0.5">
+                    {group.items.map(item => (
+                      <li key={item.path}>
+                        <NavLink
+                          to={item.path}
+                          onClick={() => {
+                            if (window.innerWidth < 1024) toggleSidebar();
+                          }}
+                          end
+                          className={({ isActive }) => `
+                            flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] transition-colors
+                            ${isActive ? 'bg-white font-semibold text-[#A11212] shadow-sm' : 'font-medium text-white/85 hover:bg-white/10 hover:text-white'}
+                          `}
+                        >
+                          {({ isActive }) => (
+                            <>
+                              <item.icon size={17} strokeWidth={1.8} className="shrink-0" />
+                              <span className="truncate">{item.title}</span>
+                              {!!item.badge && (
+                                <span className={`ms-auto rounded-full px-1.5 text-[11px] font-semibold leading-5 ${isActive ? 'bg-[#A11212] text-white' : 'bg-white text-[#A11212]'}`}>
+                                  {item.badge}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </NavLink>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
-        <div className="shrink-0 border-t border-gray-200 p-3">
-          {userName && (
-            <div className="px-3 pb-2">
-              <p className="truncate text-sm font-semibold text-gray-900">{userName}</p>
-              <p className="text-xs text-gray-500">{roleNames[role || ''] || ''}</p>
-            </div>
-          )}
+        <div className="shrink-0 border-t border-white/10 p-3">
           <button
             type="button"
             onClick={signOut}
-            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-red-50 hover:text-[#A11212] cursor-pointer"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium text-white/85 hover:bg-white/10 hover:text-white cursor-pointer"
           >
-            <LogOut size={17} />
+            <LogOut size={17} strokeWidth={1.8} />
             <span>{t('sidebar.logout')}</span>
           </button>
         </div>
