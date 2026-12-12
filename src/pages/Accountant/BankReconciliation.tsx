@@ -9,8 +9,12 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  getDSREntries, updateDSREntry, addDSREntry, fetchCloudDSREntries, depositSettlesSale, type DSREntry
+  getDSREntries, updateDSREntry, addDSREntry, fetchCloudDSREntries, depositSettlesSale, getLocalTodayDate, type DSREntry
 } from '../../utils/dsrSync';
+import { findBankColumns } from '../../utils/bankStatement';
+import { normalizeExcelDate } from '../../utils/dsrExcelImport';
+import { matchStaff, useStaffList } from '../../utils/staffList';
+import { guessDepartmentFromService } from '../../utils/dsrDepartment';
 import NumericInput from '../../components/common/NumericInput';
 
 export interface BankTransaction {
@@ -37,6 +41,7 @@ export default function BankReconciliation() {
   const isAr = i18n.language === 'ar';
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const staff = useStaffList();
 
   // Core Data State
   const [dsrEntries, setDsrEntries] = useState<DSREntry[]>([]);
@@ -83,8 +88,11 @@ export default function BankReconciliation() {
       const saved = localStorage.getItem(STORAGE_SESSION_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setBankTransactions(parsed);
+        const real = Array.isArray(parsed) ? parsed.filter((t: BankTransaction) => !String(t.id).startsWith('demo-')) : [];
+        if (real.length > 0) {
+          setBankTransactions(real);
+        } else {
+          localStorage.removeItem(STORAGE_SESSION_KEY);
         }
       }
     } catch (err) {
@@ -235,7 +243,8 @@ export default function BankReconciliation() {
     reader.onload = (evt) => {
       try {
         const data = new Uint8Array(evt.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: 'array' });
+        // raw: keep CSV dates as written, or 05/10 would be read as 10 May
+        const workbook = XLSX.read(data, { type: 'array', raw: true });
         const firstSheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[firstSheetName];
         const rows: any[] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
@@ -266,13 +275,13 @@ export default function BankReconciliation() {
 
         const headers = (rows[headerRowIndex] || []).map((h: any) => String(h || '').trim().toLowerCase());
         
-        // Find column indices
-        const dateIdx = headers.findIndex((h: string) => h.includes('date') || h.includes('تاريخ'));
-        const descIdx = headers.findIndex((h: string) => h.includes('desc') || h.includes('narr') || h.includes('partic') || h.includes('بيان') || h.includes('تفاصيل'));
-        const refIdx = headers.findIndex((h: string) => h.includes('ref') || h.includes('cheque') || h.includes('مرجع') || h.includes('chq'));
-        const creditIdx = headers.findIndex((h: string) => h.includes('credit') || h.includes('deposit') || h.includes('إيداع') || h.includes('له') || h.includes('cr'));
-        const debitIdx = headers.findIndex((h: string) => h.includes('debit') || h.includes('withdraw') || h.includes('سحب') || h.includes('منه') || h.includes('dr'));
-        const balanceIdx = headers.findIndex((h: string) => h.includes('balance') || h.includes('رصيد'));
+        const columns = findBankColumns(headers);
+        const { date: dateIdx, description: descIdx, reference: refIdx, credit: creditIdx, debit: debitIdx, balance: balanceIdx } = columns;
+        if (creditIdx === -1) {
+          notify('error', isAr ? 'لم يتم العثور على عمود الإيداع (Credit / Deposit) في الملف' : 'No Credit / Deposit column was found in the file');
+          setIsProcessing(false);
+          return;
+        }
 
         const parsedTxns: BankTransaction[] = [];
 
@@ -294,19 +303,11 @@ export default function BankReconciliation() {
             debit = parseFloat(String(row[debitIdx] || '0').replace(/[^0-9.-]/g, '')) || 0;
           }
 
-          // Format Date
-          let dateStr = new Date().toISOString().split('T')[0];
-          if (rawDate) {
-            if (typeof rawDate === 'number') {
-              // Excel date serial number
-              const d = new Date((rawDate - (25567 + 2)) * 86400 * 1000);
-              dateStr = d.toISOString().split('T')[0];
-            } else {
-              const d = new Date(rawDate);
-              if (!isNaN(d.getTime())) {
-                dateStr = d.toISOString().split('T')[0];
-              }
-            }
+          // Dates are written day first in Oman
+          let dateStr = normalizeExcelDate(rawDate);
+          if (!dateStr) {
+            const d = new Date(rawDate);
+            dateStr = getLocalTodayDate(rawDate && !isNaN(d.getTime()) ? d : new Date());
           }
 
           // Determine Channel
@@ -359,139 +360,6 @@ export default function BankReconciliation() {
   // -------------------------------------------------------------
   // LOAD REALISTIC SAMPLE BANK MUSCAT STATEMENT (DEMO DATA)
   // -------------------------------------------------------------
-  const loadDemoBankMuscat = () => {
-    setIsProcessing(true);
-    setTimeout(() => {
-      const demo: BankTransaction[] = [
-        {
-          id: 'demo-bm-001',
-          date: '2026-08-04',
-          description: 'TRANSFER FROM JABAL AL HADEED TRADING CR OM1100244153',
-          reference: 'BM-TRF-984421',
-          debit: 0,
-          credit: 30.000,
-          balance: 14250.350,
-          bankName: 'Bank Muscat',
-          channel: 'Mobile Payment',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-002',
-          date: '2026-08-05',
-          description: 'MOBILE PAY OSBIC ALDAWAHI INVOICE SETTLEMENT',
-          reference: 'MPAY-882910',
-          debit: 0,
-          credit: 25.000,
-          balance: 14275.350,
-          bankName: 'Bank Muscat',
-          channel: 'Mobile Payment',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-003',
-          date: '2026-08-06',
-          description: 'POS TERMINAL 54821 - ETTELAL AL KHALEEJ VAT DEPOSIT',
-          reference: 'POS-TX-7741',
-          debit: 0,
-          credit: 75.000,
-          balance: 14350.350,
-          bankName: 'Bank Muscat',
-          channel: 'POS',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-004',
-          date: '2026-08-02',
-          description: 'SALAH FAROQ LIQUIDATION AUDIT SERVICE PMT',
-          reference: 'BM-ACH-441209',
-          debit: 0,
-          credit: 175.000,
-          balance: 14525.350,
-          bankName: 'Bank Muscat',
-          channel: 'Bank Transfer',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-005',
-          date: '2026-08-02',
-          description: 'TRANSFER ABDUARHMAN FEASIBILITY STUDY',
-          reference: 'BM-TRF-16638',
-          debit: 0,
-          credit: 30.000,
-          balance: 14555.350,
-          bankName: 'Bank Muscat',
-          channel: 'Mobile Payment',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-006',
-          date: '2026-08-04',
-          description: 'TRANSFER QUALITY SERVICES AND TRADING CR 1592723',
-          reference: 'BM-TRF-90918',
-          debit: 0,
-          credit: 10.000,
-          balance: 14565.350,
-          bankName: 'Bank Muscat',
-          channel: 'Bank Transfer',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-007',
-          date: '2026-08-05',
-          description: 'AZHAAR KSA AUDIT OSBIC AYOOB REF 1454255',
-          reference: 'BM-TRF-55102',
-          debit: 0,
-          credit: 60.000,
-          balance: 14625.350,
-          bankName: 'Bank Muscat',
-          channel: 'Mobile Payment',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-008',
-          date: '2026-08-06',
-          description: 'POS SETTLEMENT - URBAN CREW INVESTMENT PARTIAL PMT',
-          reference: 'POS-TX-9932',
-          debit: 0,
-          credit: 75.000,
-          balance: 14700.350,
-          bankName: 'Bank Muscat',
-          channel: 'POS',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-009',
-          date: '2026-08-07',
-          description: 'UNIDENTIFIED CUSTOMER DIRECT DEPOSIT AT CDM NIZWA BRANCH',
-          reference: 'CDM-DEP-0044',
-          debit: 0,
-          credit: 140.000,
-          balance: 14840.350,
-          bankName: 'Bank Muscat',
-          channel: 'Cash Deposit',
-          status: 'unmatched',
-        },
-        {
-          id: 'demo-bm-010',
-          date: '2026-08-01',
-          description: 'BANK SERVICE CHARGE & SMS ALERT MONTHLY FEE',
-          reference: 'CHG-AUG-01',
-          debit: 2.100,
-          credit: 0,
-          balance: 14838.250,
-          bankName: 'Bank Muscat',
-          channel: 'Fee',
-          status: 'unmatched',
-        }
-      ];
-
-      const matched = runAutoMatching(demo, dsrEntries);
-      setBankTransactions(matched);
-      setIsProcessing(false);
-      notify('success', isAr ? 'تم تحميل كشف حساب بنك مسقط التجريبي وتطبيق المطابقة الذكية' : 'Loaded Bank Muscat demo statement and applied smart matching');
-    }, 400);
-  };
-
   // -------------------------------------------------------------
   // RECONCILIATION ACTIONS
   // -------------------------------------------------------------
@@ -619,7 +487,7 @@ export default function BankReconciliation() {
       company_name: txn.description.slice(0, 35),
       service: 'Financial / Tax Consultation',
       cr_number: '',
-      employee_name: 'Shafnas',
+      employee_name: '',
       amount: txn.credit,
       gov_fee: 0,
     });
@@ -636,6 +504,8 @@ export default function BankReconciliation() {
       service: createDsrForm.service,
       cr_number: createDsrForm.cr_number,
       employee_name: createDsrForm.employee_name,
+      employee_id: matchStaff({ employee_name: createDsrForm.employee_name }, staff)?.id,
+      department_id: guessDepartmentFromService(createDsrForm.service) || undefined,
       amount: Number(createDsrForm.amount),
       gov_fee: Number(createDsrForm.gov_fee),
       status: 'Paid',
@@ -932,15 +802,6 @@ export default function BankReconciliation() {
               <UploadCloud size={18} className="text-red-700" />
               {isProcessing ? (isAr ? 'جاري التحليل...' : 'Analyzing File...') : (isAr ? 'رفع كشف حساب بنكي (إكسل/CSV)' : 'Upload Bank Statement (Excel/CSV)')}
             </button>
-
-            <button
-              onClick={loadDemoBankMuscat}
-              disabled={isProcessing}
-              className="flex items-center justify-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-2xl text-xs font-bold backdrop-blur-md border border-white/20 transition-all"
-            >
-              <Sparkles size={14} className="text-amber-400" />
-              {isAr ? 'تحميل كشف تجريبي لبنك مسقط' : 'Load Bank Muscat Demo Statement'}
-            </button>
           </div>
         </div>
       </div>
@@ -1207,8 +1068,8 @@ export default function BankReconciliation() {
                 </h3>
                 <p className="text-xs text-gray-500 max-w-md mx-auto mt-1">
                   {isAr
-                    ? 'قم برفع ملف إكسل أو CSV لكشف حساب بنك مسقط، أو اضغط على الزر أدناه لتجربة كشف حساب بنك مسقط التجريبي فوراً.'
-                    : 'Upload an Excel or CSV file of your bank statement, or click below to load the realistic Bank Muscat demo statement.'}
+                    ? 'قم برفع ملف إكسل أو CSV لكشف حساب البنك.'
+                    : 'Upload an Excel or CSV file of your bank statement.'}
                 </p>
               </div>
 
@@ -1219,13 +1080,6 @@ export default function BankReconciliation() {
                 >
                   <UploadCloud size={15} className="inline mr-1 rtl:ml-1" />
                   {isAr ? 'رفع ملف إكسل' : 'Upload Statement (.xlsx)'}
-                </button>
-                <button
-                  onClick={loadDemoBankMuscat}
-                  className="px-5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs rounded-xl border border-amber-200 transition"
-                >
-                  <Sparkles size={14} className="inline mr-1 rtl:ml-1 text-amber-600" />
-                  {isAr ? 'تجربة كشف بنك مسقط النموذجي' : 'Try Bank Muscat Demo'}
                 </button>
               </div>
             </div>
@@ -1586,11 +1440,8 @@ export default function BankReconciliation() {
                     onChange={(e) => setCreateDsrForm({ ...createDsrForm, employee_name: e.target.value })}
                     className="w-full text-xs p-2.5 bg-gray-50 border border-gray-200 rounded-xl"
                   >
-                    <option value="Shafnas">Shafnas</option>
-                    <option value="Yousuf">Yousuf</option>
-                    <option value="Shahad">Shahad</option>
-                    <option value="Azhaar">Azhaar</option>
-                    <option value="Riyas">Riyas</option>
+                    <option value="">{isAr ? '-- اختر الموظف --' : '-- Select Employee --'}</option>
+                    {staff.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
                   </select>
                 </div>
               </div>

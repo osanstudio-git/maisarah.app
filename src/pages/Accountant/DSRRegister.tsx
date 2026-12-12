@@ -14,11 +14,10 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
-  getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
+  getDSREntries, addDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
 } from '../../utils/dsrSync';
 import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
-import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import NumericInput from '../../components/common/NumericInput';
@@ -27,9 +26,77 @@ import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
-import { getAllDepartments } from '../../config/departments';
+import { getAllDepartments, getDepartmentById } from '../../config/departments';
+import { normalizeDepartmentId } from '../../utils/departmentScoping';
+import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
+import { matchStaff, useStaffList, type StaffMember } from '../../utils/staffList';
+import { MatrixTable } from '../../components/dsr/MatrixTable';
 import { guessDepartmentFromService } from '../../utils/dsrDepartment';
 import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
+
+const PAGE_SIZE = 50;
+/** Stops the partner of a saved client being filled into a record that is only being edited */
+const NO_CLIENTS: ClientLite[] = [];
+const MONTHS_KEYS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+/** How the receipt form names each payment method */
+const RECEIPT_MODE: Record<string, string> = {
+  'Cash': 'Cash',
+  'Bank transfer': 'Bank transfer',
+  'Mobile Payment': 'Mobile Payment (Bank Muscat / BenefitPay)',
+  'POS': 'POS / Card',
+};
+const round3 = (v: number) => Number(v.toFixed(3));
+
+const emptyForm = () => ({
+  date: getLocalTodayDate(),
+  employee_id: '',
+  employee_name: '',
+  service: '',
+  department_id: '',
+  b2b_partner_id: '',
+  b2b_partner_name: '',
+  partner_contact: '',
+  company_name: '',
+  cr_number: '',
+  amount: 0,
+  contract: 0,
+  gov_fee: 0,
+  status: 'Paid' as 'Paid' | 'Unpaid' | 'Partial',
+  payment_date: getLocalTodayDate(),
+  payment_method: 'Bank transfer' as DSREntry['payment_method'],
+  payment_reference: '',
+  accountant_note: '',
+});
+
+const formOf = (e: DSREntry, staff: StaffMember[]): ReturnType<typeof emptyForm> => {
+  const received = dsrCollectedAmount(e);
+  const owed = Number(e.remaining_balance) || 0;
+  return {
+    date: e.date || getLocalTodayDate(),
+    employee_id: matchStaff(e, staff)?.id || (e.employee_name ? 'keep' : ''),
+    employee_name: e.employee_name || '',
+    service: e.service || '',
+    department_id: e.department_id ? normalizeDepartmentId(e.department_id) : '',
+    b2b_partner_id: e.b2b_partner_id || '',
+    b2b_partner_name: e.b2b_partner_name || '',
+    partner_contact: e.partner_contact || '',
+    company_name: e.company_name || '',
+    cr_number: e.cr_number || '',
+    amount: e.status === 'Partial' ? received : Number(e.amount) || 0,
+    contract: e.status === 'Partial' && owed > 0 ? round3(received + owed) : 0,
+    gov_fee: Number(e.gov_fee) || 0,
+    status: e.status,
+    payment_date: e.status === 'Unpaid' ? '' : e.payment_date || e.date || '',
+    payment_method: e.payment_method || '',
+    payment_reference: e.payment_reference || '',
+    accountant_note: e.accountant_note || '',
+  };
+};
+
+const departmentOfSale = (e: DSREntry) => {
+  const id = e.department_id ? normalizeDepartmentId(e.department_id) : guessDepartmentFromService(e.service);
+  return SERVICE_DEPARTMENT_IDS.includes(id) ? id : 'other';
+};
 
 export default function DSRRegister() {
   const { t, i18n } = useTranslation();
@@ -58,22 +125,15 @@ export default function DSRRegister() {
 
   // View mode switcher: standard table vs employee matrix heatmap vs service matrix
   const [activeDSRView, setActiveDSRView] = useState<'table' | 'employee_matrix' | 'service_matrix'>('table');
-  const [matrixYear, setMatrixYear] = useState<number>(2026);
+  const [matrixYear, setMatrixYear] = useState<number>(() => new Date().getFullYear());
+  const [page, setPage] = useState(1);
+  const staff = useStaffList();
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Inline edit state for note & gov fee & date
-  const [editingRowId, setEditingRowId] = useState<string | null>(null);
-  const [editPartner, setEditPartner] = useState({ b2b_partner_id: '', b2b_partner_name: '', partner_contact: '' });
-  const [editDate, setEditDate] = useState<string>('');
-  const [editGovFee, setEditGovFee] = useState<number>(0);
-  const [editNote, setEditNote] = useState<string>('');
-  const [editStatus, setEditStatus] = useState<'Paid' | 'Unpaid' | 'Partial'>('Paid');
-  const [editPayMethod, setEditPayMethod] = useState<string>('');
-  const [editPayDate, setEditPayDate] = useState<string>('');
-
   // Modals
+  const [editing, setEditing] = useState<{ entry: DSREntry; initial: ReturnType<typeof emptyForm> } | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
@@ -81,35 +141,14 @@ export default function DSRRegister() {
   // "Also create a task" on the new DSR form: always starts unticked
   const [alsoCreateTask, setAlsoCreateTask] = useState(false);
   useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
-  const [isInvoiceGeneratorOpen, setIsInvoiceGeneratorOpen] = useState(false);
-  const [selectedEntryForInvoice, setSelectedEntryForInvoice] = useState<DSREntry | null>(null);
-
-  // Official Document Modals
-  const [showTaxInvoiceModal, setShowTaxInvoiceModal] = useState(false);
+  // Receipt
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [modalClientData, setModalClientData] = useState<any>(null);
 
   const todayStr = getLocalTodayDate();
 
-  // New Entry Form State
-  const [newForm, setNewForm] = useState({
-    date: getLocalTodayDate(),
-    employee_name: '',
-    service: '',
-    department_id: '',
-    b2b_partner_id: '',
-    b2b_partner_name: '',
-    partner_contact: '',
-    company_name: '',
-    cr_number: '',
-    amount: 0,
-    gov_fee: 0,
-    status: 'Paid' as 'Paid' | 'Unpaid' | 'Partial',
-    payment_date: getLocalTodayDate(),
-    payment_method: 'Bank transfer' as DSREntry['payment_method'],
-    payment_reference: '',
-    accountant_note: '',
-  });
+  // New and edited record form
+  const [newForm, setNewForm] = useState(emptyForm);
 
   // Load live DSR entries directly from cloud and synchronize with local cache
   const loadData = useCallback(async () => {
@@ -364,42 +403,6 @@ export default function DSRRegister() {
     };
   }, [filteredEntries]);
 
-  // Start inline editing
-  const startInlineEdit = (e: DSREntry) => {
-    setEditingRowId(e.id);
-    setEditDate(e.date || getLocalTodayDate());
-    setEditGovFee(e.gov_fee);
-    setEditNote(e.accountant_note);
-    setEditStatus(e.status);
-    setEditPayMethod(e.payment_method);
-    setEditPayDate(e.payment_date || getLocalTodayDate());
-    setEditPartner({
-      b2b_partner_id: e.b2b_partner_id || '',
-      b2b_partner_name: e.b2b_partner_name || '',
-      partner_contact: e.partner_contact || '',
-    });
-  };
-
-  // Save inline editing
-  const saveInlineEdit = (id: string) => {
-    const before = entries.find(x => x.id === id);
-    const partnerChanged =
-      (before?.b2b_partner_id || '') !== editPartner.b2b_partner_id ||
-      (before?.b2b_partner_name || '') !== editPartner.b2b_partner_name ||
-      (before?.partner_contact || '') !== editPartner.partner_contact;
-    updateDSREntry(id, {
-      ...(partnerChanged ? editPartner : {}),
-      date: editDate,
-      gov_fee: editGovFee,
-      accountant_note: editNote,
-      status: editStatus,
-      payment_method: editPayMethod as any,
-      payment_date: editPayDate,
-    });
-    setEditingRowId(null);
-    loadData();
-  };
-
   // Toggle Tally Invoice Status (Created / Not Created)
   const handleToggleTallyInvoice = async (entry: DSREntry) => {
     const nextVal = !entry.invoice_issued;
@@ -411,12 +414,6 @@ export default function DSRRegister() {
     loadData();
   };
 
-  // Quick 1-Click Invoice Generation
-  const handleOpenInvoiceGen = (entry: DSREntry) => {
-    setSelectedEntryForInvoice(entry);
-    setIsInvoiceGeneratorOpen(true);
-  };
-
   // Work referred by a B2B partner is billed to the partner, naming the company it was done for
   const billTo = (x: DSREntry) =>
     x.b2b_partner_name
@@ -425,127 +422,118 @@ export default function DSRRegister() {
   const describeService = (x: DSREntry) =>
     x.b2b_partner_name ? `${x.service} - ${x.company_name}${x.cr_number ? ` (CR ${x.cr_number})` : ''}` : x.service;
 
-  // Confirm Invoice Issuance & Receipt
-  const handleIssueOfficialDocuments = async () => {
-    if (!selectedEntryForInvoice) return;
-
-    const invNum = selectedEntryForInvoice.invoice_number || `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const recNum = selectedEntryForInvoice.receipt_number || `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const invAmount = Number(selectedEntryForInvoice.amount) || 0;
-    const vatAmt = 0;
-    const totalAmt = Number(invAmount.toFixed(3));
-
-    updateDSREntry(selectedEntryForInvoice.id, {
-      invoice_issued: true,
-      invoice_number: invNum,
-      receipt_number: recNum,
-      // Issuing documents for a part payment does not mean the balance has arrived
-      ...(selectedEntryForInvoice.status === 'Partial' ? {} : { status: 'Paid' as const }),
-      payment_date: selectedEntryForInvoice.payment_date || getLocalTodayDate(),
-      payment_method: selectedEntryForInvoice.payment_method || 'Mobile Payment',
-      verified_by_accountant: true,
-    });
-
-    try {
-      await supabase.from('invoices').insert([{
-        invoice_number: invNum,
-        amount: invAmount,
-        vat_amount: vatAmt,
-        total_amount: totalAmt,
-        status: 'paid',
-        due_date: getLocalTodayDate(),
-        notes: `Auto-generated from Employee DSR: ${selectedEntryForInvoice.service} (${selectedEntryForInvoice.employee_name})`
-      }]);
-
-      await supabase.from('notifications').insert([{
-        recipient_role: 'manager',
-        title: isAr ? 'تم إصدار فاتورة وسند قبض لقيد DSR' : 'Invoice & Receipt Generated from DSR',
-        message: isAr
-          ? `أصدر المحاسب الفاتورة (${invNum}) للعميل "${selectedEntryForInvoice.company_name}" بقيمة OMR ${totalAmt} بناءً على سجل DSR للموظف (${selectedEntryForInvoice.employee_name}).`
-          : `Accountant issued Invoice (${invNum}) for "${selectedEntryForInvoice.company_name}" (OMR ${totalAmt}) synced from ${selectedEntryForInvoice.employee_name}'s DSR.`,
-        type: 'invoice_created'
-      }]);
-    } catch (err: any) {
-      console.warn('Supabase invoice sync notice:', err?.message);
-    }
-
-    setIsInvoiceGeneratorOpen(false);
-    loadData();
-
-    // Setup client data for modals
-    setModalClientData({
-      ...billTo(selectedEntryForInvoice),
-      totalAmount: selectedEntryForInvoice.amount,
-      subtotal: selectedEntryForInvoice.amount,
-      quoteNumber: invNum,
-      serviceName: describeService(selectedEntryForInvoice),
-    });
-
-    // Prompt to view
-    setShowTaxInvoiceModal(true);
-  };
-
-  // View existing Tax Invoice / Receipt
-  const handleViewInvoice = (entry: DSREntry) => {
-    setModalClientData({
-      ...billTo(entry),
-      totalAmount: entry.amount,
-      subtotal: entry.amount,
-      quoteNumber: entry.invoice_number || `INV-2026-8801`,
-      serviceName: describeService(entry),
-    });
-    setShowTaxInvoiceModal(true);
-  };
-
+  // A receipt exists only for money that has been received
   const handleViewReceipt = (entry: DSREntry) => {
+    const received = dsrCollectedAmount(entry);
+    if (!(received > 0)) return;
     setModalClientData({
       ...billTo(entry),
-      totalAmount: entry.amount,
-      subtotal: entry.amount,
-      quoteNumber: entry.receipt_number || `REC-2026-8801`,
+      registrationNumber: entry.b2b_partner_name ? '' : crOfEntry(entry, allClients),
+      totalAmount: received,
+      receiptNumber: entry.receipt_number || `REC-${(entry.date || '').slice(0, 4)}-${entry.id.replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase()}`,
+      paymentDate: dsrCollectedDate(entry),
+      paymentMode: RECEIPT_MODE[entry.payment_method],
       serviceName: describeService(entry),
     });
     setShowReceiptModal(true);
   };
 
-  // Submit New Entry Form
-  const referredBy = usePartnerFromClient(newForm, setNewForm, allClients);
+  const openAdd = () => {
+    setEditing(null);
+    setNewForm(emptyForm());
+    setAddFormErrors({});
+    setIsAddModalOpen(true);
+  };
+
+  const openEdit = (entry: DSREntry) => {
+    const initial = formOf(entry, staff);
+    setEditing({ entry, initial });
+    setNewForm(initial);
+    setAddFormErrors({});
+    setIsAddModalOpen(true);
+  };
+
+  const referredBy = usePartnerFromClient(
+    newForm,
+    setNewForm,
+    editing && newForm.company_name === editing.initial.company_name ? NO_CLIENTS : allClients,
+  );
+
+  /** The saved client for the typed name; a new one is created when there is none */
+  const resolveClient = async (typedName: string, cr: string) => {
+    let name = typedName;
+    const replaceTarget = askReplaceClientCr(name, cr, allClients, isAr);
+    let client: ClientLite | null = replaceTarget || findExactClient(name, cr, allClients);
+    if (!client) {
+      const near = findClientMatches(name, allClients, 1)[0];
+      if (near && near.score >= 0.8 && !crConflicts(cr, near.client)) {
+        const useExisting = window.confirm(
+          isAr
+            ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
+            : `A similar client already exists: "${near.client.company_name}".\n\nOK = use the existing client\nCancel = add "${name}" as a new client`
+        );
+        if (useExisting) client = near.client;
+      }
+    }
+    if (client) {
+      name = client.company_name;
+      if (cr.length === 7) {
+        const mc = client;
+        const savedCr = await saveClientCr(mc, cr, mc === replaceTarget);
+        if (savedCr) setAllClients(prev => prev.map(c => (c.id === mc.id ? { ...c, cr_number: savedCr } : c)));
+      }
+    } else if (name) {
+      const created = await createClientFromDSR(name, cr, user?.id, { id: newForm.b2b_partner_id, name: newForm.b2b_partner_name });
+      if (created) {
+        client = created;
+        setAllClients(prev => [...prev, created]);
+      }
+    }
+    return { name, client };
+  };
 
   const handleAddSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isSubmittingAdd) return;
 
+    const initial = editing?.initial;
+    const changed = (key: keyof ReturnType<typeof emptyForm>) => !initial || newForm[key] !== initial[key];
+    const status = newForm.status;
+    const amtNum = Number(newForm.amount);
+    const contract = Number(newForm.contract);
+    const moneyChanged = changed('status') || changed('amount') || (status === 'Partial' && changed('contract'));
+    const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
+
     const errors: Record<string, string> = {};
     if (!newForm.date) {
       errors.date = isAr ? 'يرجى تحديد تاريخ الخدمة' : 'Service date is required';
     }
-    if (!newForm.employee_name.trim()) {
+    if (!editing && !newForm.employee_name.trim()) {
       errors.employee_name = isAr ? 'يرجى اختيار الموظف المنفذ' : 'Please select an employee';
     }
-    if (!newForm.company_name.trim() && !(newForm.b2b_partner_name && newForm.cr_number.replace(/\D/g, '').length === 7)) {
+    if (!newForm.company_name.trim() && !(newForm.b2b_partner_name && rawCrDigits.length === 7)) {
       errors.company_name = isAr ? 'يرجى إدخال اسم الشركة / العميل' : 'Company / Customer name is required';
     }
     if (!newForm.service.trim()) {
       errors.service = isAr ? 'يرجى إدخال نوع الخدمة' : 'Service description is required';
     }
-
-    if (!newForm.department_id) {
+    if (!editing && !newForm.department_id) {
       errors.department_id = isAr ? 'يرجى اختيار القسم' : 'Please select the department';
     }
-
-    const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
-    if (newForm.cr_number.trim() && rawCrDigits.length !== 7) {
+    if (changed('cr_number') && newForm.cr_number.trim() && rawCrDigits.length !== 7) {
       errors.cr_number = isAr ? 'السجل التجاري يجب أن يكون 7 أرقام بالضبط' : 'CR Number must be 7 numeric digits';
     }
-
-    const amtNum = Number(newForm.amount);
-    if (isNaN(amtNum) || amtNum < 0) {
-      errors.amount = isAr ? 'يرجى إدخال مبلغ صحيح' : 'Please enter a valid non-negative amount';
-    } else if ((newForm.status === 'Paid' || newForm.status === 'Partial') && amtNum <= 0) {
-      errors.amount = isAr ? 'يرجى إدخال المبلغ (أكبر من 0 ر.ع)' : 'Amount must be greater than 0 OMR for Paid / Partial status';
+    if (moneyChanged) {
+      if (isNaN(amtNum) || amtNum < 0) {
+        errors.amount = isAr ? 'يرجى إدخال مبلغ صحيح' : 'Please enter a valid non-negative amount';
+      } else if (status !== 'Unpaid' && amtNum <= 0) {
+        errors.amount = isAr ? 'يرجى إدخال المبلغ (أكبر من 0 ر.ع)' : 'Amount must be greater than 0 OMR for Paid / Partial status';
+      }
+      if (status === 'Partial' && !(contract > amtNum)) {
+        errors.contract = isAr ? 'قيمة العقد يجب أن تكون أكبر من المبلغ المستلم' : 'Contract value must be more than the amount received';
+      }
     }
-
-    if ((newForm.status === 'Paid' || newForm.status === 'Partial') && !newForm.payment_date) {
+    if (status !== 'Unpaid' && !newForm.payment_date && (changed('status') || changed('payment_date'))) {
       errors.payment_date = isAr ? 'يرجى تحديد تاريخ الدفع' : 'Payment date is required when Paid or Partial';
     }
 
@@ -560,46 +548,63 @@ export default function DSRRegister() {
     setAddFormErrors({});
     setIsSubmittingAdd(true);
 
+    const money = {
+      amount: amtNum,
+      paid_amount: status === 'Unpaid' ? 0 : amtNum,
+      total_agreed_amount: status === 'Partial' ? contract : amtNum,
+      remaining_balance: status === 'Paid' ? 0 : status === 'Unpaid' ? amtNum : round3(contract - amtNum),
+    };
+
     try {
       const cleanCR = rawCrDigits ? rawCrDigits.slice(0, 7) : '';
+      const typedName = newForm.company_name.trim() || `${newForm.b2b_partner_name} - CR ${cleanCR}`;
 
-      let finalCompanyName =
-        newForm.company_name.trim() || `${newForm.b2b_partner_name} - CR ${cleanCR}`;
-      const replaceTarget = askReplaceClientCr(finalCompanyName, cleanCR, allClients, isAr);
-      let matchedClient: ClientLite | null = replaceTarget || findExactClient(finalCompanyName, cleanCR, allClients);
-      if (!matchedClient) {
-        const near = findClientMatches(finalCompanyName, allClients, 1)[0];
-        if (near && near.score >= 0.8 && !crConflicts(cleanCR, near.client)) {
-          const useExisting = window.confirm(
-            isAr
-              ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
-              : `A similar client already exists: "${near.client.company_name}".
+      if (editing) {
+        // Only what was changed is saved, so nothing else on the record is overwritten
+        const patch: Partial<DSREntry> = {};
+        if (changed('date')) patch.date = newForm.date;
+        if (changed('employee_id') && newForm.employee_id !== 'keep' && newForm.employee_id) {
+          patch.employee_id = newForm.employee_id;
+          patch.employee_name = newForm.employee_name;
+        }
+        if (changed('service')) patch.service = newForm.service.trim();
+        if (changed('department_id')) patch.department_id = newForm.department_id;
+        if (changed('company_name') || changed('cr_number')) {
+          const { name, client } = await resolveClient(typedName, cleanCR);
+          patch.company_name = name;
+          patch.cr_number = cleanCR || newForm.cr_number;
+          patch.client_id = client?.id || '';
+        }
+        if (changed('b2b_partner_id') || changed('b2b_partner_name') || changed('partner_contact')) {
+          patch.b2b_partner_id = newForm.b2b_partner_id;
+          patch.b2b_partner_name = newForm.b2b_partner_name;
+          patch.partner_contact = newForm.partner_contact.trim();
+        }
+        if (changed('gov_fee')) patch.gov_fee = Number(newForm.gov_fee);
+        if (moneyChanged) Object.assign(patch, money, { status });
+        if (changed('payment_date') || changed('status')) patch.payment_date = status === 'Unpaid' ? '' : newForm.payment_date;
+        if (changed('payment_method')) patch.payment_method = newForm.payment_method;
+        if (changed('payment_reference')) patch.payment_reference = newForm.payment_reference;
+        if (changed('accountant_note')) patch.accountant_note = newForm.accountant_note;
 
-OK = use the existing client
-Cancel = add "${finalCompanyName}" as a new client`
-          );
-          if (useExisting) matchedClient = near.client;
+        if (Object.keys(patch).length) {
+          const { error } = await updateDSREntryAsync(editing.entry.id, patch);
+          if (error) {
+            alert(isAr ? `تعذر حفظ التعديل في السحابة: ${error}` : `Could not save the change in the cloud: ${error}`);
+          }
         }
+        setIsAddModalOpen(false);
+        await loadData();
+        return;
       }
-      if (matchedClient) {
-        finalCompanyName = matchedClient.company_name;
-        if (cleanCR.length === 7) {
-          const mc = matchedClient;
-          const savedCr = await saveClientCr(mc, cleanCR, mc === replaceTarget);
-          if (savedCr) setAllClients(prev => prev.map(c => (c.id === mc.id ? { ...c, cr_number: savedCr } : c)));
-        }
-      } else if (finalCompanyName) {
-        const created = await createClientFromDSR(finalCompanyName, cleanCR, user?.id, { id: newForm.b2b_partner_id, name: newForm.b2b_partner_name });
-        if (created) {
-          matchedClient = created;
-          setAllClients(prev => [...prev, created]);
-        }
-      }
+
+      const { name: finalCompanyName, client: matchedClient } = await resolveClient(typedName, cleanCR);
 
       const added = addDSREntry(
         {
           date: newForm.date,
           employee_name: newForm.employee_name,
+          employee_id: newForm.employee_id,
           service: newForm.service.trim(),
           department_id: newForm.department_id,
           company_name: finalCompanyName,
@@ -608,10 +613,10 @@ Cancel = add "${finalCompanyName}" as a new client`
           b2b_partner_id: referredBy ? undefined : newForm.b2b_partner_id || undefined,
           b2b_partner_name: referredBy ? undefined : newForm.b2b_partner_name || undefined,
           partner_contact: referredBy ? undefined : newForm.partner_contact.trim() || undefined,
-          amount: Number(newForm.amount),
+          ...money,
           gov_fee: Number(newForm.gov_fee),
-          status: newForm.status,
-          payment_date: newForm.status === 'Paid' || newForm.status === 'Partial' ? (newForm.payment_date || newForm.date) : '',
+          status,
+          payment_date: status === 'Unpaid' ? '' : newForm.payment_date || newForm.date,
           payment_method: newForm.payment_method,
           payment_reference: newForm.payment_reference,
           accountant_note: newForm.accountant_note,
@@ -640,149 +645,70 @@ Cancel = add "${finalCompanyName}" as a new client`
       }
 
       setIsAddModalOpen(false);
-      setNewForm({
-        date: getLocalTodayDate(),
-        employee_name: '',
-        service: '',
-        department_id: '',
-        b2b_partner_id: '',
-        b2b_partner_name: '',
-        partner_contact: '',
-        company_name: '',
-        cr_number: '',
-        amount: 0,
-        gov_fee: 0,
-        status: 'Paid',
-        payment_date: getLocalTodayDate(),
-        payment_method: 'Bank transfer',
-        payment_reference: '',
-        accountant_note: '',
-      });
       await loadData();
     } finally {
       setIsSubmittingAdd(false);
     }
   };
 
-  const MONTHS_KEYS = useMemo(() => ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], []);
-  const matrixEmployees = useMemo(() => ['azhar', 'riyas', 'shahad', 'shafnas', 'yusuf', 'afra', 'insiya'], []);
+  /* ── Pages ── */
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, employeeFilter, statusFilter, invoiceFilter, verificationFilter, serviceFilter, partnerFilter, datePreset, customStartDate, customEndDate, dateFieldTarget]);
+  const pageCount = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  // Compute Model 1: Sales by Employee Matrix
-  const employeeMatrixData = useMemo(() => {
-    const rows = MONTHS_KEYS.map((monthKey, monthIdx) => {
-      const monthPrefix = `${matrixYear}-${String(monthIdx + 1).padStart(2, '0')}`;
-      const empAmounts: Record<string, number> = {};
+  /* ── Sales by employee and by department ── */
+  const thisYear = new Date().getFullYear();
+  const years = useMemo(
+    () => Array.from(new Set([thisYear, ...entries.map(e => Number(String(e.date || '').slice(0, 4))).filter(Boolean)])).sort((a, b) => b - a),
+    [entries, thisYear],
+  );
+  const yearEntries = useMemo(() => entries.filter(e => String(e.date || '').startsWith(`${matrixYear}-`)), [entries, matrixYear]);
 
-      matrixEmployees.forEach(empKey => {
-        empAmounts[empKey] = 0;
-      });
-
-      // Add dynamic DSR entries matching this month and year
-      entries.forEach(e => {
-        if (!e.date || !e.date.startsWith(monthPrefix)) return;
-        const eName = (e.employee_name || '').toLowerCase();
-        const matched = matrixEmployees.find(k => eName.includes(k));
-        if (matched) {
-          empAmounts[matched] = (empAmounts[matched] || 0) + (Number(e.amount) || 0);
-        }
-      });
-
-      const monthTotal = Object.values(empAmounts).reduce((sum, v) => sum + v, 0);
-
-      return {
-        monthKey,
-        monthIdx,
-        empAmounts,
-        monthTotal
-      };
-    });
-
-    const columnTotals: Record<string, number> = {};
+  const buildMatrix = useCallback((keyOf: (e: DSREntry) => string) => {
+    const rows = MONTHS_KEYS.map(month => ({ month, cells: {} as Record<string, number>, total: 0 }));
+    const totals: Record<string, number> = {};
     let grandTotal = 0;
-    matrixEmployees.forEach(empKey => {
-      const colSum = rows.reduce((sum, r) => sum + (r.empAmounts[empKey] || 0), 0);
-      columnTotals[empKey] = colSum;
-      grandTotal += colSum;
+    yearEntries.forEach(e => {
+      const row = rows[Number(e.date.slice(5, 7)) - 1];
+      if (!row) return;
+      const key = keyOf(e);
+      const value = Number(e.amount) || 0;
+      row.cells[key] = (row.cells[key] || 0) + value;
+      row.total += value;
+      totals[key] = (totals[key] || 0) + value;
+      grandTotal += value;
     });
+    return { rows, totals, grandTotal };
+  }, [yearEntries]);
 
-    return { rows, columnTotals, grandTotal };
-  }, [entries, matrixYear, matrixEmployees, MONTHS_KEYS]);
+  const employeeMatrix = useMemo(() => buildMatrix(e => matchStaff(e, staff)?.id || 'others'), [buildMatrix, staff]);
+  const employeeColumns = [
+    ...staff.map(s => ({ key: s.id, label: s.name })),
+    ...(employeeMatrix.totals.others ? [{ key: 'others', label: isAr ? 'آخرون' : 'Others' }] : []),
+  ];
+  const otherNames = Array.from(new Set(yearEntries.filter(e => !matchStaff(e, staff)).map(e => e.employee_name || 'Unknown')));
 
-  // Compute Model 2: Sales by Service Matrix
-  const serviceMatrixData = useMemo(() => {
-    const rows = MONTHS_KEYS.map((monthKey, monthIdx) => {
-      const monthPrefix = `${matrixYear}-${String(monthIdx + 1).padStart(2, '0')}`;
-      const subAmounts: Record<string, number> = {
-        tax_gen: 0, tax_vat: 0,
-        audit_stat: 0, audit_ksa: 0,
-        liq_bl: 0, liq_cc: 0,
-        feas_min: 0, feas_bank: 0,
-        book_std: 0, book_adv: 0
-      };
+  const departmentName = (id: string) => {
+    const d = id === 'other' ? undefined : getDepartmentById(id);
+    if (!d) return isAr ? 'أخرى' : 'Other';
+    return isAr ? d.name_ar || d.name : d.name;
+  };
+  const departmentMatrix = useMemo(() => buildMatrix(departmentOfSale), [buildMatrix]);
+  const departmentColumns = [...SERVICE_DEPARTMENT_IDS, ...(departmentMatrix.totals.other ? ['other'] : [])]
+    .map(id => ({ key: id, label: departmentName(id) }));
 
-      // Add dynamic entries
-      entries.forEach(e => {
-        if (!e.date || !e.date.startsWith(monthPrefix)) return;
-        const s = (e.service || '').toLowerCase();
-        const amt = Number(e.amount) || 0;
-
-        if (s.includes('vat')) subAmounts.tax_vat += amt;
-        else if (s.includes('tax')) subAmounts.tax_gen += amt;
-        else if (s.includes('ksa') || s.includes('saudi')) subAmounts.audit_ksa += amt;
-        else if (s.includes('audit')) subAmounts.audit_stat += amt;
-        else if (s.includes('court') || s.includes('cc')) subAmounts.liq_cc += amt;
-        else if (s.includes('liquidation') || s.includes('bl')) subAmounts.liq_bl += amt;
-        else if (s.includes('bank')) subAmounts.feas_bank += amt;
-        else if (s.includes('feasibility') || s.includes('ministry')) subAmounts.feas_min += amt;
-        else if (s.includes('cfo') || s.includes('future') || s.includes('placement')) subAmounts.book_adv += amt;
-        else subAmounts.book_std += amt;
-      });
-
-      const catTotals = {
-        tax: subAmounts.tax_gen + subAmounts.tax_vat,
-        audit: subAmounts.audit_stat + subAmounts.audit_ksa,
-        liquidation: subAmounts.liq_bl + subAmounts.liq_cc,
-        feasibility: subAmounts.feas_min + subAmounts.feas_bank,
-        bookkeeping: subAmounts.book_std + subAmounts.book_adv
-      };
-
-      const monthGrand = catTotals.tax + catTotals.audit + catTotals.liquidation + catTotals.feasibility + catTotals.bookkeeping;
-
-      return {
-        monthKey,
-        monthIdx,
-        subAmounts,
-        catTotals,
-        monthGrand
-      };
+  const serviceTotals = departmentColumns.map(column => {
+    const services = new Map<string, { count: number; value: number }>();
+    yearEntries.filter(e => departmentOfSale(e) === column.key).forEach(e => {
+      const name = e.service || 'General Service';
+      const current = services.get(name) || { count: 0, value: 0 };
+      services.set(name, { count: current.count + 1, value: current.value + (Number(e.amount) || 0) });
     });
-
-    const subTotals: Record<string, number> = {
-      tax_gen: 0, tax_vat: 0,
-      audit_stat: 0, audit_ksa: 0,
-      liq_bl: 0, liq_cc: 0,
-      feas_min: 0, feas_bank: 0,
-      book_std: 0, book_adv: 0
-    };
-    const catGrandTotals = {
-      tax: 0, audit: 0, liquidation: 0, feasibility: 0, bookkeeping: 0
-    };
-    let yearGrandTotal = 0;
-
-    rows.forEach(r => {
-      Object.keys(subTotals).forEach(k => {
-        subTotals[k] += r.subAmounts[k] || 0;
-      });
-      catGrandTotals.tax += r.catTotals.tax;
-      catGrandTotals.audit += r.catTotals.audit;
-      catGrandTotals.liquidation += r.catTotals.liquidation;
-      catGrandTotals.feasibility += r.catTotals.feasibility;
-      catGrandTotals.bookkeeping += r.catTotals.bookkeeping;
-      yearGrandTotal += r.monthGrand;
-    });
-
-    return { rows, subTotals, catGrandTotals, yearGrandTotal };
-  }, [entries, matrixYear, MONTHS_KEYS]);
+    return { ...column, services: Array.from(services).sort((a, b) => b[1].value - a[1].value) };
+  }).filter(d => d.services.length);
 
   // Heatmap helper for cell colors
   const getHeatmapColor = (val: number) => {
@@ -821,119 +747,46 @@ Cancel = add "${finalCompanyName}" as a new client`
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'DSR_Raw_Register');
 
-    // 2. Sales by Employee Matrix Sheet (Matches User Model #1)
-    const empMatrixRows = employeeMatrixData.rows.map(r => {
-      const rowObj: Record<string, any> = { 'Month': r.monthKey };
-      matrixEmployees.forEach(emp => {
-        rowObj[emp] = r.empAmounts[emp] ? Number(r.empAmounts[emp].toFixed(3)) : '';
-      });
-      rowObj['Total (OMR)'] = Number(r.monthTotal.toFixed(3));
-      return rowObj;
-    });
-    const empTotalRow: Record<string, any> = { 'Month': 'TOTAL' };
-    matrixEmployees.forEach(emp => {
-      empTotalRow[emp] = Number((employeeMatrixData.columnTotals[emp] || 0).toFixed(3));
-    });
-    empTotalRow['Total (OMR)'] = Number(employeeMatrixData.grandTotal.toFixed(3));
-    empMatrixRows.push(empTotalRow);
-    const wsEmp = XLSX.utils.json_to_sheet(empMatrixRows);
-    XLSX.utils.book_append_sheet(workbook, wsEmp, 'Sales_By_Employee');
-
-    // 3. Sales by Service Matrix Sheet (Matches User Model #2)
-    const svcMatrixRows = serviceMatrixData.rows.map(r => {
-      const rowObj: Record<string, any> = {
-        'Month': r.monthKey,
-        'Tax (General)': r.subAmounts['tax_gen'] ? Number(r.subAmounts['tax_gen'].toFixed(3)) : '',
-        'Tax (VAT)': r.subAmounts['tax_vat'] ? Number(r.subAmounts['tax_vat'].toFixed(3)) : '',
-        'Tax Subtotal': Number(r.catTotals.tax.toFixed(3)),
-        'Audit (Statutory)': r.subAmounts['audit_stat'] ? Number(r.subAmounts['audit_stat'].toFixed(3)) : '',
-        'Audit (KSA)': r.subAmounts['audit_ksa'] ? Number(r.subAmounts['audit_ksa'].toFixed(3)) : '',
-        'Audit Subtotal': Number(r.catTotals.audit.toFixed(3)),
-        'Liquidation (BL)': r.subAmounts['liq_bl'] ? Number(r.subAmounts['liq_bl'].toFixed(3)) : '',
-        'Liquidation (CC)': r.subAmounts['liq_cc'] ? Number(r.subAmounts['liq_cc'].toFixed(3)) : '',
-        'Liquidation Subtotal': Number(r.catTotals.liquidation.toFixed(3)),
-        'Feasibility (Ministry)': r.subAmounts['feas_min'] ? Number(r.subAmounts['feas_min'].toFixed(3)) : '',
-        'Feasibility (Bank)': r.subAmounts['feas_bank'] ? Number(r.subAmounts['feas_bank'].toFixed(3)) : '',
-        'Feasibility Subtotal': Number(r.catTotals.feasibility.toFixed(3)),
-        'Bookkeeping (Monthly)': r.subAmounts['book_std'] ? Number(r.subAmounts['book_std'].toFixed(3)) : '',
-        'Bookkeeping (Future Acct)': r.subAmounts['book_adv'] ? Number(r.subAmounts['book_adv'].toFixed(3)) : '',
-        'Bookkeeping Subtotal': Number(r.catTotals.bookkeeping.toFixed(3)),
-        'Month Total (OMR)': Number(r.monthGrand.toFixed(3))
+    const matrixSheet = (columns: { key: string; label: string }[], matrix: typeof employeeMatrix) => {
+      const line = (month: string, cells: Record<string, number>, total: number) => {
+        const row: Record<string, string | number> = { 'Month': month };
+        columns.forEach(c => { row[c.label] = cells[c.key] ? round3(cells[c.key]) : ''; });
+        row['Total (OMR)'] = round3(total);
+        return row;
       };
-      return rowObj;
-    });
-    const svcTotalRow: Record<string, any> = {
-      'Month': 'TOTAL',
-      'Tax (General)': Number((serviceMatrixData.subTotals['tax_gen'] || 0).toFixed(3)),
-      'Tax (VAT)': Number((serviceMatrixData.subTotals['tax_vat'] || 0).toFixed(3)),
-      'Tax Subtotal': Number(serviceMatrixData.catGrandTotals.tax.toFixed(3)),
-      'Audit (Statutory)': Number((serviceMatrixData.subTotals['audit_stat'] || 0).toFixed(3)),
-      'Audit (KSA)': Number((serviceMatrixData.subTotals['audit_ksa'] || 0).toFixed(3)),
-      'Audit Subtotal': Number(serviceMatrixData.catGrandTotals.audit.toFixed(3)),
-      'Liquidation (BL)': Number((serviceMatrixData.subTotals['liq_bl'] || 0).toFixed(3)),
-      'Liquidation (CC)': Number((serviceMatrixData.subTotals['liq_cc'] || 0).toFixed(3)),
-      'Liquidation Subtotal': Number(serviceMatrixData.catGrandTotals.liquidation.toFixed(3)),
-      'Feasibility (Ministry)': Number((serviceMatrixData.subTotals['feas_min'] || 0).toFixed(3)),
-      'Feasibility (Bank)': Number((serviceMatrixData.subTotals['feas_bank'] || 0).toFixed(3)),
-      'Feasibility Subtotal': Number(serviceMatrixData.catGrandTotals.feasibility.toFixed(3)),
-      'Bookkeeping (Monthly)': Number((serviceMatrixData.subTotals['book_std'] || 0).toFixed(3)),
-      'Bookkeeping (Future Acct)': Number((serviceMatrixData.subTotals['book_adv'] || 0).toFixed(3)),
-      'Bookkeeping Subtotal': Number(serviceMatrixData.catGrandTotals.bookkeeping.toFixed(3)),
-      'Month Total (OMR)': Number(serviceMatrixData.yearGrandTotal.toFixed(3))
+      return XLSX.utils.json_to_sheet([
+        ...matrix.rows.map(r => line(r.month, r.cells, r.total)),
+        line('TOTAL', matrix.totals, matrix.grandTotal),
+      ]);
     };
-    svcMatrixRows.push(svcTotalRow);
-    const wsSvc = XLSX.utils.json_to_sheet(svcMatrixRows);
-    XLSX.utils.book_append_sheet(workbook, wsSvc, 'Sales_By_Service');
+    XLSX.utils.book_append_sheet(workbook, matrixSheet(employeeColumns, employeeMatrix), 'Sales_By_Employee');
+    XLSX.utils.book_append_sheet(workbook, matrixSheet(departmentColumns, departmentMatrix), 'Sales_By_Department');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(serviceTotals.flatMap(d =>
+      d.services.map(([service, s]) => ({ 'Department': d.label, 'Service': service, 'Sales': s.count, 'Amount (OMR)': round3(s.value) }))
+    )), 'Services');
 
     XLSX.writeFile(workbook, `Maisarah_DSR_Financial_Report_${matrixYear}_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto min-h-screen" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-red-900 via-red-800 to-rose-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-xs font-semibold uppercase tracking-wider text-rose-200">
-            <FileSpreadsheet size={14} />
-            {isAr ? 'سجل العمليات اليومي' : 'Daily Service Register (DSR)'}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-            {isAr ? 'سجل الخدمات اليومي والمبيعات (DSR)' : 'Daily Service & Billing Register'}
-          </h1>
-          <p className="text-rose-100 text-sm max-w-2xl font-light">
-            {isAr
-              ? 'متابعة جميع الخدمات المنفذة، الموظفين المعينين، المدفوعات المستلمة، وإصدار الفواتير الضريبية وسندات القبض بنقرة واحدة.'
-              : 'Track all department deliverables, staff execution, client payments, and generate official Tax Invoices & Payment Receipts instantly.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            to="/accountant/reconciliation"
-            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-red-950 to-slate-900 hover:from-black hover:to-red-950 text-white rounded-xl text-sm font-bold border border-white/20 shadow-md transition-all active:scale-95"
-          >
-            <Landmark size={16} className="text-amber-400" />
-            {isAr ? 'المطابقة البنكية الآلية' : 'Bank Reconciliation'}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-500">{isAr ? 'كل خدمة تم بيعها وما تم دفعه.' : 'Every service sold and what has been paid.'}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/accountant/reconciliation" className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Landmark size={15} />
+            {isAr ? 'المطابقة البنكية' : 'Bank Reconciliation'}
           </Link>
-          <button
-            onClick={() => setIsImportModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm cursor-pointer"
-          >
-            <Upload size={16} />
+          <button type="button" onClick={() => setIsImportModalOpen(true)} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Upload size={15} />
             {isAr ? 'استيراد إكسل' : 'Import Excel'}
           </button>
-          <button
-            onClick={exportToExcel}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm"
-          >
-            <Download size={16} />
+          <button type="button" onClick={exportToExcel} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Download size={15} />
             {isAr ? 'تصدير إكسل' : 'Export Excel'}
           </button>
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-rose-50 text-red-900 rounded-xl text-sm font-bold shadow-lg transition-all"
-          >
-            <Plus size={16} />
+          <button type="button" onClick={openAdd} className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2 text-sm font-bold text-white hover:bg-red-900">
+            <Plus size={15} />
             {isAr ? 'إضافة قيد جديد' : 'New DSR Record'}
           </button>
         </div>
@@ -982,45 +835,27 @@ Cancel = add "${finalCompanyName}" as a new client`
         </div>
       </div>
 
-      {/* Unverified Entries Audit Notification Banner */}
       {kpis.unverifiedCount > 0 && (
-        <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-rose-500/10 border border-amber-300/60 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold shadow-md shrink-0 animate-pulse">
-              <ShieldCheck size={20} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                {isAr ? 'قيود يومية جديدة بانتظار المطابقة والاعتماد المحاسبي' : 'Pending DSR Records Awaiting Accountant Verification'}
-                <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-xs font-black">
-                  {kpis.unverifiedCount} {isAr ? 'قيد معلق' : 'Pending'}
-                </span>
-              </h4>
-              <p className="text-xs text-gray-600 font-light mt-0.5">
-                {isAr
-                  ? 'تم تسجيل هذه القيود من قبل الموظفين ومسؤولي العمليات. قم بمطابقة التحويلات البنكية واعتمادها لقفل الحساب وإصدار الفواتير.'
-                  : 'Submitted by field/department staff. Review payment amounts, reconcile bank/POS, and verify & lock records.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5">
+          <p className="flex items-center gap-2 text-sm text-amber-900">
+            <ShieldCheck size={16} />
+            {isAr ? `قيود بانتظار اعتماد المحاسب: ${kpis.unverifiedCount}` : `Records waiting for the accountant to verify: ${kpis.unverifiedCount}`}
+          </p>
+          <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setVerificationFilter(verificationFilter === 'unverified' ? 'all' : 'unverified')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                verificationFilter === 'unverified'
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'bg-white text-gray-700 hover:bg-amber-50 border border-gray-200'
-              }`}
+              className="cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
             >
-              {verificationFilter === 'unverified' ? (isAr ? 'عرض الكل' : 'Show All') : (isAr ? 'تصفية المعلقة فقط' : 'Filter Pending')}
+              {verificationFilter === 'unverified' ? (isAr ? 'عرض الكل' : 'Show all') : (isAr ? 'عرض المعلقة' : 'Show waiting')}
             </button>
             <button
+              type="button"
               onClick={() => handleBulkVerifyPending(filteredEntries.filter(e => !e.verified_by_accountant))}
-              className="px-4 py-1.5 bg-red-800 hover:bg-red-900 text-white rounded-xl text-xs font-bold shadow transition flex items-center gap-1.5"
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-red-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-900"
             >
               <CheckSquare size={14} />
-              {isAr ? 'اعتماد المعروض دفعة واحدة' : 'Bulk Verify Visible'}
+              {isAr ? `اعتماد الكل (${kpis.unverifiedCount})` : `Verify all ${kpis.unverifiedCount}`}
             </button>
           </div>
         </div>
@@ -1050,7 +885,7 @@ Cancel = add "${finalCompanyName}" as a new client`
             }`}
           >
             <Users size={14} />
-            <span>{isAr ? 'مبيعات الموظفين (نموذج 1)' : 'Sales by Employee Matrix'}</span>
+            <span>{isAr ? 'المبيعات حسب الموظف' : 'Sales by Employee'}</span>
           </button>
 
           <button
@@ -1062,34 +897,18 @@ Cancel = add "${finalCompanyName}" as a new client`
             }`}
           >
             <Layers size={14} />
-            <span>{isAr ? 'مبيعات الخدمات (نموذج 2)' : 'Sales by Service Matrix'}</span>
+            <span>{isAr ? 'المبيعات حسب القسم' : 'Sales by Department'}</span>
           </button>
         </div>
 
-        {/* Matrix Year & Full Excel Export */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-rose-50/70 border border-rose-200 px-3 py-1.5 rounded-xl text-xs font-bold text-red-900">
-            <span>{isAr ? 'السنة المالية:' : 'Fiscal Year:'}</span>
-            <select
-              value={matrixYear}
-              onChange={e => setMatrixYear(Number(e.target.value))}
-              className="bg-transparent font-black text-red-950 outline-none cursor-pointer"
-            >
-              <option value={2026}>2026</option>
-              <option value={2025}>2025</option>
-              <option value={2024}>2024</option>
+        {activeDSRView !== 'table' && (
+          <label className="flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-700">
+            {isAr ? 'السنة:' : 'Year:'}
+            <select value={matrixYear} onChange={e => setMatrixYear(Number(e.target.value))} className="cursor-pointer bg-transparent font-black outline-none">
+              {years.map(y => <option key={y} value={y}>{y}</option>)}
             </select>
-          </div>
-
-          <button
-            onClick={exportToExcel}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-red-900 hover:bg-red-800 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
-            title={isAr ? 'تصدير كامل مصنف الإكسل متعدد الصفحات' : 'Download Complete Multi-Sheet Excel'}
-          >
-            <Download size={14} />
-            <span>{isAr ? 'تحميل إكسل شامل (.xlsx)' : 'Download Full Excel (.xlsx)'}</span>
-          </button>
-        </div>
+          </label>
+        )}
       </div>
 
       {/* ── VIEW 1: DETAILED DSR REGISTRAR TABLE ── */}
@@ -1290,8 +1109,7 @@ Cancel = add "${finalCompanyName}" as a new client`
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
-              {filteredEntries.map(e => {
-                const isEditing = editingRowId === e.id;
+              {pageRows.map(e => {
                 const isVerifying = verifyingId === e.id;
 
                 return (
@@ -1303,25 +1121,14 @@ Cancel = add "${finalCompanyName}" as a new client`
                   >
                     {/* Date */}
                     <td className="px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                      {isEditing ? (
-                        <DateDMYInput
-                          max={todayStr}
-                          value={editDate}
-                          onChange={val => setEditDate(val)}
-                          className="text-xs border border-red-700 rounded px-1.5 py-0.5 outline-none w-36"
-                        />
-                      ) : (
-                        <>
-                          <div className="font-mono">{formatDateDMY(e.date)}</div>
-                          {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
-                            <span
-                              className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
-                              title={isAr ? `تم الإدخال بتاريخ ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Submitted on ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
-                            >
-                              {isAr ? `أُدخل ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Logged ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
-                            </span>
-                          )}
-                        </>
+                      <div className="font-mono">{formatDateDMY(e.date)}</div>
+                      {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
+                        <span
+                          className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
+                          title={isAr ? `تم الإدخال بتاريخ ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Submitted on ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
+                        >
+                          {isAr ? `أُدخل ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Logged ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
+                        </span>
                       )}
                     </td>
 
@@ -1348,18 +1155,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                     {/* Company Name */}
                     <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
                       {e.company_name}
-                      {editingRowId === e.id ? (
-                        <div className="mt-1.5 w-56 space-y-1.5 text-xs font-normal">
-                          <PartnerFields
-                            inline
-                            isAr={isAr}
-                            partnerId={editPartner.b2b_partner_id}
-                            partnerName={editPartner.b2b_partner_name}
-                            contact={editPartner.partner_contact}
-                            onChange={setEditPartner}
-                          />
-                        </div>
-                      ) : e.b2b_partner_name && (
+                      {e.b2b_partner_name && (
                         <span className="block text-[10px] font-semibold text-purple-700">
                           via {e.b2b_partner_name}{e.partner_contact ? ` · ${e.partner_contact}` : ''}
                         </span>
@@ -1378,48 +1174,26 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                     {/* Gov Fee */}
                     <td className="px-3 py-2.5 text-end text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                      {isEditing ? (
-                        <NumericInput
-                          step="0.001"
-                          min="0"
-                          value={editGovFee}
-                          onValueChange={val => setEditGovFee(val)}
-                          className="w-16 px-1.5 py-0.5 border border-red-700 rounded text-end text-xs outline-none"
-                        />
-                      ) : (
-                        `OMR ${e.gov_fee.toFixed(3)}`
-                      )}
+                      OMR {e.gov_fee.toFixed(3)}
                     </td>
 
                     {/* Profit */}
                     <td className="px-3 py-2.5 text-end font-bold text-emerald-600 border-e border-gray-200 whitespace-nowrap">
-                      OMR {(isEditing ? e.amount - editGovFee : e.profit).toFixed(3)}
+                      OMR {e.profit.toFixed(3)}
                     </td>
 
                     {/* Status */}
                     <td className="px-3 py-2.5 text-center border-e border-gray-200">
-                      {isEditing ? (
-                        <select
-                          value={editStatus}
-                          onChange={ev => setEditStatus(ev.target.value as any)}
-                          className="text-xs border border-red-700 rounded px-1 py-0.5 outline-none"
-                        >
-                          <option value="Paid">{isAr ? 'مدفوع' : 'Paid'}</option>
-                          <option value="Unpaid">{isAr ? 'غير مدفوع' : 'Unpaid'}</option>
-                          <option value="Partial">{isAr ? 'جزئي' : 'Partial'}</option>
-                        </select>
-                      ) : (
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] ${e.status === 'Paid'
-                              ? 'bg-emerald-500 text-white'
-                              : e.status === 'Unpaid'
-                                ? 'bg-red-600 text-white'
-                                : 'bg-amber-400 text-gray-900'
-                            }`}
-                        >
-                          {e.status === 'Paid' ? (isAr ? 'مدفوع' : 'Paid') : e.status === 'Unpaid' ? (isAr ? 'غير مدفوع' : 'Unpaid') : (isAr ? 'جزئي' : 'Partial')}
-                        </span>
-                      )}
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] ${e.status === 'Paid'
+                          ? 'bg-emerald-500 text-white'
+                          : e.status === 'Unpaid'
+                            ? 'bg-red-600 text-white'
+                            : 'bg-amber-400 text-gray-900'
+                          }`}
+                      >
+                        {e.status === 'Paid' ? (isAr ? 'مدفوع' : 'Paid') : e.status === 'Unpaid' ? (isAr ? 'غير مدفوع' : 'Unpaid') : (isAr ? 'جزئي' : 'Partial')}
+                      </span>
                     </td>
 
                     {/* Accountant Verification Status */}
@@ -1475,51 +1249,19 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                     {/* Payment Date */}
                     <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 whitespace-nowrap">
-                      {isEditing ? (
-                        <DateDMYInput
-                          value={editPayDate}
-                          onChange={val => setEditPayDate(val)}
-                          className="text-xs border border-red-700 rounded px-1.5 py-0.5 outline-none w-36"
-                        />
-                      ) : (
-                        <span className="font-mono">{e.payment_date ? formatDateDMY(e.payment_date) : <span className="text-gray-300">—</span>}</span>
-                      )}
+                      <span className="font-mono">{e.status !== 'Unpaid' && e.payment_date ? formatDateDMY(e.payment_date) : <span className="text-gray-300">—</span>}</span>
                     </td>
 
                     {/* Payment Method */}
                     <td className="px-3 py-2.5 text-gray-700 border-e border-gray-200 whitespace-nowrap font-medium">
-                      {isEditing ? (
-                        <select
-                          value={editPayMethod}
-                          onChange={ev => setEditPayMethod(ev.target.value)}
-                          className="text-xs border border-red-700 rounded px-1 py-0.5 outline-none"
-                        >
-                          <option value="">{isAr ? '-- غير محدد --' : '-- None --'}</option>
-                          <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
-                          <option value="POS">{isAr ? 'جهاز نقاط البيع (POS)' : 'POS'}</option>
-                          <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
-                          <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
-                        </select>
-                      ) : (
-                        e.payment_method || <span className="text-gray-300">—</span>
-                      )}
+                      {e.payment_method || <span className="text-gray-300">—</span>}
                     </td>
 
                     {/* Accountant Note */}
                     <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 max-w-[220px]">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editNote}
-                          onChange={ev => setEditNote(ev.target.value)}
-                          placeholder={isAr ? 'ملاحظة...' : 'Note...'}
-                          className="w-full px-1.5 py-0.5 border border-red-700 rounded text-xs outline-none"
-                        />
-                      ) : (
-                        <span className="truncate block font-serif text-[11px] text-gray-500 italic">
-                          {e.accountant_note || <span className="text-gray-300 italic">—</span>}
-                        </span>
-                      )}
+                      <span className="truncate block font-serif text-[11px] text-gray-500 italic" title={e.accountant_note || undefined}>
+                        {e.accountant_note || <span className="text-gray-300 italic">—</span>}
+                      </span>
                     </td>
 
                     {/* Tally Invoice Status (Created / Not Created) */}
@@ -1542,422 +1284,122 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                     {/* Actions */}
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                      {isEditing ? (
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => saveInlineEdit(e.id)}
-                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                            title="Save"
-                          >
-                            <Check size={16} />
-                          </button>
-                          <button
-                            onClick={() => setEditingRowId(null)}
-                            className="p-1 text-gray-400 hover:bg-gray-100 rounded"
-                            title="Cancel"
-                          >
-                            <X size={16} />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-center gap-1">
+                      <div className="flex items-center justify-center gap-1">
+                        {dsrCollectedAmount(e) > 0 && (
                           <button
                             onClick={() => handleViewReceipt(e)}
-                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
+                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded cursor-pointer"
                             title={isAr ? 'عرض سند القبض' : 'View Receipt'}
                           >
                             <Receipt size={14} />
                           </button>
-                          <button
-                            onClick={() => startInlineEdit(e)}
-                            className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded"
-                            title="Edit Note / Gov Fee"
-                          >
-                            <Edit2 size={13} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteEntry(e)}
-                            disabled={deletingId === e.id}
-                            className="p-1 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded transition disabled:opacity-50"
-                            title={isAr ? 'حذف السجل' : 'Delete'}
-                          >
-                            {deletingId === e.id ? (
-                              <Loader2 size={13} className="animate-spin text-red-600" />
-                            ) : (
-                              <Trash2 size={13} />
-                            )}
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        <button
+                          onClick={() => openEdit(e)}
+                          className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded cursor-pointer"
+                          title={isAr ? 'تعديل' : 'Edit'}
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteEntry(e)}
+                          disabled={deletingId === e.id}
+                          className="p-1 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded transition disabled:opacity-50 cursor-pointer"
+                          title={isAr ? 'حذف السجل' : 'Delete'}
+                        >
+                          {deletingId === e.id ? (
+                            <Loader2 size={13} className="animate-spin text-red-600" />
+                          ) : (
+                            <Trash2 size={13} />
+                          )}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
               })}
+              {filteredEntries.length === 0 && (
+                <tr><td colSpan={15} className="px-4 py-10 text-center text-gray-500">{isAr ? 'لا توجد سجلات.' : 'No records found.'}</td></tr>
+              )}
             </tbody>
           </table>
         </div>
+        {filteredEntries.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-600">
+            <span>
+              {(currentPage - 1) * PAGE_SIZE + 1}–{(currentPage - 1) * PAGE_SIZE + pageRows.length} {isAr ? 'من' : 'of'} {filteredEntries.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 font-medium hover:bg-gray-50 disabled:cursor-default disabled:opacity-40">
+                {isAr ? 'السابق' : 'Previous'}
+              </button>
+              <span>{isAr ? 'صفحة' : 'Page'} {currentPage} / {pageCount}</span>
+              <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)} className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 font-medium hover:bg-gray-50 disabled:cursor-default disabled:opacity-40">
+                {isAr ? 'التالي' : 'Next'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </>
   )}
 
-  {/* ── VIEW 2: SALES BY EMPLOYEE MATRIX (MODEL #1) ── */}
   {activeDSRView === 'employee_matrix' && (
-    <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-5 sm:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-black border border-emerald-200 mb-1">
-            <Users size={12} />
-            <span>{isAr ? 'مبيعات الموظفين الشهرية - مستخرج من DSR' : 'Monthly Sales by Staff - Generated from DSR'}</span>
-          </div>
-          <h3 className="text-lg font-black text-slate-900 tracking-tight">
-            {isAr ? `مصفوفة مبيعات الموظفين لسنة (${matrixYear})` : `Employee Sales Performance Matrix (${matrixYear})`}
-          </h3>
-          <p className="text-xs text-slate-400 font-medium">
-            {isAr ? 'تتبع إجمالي إيرادات كل موظف شهرياً مع مؤشرات الأداء الحرارية (Heatmap)' : 'Track individual employee billings per month with conditional performance heatmap.'}
-          </p>
-        </div>
-
-        {/* Legend */}
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
-          <span className="flex items-center gap-1 text-slate-500">
-            <span className="w-3 h-3 rounded-xs bg-emerald-600 inline-block shadow-2xs" /> {'>'} 1,000 OMR
-          </span>
-          <span className="flex items-center gap-1 text-slate-500">
-            <span className="w-3 h-3 rounded-xs bg-emerald-200 inline-block" /> 700 - 999
-          </span>
-          <span className="flex items-center gap-1 text-slate-500">
-            <span className="w-3 h-3 rounded-xs bg-emerald-50 border border-emerald-200 inline-block" /> 300 - 699
-          </span>
-          <span className="flex items-center gap-1 text-slate-500">
-            <span className="w-3 h-3 rounded-xs bg-rose-200 inline-block" /> {'<'} 300 OMR
-          </span>
-        </div>
+    <div className="space-y-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+      <div>
+        <h3 className="text-base font-bold text-gray-900">{isAr ? `المبيعات حسب الموظف ${matrixYear}` : `Sales by employee, ${matrixYear}`}</h3>
+        <p className="text-xs text-gray-500">{isAr ? 'المبيعات المسجلة، وتشمل غير المدفوعة (ر.ع).' : 'Sales recorded, including unpaid ones (OMR).'}</p>
       </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-center text-xs border border-slate-300 border-collapse">
-          <thead>
-            <tr className="bg-slate-100 border-b-2 border-slate-300 text-slate-800 uppercase font-black text-[11px]">
-              <th className="px-3 py-2.5 border-r border-slate-300 text-slate-900 font-black w-24">{isAr ? 'الشهر' : 'Month'}</th>
-              {matrixEmployees.map(emp => (
-                <th key={emp} className="px-3 py-2.5 border-r border-slate-300 font-black capitalize text-slate-900 min-w-[100px]">
-                  {emp}
-                </th>
-              ))}
-              <th className="px-3 py-2.5 bg-slate-200 text-slate-950 font-black min-w-[110px]">
-                {isAr ? 'إجمالي الشهر' : 'Month Total'}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {employeeMatrixData.rows.map(row => (
-              <tr key={row.monthKey} className="hover:bg-slate-50 transition">
-                <td className="px-3 py-2 border-r border-slate-300 font-black text-slate-900 bg-slate-50 uppercase text-center">
-                  {row.monthKey}
-                </td>
-                {matrixEmployees.map(emp => {
-                  const val = row.empAmounts[emp] || 0;
-                  const colorCls = getHeatmapColor(val);
-                  return (
-                    <td key={emp} className={`px-2 py-2 border-r border-slate-200 text-right font-mono transition-colors ${colorCls}`}>
-                      {val > 0 ? val.toLocaleString('en-US', { minimumFractionDigits: val % 1 === 0 ? 0 : 3, maximumFractionDigits: 3 }) : ''}
-                    </td>
-                  );
-                })}
-                <td className="px-3 py-2 font-mono font-black text-right text-slate-950 bg-slate-100/80">
-                  {row.monthTotal > 0 ? `OMR ${row.monthTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}` : '-'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="bg-slate-200/90 border-t-2 border-slate-400 font-black text-slate-950 text-xs">
-              <td className="px-3 py-2.5 border-r border-slate-300 text-center font-black uppercase">
-                {isAr ? 'الإجمالي الكلي' : 'TOTAL'}
-              </td>
-              {matrixEmployees.map(emp => {
-                const colTotal = employeeMatrixData.columnTotals[emp] || 0;
-                return (
-                  <td key={emp} className="px-2 py-2.5 border-r border-slate-300 text-right font-mono font-black">
-                    {colTotal > 0 ? colTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : '0.000'}
-                  </td>
-                );
-              })}
-              <td className="px-3 py-2.5 text-right font-mono font-black text-emerald-800 bg-slate-300 text-sm">
-                OMR {employeeMatrixData.grandTotal.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <MatrixTable isAr={isAr} columns={employeeColumns} {...employeeMatrix} cellClass={getHeatmapColor} />
+      {otherNames.length > 0 && (
+        <p className="text-xs text-gray-500">
+          {isAr ? 'آخرون (المدير أو الموارد البشرية أو اسم لا يطابق أي موظف): ' : 'Others (manager, HR, or a name that matches no employee): '}{otherNames.join(', ')}
+        </p>
+      )}
     </div>
   )}
 
-  {/* ── VIEW 3: SALES BY SERVICE MATRIX (MODEL #2) ── */}
   {activeDSRView === 'service_matrix' && (
-    <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-5 sm:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 text-red-900 text-[10px] font-black border border-rose-200 mb-1">
-            <Layers size={12} />
-            <span>{isAr ? 'تقرير مبيعات الخدمات والأقسام - مستخرج من DSR' : 'Sales by Service Matrix - Generated from DSR'}</span>
-          </div>
-          <h3 className="text-lg font-black text-slate-900 tracking-tight">
-            {isAr ? `مصفوفة مبيعات الخدمات لسنة ${matrixYear}` : `Service Category Sales Matrix (${matrixYear})`}
-          </h3>
-          <p className="text-xs text-slate-400 font-medium">
-            {isAr ? 'تحليل الإيرادات حسب التخصص: الضرائب، التدقيق، التصفية، دراسات الجدوى ومسك الدفاتر' : 'Categorized revenue distribution across Tax, Audit, Liquidation, Feasibility, and Bookkeeping.'}
-          </p>
-        </div>
+    <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+      <div>
+        <h3 className="text-base font-bold text-gray-900">{isAr ? `المبيعات حسب القسم ${matrixYear}` : `Sales by department, ${matrixYear}`}</h3>
+        <p className="text-xs text-gray-500">{isAr ? 'المبيعات المسجلة، وتشمل غير المدفوعة (ر.ع).' : 'Sales recorded, including unpaid ones (OMR).'}</p>
       </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-center text-xs border border-slate-400 border-collapse">
-          <thead>
-            {/* Level 0: Year Header */}
-            <tr className="bg-slate-200 border-b border-slate-400 text-slate-900 font-black text-sm">
-              <th colSpan={12} className="py-2 text-center tracking-widest">{matrixYear}</th>
-            </tr>
-            {/* Level 1: Category Names */}
-            <tr className="bg-slate-100 border-b border-slate-400 text-slate-900 font-black text-[11px]">
-              <th rowSpan={2} className="px-3 py-2 border-r border-slate-400 text-center w-20">{isAr ? 'الشهر' : 'Month'}</th>
-              <th colSpan={2} className="px-2 py-2 border-r border-slate-400 text-center bg-rose-50/70 text-red-950 font-black">{isAr ? 'الضرائب Tax' : 'Tax'}</th>
-              <th colSpan={2} className="px-2 py-2 border-r border-slate-400 text-center bg-blue-50/70 text-blue-950 font-black">{isAr ? 'التدقيق Audit' : 'Audit'}</th>
-              <th colSpan={2} className="px-2 py-2 border-r border-slate-400 text-center bg-amber-50/70 text-amber-950 font-black">{isAr ? 'التصفية Liquidation' : 'Liquidation'}</th>
-              <th colSpan={2} className="px-2 py-2 border-r border-slate-400 text-center bg-emerald-50/70 text-emerald-950 font-black">{isAr ? 'دراسات الجدوى Feasibility' : 'Feasibility Study'}</th>
-              <th colSpan={2} className="px-2 py-2 border-r border-slate-400 text-center bg-purple-50/70 text-purple-950 font-black">{isAr ? 'مسك الدفاتر Bookkeeping' : 'Bookkeeping'}</th>
-              <th rowSpan={2} className="px-3 py-2 text-center bg-slate-300 text-slate-950 font-black min-w-[100px]">{isAr ? 'المجموع الشهري' : 'Month Total'}</th>
-            </tr>
-            {/* Level 2: Sub-columns */}
-            <tr className="bg-slate-50 border-b-2 border-slate-400 text-[10px] font-bold text-slate-700">
-              <th className="px-2 py-1.5 border-r border-slate-300">Tax</th>
-              <th className="px-2 py-1.5 border-r border-slate-400 font-black text-red-900">VAT</th>
-              <th className="px-2 py-1.5 border-r border-slate-300">Audit</th>
-              <th className="px-2 py-1.5 border-r border-slate-400 font-black text-blue-900">KSA</th>
-              <th className="px-2 py-1.5 border-r border-slate-300">BL</th>
-              <th className="px-2 py-1.5 border-r border-slate-400">CC</th>
-              <th className="px-2 py-1.5 border-r border-slate-300">Ministry</th>
-              <th className="px-2 py-1.5 border-r border-slate-400">Bank</th>
-              <th className="px-2 py-1.5 border-r border-slate-300">Bookkeeping</th>
-              <th className="px-2 py-1.5 border-r border-slate-400">Future Acct</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {serviceMatrixData.rows.map(row => (
-              <tr key={row.monthKey} className="hover:bg-slate-50/80 transition">
-                <td className="px-2 py-2 border-r border-slate-400 font-black text-slate-900 bg-slate-50 text-center uppercase">
-                  {row.monthKey}
-                </td>
-                {/* Tax */}
-                <td className="px-2 py-1.5 border-r border-slate-300 text-right font-mono text-slate-700">{row.subAmounts.tax_gen ? row.subAmounts.tax_gen.toFixed(3) : '-'}</td>
-                <td className="px-2 py-1.5 border-r border-slate-400 text-right font-mono text-slate-900 font-bold bg-rose-50/30">{row.subAmounts.tax_vat ? row.subAmounts.tax_vat.toFixed(3) : '-'}</td>
-                {/* Audit */}
-                <td className="px-2 py-1.5 border-r border-slate-300 text-right font-mono text-slate-700">{row.subAmounts.audit_stat ? row.subAmounts.audit_stat.toFixed(3) : '-'}</td>
-                <td className="px-2 py-1.5 border-r border-slate-400 text-right font-mono text-slate-900 font-bold bg-blue-50/30">{row.subAmounts.audit_ksa ? row.subAmounts.audit_ksa.toFixed(3) : '-'}</td>
-                {/* Liquidation */}
-                <td className="px-2 py-1.5 border-r border-slate-300 text-right font-mono text-slate-700">{row.subAmounts.liq_bl ? row.subAmounts.liq_bl.toFixed(3) : '-'}</td>
-                <td className="px-2 py-1.5 border-r border-slate-400 text-right font-mono text-slate-500">{row.subAmounts.liq_cc ? row.subAmounts.liq_cc.toFixed(3) : '-'}</td>
-                {/* Feasibility */}
-                <td className="px-2 py-1.5 border-r border-slate-300 text-right font-mono text-slate-700">{row.subAmounts.feas_min ? row.subAmounts.feas_min.toFixed(3) : '-'}</td>
-                <td className="px-2 py-1.5 border-r border-slate-400 text-right font-mono text-slate-500">{row.subAmounts.feas_bank ? row.subAmounts.feas_bank.toFixed(3) : '-'}</td>
-                {/* Bookkeeping */}
-                <td className="px-2 py-1.5 border-r border-slate-300 text-right font-mono text-slate-700">{row.subAmounts.book_std ? row.subAmounts.book_std.toFixed(3) : '-'}</td>
-                <td className="px-2 py-1.5 border-r border-slate-400 text-right font-mono text-slate-500">{row.subAmounts.book_adv ? row.subAmounts.book_adv.toFixed(3) : '-'}</td>
-                {/* Month Total */}
-                <td className="px-2 py-1.5 text-right font-mono font-black text-slate-900 bg-slate-100">
-                  {row.monthGrand > 0 ? row.monthGrand.toFixed(3) : '-'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            {/* Column Totals Row */}
-            <tr className="bg-slate-200/90 border-t-2 border-slate-400 font-black text-slate-900 text-xs">
-              <td className="px-2 py-2 border-r border-slate-400 text-center uppercase font-black">{isAr ? 'الإجمالي' : 'Total'}</td>
-              <td className="px-2 py-2 border-r border-slate-300 text-right font-mono">{serviceMatrixData.subTotals.tax_gen.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-400 text-right font-mono bg-rose-100 text-red-950">{serviceMatrixData.subTotals.tax_vat.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-300 text-right font-mono">{serviceMatrixData.subTotals.audit_stat.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-400 text-right font-mono bg-blue-100 text-blue-950">{serviceMatrixData.subTotals.audit_ksa.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-300 text-right font-mono">{serviceMatrixData.subTotals.liq_bl.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-400 text-right font-mono">{serviceMatrixData.subTotals.liq_cc.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-300 text-right font-mono">{serviceMatrixData.subTotals.feas_min.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-400 text-right font-mono">{serviceMatrixData.subTotals.feas_bank.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-300 text-right font-mono">{serviceMatrixData.subTotals.book_std.toFixed(3)}</td>
-              <td className="px-2 py-2 border-r border-slate-400 text-right font-mono">{serviceMatrixData.subTotals.book_adv.toFixed(3)}</td>
-              <td className="px-2 py-2 text-right font-mono font-black text-slate-950 bg-slate-300 text-sm">
-                {serviceMatrixData.yearGrandTotal.toFixed(3)}
-              </td>
-            </tr>
-
-            {/* Category Grand Total Badges Row */}
-            <tr className="bg-slate-100 border-t border-slate-300 text-xs font-black">
-              <td className="px-2 py-3 border-r border-slate-300 text-center text-slate-500">{isAr ? 'صافي المجال' : 'Area Net'}</td>
-              <td colSpan={2} className="px-2 py-3 border-r border-slate-300 text-center font-mono text-emerald-800 bg-emerald-50">
-                ▲ {serviceMatrixData.catGrandTotals.tax.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </td>
-              <td colSpan={2} className="px-2 py-3 border-r border-slate-300 text-center font-mono text-emerald-800 bg-emerald-50">
-                ▲ {serviceMatrixData.catGrandTotals.audit.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </td>
-              <td colSpan={2} className="px-2 py-3 border-r border-slate-300 text-center font-mono text-amber-800 bg-amber-50">
-                ▼ {serviceMatrixData.catGrandTotals.liquidation.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </td>
-              <td colSpan={2} className="px-2 py-3 border-r border-slate-300 text-center font-mono text-slate-800 bg-slate-50">
-                ■ {serviceMatrixData.catGrandTotals.feasibility.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </td>
-              <td colSpan={2} className="px-2 py-3 border-r border-slate-300 text-center font-mono text-slate-800 bg-slate-50">
-                ■ {serviceMatrixData.catGrandTotals.bookkeeping.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </td>
-              <td className="px-2 py-3 text-right font-mono font-black text-red-900 bg-rose-100">
-                OMR {serviceMatrixData.yearGrandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </div>
-  )}
-
-      {/* 1-Click Invoice & Receipt Generation Modal */}
-      {isInvoiceGeneratorOpen && selectedEntryForInvoice && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden border border-gray-100 animate-in fade-in zoom-in duration-150" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="p-6 bg-gradient-to-r from-red-900 to-rose-900 text-white flex justify-between items-center">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-rose-200">
-                  {isAr ? 'الفوترة التلقائية' : '1-Click Autofill Invoicing'}
-                </span>
-                <h3 className="text-lg font-bold mt-0.5">
-                  {isAr ? 'إصدار الفاتورة وسند القبض' : 'Issue Invoice & Payment Receipt'}
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsInvoiceGeneratorOpen(false)}
-                className="p-2 text-rose-200 hover:text-white hover:bg-white/10 rounded-xl transition"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3">
-                <ShieldCheck size={20} className="text-amber-700 shrink-0 mt-0.5" />
-                <div className="text-xs text-amber-900 space-y-1">
-                  <p className="font-bold">
-                    {isAr ? 'تم سحب جميع البيانات تلقائياً من سجل DSR' : 'Autofilled directly from DSR Register'}
-                  </p>
-                  <p>
-                    {isAr
-                      ? 'يرجى التحقق من عملية الدفع المصرفية / جهاز نقاط البيع لتوليد الفاتورة والسند الرسمي.'
-                      : 'Please verify the bank settlement / POS transaction to issue the official Invoice and Receipt.'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <span className="text-gray-400 block">{isAr ? 'العميل / الشركة' : 'Customer'}</span>
-                  <span className="font-bold text-gray-900 text-sm">{selectedEntryForInvoice.company_name}</span>
-                </div>
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <span className="text-gray-400 block">{isAr ? 'السجل التجاري' : 'CR Number'}</span>
-                  <span className="font-mono font-bold text-gray-900 text-sm">
-                    {selectedEntryForInvoice.cr_number || '1454255'}
-                  </span>
-                </div>
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <span className="text-gray-400 block">{isAr ? 'الخدمة' : 'Service Deliverable'}</span>
-                  <span className="font-semibold text-gray-800">{selectedEntryForInvoice.service}</span>
-                </div>
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <span className="text-gray-400 block">{isAr ? 'الموظف المسؤول' : 'Assigned Staff'}</span>
-                  <span className="font-semibold text-gray-800">{selectedEntryForInvoice.employee_name}</span>
-                </div>
-                <div className="col-span-2 p-3 bg-gray-50 rounded-xl flex items-center justify-between">
-                  <span className="text-gray-400">{isAr ? 'المبلغ' : 'Amount'}</span>
-                  <span className="font-bold text-gray-900 text-sm">OMR {selectedEntryForInvoice.amount.toFixed(3)}</span>
-                </div>
-              </div>
-
-              <div className="p-4 bg-gray-50 rounded-2xl space-y-3">
-                <div className="flex justify-between items-center text-sm font-bold text-gray-900">
-                  <span>{isAr ? 'المبلغ الإجمالي للدفع' : 'Total Payable'}</span>
-                  <span className="text-base text-red-800">
-                    OMR {selectedEntryForInvoice.amount.toFixed(3)}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                      {isAr ? 'طريقة الدفع المؤكدة' : 'Payment Method'}
-                    </label>
-                    <select
-                      value={selectedEntryForInvoice.payment_method || 'Mobile Payment'}
-                      onChange={e =>
-                        setSelectedEntryForInvoice({
-                          ...selectedEntryForInvoice,
-                          payment_method: e.target.value as any,
-                        })
-                      }
-                      className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-medium outline-none focus:border-red-700"
-                    >
-                      <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
-                      <option value="POS">{isAr ? 'جهاز نقاط البيع (POS)' : 'POS Terminal'}</option>
-                      <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank Transfer'}</option>
-                      <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                      {isAr ? 'تاريخ الدفع' : 'Payment Date'}
-                    </label>
-                    <input
-                      type="date"
-                      value={selectedEntryForInvoice.payment_date || todayStr}
-                      onChange={e =>
-                        setSelectedEntryForInvoice({
-                          ...selectedEntryForInvoice,
-                          payment_date: e.target.value,
-                        })
-                      }
-                      className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs font-medium outline-none focus:border-red-700"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3">
-                <button
-                  onClick={() => setIsInvoiceGeneratorOpen(false)}
-                  className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-xs font-semibold transition"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  onClick={handleIssueOfficialDocuments}
-                  className="px-6 py-2.5 bg-red-800 hover:bg-red-900 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2"
-                >
-                  <CheckCircle2 size={16} />
-                  {isAr ? 'اعتماد وإصدار الفاتورة والسند' : 'Verify & Generate Official Invoice + Receipt'}
-                </button>
-              </div>
-            </div>
-          </div>
+      <MatrixTable isAr={isAr} columns={departmentColumns} {...departmentMatrix} />
+      {serviceTotals.length > 0 && (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {serviceTotals.map(d => (
+            <section key={d.key} className="rounded-xl border border-gray-200 p-3">
+              <h4 className="flex justify-between gap-2 text-sm font-bold text-gray-900">
+                <span>{d.label}</span>
+                <span className="tabular-nums">{(departmentMatrix.totals[d.key] || 0).toFixed(3)}</span>
+              </h4>
+              <ul className="mt-2 space-y-1 text-xs text-gray-600">
+                {d.services.map(([service, s]) => (
+                  <li key={service} className="flex justify-between gap-2">
+                    <span>{service} <span className="text-gray-400">× {s.count}</span></span>
+                    <span className="tabular-nums">{s.value.toFixed(3)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
       )}
+    </div>
+  )}
 
       {/* Add New DSR Record Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden border border-gray-100" dir={isAr ? 'rtl' : 'ltr'}>
+          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] shadow-2xl overflow-y-auto border border-gray-100" dir={isAr ? 'rtl' : 'ltr'}>
             <div className="p-6 bg-gradient-to-r from-red-900 to-rose-900 text-white flex justify-between items-center">
               <div>
                 <h3 className="text-lg font-bold">
-                  {isAr ? 'إضافة قيد جديد في سجل DSR' : 'Add New DSR Entry'}
+                  {editing ? (isAr ? 'تعديل القيد' : 'Edit DSR Entry') : (isAr ? 'إضافة قيد جديد في سجل DSR' : 'Add New DSR Entry')}
                 </h3>
                 <p className="text-xs text-rose-200 font-light">
-                  {isAr ? 'تسجيل خدمة ومطالبة مالية جديدة' : 'Record ad-hoc or direct client service'}
+                  {editing ? (isAr ? 'صحح أي تفاصيل ثم احفظ' : 'Correct any detail, then save') : (isAr ? 'تسجيل خدمة ومطالبة مالية جديدة' : 'Record ad-hoc or direct client service')}
                 </p>
               </div>
               <button
@@ -1999,20 +1441,20 @@ Cancel = add "${finalCompanyName}" as a new client`
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الموظف' : 'Employee'}</label>
                   <select
                     data-field="employee_name"
-                    value={newForm.employee_name}
+                    value={newForm.employee_id}
                     onChange={e => {
+                      const id = e.target.value;
+                      const name = id === 'keep' ? editing?.initial.employee_name || '' : staff.find(s => s.id === id)?.name || '';
                       setAddFormErrors(prev => ({ ...prev, employee_name: '' }));
-                      setNewForm({ ...newForm, employee_name: e.target.value });
+                      setNewForm(prev => ({ ...prev, employee_id: id, employee_name: name }));
                     }}
                     className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 ${addFormErrors.employee_name ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
                   >
                     <option value="">{isAr ? '-- اختر الموظف --' : '-- Select Employee --'}</option>
-                    <option value="Shafnas">Shafnas</option>
-                    <option value="Hamid">Hamid</option>
-                    <option value="Yousuf">Yousuf</option>
-                    <option value="Shahad">Shahad</option>
-                    <option value="Azhaar">Azhaar</option>
-                    <option value="Fatma Al-Harthy">Fatma Al-Harthy</option>
+                    {editing?.initial.employee_id === 'keep' && (
+                      <option value="keep">{editing.initial.employee_name} {isAr ? '(ليس في قائمة الموظفين)' : '(not in staff list)'}</option>
+                    )}
+                    {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                   {addFormErrors.employee_name && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.employee_name}</p>}
                 </div>
@@ -2114,7 +1556,9 @@ Cancel = add "${finalCompanyName}" as a new client`
                 </div>
 
                 <div>
-                  <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'المبلغ (OMR)' : 'Amount (OMR)'}</label>
+                  <label className="font-semibold text-gray-700 block mb-1">
+                    {newForm.status === 'Partial' ? (isAr ? 'المبلغ المستلم (OMR)' : 'Received (OMR)') : (isAr ? 'المبلغ (OMR)' : 'Amount (OMR)')}
+                  </label>
                   <NumericInput
                     data-field="amount"
                     step="0.001"
@@ -2130,6 +1574,30 @@ Cancel = add "${finalCompanyName}" as a new client`
                   />
                   {addFormErrors.amount && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.amount}</p>}
                 </div>
+
+                {newForm.status === 'Partial' && (
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'قيمة العقد (OMR)' : 'Contract value (OMR)'}</label>
+                    <NumericInput
+                      data-field="contract"
+                      step="0.001"
+                      min="0"
+                      value={newForm.contract}
+                      onValueChange={val => {
+                        setAddFormErrors(prev => ({ ...prev, contract: '' }));
+                        setNewForm(prev => ({ ...prev, contract: val }));
+                      }}
+                      placeholder="0.000"
+                      className={`w-full p-2.5 bg-gray-50 border rounded-xl outline-none focus:border-red-700 font-bold ${addFormErrors.contract ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'}`}
+                    />
+                    {addFormErrors.contract && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.contract}</p>}
+                    {newForm.contract > newForm.amount && (
+                      <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
+                        {isAr ? 'المتبقي' : 'Balance'} {round3(newForm.contract - newForm.amount).toFixed(3)} OMR
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الرسوم الحكومية' : 'Gov Fee (OMR)'}</label>
@@ -2149,14 +1617,21 @@ Cancel = add "${finalCompanyName}" as a new client`
                     value={newForm.status}
                     onChange={e => {
                       const nextStatus = e.target.value as any;
-                      setAddFormErrors(prev => ({ ...prev, amount: '', payment_date: '' }));
-                      setNewForm(prev => ({
-                        ...prev,
-                        status: nextStatus,
-                        payment_date: (nextStatus === 'Paid' || nextStatus === 'Partial') && !prev.payment_date
-                          ? (prev.date || getLocalTodayDate())
-                          : prev.payment_date
-                      }));
+                      setAddFormErrors(prev => ({ ...prev, amount: '', contract: '', payment_date: '' }));
+                      setNewForm(prev => {
+                        // Settling a part payment means the whole contract value; starting one asks what arrived
+                        const amount = prev.status === 'Partial' && nextStatus !== 'Partial' && prev.contract > prev.amount ? prev.contract : prev.amount;
+                        const contract = nextStatus === 'Partial' && !prev.contract ? prev.amount : prev.contract;
+                        return {
+                          ...prev,
+                          status: nextStatus,
+                          amount,
+                          contract,
+                          payment_date: nextStatus !== 'Unpaid' && !prev.payment_date
+                            ? (editing ? getLocalTodayDate() : prev.date || getLocalTodayDate())
+                            : prev.payment_date
+                        };
+                      });
                     }}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700 font-medium"
                   >
@@ -2173,6 +1648,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                     onChange={e => setNewForm({ ...newForm, payment_method: e.target.value as any })}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-red-700"
                   >
+                    <option value="">{isAr ? '-- غير محدد --' : '-- None --'}</option>
                     <option value="Mobile Payment">{isAr ? 'دفع بالهاتف' : 'Mobile Payment'}</option>
                     <option value="POS">{isAr ? 'جهاز نقاط البيع (POS)' : 'POS Terminal'}</option>
                     <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
@@ -2230,10 +1706,12 @@ Cancel = add "${finalCompanyName}" as a new client`
               )}
 
               <div className="flex items-center justify-end gap-3 pt-3">
-                <label className="me-auto flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none">
-                  <input type="checkbox" checked={alsoCreateTask} onChange={e => setAlsoCreateTask(e.target.checked)} className="w-4 h-4 accent-[#A11212] cursor-pointer" />
-                  {isAr ? 'إنشاء مهمة أيضاً' : 'Also create a task'}
-                </label>
+                {!editing && (
+                  <label className="me-auto flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none">
+                    <input type="checkbox" checked={alsoCreateTask} onChange={e => setAlsoCreateTask(e.target.checked)} className="w-4 h-4 accent-[#A11212] cursor-pointer" />
+                    {isAr ? 'إنشاء مهمة أيضاً' : 'Also create a task'}
+                  </label>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -2249,24 +1727,15 @@ Cancel = add "${finalCompanyName}" as a new client`
                   disabled={isSubmittingAdd}
                   className="px-6 py-2.5 bg-red-800 hover:bg-red-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2 cursor-pointer"
                 >
-                  <Plus size={16} />
+                  {editing ? <Check size={16} /> : <Plus size={16} />}
                   {isSubmittingAdd
                     ? (isAr ? 'جاري الحفظ...' : 'Saving...')
-                    : (isAr ? 'حفظ وإضافة' : 'Save Record')}
+                    : editing ? (isAr ? 'حفظ التعديل' : 'Save changes') : (isAr ? 'حفظ وإضافة' : 'Save Record')}
                 </button>
               </div>
             </form>
           </div>
         </div>
-      )}
-
-      {/* Tax Invoice Modal */}
-      {showTaxInvoiceModal && modalClientData && (
-        <TaxInvoiceModal
-          isOpen={showTaxInvoiceModal}
-          onClose={() => setShowTaxInvoiceModal(false)}
-          clientData={modalClientData}
-        />
       )}
 
       {/* Payment Receipt Modal */}

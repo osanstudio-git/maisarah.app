@@ -299,10 +299,29 @@ export function getDSREntries(): DSREntry[] {
 export function saveDSREntries(entries: DSREntry[]): void {
   try {
     const validOnly = entries.filter(e => !isDummyDSREntry(e));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(validOnly));
+    const next = JSON.stringify(validOnly);
+    // Announce real changes only: pages reload on this event, and reloading saves again
+    if (next === localStorage.getItem(STORAGE_KEY)) return;
+    localStorage.setItem(STORAGE_KEY, next);
     window.dispatchEvent(new CustomEvent('maisarah_dsr_updated', { detail: validOnly }));
   } catch (e) {
     console.error('Failed to save DSR entries:', e);
+  }
+}
+
+/** Supabase returns at most 1,000 rows per request, so read the table in pages */
+async function selectAllDSRRows(): Promise<{ data: any[] | null; error: { message: string } | null }> {
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('dsr_entries')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, from + 999);
+    if (error) return { data: null, error };
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) return { data: rows, error: null };
   }
 }
 
@@ -315,10 +334,7 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
     const deletedIds = getDeletedDSRIds();
 
     const [dsrRes, profilesRes] = await Promise.all([
-      supabase
-        .from('dsr_entries')
-        .select('*')
-        .order('created_at', { ascending: false }),
+      selectAllDSRRows(),
       Promise.resolve(
         supabase.from('profiles').select('id, full_name, email, department_id')
       ).catch(() => ({ data: null, error: null })),
@@ -695,6 +711,9 @@ function applyLocalDSRUpdate(
   if (patch.company_name !== undefined) cloudUpdate.company_name = patch.company_name;
   if (patch.service !== undefined) cloudUpdate.service_name = patch.service;
   if (patch.employee_name !== undefined) cloudUpdate.employee_name = patch.employee_name;
+  if (patch.employee_id !== undefined) cloudUpdate.employee_id = isUUID(patch.employee_id) ? patch.employee_id : null;
+  if (patch.client_id !== undefined) cloudUpdate.client_id = isUUID(patch.client_id) ? patch.client_id : null;
+  if (patch.department_id !== undefined) cloudUpdate.department_id = patch.department_id || null;
   if (patch.b2b_partner_name !== undefined) {
     cloudUpdate.b2b_partner_id = patch.b2b_partner_id || null;
     cloudUpdate.b2b_partner_name = patch.b2b_partner_name || null;
