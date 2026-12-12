@@ -9,7 +9,7 @@ import {
 } from '../../utils/dsrSync';
 import { APPROVAL_TABLES, countPendingApprovals } from '../../utils/pendingApprovals';
 
-type Period = 'today' | 'week' | 'month';
+type Period = 'today' | 'week' | 'month' | 'year';
 
 interface Staff { id: string; full_name: string | null; role: string; }
 interface Work {
@@ -31,6 +31,7 @@ interface Leave {
 
 const card = 'rounded-xl border border-gray-200 bg-white';
 const lower = (v?: string | null) => (v || '').trim().toLowerCase();
+const picker = 'rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#A11212] cursor-pointer';
 const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 const leaveState = (l: Leave) => {
@@ -40,12 +41,41 @@ const leaveState = (l: Leave) => {
   return 'pending';
 };
 
-/** First day of the chosen period (the week starts on Sunday) */
-const periodStart = (period: Period) => {
-  const d = new Date();
-  if (period === 'week') d.setDate(d.getDate() - d.getDay());
-  if (period === 'month') d.setDate(1);
-  return getLocalTodayDate(d);
+/**
+ * Dates of the chosen period, and the matching dates just before it for comparison.
+ * A month or year still in progress is compared with the same days of the earlier one.
+ */
+const periodRange = (period: Period, year: number, month: number) => {
+  const now = new Date();
+  const day = (y: number, m: number, d: number) => getLocalTodayDate(new Date(y, m, d));
+  const lastDay = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+  const today = getLocalTodayDate(now);
+
+  if (period === 'today' || period === 'week') {
+    const back = period === 'week' ? 7 : 1;
+    const start = now.getDate() - (period === 'week' ? now.getDay() : 0);
+    const y = now.getFullYear(), m = now.getMonth();
+    return { from: day(y, m, start), to: today, beforeFrom: day(y, m, start - back), beforeTo: day(y, m, now.getDate() - back) };
+  }
+
+  if (period === 'month') {
+    const running = year === now.getFullYear() && month === now.getMonth();
+    const earlierDays = lastDay(year, month - 1);
+    return {
+      from: day(year, month, 1),
+      to: running ? today : day(year, month, lastDay(year, month)),
+      beforeFrom: day(year, month - 1, 1),
+      beforeTo: day(year, month - 1, running ? Math.min(now.getDate(), earlierDays) : earlierDays),
+    };
+  }
+
+  const running = year === now.getFullYear();
+  return {
+    from: day(year, 0, 1),
+    to: running ? today : day(year, 11, 31),
+    beforeFrom: day(year - 1, 0, 1),
+    beforeTo: running ? day(year - 1, now.getMonth(), now.getDate()) : day(year - 1, 11, 31),
+  };
 };
 
 export default function ManagerDashboard() {
@@ -57,6 +87,9 @@ export default function ManagerDashboard() {
   const firstName = String(user?.user_metadata?.full_name || '').split(' ')[0];
 
   const [period, setPeriod] = useState<Period>('today');
+  // Month (0-11) and year picked in the lists
+  const [month, setMonth] = useState(() => new Date().getMonth());
+  const [year, setYear] = useState(() => new Date().getFullYear());
   const [entries, setEntries] = useState<DSREntry[]>([]);
   const [works, setWorks] = useState<Work[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -113,14 +146,15 @@ export default function ManagerDashboard() {
   }, [load]);
 
   const today = getLocalTodayDate();
-  const from = periodStart(period);
+  const { from, to, beforeFrom, beforeTo } = periodRange(period, year, month);
   const inPeriod = useCallback(
     (value?: string | null) => {
       const day = String(value || '').slice(0, 10);
-      return !!day && day >= from && day <= today;
+      return !!day && day >= from && day <= to;
     },
-    [from, today],
+    [from, to],
   );
+  const includesToday = from <= today && today <= to;
 
   const completedOn = (w: Work) => (w.status === 'completed' && w.completed_at ? getLocalTodayDate(new Date(w.completed_at)) : '');
   const isOverdue = useCallback(
@@ -162,10 +196,16 @@ export default function ManagerDashboard() {
   const unlinkedSales = newEntries.filter(d => !staff.some(p => belongsTo(d, p)));
   const unlinkedMoney = received.filter(d => !staff.some(p => belongsTo(d, p))).reduce((sum, d) => sum + dsrCollectedAmount(d), 0);
 
+  const monthName = (m: number, style: 'long' | 'short') =>
+    new Date(2000, m, 1).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: style });
+
+  // Six months ending at the chosen month, or all twelve months of the chosen year
   const months = useMemo(() => {
     const now = new Date();
-    return Array.from({ length: 6 }, (_, i) => {
-      const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
+    const end = period === 'month' ? new Date(year, month, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
+    const count = period === 'year' ? 12 : 6;
+    return Array.from({ length: count }, (_, i) => {
+      const d = period === 'year' ? new Date(year, i, 1) : new Date(end.getFullYear(), end.getMonth() - 5 + i, 1);
       const key = getLocalTodayDate(d).slice(0, 7);
       return {
         key,
@@ -173,31 +213,33 @@ export default function ManagerDashboard() {
         total: entries.filter(e => dsrCollectedDate(e).startsWith(key)).reduce((sum, e) => sum + dsrCollectedAmount(e), 0),
       };
     });
-  }, [entries, isAr]);
+  }, [entries, isAr, period, month, year]);
+  const thisYear = new Date().getFullYear();
+  const firstYear = entries.reduce((min, e) => {
+    const y = Number(String(e.date || '').slice(0, 4));
+    return y > 2000 && y < min ? y : min;
+  }, thisYear - 1);
+  const years = Array.from({ length: thisYear - firstYear + 1 }, (_, i) => thisYear - i);
   const highest = Math.max(1, ...months.map(m => m.total));
 
-  const periodName = { today: L('today', 'اليوم'), week: L('this week', 'هذا الأسبوع'), month: L('this month', 'هذا الشهر') }[period];
+  const periodName = period === 'today' ? L('today', 'اليوم')
+    : period === 'week' ? L('this week', 'هذا الأسبوع')
+      : period === 'month' ? `${monthName(month, 'long')} ${year}` : String(year);
 
-  /* ── The same number of days in the period before, for comparison ── */
-  const earlier = (value: string) => {
-    const d = new Date(`${value}T12:00:00`);
-    if (period === 'month') d.setMonth(d.getMonth() - 1, Math.min(d.getDate(), 28));
-    else d.setDate(d.getDate() - (period === 'week' ? 7 : 1));
-    return getLocalTodayDate(d);
-  };
-  const beforeFrom = earlier(from);
-  const beforeTo = earlier(today);
+  /* ── Comparison with the period before ── */
   const wasBefore = (value?: string | null) => {
     const day = String(value || '').slice(0, 10);
     return !!day && day >= beforeFrom && day <= beforeTo;
   };
+  const beforeName = period === 'today' ? L('yesterday', 'أمس')
+    : period === 'week' ? L('last week', 'الأسبوع الماضي')
+      : period === 'month' ? `${monthName((month + 11) % 12, 'long')} ${month === 0 ? year - 1 : year}` : String(year - 1);
   const compare = (now: number, before: number, money = false) => {
     const diff = now - before;
-    const name = { today: L('yesterday', 'أمس'), week: L('last week', 'الأسبوع الماضي'), month: L('last month', 'الشهر الماضي') }[period];
     const size = money ? omr(Math.abs(diff)) : String(Math.abs(diff));
-    if (Math.abs(diff) < 0.0005) return { text: L(`Same as ${name}`, `مثل ${name}`), tone: 'text-gray-500' };
+    if (Math.abs(diff) < 0.0005) return { text: L(`Same as ${beforeName}`, `مثل ${beforeName}`), tone: 'text-gray-500' };
     return {
-      text: L(`${diff > 0 ? '+' : '-'}${size} from ${name}`, `${diff > 0 ? '+' : '-'}${size} عن ${name}`),
+      text: L(`${diff > 0 ? '+' : '-'}${size} from ${beforeName}`, `${diff > 0 ? '+' : '-'}${size} عن ${beforeName}`),
       tone: diff > 0 ? 'text-green-700' : 'text-red-600',
     };
   };
@@ -218,7 +260,7 @@ export default function ManagerDashboard() {
     },
     {
       label: L('Overdue works', 'أعمال متأخرة'), icon: AlertTriangle, value: String(overdue.length), unit: '', to: '/manager/operations',
-      note: { text: L(`Out of ${openWorks} open works`, `من أصل ${openWorks} عمل مفتوح`), tone: overdue.length ? 'text-red-600' : 'text-gray-500' },
+      note: { text: L(`Now, out of ${openWorks} open works`, `حالياً من أصل ${openWorks} عمل مفتوح`), tone: overdue.length ? 'text-red-600' : 'text-gray-500' },
     },
   ];
 
@@ -236,16 +278,51 @@ export default function ManagerDashboard() {
           <p className="mt-1 text-sm text-gray-500">{L('Sales and work updates from your team.', 'المبيعات وتحديثات العمل من فريقك.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="hidden items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 sm:flex">
+          <span className="flex items-center gap-1.5 text-gray-500">
             <Calendar size={15} />
-            {new Date().toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
+            <select
+              aria-label={L('Month', 'الشهر')}
+              value={period === 'year' ? 'all' : period === 'month' ? month : ''}
+              onChange={e => {
+                if (e.target.value === 'all') {
+                  setPeriod('year');
+                } else {
+                  setMonth(Number(e.target.value));
+                  setPeriod('month');
+                }
+              }}
+              className={picker}
+            >
+              {(period === 'today' || period === 'week') && <option value="" disabled>{L('Month', 'الشهر')}</option>}
+              <option value="all">{L('All months', 'كل الأشهر')}</option>
+              {Array.from({ length: 12 }, (_, m) => (
+                <option key={m} value={m} disabled={year === thisYear && m > new Date().getMonth()}>{monthName(m, 'long')}</option>
+              ))}
+            </select>
+            <select
+              aria-label={L('Year', 'السنة')}
+              value={year}
+              onChange={e => {
+                const picked = Number(e.target.value);
+                setYear(picked);
+                if (picked === thisYear && month > new Date().getMonth()) setMonth(new Date().getMonth());
+                if (period !== 'year') setPeriod('month');
+              }}
+              className={picker}
+            >
+              {years.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
           </span>
           <div className="flex rounded-lg border border-gray-200 bg-white p-0.5">
-            {([['today', L('Today', 'اليوم')], ['week', L('Week', 'الأسبوع')], ['month', L('Month', 'الشهر')]] as [Period, string][]).map(([id, text]) => (
+            {([['today', L('Today', 'اليوم')], ['week', L('Week', 'الأسبوع')], ['month', L('This month', 'هذا الشهر')]] as [Period, string][]).map(([id, text]) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => setPeriod(id)}
+                onClick={() => {
+                  if (id === 'month') setMonth(new Date().getMonth());
+                  setYear(thisYear);
+                  setPeriod(id);
+                }}
                 className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${period === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
               >
                 {text}
@@ -322,7 +399,7 @@ export default function ManagerDashboard() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {team.map(t => {
-                const state = t.away
+                const state = t.away && includesToday
                   ? { text: L('On leave', 'في إجازة'), tone: 'bg-blue-50 text-blue-700' }
                   : t.sales + t.done === 0 && t.money === 0
                     ? { text: L('No update', 'لا تحديث'), tone: 'bg-amber-50 text-amber-700' }
@@ -409,7 +486,7 @@ export default function ManagerDashboard() {
 
         {/* Sales by month */}
         <section className={card}>
-          <h2 className="border-b border-gray-200 px-4 py-3 text-sm font-semibold text-gray-900">{L('Money received, last 6 months (OMR)', 'المبالغ المستلمة خلال ٦ أشهر')}</h2>
+          <h2 className="border-b border-gray-200 px-4 py-3 text-sm font-semibold text-gray-900">{period === 'year' ? L(`Money received in ${year} (OMR)`, `المبالغ المستلمة في ${year}`) : L('Money received, 6 months (OMR)', 'المبالغ المستلمة خلال ٦ أشهر')}</h2>
           <div className="flex h-56 items-end gap-3 px-4 pb-3 pt-4">
             {months.map(m => (
               <div key={m.key} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
