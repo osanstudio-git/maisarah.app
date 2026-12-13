@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, Clock, CreditCard, Download, Eye, FileText, Loader2, Wallet } from 'lucide-react';
+import { CalendarDays, Clock, CreditCard, Download, Eye, FileText, Loader2, Trash2, Wallet } from 'lucide-react';
 import OfficeReportModal from '../../components/reports/OfficeReportModal';
 import RecordsModal from '../../components/reports/RecordsModal';
 import { supabase } from '../../lib/supabaseClient';
-import { computeFigures, listReports, loadReport, loadSource, monthTitle, thisMonth, type ReportRow, type SavedReport, type Source } from '../../utils/officeReport';
+import { computeFigures, deleteReport, listReports, loadReport, loadSource, monthTitle, thisMonth, type ReportRow, type SavedReport, type Source } from '../../utils/officeReport';
 import { buildSheets, loadPayroll, saveExcel, type RecordKind } from '../../utils/reportRecords';
 import { primaryButton, plainButton, input } from './employees/ui';
 
@@ -65,6 +65,18 @@ export default function ExecutiveReports() {
     setPayroll(null);
     void loadPayroll(month).then(result => setPayroll({ month, ...result }));
   }, [viewing, month]);
+
+  const remove = async (report: ReportRow) => {
+    const name = monthTitle(report.month, isAr);
+    const question = report.final
+      ? L(`Delete the FINAL report for ${name}? Its saved numbers and text will be lost. This cannot be undone.`, `حذف التقرير النهائي لشهر ${name}؟ ستفقد أرقامه ونصوصه المحفوظة، ولا يمكن التراجع.`)
+      : L(`Delete the draft report for ${name}? The text you typed will be lost. This cannot be undone.`, `حذف مسودة تقرير ${name}؟ سيفقد ما كتبته، ولا يمكن التراجع.`);
+    if (!window.confirm(question)) return;
+    const error = await deleteReport(report.month);
+    setNotice(error ? `${L('Not deleted: ', 'لم يتم الحذف: ')}${error}` : L(`Report for ${name} deleted.`, `حُذف تقرير ${name}.`));
+    void loadList();
+    void loadSaved();
+  };
 
   if (!source) {
     return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#A11212]" /></div>;
@@ -172,6 +184,9 @@ export default function ExecutiveReports() {
                 {r.final ? L('Final', 'نهائي') : L('Draft', 'مسودة')}
               </span>
               <button type="button" className={plainButton} onClick={() => { setMonth(r.month); setOpen(true); }}>{L('Open', 'فتح')}</button>
+              <button type="button" onClick={() => void remove(r)} aria-label={`${L('Delete report', 'حذف التقرير')} ${monthTitle(r.month, isAr)}`} title={L('Delete report', 'حذف التقرير')} className="cursor-pointer rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-700">
+                <Trash2 size={16} />
+              </button>
             </div>
           </div>
         ))}

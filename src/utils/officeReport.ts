@@ -161,16 +161,23 @@ export function computeFigures(source: Source, month: string): Figures {
   const before = monthBefore(month);
   const end = lastDay(month);
 
-  const byService = new Map<string, { now: number; before: number }>();
+  // "Feasibility study" and "Feasibility  Study" are one service: capitals and extra
+  // spaces are ignored, and the spelling used most often is the one shown
+  const byService = new Map<string, { spellings: Map<string, number>; now: number; before: number }>();
   const addService = (rows: DSREntry[], key: 'now' | 'before') => rows.forEach(d => {
-    const name = (d.service || '').trim() || 'Other';
-    const entry = byService.get(name) || { now: 0, before: 0 };
+    const name = (d.service || '').trim().replace(/\s+/g, ' ') || 'Other';
+    const entry = byService.get(name.toLowerCase()) || { spellings: new Map<string, number>(), now: 0, before: 0 };
     entry[key] += dsrCollectedAmount(d);
-    byService.set(name, entry);
+    entry.spellings.set(name, (entry.spellings.get(name) || 0) + 1);
+    byService.set(name.toLowerCase(), entry);
   });
   addService(receivedIn(source.sales, month), 'now');
   addService(receivedIn(source.sales, before), 'before');
-  const ranked = Array.from(byService, ([name, v]) => ({ name, ...v })).sort((a, b) => b.now - a.now || b.before - a.before);
+  const ranked = Array.from(byService.values(), v => ({
+    name: Array.from(v.spellings).sort((a, b) => b[1] - a[1])[0][0],
+    now: v.now,
+    before: v.before,
+  })).sort((a, b) => b.now - a.now || b.before - a.before);
   const rest = ranked.slice(8);
   const services = [...ranked.slice(0, 8), ...(rest.length ? [{ name: 'Other services', now: sum(rest, r => r.now), before: sum(rest, r => r.before) }] : [])];
 
@@ -292,6 +299,14 @@ export async function listReports(): Promise<ReportRow[]> {
     preparedBy: r.report_data.manual?.preparedBy || '',
     savedAt: r.updated_at || r.report_date || '',
   }));
+}
+
+/** Returns an error message, or '' when the database confirmed the delete */
+export async function deleteReport(month: string): Promise<string> {
+  const key = where(month);
+  const { data, error } = await supabase.from('monthly_performance_reports').delete()
+    .eq('year', key.year).eq('month', key.month).select('id');
+  return error?.message || (data?.length ? '' : 'Not deleted. You may not have permission.');
 }
 
 /** Returns an error message, or '' when the database confirmed the save */

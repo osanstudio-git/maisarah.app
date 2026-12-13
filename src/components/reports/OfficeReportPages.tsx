@@ -29,7 +29,7 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
 
   const page = (number: number, title: string, children: ReactNode) => (
     <section className="office-report-page mx-auto mb-6 flex min-h-[296mm] w-[210mm] flex-col bg-white p-[14mm] text-gray-900 shadow-xl">
-      <header className="mb-5 flex items-center justify-between border-b-2 border-[#A11212] pb-3">
+      <header className="mb-5 border-b-2 border-[#A11212] pb-3">
         <div className="flex items-center gap-3">
           <img src="/logo.png" alt="" className="h-9 w-14 object-cover" />
           <div>
@@ -37,13 +37,11 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
             <p className="text-[10px] text-gray-500">{L('Monthly Office Performance Report', 'تقرير أداء المكتب الشهري')} · {now}</p>
           </div>
         </div>
-        <p className="text-[10px] text-gray-400">MSR-MOPR-{month}</p>
       </header>
       <h2 className="mb-4 text-base font-bold text-[#A11212]">{title}</h2>
       <div className="flex-1 space-y-5">{children}</div>
-      <footer className="mt-4 flex justify-between border-t border-gray-200 pt-2 text-[9px] text-gray-400">
-        <span>{L('Confidential. For internal management only.', 'سري. للإدارة الداخلية فقط.')}</span>
-        <span>{L(`Page ${number} of 6`, `الصفحة ${number} من 6`)}</span>
+      <footer className="mt-4 border-t border-gray-200 pt-2 text-end text-[9px] text-gray-400">
+        {L(`Page ${number} of 6`, `الصفحة ${number} من 6`)}
       </footer>
     </section>
   );

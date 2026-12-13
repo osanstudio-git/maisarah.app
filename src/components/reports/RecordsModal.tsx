@@ -14,9 +14,12 @@ const statusAr: Record<string, string> = {
 /** Long lists are cut on screen; the totals and the Excel file always use every row */
 const SHOWN = 300;
 
+/** Long text may take two lines, so every column fits on the screen */
+const WRAPS = ['Client', 'Service', 'Employee', 'Name', 'Job', 'Department', 'Staff', 'Email', 'Type'];
+
 const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
-/** One month's records as a table, with search, totals and Excel */
+/** One month's records as a full screen table, with search, totals and Excel */
 export default function RecordsModal({ kind, month, sheets, loading, error, note, isAr, onClose }: {
   kind: RecordKind;
   month: string;
@@ -51,8 +54,7 @@ export default function RecordsModal({ kind, month, sheets, loading, error, note
 
   // On document.body, so the page's own spacing cannot push the overlay down
   return createPortal(
-    <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-3" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={recordTitles[kind][isAr ? 1 : 0]} onClick={e => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-6xl flex-col rounded-xl bg-white shadow-xl">
+    <div dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={recordTitles[kind][isAr ? 1 : 0]} className="fixed inset-0 z-50 flex flex-col bg-white">
         <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
           <div>
             <h2 className="text-base font-semibold text-gray-900">{recordTitles[kind][isAr ? 1 : 0]} · {monthTitle(month, isAr)}</h2>
@@ -92,16 +94,16 @@ export default function RecordsModal({ kind, month, sheets, loading, error, note
               {find ? L('Nothing matches your search.', 'لا توجد نتائج للبحث.') : L('No records for this month.', 'لا توجد سجلات لهذا الشهر.')}
             </p>
           ) : (
-            <table className="w-full text-sm">
+            <table className="w-full text-[13px]">
               <thead className="sticky top-0 bg-gray-50">
                 <tr>
-                  {sheet.columns.map(c => <th key={c.key} className="whitespace-nowrap px-4 py-2 text-start text-xs font-semibold text-gray-500">{isAr ? c.ar : c.key}</th>)}
+                  {sheet.columns.map(c => <th key={c.key} className="px-2.5 py-2 text-start align-bottom text-xs font-semibold text-gray-500 first:ps-5 last:pe-5">{isAr ? c.ar : c.key}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {rows.slice(0, SHOWN).map((r, i) => (
-                  <tr key={i} className="hover:bg-gray-50">
-                    {sheet.columns.map(c => <td key={c.key} className={`whitespace-nowrap px-4 py-2 text-gray-800 ${c.money ? 'tabular-nums' : ''}`}>{show(c.key, c.money, r[c.key])}</td>)}
+                  <tr key={i} className="even:bg-gray-50/60 hover:bg-amber-50">
+                    {sheet.columns.map(c => <td key={c.key} className={`px-2.5 py-2 align-top text-gray-800 first:ps-5 last:pe-5 ${WRAPS.includes(c.key) ? 'min-w-[110px]' : 'whitespace-nowrap'} ${c.money ? 'tabular-nums' : ''}`}>{show(c.key, c.money, r[c.key])}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -109,7 +111,7 @@ export default function RecordsModal({ kind, month, sheets, loading, error, note
                 <tfoot className="sticky bottom-0 bg-gray-100 font-bold">
                   <tr>
                     {totals.map((t, i) => (
-                      <td key={sheet.columns[i].key} className="whitespace-nowrap px-4 py-2 tabular-nums text-gray-900">
+                      <td key={sheet.columns[i].key} className="whitespace-nowrap px-2.5 py-2 tabular-nums text-gray-900 first:ps-5 last:pe-5">
                         {t !== null ? omr(t) : i === 0 ? L('Total', 'المجموع') : ''}
                       </td>
                     ))}
@@ -125,7 +127,6 @@ export default function RecordsModal({ kind, month, sheets, loading, error, note
             ? L(`Showing ${SHOWN} of ${rows.length} rows. Search, or download Excel to see all.`, `يُعرض ${SHOWN} من ${rows.length} سطراً. ابحث أو نزّل ملف إكسل لرؤية الكل.`)
             : L(`${rows.length} rows`, `عدد السطور: ${rows.length}`)}
         </p>
-      </div>
     </div>
   , document.body);
 }
