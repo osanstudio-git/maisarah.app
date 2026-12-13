@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
 import { ChevronRight, Loader2 } from 'lucide-react';
-import RecordsModal from '../../components/reports/RecordsModal';
+import RecordsView from '../../components/reports/RecordsView';
 import { supabase } from '../../lib/supabaseClient';
 import { departmentName, departmentRows, departmentSheets, type DepartmentRow } from '../../utils/departmentRecords';
 import { fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
 import { monthTitle, readAll, thisMonth } from '../../utils/officeReport';
+import { useSubView } from '../../utils/useSubView';
 import { useServiceList } from '../../utils/serviceCatalog';
 import { OLD_DAYS } from '../../utils/workAge';
 import { loadEmployees, type Person } from './employees/data';
@@ -29,8 +29,7 @@ export default function DepartmentPerformance() {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   // The open department is in the address, so the browser's Back button returns to the table
-  const [params, setParams] = useSearchParams();
-  const viewing = params.get('department') || '';
+  const department = useSubView('department');
   // Services added by staff decide which department a job belongs to
   const services = useServiceList();
 
@@ -78,7 +77,7 @@ export default function DepartmentPerformance() {
   const show = (value: number, money?: boolean) => (money ? omr(value) : String(value));
   // "Other or not set" is listed only when something falls under it
   const shown = rows.filter(r => r.id !== 'other' || columns.some(c => c.value(r)));
-  const open = rows.find(r => r.id === viewing);
+  const open = rows.find(r => r.id === department.value);
 
   const monthPicker = (
     <div className="w-52">
@@ -95,8 +94,7 @@ export default function DepartmentPerformance() {
     return (
       <>
         {warning}
-        <RecordsModal
-          inline
+        <RecordsView
           key={open.id}
           title={[departmentName(open.id, false), departmentName(open.id, true)]}
           fileName={`Department_${open.id}`}
@@ -107,7 +105,7 @@ export default function DepartmentPerformance() {
           isAr={isAr}
           backLabel={L('Back to all departments', 'العودة إلى جميع الأقسام')}
           actions={monthPicker}
-          onClose={() => setParams({})}
+          onClose={department.close}
         />
       </>
     );
@@ -139,7 +137,7 @@ export default function DepartmentPerformance() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {shown.map(r => (
-                  <tr key={r.id} onClick={() => setParams({ department: r.id })} className="cursor-pointer hover:bg-amber-50">
+                  <tr key={r.id} onClick={() => department.open(r.id)} className="cursor-pointer hover:bg-amber-50">
                     <td className="min-w-[180px] px-4 py-3">
                       <button type="button" className="flex cursor-pointer items-center gap-1 text-start font-semibold text-gray-900">
                         {departmentName(r.id, isAr)}

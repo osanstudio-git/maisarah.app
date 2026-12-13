@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { ArrowLeft, Download, Loader2, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, Download, Loader2, Search } from 'lucide-react';
 import { monthTitle } from '../../utils/officeReport';
 import { saveExcel, type Sheet } from '../../utils/reportRecords';
 import { input, primaryButton } from '../../pages/Manager/employees/ui';
@@ -20,8 +19,8 @@ const WRAPS = ['Client', 'Service', 'Employee', 'Name', 'Job', 'Department', 'St
 
 const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
-/** One month's records as a table with search, totals and Excel: full screen, or inside a page */
-export default function RecordsModal({ title, fileName, month, sheets, loading, error, note, isAr, onClose, inline, backLabel, actions }: {
+/** One month's records inside a page: back button, table with search, totals and Excel */
+export default function RecordsView({ title, fileName, month, sheets, loading, error, note, isAr, onClose, backLabel, actions }: {
   /** English and Arabic */
   title: [string, string];
   /** Start of the Excel file name */
@@ -33,22 +32,17 @@ export default function RecordsModal({ title, fileName, month, sheets, loading, 
   note?: string;
   isAr: boolean;
   onClose: () => void;
-  /** Part of the page, with a back button, instead of covering the whole screen */
-  inline?: boolean;
-  backLabel?: string;
-  /** Shown beside the heading of the inline view */
+  backLabel: string;
+  /** Shown beside the heading */
   actions?: ReactNode;
 }) {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [tab, setTab] = useState(0);
   const [query, setQuery] = useState('');
 
-  useEffect(() => {
-    if (inline) return;
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [onClose, inline]);
+  // The page may have been scrolled down to the button that opened this
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => { top.current?.scrollIntoView({ block: 'nearest' }); }, []);
 
   const sheet = sheets[tab] || sheets[0];
   const find = query.trim().toLowerCase();
@@ -131,42 +125,24 @@ export default function RecordsModal({ title, fileName, month, sheets, loading, 
     </p>
   );
 
-  if (inline) {
-    return (
-      <div dir={isAr ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5 pb-12">
-        <button type="button" onClick={onClose} className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-[#A11212]">
-          <ArrowLeft size={16} className="rtl:rotate-180" /> {backLabel}
-        </button>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">{title[isAr ? 1 : 0]}</h1>
-            <p className="text-sm text-gray-500">{monthTitle(month, isAr)}</p>
-          </div>
-          {actions}
-        </div>
-        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-          {toolbar}
-          <div className="overflow-x-auto border-t border-gray-100">{table}</div>
-          {count}
-        </div>
-      </div>
-    );
-  }
-
-  // On document.body, so the page's own spacing cannot push the overlay down
-  return createPortal(
-    <div dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={title[isAr ? 1 : 0]} className="fixed inset-0 z-50 flex flex-col bg-white">
-      <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
+  return (
+    <div ref={top} dir={isAr ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5 pb-12">
+      <button type="button" onClick={onClose} className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-[#A11212]">
+        <ArrowLeft size={16} className="rtl:rotate-180" /> {backLabel}
+      </button>
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-gray-900">{title[isAr ? 1 : 0]} · {monthTitle(month, isAr)}</h2>
-          {note && <p className="text-xs text-amber-700">{note}</p>}
+          <h1 className="text-xl font-bold text-gray-900">{title[isAr ? 1 : 0]}</h1>
+          <p className="text-sm text-gray-500">{monthTitle(month, isAr)}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label={L('Close', 'إغلاق')} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
+        {actions}
       </div>
-      {toolbar}
-      <div className="min-h-0 flex-1 overflow-auto border-t border-gray-100">{table}</div>
-      {count}
-    </div>,
-    document.body,
+      {note && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{note}</p>}
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+        {toolbar}
+        <div className="overflow-x-auto border-t border-gray-100">{table}</div>
+        {count}
+      </div>
+    </div>
   );
 }

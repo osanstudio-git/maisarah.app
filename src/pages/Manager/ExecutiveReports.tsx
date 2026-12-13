@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, Clock, CreditCard, Download, Eye, FileText, Loader2, Trash2, Wallet } from 'lucide-react';
 import OfficeReportModal from '../../components/reports/OfficeReportModal';
-import RecordsModal from '../../components/reports/RecordsModal';
+import RecordsView from '../../components/reports/RecordsView';
 import { supabase } from '../../lib/supabaseClient';
 import { computeFigures, deleteReport, listReports, loadReport, loadSource, monthTitle, thisMonth, type ReportRow, type SavedReport, type Source } from '../../utils/officeReport';
 import { buildSheets, loadPayroll, recordFileNames, recordTitles, saveExcel, type RecordKind } from '../../utils/reportRecords';
 import { primaryButton, plainButton, input } from './employees/ui';
 import { useServiceList } from '../../utils/serviceCatalog';
+import { useSubView } from '../../utils/useSubView';
 
 const card = 'rounded-xl border border-gray-200 bg-white';
 const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
@@ -26,10 +27,10 @@ export default function ExecutiveReports() {
   const [open, setOpen] = useState(false);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [notice, setNotice] = useState('');
-  /** The records open on screen */
-  const [viewing, setViewing] = useState<RecordKind | null>(null);
+  /** The records open inside the page */
+  const view = useSubView('view');
+  const viewing = Object.hasOwn(recordTitles, view.value) ? (view.value as RecordKind) : null;
   const [payroll, setPayroll] = useState<{ month: string; rows: any[]; error: string } | null>(null);
-  const closeView = useCallback(() => setViewing(null), []);
 
   const load = useCallback(async () => setSource(await loadSource()), []);
   const loadSaved = useCallback(async () => {
@@ -122,6 +123,33 @@ export default function ExecutiveReports() {
     { kind: 'leave', title: L('Leave', 'الإجازات'), text: L('Leave requests in the month', 'طلبات الإجازة في الشهر'), icon: CalendarDays },
   ] as const;
 
+  const monthPicker = (
+    <div className="w-52">
+      <input type="month" aria-label={L('Month', 'الشهر')} className={input} value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} />
+    </div>
+  );
+
+  if (viewing) {
+    return (
+      <RecordsView
+        key={viewing}
+        title={recordTitles[viewing]}
+        fileName={recordFileNames[viewing]}
+        month={month}
+        sheets={buildSheets(viewing, source, month, isAr, payrollReady?.rows)}
+        loading={viewing === 'payroll' && !payrollReady}
+        error={viewing === 'payroll' ? payrollReady?.error || '' : ''}
+        note={saved?.final && (viewing === 'sales' || viewing === 'jobs' || viewing === 'clients')
+          ? L("These are today's records. The final report keeps the numbers it was saved with.", 'هذه سجلات اليوم. التقرير النهائي يحتفظ بالأرقام التي حُفظ بها.')
+          : undefined}
+        isAr={isAr}
+        backLabel={L('Back to Reports', 'العودة إلى التقارير')}
+        actions={monthPicker}
+        onClose={view.close}
+      />
+    );
+  }
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -129,9 +157,7 @@ export default function ExecutiveReports() {
           <h1 className="text-2xl font-bold text-gray-900">{L('Reports', 'التقارير')}</h1>
           <p className="text-sm text-gray-500">{L('Choose a month, then open the report or view the records.', 'اختر الشهر ثم افتح التقرير أو اعرض السجلات.')}</p>
         </div>
-        <div className="w-52">
-          <input type="month" aria-label={L('Month', 'الشهر')} className={input} value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} />
-        </div>
+        {monthPicker}
       </div>
 
       {source.missing.length > 0 && (
@@ -162,7 +188,7 @@ export default function ExecutiveReports() {
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {tiles.map(([label, value, kind]) => (
-            <button key={label} type="button" onClick={() => setViewing(kind)} className="cursor-pointer rounded-lg bg-gray-50 p-3 text-start hover:bg-gray-100">
+            <button key={label} type="button" onClick={() => view.open(kind)} className="cursor-pointer rounded-lg bg-gray-50 p-3 text-start hover:bg-gray-100">
               <span className="block text-xs text-gray-500">{label}</span>
               <span className="mt-1 block text-xl font-bold text-gray-900">{value}</span>
               <span className="mt-1 flex items-center gap-1 text-xs text-[#A11212]"><Eye size={12} /> {L('View records', 'عرض السجلات')}</span>
@@ -207,7 +233,7 @@ export default function ExecutiveReports() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" className={plainButton} onClick={() => setViewing(d.kind)}>
+              <button type="button" className={plainButton} onClick={() => view.open(d.kind)}>
                 <span className="flex items-center gap-1.5"><Eye size={15} /> {L('View', 'عرض')}</span>
               </button>
               <button type="button" className={plainButton} onClick={() => void download(d.kind)}>
@@ -217,23 +243,6 @@ export default function ExecutiveReports() {
           </div>
         ))}
       </div>
-
-      {viewing && (
-        <RecordsModal
-          key={`${viewing}-${month}`}
-          title={recordTitles[viewing]}
-          fileName={recordFileNames[viewing]}
-          month={month}
-          sheets={buildSheets(viewing, source, month, isAr, payrollReady?.rows)}
-          loading={viewing === 'payroll' && !payrollReady}
-          error={viewing === 'payroll' ? payrollReady?.error || '' : ''}
-          note={saved?.final && (viewing === 'sales' || viewing === 'jobs' || viewing === 'clients')
-            ? L("These are today's records. The final report keeps the numbers it was saved with.", 'هذه سجلات اليوم. التقرير النهائي يحتفظ بالأرقام التي حُفظ بها.')
-            : undefined}
-          isAr={isAr}
-          onClose={closeView}
-        />
-      )}
 
       {open && (
         <OfficeReportModal
