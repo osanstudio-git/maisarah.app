@@ -416,7 +416,7 @@ const ExecutiveReports = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           
           {/* Card 1: DSR Sales & Matrices (Model 1 & 2) */}
           <div className="bg-white rounded-3xl p-5 border border-gray-150 shadow-xs hover:border-gray-300 transition-all flex flex-col justify-between">
@@ -492,37 +492,7 @@ const ExecutiveReports = () => {
             </div>
           </div>
 
-          {/* Card 3: Tally Monthly P&L Statements */}
-          <div className="bg-white rounded-3xl p-5 border border-gray-150 shadow-xs hover:border-gray-300 transition-all flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-start mb-3">
-                <span className="text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-800 px-2 py-0.5 rounded-full border border-blue-100">
-                  {isAr ? 'الموعد: 10 من كل شهر' : 'Due: 10th of Month'}
-                </span>
-                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
-                  <TrendingUp size={16} />
-                </div>
-              </div>
-              <h3 className="font-black text-sm text-gray-900">
-                {isAr ? 'قوائم تالي (Tally P&L)' : 'Tally Monthly P&L'}
-              </h3>
-              <p className="text-xs text-gray-500 mt-1 line-clamp-2">
-                {isAr ? 'تقارير الأرباح والخسائر المستوردة من تالي، فحص هوامش الربح ومتابعة الـ SLA.' : 'Monthly P&L uploaded statements, net profit margins, and 10th-of-month compliance SLA.'}
-              </p>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2">
-              <Link
-                to="/accountant/tally-pl"
-                className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs transition-transform active:scale-95"
-              >
-                <span>{isAr ? 'استعراض قوائم تالي' : 'Review Tally P&L'}</span>
-                <ExternalLink size={14} />
-              </Link>
-            </div>
-          </div>
-
-          {/* Card 4: Approved Staff Payroll (WPS) */}
+          {/* Card 3: Approved Staff Payroll (WPS) */}
           <div className="bg-white rounded-3xl p-5 border border-gray-150 shadow-xs hover:border-gray-300 transition-all flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-start mb-3">

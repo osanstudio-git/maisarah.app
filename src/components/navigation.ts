@@ -1,7 +1,7 @@
 import {
   Activity, AlertOctagon, BarChart2, Bot, Briefcase, Building2, Calendar, ClipboardCheck, Clock, CreditCard, DoorOpen,
   FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Layers, MessageCircle, Send, Star,
-  Target, TrendingUp, UserPlus, Users, Wallet,
+  Target, UserPlus, Users, Wallet,
 } from 'lucide-react';
 
 export interface MenuItem {
@@ -43,7 +43,6 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'لوحة تحكم المحاسب' : 'Accountant Dashboard', icon: Home, path: '/accountant' },
         { title: isAr ? 'سجل الخدمات اليومي (DSR)' : 'DSR Daily Register', icon: FileSpreadsheet, path: '/accountant/dsr' },
         { title: isAr ? 'مسير الرواتب المعتمد (WPS)' : 'Payroll Sheet (WPS)', icon: CreditCard, path: '/accountant/payroll' },
-        { title: isAr ? 'قوائم تالي (Tally P&L)' : 'Tally Monthly P&L', icon: TrendingUp, path: '/accountant/tally-pl' },
         { title: isAr ? 'تحليل التدفق النقدي (Cash Flow)' : 'Cash Flow Analysis', icon: FileBarChart, path: '/accountant/cashflow' },
         { title: isAr ? 'إدارة الفواتير والتحصيل' : 'Invoice Management', icon: FileText, path: '/accountant/invoices' },
         { title: isAr ? 'مدفوعات ودفعات العملاء' : 'Client Payments', icon: CreditCard, path: '/accountant/clients' },
@@ -65,7 +64,6 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { section: L('Finance', 'المالية'), title: L('Sales & Collections', 'المبيعات والتحصيل'), icon: Wallet, path: '/manager/finance' },
         { title: L('Sales Register', 'سجل المبيعات'), icon: FileSpreadsheet, path: '/accountant/dsr' },
         { title: L('Cash Flow', 'التدفق النقدي'), icon: FileBarChart, path: '/accountant/cashflow' },
-        { title: L('Profit & Loss', 'الأرباح والخسائر'), icon: TrendingUp, path: '/accountant/tally-pl' },
         { title: L('Payroll', 'الرواتب'), icon: CreditCard, path: '/accountant/payroll' },
 
         { section: L('HR', 'الموارد البشرية'), title: L('Employees', 'الموظفون'), icon: Users, path: '/manager/hr' },
