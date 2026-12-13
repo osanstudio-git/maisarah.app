@@ -172,6 +172,7 @@ function App() {
               <Route path="/hod/client-directory" element={<DepartmentHeadWorkspace />} />
               <Route path="/hod/coordination" element={<DepartmentHeadWorkspace />} />
               <Route path="/hod/performance" element={<DepartmentHeadWorkspace />} />
+              <Route path="/hod/messages" element={<Messaging />} />
             </Route>
 
             {/* HR Routes - All 15 Modules */}
@@ -191,6 +192,7 @@ function App() {
               <Route path="/hr/termination" element={<HRWorkspace />} />
               <Route path="/hr/reports" element={<HRWorkspace />} />
               <Route path="/hr/ai" element={<HRWorkspace />} />
+              <Route path="/hr/messages" element={<Messaging />} />
             </Route>
 
             {/* CRM & Sales Routes */}

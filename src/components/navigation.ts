@@ -26,6 +26,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'دليل عملاء القسم' : 'Client Directory', icon: Building2, path: '/hod/client-directory' },
         { title: isAr ? 'تنسيق المشروعات المشتركة' : 'Coordination Hub', icon: Layers, path: '/hod/coordination' },
         { title: isAr ? 'تقارير الأداء والأرشيف' : 'Performance Reports', icon: FileBarChart, path: '/hod/performance' },
+        { title: t('messaging.messages'), icon: MessageCircle, path: '/hod/messages' },
       ];
     case 'employee':
       return [
@@ -93,6 +94,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'انتهاء الخدمة' : 'Termination',         icon: DoorOpen,       path: '/hr/termination' },
         { title: isAr ? 'التقارير' : 'Reports',                  icon: FileBarChart,   path: '/hr/reports' },
         { title: isAr ? 'مساعد الذكاء الاصطناعي' : 'AI Assistant', icon: Bot,           path: '/hr/ai' },
+        { title: t('messaging.messages'), icon: MessageCircle, path: '/hr/messages' },
       ];
     case 'sales':
       return [

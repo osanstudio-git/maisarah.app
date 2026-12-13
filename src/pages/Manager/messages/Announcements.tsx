@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Trash2 } from 'lucide-react';
 import { supabase } from '../../../lib/supabaseClient';
 import { useAuth } from '../../../hooks/useAuth';
-import { formatStaffProfile } from '../../Shared/Messaging';
+import { staffName } from '../../../utils/staffName';
 import { ErrorBox, Field, Modal, input, plainButton, primaryButton } from '../employees/ui';
 
 const STAFF_ROLES = ['manager', 'hr', 'accountant', 'employee', 'department_head', 'crm', 'sales', 'b2b_coordinator'];
@@ -43,7 +43,7 @@ export default function Announcements() {
     setStaff((people.data || [])
       .filter(p => !left.has(p.id) && !left.has(p.email?.toLowerCase()))
       .filter(p => p.id !== user?.id && [p.role, ...(p.secondary_roles || [])].some(r => STAFF_ROLES.includes(r)))
-      .map(p => ({ id: p.id, name: formatStaffProfile(p, isAr).displayName }))
+      .map(p => ({ id: p.id, name: staffName(p) }))
       .sort((a, b) => a.name.localeCompare(b.name)));
     const map = new Map<string, Set<string>>();
     (seen.data || []).forEach(r => {
@@ -52,7 +52,7 @@ export default function Announcements() {
       map.get(key)!.add(r.user_id);
     });
     setReads(map);
-  }, [user?.id, isAr]);
+  }, [user?.id]);
 
   useEffect(() => {
     load();

@@ -1,1059 +1,438 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { Building2, ChevronLeft, FileText, Lock, MessageCircle, Paperclip, Search, Send, Unlock, Users, X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
-import { useTranslation } from 'react-i18next';
-import {
-  Send,
-  MessageCircle,
-  Users,
-  Search,
-  ChevronLeft,
-  Building2,
-  UserCircle2,
-  CheckCheck,
-  Paperclip,
-  FileText,
-  ShieldCheck,
-  Lock,
-  Unlock,
-  Circle,
-  RefreshCw
-} from 'lucide-react';
+import { roleLabel } from '../../utils/staffName';
+import { departmentName } from '../../utils/departmentRecords';
+import { MAX_FILE_MB, openChatFile, uploadChatFile } from '../../utils/chatFiles';
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-interface Conversation {
-  id: string;
-  company_name?: string;
-  name?: string;
-  email?: string;
-  role?: string;
-  department_id?: string;
-  lastMessage?: string;
-  lastTime?: string;
-  unread?: number;
-  avatar?: string;
-  type: 'client' | 'team';
-  online?: boolean;
-}
+const PAGE = 50;
+const GENERAL = 'team-general';
 
+interface Person { id: string; full_name: string; role: string; department_id: string | null; job_title: string | null; active: boolean }
+interface ChatClient { id: string; company_name: string; has_login: boolean }
+interface Summary { chat_key: string; last_text: string; last_at: string; unread: number }
 interface Message {
   id: string;
-  content: string;
+  content: string | null;
   sender_id: string;
-  receiver_id?: string;
   created_at: string;
-  is_from_client: boolean;
-  client_id?: string;
-  team_channel?: string;
-  file_url?: string;
-  file_name?: string;
-  file_type?: 'image' | 'document';
-  sender_role?: string;
+  is_from_client: boolean | null;
+  file_path?: string | null;
+  file_name?: string | null;
 }
+/** key: 'team-general', 'u:<person>' or 'c:<client>' */
+interface Chat { key: string; kind: 'general' | 'person' | 'client'; id: string; name: string; sub: string; hasLogin?: boolean }
 
-// ---------------------------------------------------------------------------
-// Staff Name & Title Directory
-// ---------------------------------------------------------------------------
-export const formatStaffProfile = (p: { full_name?: string | null; email?: string | null; role?: string; department_id?: string | null }, isAr: boolean) => {
-  const emailHandle = (p.email || '').split('@')[0].toLowerCase();
+const Messaging = () => {
+  const { user, role } = useAuth();
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+  const L = useCallback((en: string, ar: string) => (isAr ? ar : en), [isAr]);
+  const me = user?.id || '';
+  const [params, setParams] = useSearchParams();
+  const chosen = params.get('chat') || '';
+  const activeKey = chosen || GENERAL;
 
-  const directory: Record<string, { name: string; nameAr: string; roleName: string; roleNameAr: string }> = {
-    'info': {
-      name: 'Budoor Alhasani',
-      nameAr: 'بدور الحسني',
-      roleName: 'Executive Manager',
-      roleNameAr: 'المدير التنفيذي'
-    },
-    'afrah_maisarah': {
-      name: 'Afrah Khan',
-      nameAr: 'أفراح خان',
-      roleName: 'Bookkeeping Specialist',
-      roleNameAr: 'أخصائية مسك الدفاتر'
-    },
-    'shafnas_maisarah': {
-      name: 'Shafnas Al-Balushi',
-      nameAr: 'شفناس البلوشي',
-      roleName: 'VAT & Tax Specialist',
-      roleNameAr: 'أخصائي الضرائب والقيمة المضافة'
-    },
-    'munawira_maisarah': {
-      name: 'Munawira Al-Harthy',
-      nameAr: 'منورة الحارثية',
-      roleName: 'Audit & Assurance Specialist',
-      roleNameAr: 'أخصائية التدقيق والمراجعة'
-    },
-    'feasibility_maisarah': {
-      name: 'Shahad Alhadi',
-      nameAr: 'شهد الهادي',
-      roleName: 'Feasibility & Financial Consultant',
-      roleNameAr: 'استشارية دراسات الجدوى والمالية'
-    },
-    'ekhlas': {
-      name: 'Ekhlas Al-Hinai',
-      nameAr: 'إخلاص الهنائي',
-      roleName: 'HR & Personnel Officer',
-      roleNameAr: 'مسؤولة الموارد البشرية'
-    },
-    'marketing': {
-      name: 'Nawaf Al-Balushi',
-      nameAr: 'نواف البلوشي',
-      roleName: 'Client Relations & CRM Lead',
-      roleNameAr: 'رئيس علاقات العملاء والتسويق'
-    },
-    'auditing': {
-      name: 'Audit Department Desk',
-      nameAr: 'مكتب قسم التدقيق',
-      roleName: 'Senior Auditor',
-      roleNameAr: 'مدقق أول'
-    }
+  const [people, setPeople] = useState<Person[]>([]);
+  const [clients, setClients] = useState<ChatClient[]>([]);
+  const [summary, setSummary] = useState<Record<string, Summary>>({});
+  const [tab, setTab] = useState<'team' | 'client'>(chosen.startsWith('c:') ? 'client' : 'team');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  const keyRef = useRef(activeKey);
+  keyRef.current = activeKey;
+
+  // On a phone the chat is on screen only after one has been picked
+  const onScreen = useCallback(() => !!chosen || window.matchMedia('(min-width: 768px)').matches, [chosen]);
+
+  const loadSummary = useCallback(async () => {
+    const { data, error: failed } = await supabase.rpc('chat_summary');
+    if (failed) return;
+    setSummary(Object.fromEntries(((data || []) as Summary[]).map(s => [s.chat_key, s])));
+  }, []);
+
+  const markRead = useCallback(async (key: string) => {
+    await supabase.rpc('mark_chat_read', { chat: key });
+    setSummary(all => (all[key] ? { ...all, [key]: { ...all[key], unread: 0 } } : all));
+  }, []);
+
+  useEffect(() => {
+    if (!me) return;
+    (async () => {
+      const [staff, mine, settings] = await Promise.all([
+        supabase.rpc('chat_people'),
+        supabase.rpc('chat_clients'),
+        supabase.from('channel_settings').select('is_readonly').eq('channel_id', GENERAL).maybeSingle(),
+      ]);
+      setNeedsSetup(!!staff.error);
+      setPeople((staff.data || []) as Person[]);
+      setClients((mine.data || []) as ChatClient[]);
+      setReadOnly(!!settings.data?.is_readonly);
+      await loadSummary();
+      setLoading(false);
+    })();
+  }, [me, loadSummary]);
+
+  const chats = useMemo(() => {
+    const general: Chat = { key: GENERAL, kind: 'general', id: GENERAL, name: L('General Team Channel', 'القناة العامة للفريق'), sub: L('All staff', 'جميع الموظفين') };
+    const team: Chat[] = people.filter(p => p.active && p.id !== me).map(p => ({
+      key: `u:${p.id}`, kind: 'person', id: p.id, name: p.full_name,
+      sub: p.job_title || (p.department_id && p.role === 'employee' ? departmentName(p.department_id, isAr) : roleLabel(p.role, isAr)),
+    }));
+    const companies: Chat[] = clients.map(c => ({
+      key: `c:${c.id}`, kind: 'client', id: c.id, name: c.company_name || L('Client', 'عميل'),
+      sub: c.has_login ? '' : L('No portal login', 'لا يوجد حساب دخول'), hasLogin: c.has_login,
+    }));
+    // Newest first; chats never used stay in name order
+    const newest = (a: Chat, b: Chat) =>
+      (summary[b.key]?.last_at || '').localeCompare(summary[a.key]?.last_at || '') || a.name.localeCompare(b.name);
+    return { team: [general, ...team.sort(newest)], client: companies.sort(newest) };
+  }, [people, clients, summary, me, isAr, L]);
+
+  const active = useMemo(
+    () => [...chats.team, ...chats.client].find(c => c.key === activeKey) || null,
+    [chats, activeKey],
+  );
+  const activeId = active?.key || '';
+
+  const query = useCallback((key: string) => {
+    const base = supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(PAGE);
+    if (key === GENERAL) return base.eq('team_channel', GENERAL).is('client_id', null);
+    const id = key.slice(2);
+    if (key.startsWith('c:')) return base.eq('client_id', id);
+    return base.is('client_id', null).or(
+      `and(sender_id.eq.${me},receiver_id.eq.${id}),and(sender_id.eq.${id},receiver_id.eq.${me}),` +
+      `and(sender_id.eq.${me},team_channel.eq.${id}),and(sender_id.eq.${id},team_channel.eq.${me})`,
+    );
+  }, [me]);
+
+  const toBottom = () => requestAnimationFrame(() => bottom.current?.scrollIntoView({ block: 'nearest' }));
+
+  useEffect(() => {
+    setDraft('');
+    setFile(null);
+    setError('');
+    setMessages([]);
+    setHasOlder(false);
+    if (!activeId) return;
+    setLoadingMessages(true);
+    (async () => {
+      const { data, error: failed } = await query(activeId);
+      if (keyRef.current !== activeId) return; // another chat was opened meanwhile
+      setLoadingMessages(false);
+      if (failed) return setError(failed.message);
+      setMessages(((data || []) as Message[]).reverse());
+      setHasOlder((data || []).length === PAGE);
+      toBottom();
+    })();
+  }, [activeId, query]);
+
+  useEffect(() => {
+    if (activeId && onScreen()) markRead(activeId);
+  }, [activeId, onScreen, markRead]);
+
+  const loadOlder = async () => {
+    const { data, error: failed } = await query(activeKey).lt('created_at', messages[0].created_at);
+    if (failed || keyRef.current !== activeKey) return;
+    setMessages(list => [...((data || []) as Message[]).reverse(), ...list]);
+    setHasOlder((data || []).length === PAGE);
   };
 
-  const matched = directory[emailHandle];
-  const displayName = p.full_name?.trim()
-    ? p.full_name.trim()
-    : (isAr && matched?.nameAr ? matched.nameAr : (matched?.name || emailHandle.split(/[._-]/).map((s: string) => s.charAt(0).toUpperCase() + s.slice(1)).join(' ')));
-
-  const displayRole = isAr
-    ? (matched?.roleNameAr || (p.department_id ? `قسم ${p.department_id}` : (p.role === 'manager' ? 'المدير' : 'موظف')))
-    : (matched?.roleName || (p.department_id ? `${p.department_id.toUpperCase()} Staff` : (p.role === 'manager' ? 'Manager' : 'Employee')));
-
-  return { displayName, displayRole };
-};
-
-// ---------------------------------------------------------------------------
-// Helper: format timestamp
-// ---------------------------------------------------------------------------
-const formatTime = (iso: string, isAr: boolean) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - d.getTime()) / 86400000);
-  if (diffDays === 0) return d.toLocaleTimeString(isAr ? 'ar-OM' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (diffDays === 1) return isAr ? 'أمس' : 'Yesterday';
-  return d.toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: '2-digit', month: 'short' });
-};
-
-// ---------------------------------------------------------------------------
-// Sub: Conversation List Item
-// ---------------------------------------------------------------------------
-const ConvItem = ({
-  conv,
-  isSelected,
-  onClick,
-  isAr,
-  isOnline
-}: {
-  conv: Conversation;
-  isSelected: boolean;
-  onClick: () => void;
-  isAr: boolean;
-  isOnline?: boolean;
-}) => (
-  <button
-    onClick={onClick}
-    className={`w-full text-start p-3.5 flex items-center gap-3 transition-colors border-b border-gray-50 last:border-b-0 cursor-pointer ${
-      isSelected ? 'bg-red-50 border-s-4 border-s-brand-dark shadow-xs' : 'hover:bg-gray-50'
-    }`}
-  >
-    <div className="relative flex-shrink-0">
-      <div className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm ${
-        conv.id === 'team-general' 
-          ? 'bg-gradient-to-tr from-brand-dark to-red-600 text-white shadow-sm' 
-          : (conv.type === 'team' ? 'bg-blue-100 text-blue-700 font-black' : 'bg-brand-dark/10 text-brand-dark font-black')
-      }`}>
-        {conv.id === 'team-general' ? <Users size={18} /> : (conv.company_name || conv.name || 'C').charAt(0)}
-      </div>
-      {/* Presence Dot (except general channel) */}
-      {conv.id !== 'team-general' && (
-        <span
-          className={`absolute bottom-0 end-0 w-3 h-3 rounded-full border-2 border-white ${
-            isOnline ? 'bg-emerald-500 shadow-xs' : 'bg-gray-300'
-          }`}
-          title={isOnline ? (isAr ? 'متصل الآن' : 'Online') : (isAr ? 'غير متصل' : 'Offline')}
-        />
-      )}
-    </div>
-
-    <div className="flex-1 min-w-0">
-      <div className="flex justify-between items-center mb-0.5">
-        <span className="font-bold text-sm text-gray-800 truncate pe-2">
-          {conv.company_name || conv.name}
-        </span>
-        <span className="text-[10px] text-gray-400 flex-shrink-0">{conv.lastTime}</span>
-      </div>
-      <div className="flex justify-between items-center">
-        <p className="text-xs text-gray-500 truncate pe-2">
-          {conv.lastMessage || conv.role}
-        </p>
-        {(conv.unread ?? 0) > 0 && (
-          <span className="w-4 h-4 bg-brand-dark text-white text-[9px] font-black rounded-full flex items-center justify-center flex-shrink-0">
-            {conv.unread}
-          </span>
-        )}
-      </div>
-    </div>
-  </button>
-);
-
-// ---------------------------------------------------------------------------
-// Sub: Message Bubble
-// ---------------------------------------------------------------------------
-const MsgBubble = ({
-  msg,
-  isMine,
-  senderName,
-  senderRole,
-  isAr
-}: {
-  msg: Message;
-  isMine: boolean;
-  senderName?: string;
-  senderRole?: string;
-  isAr: boolean;
-}) => (
-  <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-    <div className="max-w-[75%] sm:max-w-[65%] group">
-      {/* Sender Header for Incoming Messages */}
-      {!isMine && (
-        <div className="flex items-center gap-1.5 mb-1 px-1">
-          <span className="text-[11px] font-black text-gray-700 tracking-tight">
-            {senderName || (isAr ? 'عضو الفريق' : 'Team Member')}
-          </span>
-          {senderRole && (
-            <span className="text-[9px] font-bold text-gray-400 bg-gray-100 px-1.5 py-0.2 rounded-full">
-              {senderRole}
-            </span>
-          )}
-        </div>
-      )}
-
-      <div className={`p-3.5 rounded-2xl text-sm leading-relaxed shadow-xs ${
-        isMine
-          ? 'bg-brand-dark text-white rounded-ee-xs'
-          : 'bg-white border border-gray-200 text-gray-800 rounded-es-xs'
-      }`}>
-        <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-
-        {/* Attachment Display */}
-        {msg.file_url && (
-          <div className={`mt-2 p-2 rounded-xl flex items-center gap-2 border ${
-            isMine ? 'bg-white/10 border-white/20' : 'bg-gray-50 border-gray-100'
-          }`}>
-            <FileText size={18} className={isMine ? 'text-white' : 'text-brand-dark'} />
-            <div className="flex-1 min-w-0">
-              <p className={`text-[10px] font-bold truncate ${isMine ? 'text-white' : 'text-gray-900'}`}>
-                {msg.file_name || 'document.pdf'}
-              </p>
-              <p className={`text-[8px] uppercase font-black opacity-60 ${isMine ? 'text-white' : 'text-gray-400'}`}>
-                {msg.file_type || 'File'}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className={`flex items-center gap-1 mt-1 px-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
-        <span className="text-[10px] text-gray-400 font-medium">
-          {formatTime(msg.created_at, isAr)}
-        </span>
-        {isMine && <CheckCheck size={12} className="text-brand-dark/70" />}
-      </div>
-    </div>
-  </div>
-);
-
-// ---------------------------------------------------------------------------
-// Main Component
-// ---------------------------------------------------------------------------
-const Messaging = () => {
-  const { t, i18n } = useTranslation();
-  const { user, role } = useAuth();
-  const isAr = i18n.language === 'ar';
-
-  const [activeTab, setActiveTab] = useState<'client' | 'team'>('team');
-  const [clientConversations, setClientConversations] = useState<Conversation[]>([]);
-  const [teamConversations, setTeamConversations] = useState<Conversation[]>([]);
-  const [profilesMap, setProfilesMap] = useState<Map<string, { name: string; role: string; email: string }>>(new Map());
-  const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [newMessage, setNewMessage] = useState('');
-  const [loadingConversations, setLoadingConversations] = useState(true);
-  const [loadingMessages, setLoadingMessages] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [isMobileConvOpen, setIsMobileConvOpen] = useState(false);
-  const [isGeneralReadonly, setIsGeneralReadonly] = useState(false);
-  const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const selectedConvRef = useRef<Conversation | null>(null);
-
-  // Keep ref synchronized with current selected conversation
+  // New messages appear by themselves. The database sends only the ones this person may see.
   useEffect(() => {
-    selectedConvRef.current = selectedConv;
-  }, [selectedConv]);
-
-  // ── Auto scroll ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  // ── Supabase Realtime Presence Tracking (Online / Offline) ───────────────
-  useEffect(() => {
-    if (!user?.id) return;
-
-    const presenceRoom = supabase.channel('online-staff-presence', {
-      config: {
-        presence: {
-          key: user.id,
-        },
-      },
-    });
-
-    presenceRoom
-      .on('presence', { event: 'sync' }, () => {
-        const state = presenceRoom.presenceState();
-        const activeSet = new Set<string>();
-        Object.keys(state).forEach(k => {
-          activeSet.add(k);
-          const entries = state[k] as any[];
-          entries?.forEach(e => {
-            if (e?.user_id) activeSet.add(e.user_id);
-          });
-        });
-        setOnlineUsers(activeSet);
-      })
-      .on('presence', { event: 'join' }, ({ key }) => {
-        setOnlineUsers(prev => new Set(prev).add(key));
-      })
-      .on('presence', { event: 'leave' }, ({ key }) => {
-        setOnlineUsers(prev => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          await presenceRoom.track({
-            user_id: user.id,
-            online_at: new Date().toISOString()
-          });
-        }
-      });
-
-    return () => {
-      supabase.removeChannel(presenceRoom);
-    };
-  }, [user?.id]);
-
-  // ── Load conversations & profiles ────────────────────────────────────────
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadConversations = async () => {
-      setLoadingConversations(true);
-
-      if (role === 'client') {
-        const supportConv: Conversation = {
-          id: user?.id || 'client',
-          company_name: isAr ? 'فريق الدعم المالي والمحاسبي' : 'Maisarah Support Team',
-          type: 'client'
-        };
-        if (isMounted) {
-          setClientConversations([supportConv]);
-          setSelectedConv(supportConv);
-          setLoadingConversations(false);
-        }
-        return;
-      }
-
-      try {
-        // 1. Fetch real Clients
-        const { data: clientsData } = await supabase
-          .from('clients')
-          .select('id, company_name, cr_number, email')
-          .order('company_name');
-
-        const cConvs: Conversation[] = (clientsData || []).map(c => ({
-          id: c.id,
-          company_name: c.company_name,
-          type: 'client' as const,
-          lastMessage: c.cr_number ? `CR: ${c.cr_number}` : (c.email || (isAr ? 'مراسلة العميل' : 'Client Channel')),
-          lastTime: '',
-          unread: 0,
-        }));
-
-        // 2. Fetch real Team Members (Everyone from profiles)
-        const { data: teamData, error: teamErr } = await supabase
-          .from('profiles')
-          .select('id, email, full_name, role, department_id, avatar_url')
-          .neq('role', 'client')
-          .neq('id', user?.id || '');
-
-        if (teamErr) console.warn('Error loading team profiles:', teamErr.message);
-
-        // Build staff directory map
-        const pMap = new Map<string, { name: string; role: string; email: string }>();
-        const tConvs: Conversation[] = (teamData || []).map(t => {
-          const { displayName, displayRole } = formatStaffProfile(t, isAr);
-          pMap.set(t.id, { name: displayName, role: displayRole, email: t.email || '' });
-
-          return {
-            id: t.id,
-            name: displayName,
-            role: displayRole,
-            email: t.email,
-            department_id: t.department_id,
-            type: 'team' as const,
-            lastMessage: displayRole,
-            lastTime: '',
-            unread: 0,
-          };
-        });
-
-        // Add "General Channel" for the whole team
-        const generalChannel: Conversation = {
-          id: 'team-general',
-          name: isAr ? 'القناة العامة للفريق' : 'General Team Channel',
-          role: isAr ? 'محادثة جماعية لكافة الموظفين' : 'All-Hands Company Chat',
-          type: 'team',
-          lastMessage: isAr ? 'محادثة وإعلانات الفريق' : 'Group announcements & chat',
-          lastTime: '',
-          unread: 0
-        };
-
-        // 3. Fetch latest messages to populate previews in sidebar
-        const { data: recentMsgs } = await supabase
-          .from('messages')
-          .select('id, content, sender_id, receiver_id, client_id, team_channel, created_at')
-          .order('created_at', { ascending: false })
-          .limit(300);
-
-        if (recentMsgs && recentMsgs.length > 0) {
-          const generalLatest = recentMsgs.find(m => m.team_channel === 'team-general');
-          if (generalLatest) {
-            generalChannel.lastMessage = generalLatest.content;
-            generalChannel.lastTime = formatTime(generalLatest.created_at, isAr);
-          }
-
-          tConvs.forEach(conv => {
-            const partnerId = conv.id;
-            const myId = user?.id;
-            const latest = recentMsgs.find(m =>
-              (m.sender_id === myId && (m.team_channel === partnerId || m.receiver_id === partnerId)) ||
-              (m.sender_id === partnerId && (m.team_channel === myId || m.receiver_id === myId))
-            );
-            if (latest) {
-              conv.lastMessage = latest.content;
-              conv.lastTime = formatTime(latest.created_at, isAr);
-            }
-          });
-
-          cConvs.forEach(conv => {
-            const latest = recentMsgs.find(m => m.client_id === conv.id);
-            if (latest) {
-              conv.lastMessage = latest.content;
-              conv.lastTime = formatTime(latest.created_at, isAr);
-            }
-          });
-        }
-
-        const allTeam = [generalChannel, ...tConvs];
-
-        if (isMounted) {
-          setProfilesMap(pMap);
-          setClientConversations(cConvs);
-          setTeamConversations(allTeam);
-
-          // Select first item if not already selected
-          if (!selectedConv) {
-            setSelectedConv(generalChannel);
-          }
-        }
-      } catch (err) {
-        console.error('Error loading conversations:', err);
-      } finally {
-        if (isMounted) setLoadingConversations(false);
-      }
-    };
-
-    loadConversations();
-
-    // Load Channel Settings (Read-only status)
-    const loadSettings = async () => {
-      try {
-        const { data } = await supabase
-          .from('channel_settings')
-          .select('*')
-          .eq('channel_id', 'team-general')
-          .maybeSingle();
-        if (data && isMounted) setIsGeneralReadonly(Boolean(data.is_readonly));
-      } catch {
-        // ignore
-      }
-    };
-    loadSettings();
-
-    // Realtime Channel Settings Listener
-    const settingsChannel = supabase
-      .channel('public:channel_settings')
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'channel_settings',
-        filter: 'channel_id=eq.team-general'
-      }, (payload) => {
-        if (isMounted) setIsGeneralReadonly(payload.new.is_readonly);
-      })
-      .subscribe();
-
-    return () => {
-      isMounted = false;
-      supabase.removeChannel(settingsChannel);
-    };
-  }, [role, user?.id, isAr]);
-
-  // ── Load messages for active conversation ────────────────────────────────
-  const loadMessages = useCallback(async (conv: Conversation) => {
-    if (!conv) return;
-    setLoadingMessages(true);
-
-    try {
-      if (conv.type === 'client') {
-        const { data, error } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('client_id', conv.id)
-          .order('created_at', { ascending: true });
-
-        if (error) throw error;
-        setMessages(data || []);
-      } else if (conv.id === 'team-general') {
-        const { data, error } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('team_channel', 'team-general')
-          .order('created_at', { ascending: true });
-
-        if (error) throw error;
-        setMessages(data || []);
-      } else {
-        // 1-on-1 Direct Chat between current user and staff member
-        const myId = user?.id;
-        const partnerId = conv.id;
-
-        if (myId && partnerId) {
-          const filterQuery = `and(sender_id.eq.${myId},team_channel.eq.${partnerId}),and(sender_id.eq.${partnerId},team_channel.eq.${myId}),and(sender_id.eq.${myId},receiver_id.eq.${partnerId}),and(sender_id.eq.${partnerId},receiver_id.eq.${myId})`;
-
-          const { data, error } = await supabase
-            .from('messages')
-            .select('*')
-            .or(filterQuery)
-            .order('created_at', { ascending: true });
-
-          if (error) throw error;
-          setMessages(data || []);
-        } else {
-          setMessages([]);
-        }
-      }
-    } catch (err) {
-      console.warn('loadMessages fetch message:', err);
-      setMessages([]);
-    } finally {
-      setLoadingMessages(false);
-    }
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (selectedConv) {
-      loadMessages(selectedConv);
-    }
-  }, [selectedConv, loadMessages]);
-
-  // ── Global Realtime Messages Listener ─────────────────────────────────────
-  useEffect(() => {
+    if (!me) return;
     const channel = supabase
-      .channel('global_chat_stream')
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'messages',
-      }, (payload) => {
-        const newMsg = payload.new as Message;
-        if (!newMsg) return;
-
-        const currentConv = selectedConvRef.current;
-        if (!currentConv) return;
-
-        let isMatch = false;
-
-        if (currentConv.id === 'team-general') {
-          if (newMsg.team_channel === 'team-general' || (!newMsg.receiver_id && !newMsg.client_id)) {
-            isMatch = true;
-          }
-        } else if (currentConv.type === 'client') {
-          if (newMsg.client_id === currentConv.id) {
-            isMatch = true;
-          }
-        } else if (currentConv.type === 'team') {
-          const partnerId = currentConv.id;
-          const myId = user?.id;
-          if (
-            (newMsg.sender_id === partnerId && (newMsg.team_channel === myId || newMsg.receiver_id === myId)) ||
-            (newMsg.sender_id === myId && (newMsg.team_channel === partnerId || newMsg.receiver_id === partnerId))
-          ) {
-            isMatch = true;
-          }
+      .channel(`chat-${me}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async payload => {
+        const m = payload.new as any;
+        const key = m.client_id ? `c:${m.client_id}`
+          : m.team_channel === GENERAL ? GENERAL
+          : `u:${m.sender_id === me ? m.receiver_id || m.team_channel : m.sender_id}`;
+        if (key === keyRef.current) {
+          setMessages(list => (list.some(x => x.id === m.id) ? list : [...list, m]));
+          toBottom();
+          if (onScreen()) await markRead(key);
         }
-
-        if (isMatch) {
-          setMessages(prev => {
-            if (prev.some(m => m.id === newMsg.id)) return prev;
-            // Clean out matching pending optimistic item
-            const filtered = prev.filter(m => !(m.id.startsWith('opt-') && m.content === newMsg.content && m.sender_id === newMsg.sender_id));
-            return [...filtered, newMsg];
-          });
-        }
-
-        // Update sidebar preview in realtime
-        const timeStr = formatTime(newMsg.created_at, isAr);
-        if (newMsg.team_channel === 'team-general') {
-          setTeamConversations(prev => prev.map(c => c.id === 'team-general' ? { ...c, lastMessage: newMsg.content, lastTime: timeStr } : c));
-        } else if (newMsg.client_id) {
-          setClientConversations(prev => prev.map(c => c.id === newMsg.client_id ? { ...c, lastMessage: newMsg.content, lastTime: timeStr } : c));
-        } else {
-          const myId = user?.id;
-          const partnerId = newMsg.sender_id === myId ? (newMsg.receiver_id || newMsg.team_channel) : newMsg.sender_id;
-          if (partnerId) {
-            setTeamConversations(prev => prev.map(c => c.id === partnerId ? { ...c, lastMessage: newMsg.content, lastTime: timeStr } : c));
-          }
-        }
+        loadSummary();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'channel_settings' }, payload => {
+        setReadOnly(!!(payload.new as any)?.is_readonly);
       })
       .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [me, loadSummary, markRead, onScreen]);
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user?.id]);
+  const open = (key: string) => setParams({ chat: key }, { replace: true });
+  const back = () => setParams({}, { replace: true });
 
-  // ── Send message ─────────────────────────────────────────────────────────
-  const handleSend = async (e: React.FormEvent) => {
+  const pickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = e.target.files?.[0];
+    e.target.value = '';
+    if (!picked) return;
+    if (picked.size > MAX_FILE_MB * 1024 * 1024) return setError(L(`The file is larger than ${MAX_FILE_MB} MB.`, `الملف أكبر من ${MAX_FILE_MB} ميجابايت.`));
+    setError('');
+    setFile(picked);
+  };
+
+  const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim() || !selectedConv || !user?.id) return;
-
-    const draft = newMessage.trim();
-    setNewMessage('');
-
-    const optId = `opt-${Date.now()}`;
-    const optimisticMsg: Message = {
-      id: optId,
-      content: draft,
-      sender_id: user.id,
-      is_from_client: role === 'client',
-      created_at: new Date().toISOString(),
-      client_id: selectedConv.type === 'client' ? selectedConv.id : undefined,
-      team_channel: selectedConv.type === 'team' ? selectedConv.id : undefined,
-      receiver_id: selectedConv.type === 'team' && selectedConv.id !== 'team-general' ? selectedConv.id : undefined,
-    };
-
-    setMessages(prev => [...prev, optimisticMsg]);
-    inputRef.current?.focus();
-
-    // Optimistically update conversation snippet in sidebar
-    const optTimeStr = formatTime(new Date().toISOString(), isAr);
-    if (selectedConv.id === 'team-general') {
-      setTeamConversations(prev => prev.map(c => c.id === 'team-general' ? { ...c, lastMessage: draft, lastTime: optTimeStr } : c));
-    } else if (selectedConv.type === 'client') {
-      setClientConversations(prev => prev.map(c => c.id === selectedConv.id ? { ...c, lastMessage: draft, lastTime: optTimeStr } : c));
-    } else {
-      setTeamConversations(prev => prev.map(c => c.id === selectedConv.id ? { ...c, lastMessage: draft, lastTime: optTimeStr } : c));
-    }
-
-    const payload: any = {
-      content: draft,
-      sender_id: user.id,
-      is_from_client: role === 'client',
-    };
-
-    if (selectedConv.type === 'client') {
-      payload.client_id = selectedConv.id;
-    } else if (selectedConv.id === 'team-general') {
-      payload.team_channel = 'team-general';
-    } else {
-      // Direct 1-on-1 team chat: set both receiver_id and team_channel
-      payload.receiver_id = selectedConv.id;
-      payload.team_channel = selectedConv.id;
-    }
-
+    if (!active || sending || (!draft.trim() && !file)) return;
+    const key = active.key;
+    setSending(true);
+    setError('');
     try {
-      const { data: inserted, error } = await supabase
+      const attached = file ? await uploadChatFile(file, me) : {};
+      const to = active.kind === 'client' ? { client_id: active.id }
+        : active.kind === 'general' ? { team_channel: GENERAL }
+        : { receiver_id: active.id, team_channel: active.id };
+      const { data, error: failed } = await supabase
         .from('messages')
-        .insert([payload])
+        .insert({ content: draft.trim(), sender_id: me, is_from_client: false, ...to, ...attached })
         .select('*')
         .single();
-
-      if (error) throw error;
-      if (inserted) {
-        setMessages(prev => prev.map(m => m.id === optId ? inserted : m));
+      if (failed) throw new Error(failed.message);
+      if (keyRef.current === key) {
+        setMessages(list => (list.some(x => x.id === data.id) ? list : [...list, data as Message]));
+        setDraft('');
+        setFile(null);
+        toBottom();
       }
-    } catch (err) {
-      console.error('Failed to send message:', err);
-      // Revert optimistic
-      setMessages(prev => prev.filter(m => m.id !== optId));
-      setNewMessage(draft);
+      loadSummary();
+    } catch (err: any) {
+      setError(`${L('Not sent', 'لم يتم الإرسال')}: ${err.message}`);
+    } finally {
+      setSending(false);
     }
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    // Simulate instant safe file attachment message
-    const fileName = file.name;
-    const isImg = file.type.startsWith('image/');
-    setNewMessage(prev => prev ? `${prev} [Attachment: ${fileName}]` : `[Attachment: ${fileName}]`);
+  const toggleReadOnly = async () => {
+    const next = !readOnly;
+    setError('');
+    const { data, error: failed } = await supabase
+      .from('channel_settings')
+      .upsert({ channel_id: GENERAL, is_readonly: next }, { onConflict: 'channel_id' })
+      .select('channel_id');
+    if (failed || !data?.length) return setError(failed?.message || L('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.'));
+    setReadOnly(next);
   };
 
-  // Filter conversations based on search
-  const filteredConversations = useMemo(() => {
-    const targetList = activeTab === 'client' ? clientConversations : teamConversations;
-    if (!searchTerm.trim()) return targetList;
-    const query = searchTerm.toLowerCase();
-    return targetList.filter(c =>
-      (c.company_name && c.company_name.toLowerCase().includes(query)) ||
-      (c.name && c.name.toLowerCase().includes(query)) ||
-      (c.role && c.role.toLowerCase().includes(query)) ||
-      (c.email && c.email.toLowerCase().includes(query))
-    );
-  }, [activeTab, clientConversations, teamConversations, searchTerm]);
+  const date = (iso: string, options: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString(isAr ? 'ar-OM' : 'en-GB', options);
+  const short = (iso: string) =>
+    date(iso, new Date(iso).toDateString() === new Date().toDateString() ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' });
 
-  // Is selected user currently online?
-  const isSelectedConvOnline = useMemo(() => {
-    if (!selectedConv) return false;
-    if (selectedConv.id === 'team-general') return true;
-    return onlineUsers.has(selectedConv.id);
-  }, [selectedConv, onlineUsers]);
+  const unreadOf = (list: Chat[]) => list.reduce((total, c) => total + (summary[c.key]?.unread || 0), 0);
+  const listed = chats[tab].filter(c => c.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const locked = active?.kind === 'general' && readOnly && role !== 'manager';
+  const nameOf = (id: string) => people.find(p => p.id === id)?.full_name || L('Former staff', 'موظف سابق');
+
+  const avatar = (c: Chat) => (
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-sm font-bold text-gray-700">
+      {c.kind === 'general' ? <Users size={18} /> : c.name.charAt(0)}
+    </span>
+  );
 
   return (
-    <div className="h-full min-h-[24rem] flex flex-col bg-white" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="flex-1 flex overflow-hidden">
-        {/* ── Left Sidebar (Conversations List) ────────────────────────── */}
-        <div className={`w-full md:w-80 lg:w-96 border-e border-gray-100 flex flex-col bg-white flex-shrink-0 z-10 ${
-          isMobileConvOpen ? 'hidden md:flex' : 'flex'
-        }`}>
-          {/* Header */}
-          <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-            <div className="flex items-center gap-2">
-              <MessageCircle size={22} className="text-brand-dark" />
-              <h2 className="font-black text-gray-900 tracking-tight text-base">
-                {isAr ? 'المراسلات والتواصل' : 'MESSAGES'}
-              </h2>
-            </div>
+    <div className="flex h-full min-h-[24rem] overflow-hidden rounded-xl border border-gray-200 bg-white" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* List of chats */}
+      <div className={`w-full shrink-0 flex-col border-e border-gray-200 md:flex md:w-80 ${chosen ? 'hidden' : 'flex'}`}>
+        <div role="tablist" className="grid grid-cols-2 gap-1 border-b border-gray-100 p-2">
+          {([['team', L('Team', 'الفريق'), Users], ['client', L('Clients', 'العملاء'), Building2]] as const).map(([id, label, Icon]) => (
             <button
-              onClick={() => {
-                if (selectedConv) loadMessages(selectedConv);
-              }}
-              className="p-1.5 text-gray-400 hover:text-brand-dark hover:bg-gray-100 rounded-lg transition cursor-pointer"
-              title={isAr ? 'تحديث' : 'Refresh'}
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold ${tab === id ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-50'}`}
             >
-              <RefreshCw size={15} />
+              <Icon size={15} /> {label}
+              {unreadOf(chats[id]) > 0 && <span className="rounded-full bg-[#A11212] px-1.5 text-[11px] text-white">{unreadOf(chats[id])}</span>}
             </button>
-          </div>
+          ))}
+        </div>
+        <div className="relative border-b border-gray-100 p-2">
+          <Search size={15} className="absolute start-5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            aria-label={L('Search', 'بحث')}
+            placeholder={L('Search…', 'بحث…')}
+            className="w-full rounded-lg border border-gray-200 py-2 pe-3 ps-9 text-sm outline-none focus:border-[#A11212]"
+          />
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <p className="p-6 text-center text-sm text-gray-500">{L('Loading…', 'جارٍ التحميل…')}</p>
+          ) : listed.length === 0 ? (
+            <p className="p-6 text-center text-sm text-gray-500">
+              {search ? L('Nothing found', 'لا توجد نتائج') : L('No clients of yours yet', 'لا يوجد عملاء لديك بعد')}
+            </p>
+          ) : listed.map(c => {
+            const last = summary[c.key];
+            return (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => open(c.key)}
+                className={`flex w-full cursor-pointer items-center gap-3 border-b border-gray-50 p-3 text-start ${c.key === activeKey ? 'bg-red-50' : 'hover:bg-gray-50'}`}
+              >
+                {avatar(c)}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <bdi className="truncate text-sm font-semibold text-gray-900">{c.name}</bdi>
+                    {last && <span className="shrink-0 text-[11px] text-gray-400">{short(last.last_at)}</span>}
+                  </span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className={`truncate text-xs ${last?.unread ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>{last?.last_text || c.sub}</span>
+                    {!!last?.unread && <span className="shrink-0 rounded-full bg-[#A11212] px-1.5 text-[11px] font-semibold text-white">{last.unread}</span>}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-          {/* Role Filter Tabs (Clients / Team) */}
-          {role !== 'client' && (
-            <div className="p-3 bg-gray-50/30 border-b border-gray-100">
-              <div className="grid grid-cols-2 p-1 bg-gray-200/50 rounded-xl gap-1">
-                <button
-                  onClick={() => setActiveTab('client')}
-                  className={`py-2 px-3 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    activeTab === 'client'
-                      ? 'bg-white text-gray-900 shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  <Building2 size={14} />
-                  <span>{isAr ? 'العملاء' : 'CLIENTS'}</span>
-                  {clientConversations.length > 0 && (
-                    <span className="text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.2 rounded-full font-bold">
-                      {clientConversations.length}
-                    </span>
-                  )}
-                </button>
-                <button
-                  onClick={() => setActiveTab('team')}
-                  className={`py-2 px-3 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    activeTab === 'team'
-                      ? 'bg-white text-gray-900 shadow-xs'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                >
-                  <Users size={14} />
-                  <span>{isAr ? 'فريق العمل' : 'TEAM'}</span>
-                  {teamConversations.length > 0 && (
-                    <span className="text-[10px] bg-brand-dark/10 text-brand-dark px-1.5 py-0.2 rounded-full font-bold">
-                      {teamConversations.length}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Search Box */}
-          <div className="p-3 border-b border-gray-100">
-            <div className="relative">
-              <Search size={15} className={`absolute ${isAr ? 'right-3' : 'left-3'} top-3 text-gray-400`} />
-              <input
-                type="text"
-                placeholder={isAr ? 'بحث عن محادثة أو موظف...' : 'Search...'}
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className={`w-full py-2 ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:border-brand-dark focus:bg-white transition-all`}
-              />
-            </div>
-          </div>
-
-          {/* Conversations Scroll Area */}
-          <div className="flex-1 overflow-y-auto divide-y divide-gray-50 custom-scrollbar">
-            {loadingConversations ? (
-              <div className="p-8 text-center space-y-2">
-                <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-brand-dark mx-auto" />
-                <p className="text-xs text-gray-400 font-bold">{isAr ? 'جاري تحميل المحادثات...' : 'Loading conversations...'}</p>
-              </div>
-            ) : filteredConversations.length === 0 ? (
-              <div className="p-8 text-center text-gray-400 space-y-2">
-                <UserCircle2 size={36} className="mx-auto opacity-30 text-gray-400" />
-                <p className="text-xs font-bold">{isAr ? 'لا توجد محادثات مطابقة' : 'No conversations found'}</p>
-              </div>
-            ) : (
-              filteredConversations.map(conv => {
-                const isSelected = selectedConv?.id === conv.id;
-                const isOnline = conv.id === 'team-general' ? true : onlineUsers.has(conv.id);
-                return (
-                  <ConvItem
-                    key={conv.id}
-                    conv={conv}
-                    isSelected={isSelected}
-                    isAr={isAr}
-                    isOnline={isOnline}
-                    onClick={() => {
-                      setSelectedConv(conv);
-                      setIsMobileConvOpen(true);
-                    }}
-                  />
-                );
-              })
+      {/* Open chat */}
+      <div className={`min-w-0 flex-1 flex-col md:flex ${chosen ? 'flex' : 'hidden'}`}>
+        {needsSetup && (
+          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-800">
+            {L('Run messages_setup.sql in Supabase to turn Messages on.', 'شغّل ملف messages_setup.sql في Supabase لتشغيل الرسائل.')}
+          </p>
+        )}
+        {!active ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-gray-500">
+            <MessageCircle size={28} className="text-gray-300" />
+            {loading ? L('Loading…', 'جارٍ التحميل…') : L('Choose a chat.', 'اختر محادثة.')}
+            {!loading && (
+              <button type="button" onClick={back} className="cursor-pointer font-semibold text-[#A11212] md:hidden">
+                {L('Back to the list', 'العودة إلى القائمة')}
+              </button>
             )}
           </div>
-        </div>
-
-        {/* ── Right Chat Area ─────────────────────────────────────────── */}
-        <div className={`flex-1 flex flex-col bg-white overflow-hidden ${
-          !isMobileConvOpen ? 'hidden md:flex' : 'flex'
-        }`}>
-          {!selectedConv ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-gray-400 bg-gray-50/30">
-              <div className="w-16 h-16 rounded-full bg-brand-dark/5 flex items-center justify-center text-brand-dark mb-4">
-                <MessageCircle size={32} />
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3 border-b border-gray-100 p-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <button type="button" onClick={back} aria-label={L('Back', 'رجوع')} className="cursor-pointer rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 md:hidden">
+                  <ChevronLeft size={20} className={isAr ? 'rotate-180' : ''} />
+                </button>
+                {avatar(active)}
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-semibold text-gray-900"><bdi>{active.name}</bdi></h2>
+                  <p className="truncate text-xs text-gray-500">{active.kind === 'client' ? L('Client', 'عميل') : active.sub}</p>
+                </div>
               </div>
-              <h3 className="font-black text-gray-800 text-sm mb-1">
-                {isAr ? 'حدد محادثة للبدء' : 'Select a conversation to start messaging'}
-              </h3>
-              <p className="text-xs text-gray-400 max-w-sm">
-                {isAr ? 'تواصل فورياً وبشكل مباشر مع فريق العمل والعملاء في بيئة آمنة ومتوافقة.' : 'Chat in real-time with your team members and registered clients safely.'}
-              </p>
+              {role === 'manager' && active.kind === 'general' && (
+                <button
+                  type="button"
+                  onClick={toggleReadOnly}
+                  className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${readOnly ? 'border-red-200 bg-red-50 text-red-700' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}
+                >
+                  {readOnly ? <Lock size={13} /> : <Unlock size={13} />}
+                  {readOnly ? L('Only you can post', 'النشر لك فقط') : L('Everyone can post', 'النشر للجميع')}
+                </button>
+              )}
             </div>
-          ) : (
-            <>
-              {/* Chat Top Header */}
-              <div className="p-3.5 sm:p-4 border-b border-gray-100 flex items-center justify-between gap-3 bg-white shadow-xs z-10 flex-shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    onClick={() => setIsMobileConvOpen(false)}
-                    className="md:hidden p-2 text-gray-500 hover:bg-gray-100 rounded-xl"
-                  >
-                    <ChevronLeft size={20} className={isAr ? 'rotate-180' : ''} />
-                  </button>
 
-                  <div className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 ${
-                    selectedConv.id === 'team-general'
-                      ? 'bg-gradient-to-tr from-brand-dark to-red-600 text-white'
-                      : (selectedConv.type === 'team' ? 'bg-blue-100 text-blue-700 font-black' : 'bg-brand-dark/10 text-brand-dark font-black')
-                  }`}>
-                    {selectedConv.id === 'team-general' ? <Users size={20} /> : (selectedConv.company_name || selectedConv.name || 'C').charAt(0)}
-                  </div>
+            {active.kind === 'client' && !active.hasLogin && (
+              <p className="bg-amber-50 px-4 py-2 text-xs text-amber-800">
+                {L('This client has no portal login, so they cannot see messages.', 'ليس لهذا العميل حساب دخول، لذلك لن يرى الرسائل.')}
+              </p>
+            )}
 
-                  <div className="min-w-0">
-                    <h3 className="font-black text-gray-900 truncate text-sm sm:text-base">
-                      {selectedConv.company_name || selectedConv.name}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      {selectedConv.id === 'team-general' ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-                          <span className="text-[10px] text-emerald-600 font-black uppercase tracking-wider">
-                            {onlineUsers.size} {isAr ? 'متصلون الآن' : 'Members Online'}
-                          </span>
-                        </div>
-                      ) : isSelectedConvOnline ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-                          <span className="text-[10px] text-emerald-600 font-black uppercase tracking-wider">
-                            {t('messaging.online')}
-                          </span>
-                          {selectedConv.role && (
-                            <span className="text-[10px] text-gray-400 font-bold hidden sm:inline">
-                              • {selectedConv.role}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 bg-gray-300 rounded-full" />
-                          <span className="text-[10px] text-gray-400 font-black uppercase tracking-wider">
-                            {isAr ? 'غير متصل' : 'Offline'}
-                          </span>
-                          {selectedConv.role && (
-                            <span className="text-[10px] text-gray-400 font-bold hidden sm:inline">
-                              • {selectedConv.role}
-                            </span>
-                          )}
-                        </div>
+            <div className="flex-1 space-y-3 overflow-y-auto bg-gray-50 p-4">
+              {hasOlder && (
+                <button type="button" onClick={loadOlder} className="mx-auto block cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700">
+                  {L('Show older messages', 'عرض الرسائل الأقدم')}
+                </button>
+              )}
+              {loadingMessages ? (
+                <p className="text-center text-sm text-gray-500">{L('Loading…', 'جارٍ التحميل…')}</p>
+              ) : messages.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-500">{L('No messages yet.', 'لا توجد رسائل بعد.')}</p>
+              ) : messages.map(m => {
+                const mine = m.sender_id === me;
+                return (
+                  <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                    <div className="max-w-[80%]">
+                      {!mine && active.kind !== 'person' && (
+                        <p className="mb-0.5 px-1 text-[11px] font-semibold text-gray-600">{m.is_from_client ? active.name : nameOf(m.sender_id)}</p>
                       )}
+                      <div className={`rounded-xl px-3 py-2 text-sm ${mine ? 'bg-[#A11212] text-white' : 'border border-gray-200 bg-white text-gray-800'}`}>
+                        {m.content && <p dir="auto" className="whitespace-pre-wrap break-words">{m.content}</p>}
+                        {m.file_path && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!(await openChatFile(m.file_path!, m.file_name || 'file'))) setError(L('Could not open the file.', 'تعذر فتح الملف.'));
+                            }}
+                            className={`mt-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold underline ${mine ? 'bg-white/15' : 'bg-gray-100'}`}
+                          >
+                            <FileText size={14} /> <bdi className="break-all">{m.file_name || L('File', 'ملف')}</bdi>
+                          </button>
+                        )}
+                      </div>
+                      <p className={`mt-0.5 px-1 text-[10px] text-gray-400 ${mine ? 'text-end' : 'text-start'}`}>
+                        {date(m.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </p>
                     </div>
                   </div>
-                </div>
+                );
+              })}
+              <div ref={bottom} />
+            </div>
 
-                {/* Right Header Action / Role Badge */}
-                <div className="flex items-center gap-2">
-                  {role === 'manager' && selectedConv.id === 'team-general' && (
-                    <button
-                      onClick={async () => {
-                        const newState = !isGeneralReadonly;
-                        setIsGeneralReadonly(newState);
-                        try {
-                          await supabase
-                            .from('channel_settings')
-                            .upsert([{ channel_id: 'team-general', is_readonly: newState }]);
-                        } catch (e) {
-                          console.warn('Channel settings update notice:', e);
-                        }
-                      }}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider cursor-pointer transition ${
-                        isGeneralReadonly
-                          ? 'bg-red-50 border-red-200 text-red-600'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-600'
-                      }`}
-                    >
-                      {isGeneralReadonly ? <Lock size={12} /> : <Unlock size={12} />}
-                      <span>{isGeneralReadonly ? (isAr ? 'وضع الإعلانات' : 'Read Only') : (isAr ? 'محادثة مفتوحة' : 'Open Chat')}</span>
-                    </button>
+            <div className="border-t border-gray-100 p-3">
+              {error && <p role="alert" className="mb-2 text-xs font-medium text-red-700">{error}</p>}
+              {locked ? (
+                <p className="flex items-center justify-center gap-2 rounded-lg bg-gray-50 py-3 text-sm text-gray-600">
+                  <Lock size={15} /> {L('Only the manager can post here.', 'النشر هنا للمدير فقط.')}
+                </p>
+              ) : (
+                <>
+                  {file && (
+                    <p className="mb-2 flex w-fit items-center gap-2 rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-700">
+                      <FileText size={13} /> <bdi className="break-all">{file.name}</bdi>
+                      <button type="button" onClick={() => setFile(null)} aria-label={L('Remove file', 'إزالة الملف')} className="cursor-pointer text-gray-500"><X size={13} /></button>
+                    </p>
                   )}
-
-                  <div className="hidden sm:flex items-center gap-1.5 bg-gray-50 border border-gray-100 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider text-gray-500">
-                    {selectedConv.type === 'team' ? <Users size={12} /> : <Building2 size={12} />}
-                    <span>{selectedConv.type === 'team' ? (isAr ? 'فريق' : 'Team') : (isAr ? 'عميل' : 'Client')}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Messages Scroll Area */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-gray-50/50 custom-scrollbar">
-                {loadingMessages ? (
-                  <div className="flex flex-col items-center justify-center p-12 space-y-2">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-dark" />
-                    <p className="text-xs text-gray-400 font-bold">{isAr ? 'جاري تحميل الرسائل...' : 'Loading messages...'}</p>
-                  </div>
-                ) : messages.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-gray-400 py-12">
-                    <div className="w-16 h-16 rounded-full bg-white shadow-sm flex items-center justify-center text-gray-300 mb-3">
-                      <MessageCircle size={32} />
-                    </div>
-                    <p className="font-black text-gray-700 text-xs uppercase tracking-wider mb-1">
-                      {t('messaging.noMessagesYet')}
-                    </p>
-                    <p className="text-[11px] text-gray-400 font-medium">
-                      {isAr
-                        ? `ابدأ المحادثة الآن مع ${selectedConv.company_name || selectedConv.name}`
-                        : `Start the conversation with ${selectedConv.company_name || selectedConv.name}`}
-                    </p>
-                  </div>
-                ) : (
-                  messages.map((msg, idx) => {
-                    const isMine = msg.sender_id === user?.id;
-                    const senderProfile = profilesMap.get(msg.sender_id);
-                    return (
-                      <MsgBubble
-                        key={msg.id || idx}
-                        msg={msg}
-                        isMine={isMine}
-                        senderName={senderProfile?.name}
-                        senderRole={senderProfile?.role}
-                        isAr={isAr}
-                      />
-                    );
-                  })
-                )}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* Chat Input Bar */}
-              <div className="p-3 sm:p-4 bg-white border-t border-gray-100 flex-shrink-0 shadow-[0_-4px_20px_rgba(0,0,0,0.02)]">
-                {isGeneralReadonly && selectedConv.id === 'team-general' && role !== 'manager' ? (
-                  <div className="py-3 px-4 bg-red-50 border border-red-100 rounded-2xl flex items-center justify-center gap-2.5 text-red-600">
-                    <Lock size={16} />
-                    <span className="text-xs font-black">
-                      {isAr ? 'القناة في وضع القراءة فقط حالياً - الإرسال متاح للمدير فقط' : 'This channel is currently in read-only announcement mode'}
-                    </span>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSend} className="flex items-center gap-2 sm:gap-3">
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      className="hidden"
-                      onChange={handleFileSelect}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="p-3 text-gray-400 hover:text-brand-dark bg-gray-50 hover:bg-gray-100 rounded-2xl transition cursor-pointer"
-                      title={isAr ? 'إرفاق ملف' : 'Attach File'}
-                    >
-                      <Paperclip size={18} />
+                  <form onSubmit={send} className="flex items-center gap-2">
+                    <input type="file" ref={fileInput} className="hidden" onChange={pickFile} />
+                    <button type="button" onClick={() => fileInput.current?.click()} aria-label={L('Attach file', 'إرفاق ملف')} title={L('Attach file', 'إرفاق ملف')} className="cursor-pointer rounded-lg border border-gray-200 p-2.5 text-gray-500 hover:bg-gray-50">
+                      <Paperclip size={17} />
                     </button>
                     <input
-                      ref={inputRef}
-                      type="text"
-                      value={newMessage}
-                      onChange={e => setNewMessage(e.target.value)}
-                      placeholder={
-                        isAr
-                          ? `اكتب رسالة إلى ${selectedConv.company_name || selectedConv.name}...`
-                          : `Type a message to ${selectedConv.company_name || selectedConv.name}...`
-                      }
-                      className="flex-1 py-3 px-4 sm:px-5 bg-gray-50 border border-gray-200 rounded-2xl text-xs sm:text-sm outline-none focus:border-brand-dark focus:bg-white focus:ring-3 focus:ring-brand-dark/5 transition"
+                      value={draft}
+                      onChange={e => setDraft(e.target.value)}
+                      aria-label={L('Message', 'الرسالة')}
+                      placeholder={L('Type a message…', 'اكتب رسالة…')}
+                      className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#A11212]"
                     />
-                    <button
-                      type="submit"
-                      disabled={!newMessage.trim()}
-                      className="w-11 h-11 sm:w-12 sm:h-12 bg-brand-dark hover:bg-red-800 disabled:opacity-30 disabled:grayscale text-white rounded-2xl flex items-center justify-center shadow-md transition cursor-pointer flex-shrink-0"
-                    >
-                      <Send size={18} className={isAr ? 'rotate-180' : ''} />
+                    <button type="submit" disabled={sending || needsSetup || (!draft.trim() && !file)} aria-label={L('Send', 'إرسال')} className="cursor-pointer rounded-lg bg-[#A11212] p-2.5 text-white disabled:cursor-not-allowed disabled:opacity-40">
+                      <Send size={17} className={isAr ? 'rotate-180' : ''} />
                     </button>
                   </form>
-                )}
-              </div>
-            </>
-          )}
-        </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

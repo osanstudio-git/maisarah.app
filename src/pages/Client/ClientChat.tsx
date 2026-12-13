@@ -2,19 +2,13 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
+import { MAX_FILE_MB, openChatFile, uploadChatFile } from '../../utils/chatFiles';
 import { 
   Send, 
-  Phone, 
   RefreshCw, 
-  CheckCheck, 
-  UserCircle2, 
+  FileText,
   MessageSquare,
-  ChevronLeft,
-  X,
-  Clock,
-  Building2,
-  PhoneCall,
-  AlertCircle
+  PhoneCall
 } from 'lucide-react';
 
 interface Message {
@@ -24,6 +18,8 @@ interface Message {
   created_at: string;
   is_from_client: boolean;
   client_id?: string;
+  file_path?: string | null;
+  file_name?: string | null;
 }
 
 const ClientChat = () => {
@@ -35,6 +31,10 @@ const ClientChat = () => {
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState('');
+  // The client record the chat belongs to, which may not be the same as the login id
+  const [clientId, setClientId] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // ── Auto scroll ──────────────────────────────────────────────────────────
@@ -43,74 +43,90 @@ const ClientChat = () => {
   }, [messages]);
 
   // ── Fetch & Realtime ─────────────────────────────────────────────────────
-  const fetchMessages = useCallback(async () => {
+  useEffect(() => {
     if (!user) return;
+    supabase.rpc('my_chat_client_id').then(({ data }) => setClientId(data || user.id));
+  }, [user]);
+
+  const markRead = useCallback(() => {
+    if (clientId) supabase.rpc('mark_chat_read', { chat: `c:${clientId}` }).then();
+  }, [clientId]);
+
+  const fetchMessages = useCallback(async () => {
+    if (!user || !clientId) return;
     setLoading(true);
     try {
       const { data, error } = await supabase
         .from('messages')
         .select('*')
-        .eq('client_id', user.id)
-        .order('created_at', { ascending: true });
+        .eq('client_id', clientId)
+        .order('created_at', { ascending: false })
+        .limit(500);
 
       if (error) throw error;
-      setMessages(data || []);
+      setMessages((data || []).reverse());
+      markRead();
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, clientId, markRead]);
 
   useEffect(() => {
     fetchMessages();
 
-    if (!user) return;
+    if (!user || !clientId) return;
 
     const channel = supabase
-      .channel(`client-chat-${user.id}`)
+      .channel(`client-chat-${clientId}`)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
         table: 'messages',
-        filter: `client_id=eq.${user.id}`,
+        filter: `client_id=eq.${clientId}`,
       }, (payload) => {
         const msg = payload.new as Message;
         setMessages((prev) => {
           if (prev.some(m => m.id === msg.id)) return prev;
           return [...prev, msg];
         });
+        markRead();
       })
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [user, fetchMessages]);
+  }, [user, clientId, fetchMessages, markRead]);
 
-  const handleSend = async (content: string) => {
-    if (!content.trim() || !user) return;
+  const handleSend = async (content: string, file?: File) => {
+    if ((!content.trim() && !file) || !user || !clientId || isSending) return;
     setIsSending(true);
-
-    const payload = {
-      content: content.trim(),
-      sender_id: user.id,
-      client_id: user.id,
-      is_from_client: true,
-    };
-
-    // Optimistic
-    const optimisticId = `opt-${Date.now()}`;
-    setMessages(prev => [...prev, { ...payload, id: optimisticId, created_at: new Date().toISOString() }]);
-    setNewMessage('');
+    setError('');
+    const typed = content === newMessage;
 
     try {
-      const { error } = await supabase.from('messages').insert([payload]);
+      const attached = file ? await uploadChatFile(file, user.id) : {};
+      const { data, error } = await supabase
+        .from('messages')
+        .insert({ content: content.trim(), sender_id: user.id, client_id: clientId, is_from_client: true, ...attached })
+        .select('*')
+        .single();
       if (error) throw error;
-    } catch (err) {
-      setMessages(prev => prev.filter(m => m.id !== optimisticId));
-      setNewMessage(content);
+      setMessages(prev => (prev.some(m => m.id === data.id) ? prev : [...prev, data]));
+      if (typed) setNewMessage('');
+    } catch (err: any) {
+      setError(`${isAr ? 'لم يتم الإرسال' : 'Not sent'}: ${err.message}`);
     } finally {
       setIsSending(false);
     }
+  };
+
+  const pickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_FILE_MB * 1024 * 1024) return setError(isAr ? `الملف أكبر من ${MAX_FILE_MB} ميجابايت.` : `The file is larger than ${MAX_FILE_MB} MB.`);
+    handleSend(newMessage, file);
   };
 
   const sendQuickAction = (action: string) => {
@@ -131,13 +147,6 @@ const ClientChat = () => {
           </div>
           <div className={isAr ? 'text-right' : 'text-left'}>
             <h3 className="font-black text-gray-900 text-base tracking-tight">{isAr ? 'فريق ميسرة' : 'Maisarah Team'}</h3>
-            <div className="flex items-center gap-2 mt-1">
-              <div className="relative">
-                <div className="w-2 h-2 rounded-full bg-green-500"></div>
-                <div className="absolute inset-0 w-2 h-2 rounded-full bg-green-500 animate-ping"></div>
-              </div>
-              <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{isAr ? 'متصل الآن' : 'Support Active'}</span>
-            </div>
           </div>
         </div>
         <button 
@@ -176,13 +185,23 @@ const ClientChat = () => {
                       ? `bg-brand-dark text-white ${isAr ? 'rounded-be-none' : 'rounded-ee-none'} shadow-lg shadow-red-900/10`
                       : `bg-white border border-gray-100 text-gray-800 ${isAr ? 'rounded-bs-none' : 'rounded-es-none'}`
                   }`}>
-                    {msg.content}
+                    {msg.content && <p dir="auto" className="whitespace-pre-wrap break-words">{msg.content}</p>}
+                    {msg.file_path && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!(await openChatFile(msg.file_path!, msg.file_name || 'file'))) setError(isAr ? 'تعذر فتح الملف.' : 'Could not open the file.');
+                        }}
+                        className="mt-1 flex cursor-pointer items-center gap-2 text-xs font-bold underline"
+                      >
+                        <FileText size={14} /> <bdi className="break-all">{msg.file_name || (isAr ? 'ملف' : 'File')}</bdi>
+                      </button>
+                    )}
                   </div>
                   <div className={`flex items-center gap-2 mt-2.5 px-2 ${isMine ? (isAr ? 'justify-start' : 'justify-end') : (isAr ? 'justify-end' : 'justify-start')}`}>
                     <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                      {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {new Date(msg.created_at).toLocaleString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     </span>
-                    {isMine && <CheckCheck size={14} className="text-brand-dark" />}
                   </div>
                 </div>
               </div>
@@ -208,12 +227,18 @@ const ClientChat = () => {
           >
             🔄 {isAr ? 'طلب تحديث' : 'Request Update'}
           </button>
+          <input type="file" ref={fileInputRef} className="hidden" onChange={pickFile} />
           <button 
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isSending}
             className="flex-shrink-0 px-5 py-2.5 bg-gray-50 text-gray-500 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-red-50 hover:text-brand-dark border border-transparent hover:border-red-100 transition-all active:scale-95 shadow-sm"
           >
             📄 {isAr ? 'إرفاق مستند' : 'Attach File'}
           </button>
         </div>
+
+        {error && <p role="alert" className="text-xs font-bold text-red-700">{error}</p>}
 
         {/* Input Bar */}
         <form 

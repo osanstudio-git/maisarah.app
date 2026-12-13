@@ -106,7 +106,7 @@ declare
   r record;
   tables text[] := array[
     'profiles','clients','services','invoices','receipts','client_jobs','crm_leads','leads','quotations',
-    'messages','documents','notifications','activity_log','announcements','channel_settings',
+    'documents','notifications','activity_log','announcements','channel_settings',
     'business_club_invites','service_catalog',
     'hr_employees','hr_recruits','hr_requests','hr_payroll_runs','payslip_records','payroll_transactions',
     'hr_contracts','hr_disciplinary','hr_documents','hr_performance','hr_terminations'];
@@ -151,17 +151,16 @@ begin
 end $$;
 
 -- Daily work: all staff
+-- (chat messages have their own rules in messages_setup.sql)
 select pg_temp.rule(t, 'staff', 'all', 'public.is_staff()')
-  from unnest(array['clients','services','invoices','receipts','client_jobs','crm_leads','leads','quotations','messages','documents']) t;
+  from unnest(array['clients','services','invoices','receipts','client_jobs','crm_leads','leads','quotations','documents']) t;
 
 -- Clients: their own records only
 select pg_temp.rule('clients', 'own read', 'select', '(to_jsonb(clients.*) ->> ''id'') = any(public.my_client_ids())');
 select pg_temp.rule(t, 'own read', 'select', format('(to_jsonb(%I.*) ->> ''client_id'') = any(public.my_client_ids())', t))
-  from unnest(array['services','invoices','receipts','documents','messages']) t;
+  from unnest(array['services','invoices','receipts','documents']) t;
 select pg_temp.rule(t, 'own add', 'insert', format('(to_jsonb(%I.*) ->> ''client_id'') = any(public.my_client_ids())', t))
   from unnest(array['services','documents']) t;
-select pg_temp.rule('messages', 'own add', 'insert',
-  '(to_jsonb(messages.*) ->> ''client_id'') = any(public.my_client_ids()) and (to_jsonb(messages.*) ->> ''sender_id'') = auth.uid()::text');
 
 -- Profiles
 select pg_temp.rule('profiles', 'read', 'select',

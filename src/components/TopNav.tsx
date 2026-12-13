@@ -12,7 +12,7 @@ import { supabase } from '../lib/supabaseClient';
 import LanguageSwitcher from './LanguageSwitcher';
 
 import { getHierarchyMode, subscribeHierarchyMode, type HierarchyMode } from '../utils/workflowConfig';
-import { formatStaffProfile } from '../pages/Shared/Messaging';
+import { staffName } from '../utils/staffName';
 
 export interface AppNotification {
   id: string;
@@ -28,6 +28,7 @@ export interface AppNotification {
   ref_id?: string | null;
   ref_table?: string | null;
   announcement_id?: string | null;
+  chat_key?: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -96,15 +97,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     return subscribeHierarchyMode((mode) => setHierarchyModeState(mode));
   }, []);
 
-  const userProfileInfo = useMemo(() => {
-    return formatStaffProfile({
-      full_name: user?.user_metadata?.full_name,
-      email: user?.email,
-      role: role || undefined
-    }, isAr);
-  }, [user, role, isAr]);
-
-  const displayName = userProfileInfo.displayName;
+  const displayName = staffName({ full_name: user?.user_metadata?.full_name, email: user?.email });
 
   const portalNames: Record<string, { en: string; ar: string; icon: string }> = {
     accountant: { en: 'Accountant Portal', ar: 'بوابة المحاسب والفواتير', icon: '💼' },
@@ -201,6 +194,14 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   // A notice about a work opens that work
   const handleOpenNotification = (n: AppNotification) => {
     handleMarkAsRead(n.id);
+    // A notice about a message opens that chat
+    if (n.chat_key) {
+      const portal: Record<string, string> = { manager: '/manager', employee: '/employee', accountant: '/accountant', crm: '/crm', sales: '/crm', hr: '/hr', department_head: '/hod', client: '/client' };
+      const base = portal[role || ''];
+      if (base) navigate(`${base}/messages${role === 'client' ? '' : `?chat=${encodeURIComponent(n.chat_key)}`}`);
+      setIsNotificationsOpen(false);
+      return;
+    }
     if (n.type !== 'job_assigned') return;
     if (role === 'department_head') navigate('/hod/work-routing');
     else if (role === 'employee' && n.ref_table === 'services' && n.ref_id) navigate(`/employee/tasks?task=${n.ref_id}`);
