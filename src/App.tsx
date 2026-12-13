@@ -79,6 +79,7 @@ import ServiceTracker from './pages/Client/ServiceTracker';
 
 // Shared Views
 import Messaging from './pages/Shared/Messaging';
+import ManagerMessages from './pages/Manager/ManagerMessages';
 import DocumentVault from './pages/Shared/DocumentVault';
 
 // Client specific versions of shared views
@@ -157,7 +158,7 @@ function App() {
               <Route path="/manager/approvals" element={<ExecutiveApprovals />} />
               <Route path="/manager/reports" element={<ExecutiveReports />} />
               <Route path="/manager/activity-log" element={<ActivityLog />} />
-              <Route path="/manager/messages" element={<Messaging />} />
+              <Route path="/manager/messages" element={<ManagerMessages />} />
               <Route path="/manager/documents" element={<DocumentVault />} />
             </Route>
 

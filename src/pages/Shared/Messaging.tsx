@@ -741,7 +741,7 @@ const Messaging = () => {
   }, [selectedConv, onlineUsers]);
 
   return (
-    <div className="h-[calc(100vh-5rem)] flex flex-col bg-white" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="h-full min-h-[24rem] flex flex-col bg-white" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex-1 flex overflow-hidden">
         {/* ── Left Sidebar (Conversations List) ────────────────────────── */}
         <div className={`w-full md:w-80 lg:w-96 border-e border-gray-100 flex flex-col bg-white flex-shrink-0 z-10 ${

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import Sidebar from './Sidebar';
 import TopNav from './TopNav';
 import BottomNav from './BottomNav';
+import AnnouncementNotice from './common/AnnouncementNotice';
 import { useAuth } from '../hooks/useAuth';
 
 export const MainLayout = () => {
@@ -29,6 +30,7 @@ export const MainLayout = () => {
         ${isClient ? 'pb-16 lg:pb-0' : ''}`}
       >
         <TopNav toggleSidebar={toggleSidebar} />
+        <AnnouncementNotice />
         
         {/* Scrollable page content */}
         <main className="flex-1 overflow-x-hidden overflow-y-auto bg-gray-50 p-4 md:p-6">

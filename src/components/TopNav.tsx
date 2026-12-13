@@ -27,6 +27,7 @@ export interface AppNotification {
   type: 'due_date_alert' | 'task_started' | 'payment_logged' | 'receipt_verified' | 'invoice_created' | 'job_assigned' | 'general';
   ref_id?: string | null;
   ref_table?: string | null;
+  announcement_id?: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -404,7 +405,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
                             <span className="w-2 h-2 rounded-full bg-[#A11212] shrink-0" />
                           )}
                         </div>
-                        <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed">
+                        <p className={`text-[11px] text-gray-500 leading-relaxed ${n.announcement_id ? 'whitespace-pre-wrap break-words' : 'line-clamp-2'}`}>
                           {n.message}
                         </p>
                         <span className="text-[9px] text-gray-400 font-semibold mt-1 block">
