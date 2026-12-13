@@ -17,6 +17,11 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
   const before = monthTitle(monthBefore(month), isAr);
   const typed = (v: string) => v.trim() || '—';
   const lines = (v: string) => v.split('\n').map(line => line.trim()).filter(Boolean);
+  /** A spot the manager types into. The editor highlights it through data-field */
+  const spot = (key: keyof Manual, value: ReactNode, inline = false) => (
+    <span data-field={key} className={inline ? 'inline-block min-w-[1em]' : 'block min-h-[1em]'}>{value}</span>
+  );
+  const cell = (key: keyof Manual) => spot(key, typed(String(m[key])));
   const department = (id: string) => {
     const found = id ? getDepartmentById(id) : undefined;
     return found ? (isAr ? found.name_ar || found.name : found.name) : L('No department', 'بدون قسم');
@@ -68,8 +73,8 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
     </div>
   );
 
-  const note = (title: string, text: string) => block(title, (
-    <div className="min-h-[48px] rounded-md border border-gray-200 p-3 text-[11px] leading-relaxed">
+  const note = (key: keyof Manual, title: string, text: string) => block(title, (
+    <div data-field={key} className="min-h-[48px] rounded-md border border-gray-200 p-3 text-[11px] leading-relaxed">
       {lines(text).length ? lines(text).map((line, i) => <p key={i}>• {line}</p>) : <p className="text-gray-400">—</p>}
     </div>
   ));
@@ -83,8 +88,8 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
       {page(1, L('1. Executive summary', '١. الملخص التنفيذي'), (
         <>
           <p className="text-[11px] text-gray-600">
-            {L('Prepared by: ', 'إعداد: ')}<strong>{typed(m.preparedBy)}</strong>
-            {m.presentedTo.trim() && <>{L(' · Presented to: ', ' · يُرفع إلى: ')}<strong>{m.presentedTo}</strong></>}
+            {L('Prepared by: ', 'إعداد: ')}<strong>{spot('preparedBy', typed(m.preparedBy), true)}</strong>
+            {L(' · Presented to: ', ' · يُرفع إلى: ')}<strong>{spot('presentedTo', typed(m.presentedTo), true)}</strong>
           </p>
           {table(compareHeads, [
             compare(L('Money received (OMR)', 'المبالغ المستلمة (ر.ع)'), f.sales.received, f.salesBefore.received, omr),
@@ -93,8 +98,8 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
             compare(L('New clients', 'العملاء الجدد'), f.newClients, f.newClientsBefore),
             [L('Staff', 'الموظفون'), f.staff, '—', '—'],
           ])}
-          {note(L('Key achievements', 'أهم الإنجازات'), m.achievements)}
-          {note(L('Key challenges and their impact', 'أهم التحديات وأثرها'), m.challenges)}
+          {note('achievements', L('Key achievements', 'أهم الإنجازات'), m.achievements)}
+          {note('challenges', L('Key challenges and their impact', 'أهم التحديات وأثرها'), m.challenges)}
         </>
       ))}
 
@@ -115,7 +120,7 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
             [L('Service', 'الخدمة'), now, before, L('Change', 'التغير')],
             f.services.map(s => [s.name, omr(s.now), omr(s.before), change(s.now, s.before)]),
           ))}
-          {note(L('Reasons for changes and collection plan', 'أسباب التغيرات وخطة التحصيل'), m.salesNotes)}
+          {note('salesNotes', L('Reasons for changes and collection plan', 'أسباب التغيرات وخطة التحصيل'), m.salesNotes)}
         </>
       ))}
 
@@ -124,68 +129,68 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
           {block(L('Human resources', 'الموارد البشرية'), table([L('Measure', 'المؤشر'), L('This month', 'هذا الشهر'), L('Details', 'التفاصيل')], [
             [L('Staff', 'الموظفون'), f.staff, ''],
             [L('New staff', 'موظفون جدد'), f.newStaff.length, f.newStaff.join(', ') || '—'],
-            [L('Staff who left', 'المغادرون'), '—', typed(m.departures)],
+            [L('Staff who left', 'المغادرون'), '—', cell('departures')],
             [L('Approved leave (days)', 'الإجازات المعتمدة (أيام)'), leaveDaysTotal, f.leave.slice(0, 6).map(l => `${l.name}: ${leaveTypeName(l.type, isAr)} (${l.days})`).join(', ') + (f.leave.length > 6 ? ` +${f.leave.length - 6}` : '') || '—'],
             [L('Late arrivals', 'مرات التأخير'), f.attendanceRecords ? f.lateArrivals : '—', f.attendanceRecords ? L(`Out of ${f.attendanceRecords} recorded days`, `من ${f.attendanceRecords} يوم مسجل`) : L('No attendance recorded', 'لا يوجد حضور مسجل')],
-            [L('Training', 'التدريب'), '—', typed(m.training)],
-            [L('Staffing needs', 'احتياجات التوظيف'), '—', typed(m.staffingNeeds)],
+            [L('Training', 'التدريب'), '—', cell('training')],
+            [L('Staffing needs', 'احتياجات التوظيف'), '—', cell('staffingNeeds')],
           ]))}
           {block(L('Work by department', 'العمل حسب القسم'), table(
             [L('Department', 'القسم'), L('Completed', 'منجز'), L('Open at month end', 'مفتوح نهاية الشهر'), L(`Open over ${OLD_DAYS} days`, `مفتوح أكثر من ${OLD_DAYS} يوماً`)],
             f.departments.map(d => [department(d.id), d.done, d.open, d.old]),
           ))}
-          {note(L('Reasons for delays and action taken', 'أسباب التأخير والإجراء المتخذ'), m.workNotes)}
-          {note(L('Quality and review findings', 'الجودة وملاحظات المراجعة'), m.quality)}
+          {note('workNotes', L('Reasons for delays and action taken', 'أسباب التأخير والإجراء المتخذ'), m.workNotes)}
+          {note('quality', L('Quality and review findings', 'الجودة وملاحظات المراجعة'), m.quality)}
         </>
       ))}
 
       {page(4, L('4. Clients, marketing and sales', '٤. العملاء والتسويق والمبيعات'), (
         <>
           {block(L('Client satisfaction', 'رضا العملاء'), table([L('Measure', 'المؤشر'), L('Result', 'النتيجة')], [
-            [L('Clients asked for a rating', 'العملاء الذين طُلب تقييمهم'), typed(m.surveyed)],
-            [L('Responses received', 'الردود المستلمة'), typed(m.responses)],
-            [L('Average rating out of 5', 'متوسط التقييم من ٥'), typed(m.rating)],
-            [L('Complaints received', 'الشكاوى المستلمة'), typed(m.complaints)],
-            [L('Complaints closed', 'الشكاوى المغلقة'), typed(m.complaintsClosed)],
-            [L('Clients who renewed', 'العملاء الذين جددوا'), typed(m.renewed)],
-            [L('Clients who left', 'العملاء المنسحبون'), typed(m.withdrawn)],
-            [L('Why they left', 'أسباب الانسحاب'), typed(m.withdrawReasons)],
+            [L('Clients asked for a rating', 'العملاء الذين طُلب تقييمهم'), cell('surveyed')],
+            [L('Responses received', 'الردود المستلمة'), cell('responses')],
+            [L('Average rating out of 5', 'متوسط التقييم من ٥'), cell('rating')],
+            [L('Complaints received', 'الشكاوى المستلمة'), cell('complaints')],
+            [L('Complaints closed', 'الشكاوى المغلقة'), cell('complaintsClosed')],
+            [L('Clients who renewed', 'العملاء الذين جددوا'), cell('renewed')],
+            [L('Clients who left', 'العملاء المنسحبون'), cell('withdrawn')],
+            [L('Why they left', 'أسباب الانسحاب'), cell('withdrawReasons')],
           ]))}
           {block(L('Marketing and sales', 'التسويق والمبيعات'), table([L('Measure', 'المؤشر'), L('Result', 'النتيجة')], [
-            [L('Marketing calls', 'المكالمات التسويقية'), typed(m.calls)],
-            [L('Visits and meetings', 'الزيارات والاجتماعات'), typed(m.meetings)],
+            [L('Marketing calls', 'المكالمات التسويقية'), cell('calls')],
+            [L('Visits and meetings', 'الزيارات والاجتماعات'), cell('meetings')],
             [L('New leads recorded', 'الفرص الجديدة المسجلة'), f.newLeads],
             [L('Quotations sent', 'عروض الأسعار المرسلة'), `${f.quotations} (${omr(f.quotationsValue)} ${L('OMR', 'ر.ع')})`],
             [L('Quotations accepted', 'عروض الأسعار المقبولة'), `${f.accepted} (${omr(f.acceptedValue)} ${L('OMR', 'ر.ع')})`],
             [L('New clients', 'العملاء الجدد'), f.newClients],
-            [L('Marketing cost (OMR)', 'تكلفة التسويق (ر.ع)'), typed(m.marketingCost)],
-            [L('Where new clients came from', 'مصادر العملاء الجدد'), typed(m.sources)],
+            [L('Marketing cost (OMR)', 'تكلفة التسويق (ر.ع)'), cell('marketingCost')],
+            [L('Where new clients came from', 'مصادر العملاء الجدد'), cell('sources')],
           ]))}
         </>
       ))}
 
       {page(5, L('5. Brand identity and corporate presence', '٥. الهوية المؤسسية والتواجد المهني'), (
         <>
-          {table(
+          <div data-field='brand'>{table(
             [L('Item', 'البند'), L('What was achieved', 'ما تم إنجازه'), L('Notes', 'ملاحظات')],
             m.brand.filter(b => b.item.trim() || b.done.trim()).map(b => [b.item, b.done, b.notes]),
-          )}
-          {note(L('Improvements needed', 'التحسينات المطلوبة'), m.improvements)}
+          )}</div>
+          {note('improvements', L('Improvements needed', 'التحسينات المطلوبة'), m.improvements)}
         </>
       ))}
 
       {page(6, L("6. Next month's plan and decisions", '٦. خطة الشهر القادم والقرارات المطلوبة'), (
         <>
-          {table(
+          <div data-field='actions'>{table(
             [L('Priority and action', 'الأولوية والإجراء'), L('Target outcome', 'النتيجة المستهدفة'), L('Responsible', 'المسؤول'), L('Deadline', 'الموعد'), L('Support or decision needed', 'الدعم أو القرار المطلوب')],
             m.actions.filter(a => a.action.trim()).map(a => [a.action, a.outcome, a.who, a.when, a.support]),
-          )}
-          {note(L("CEO's comments and decisions", 'ملاحظات وقرارات الرئيس التنفيذي'), m.ceoComments)}
+          )}</div>
+          {note('ceoComments', L("CEO's comments and decisions", 'ملاحظات وقرارات الرئيس التنفيذي'), m.ceoComments)}
           <div className="grid grid-cols-2 gap-10 pt-10 text-[11px]">
-            {[[L('Prepared by', 'إعداد'), m.preparedBy], [L('Approved by (CEO)', 'اعتماد (الرئيس التنفيذي)'), m.presentedTo]].map(([label, name]) => (
+            {([[L('Prepared by', 'إعداد'), 'preparedBy'], [L('Approved by (CEO)', 'اعتماد (الرئيس التنفيذي)'), 'presentedTo']] as const).map(([label, key]) => (
               <div key={label}>
                 <p className="text-gray-500">{label}</p>
-                <p className="mb-8 font-bold">{name || ' '}</p>
+                <p data-field={key} className="mb-8 min-h-[1.5em] font-bold">{m[key]}</p>
                 <p className="border-t border-gray-400 pt-1 text-gray-500">{L('Signature and date', 'التوقيع والتاريخ')}</p>
               </div>
             ))}

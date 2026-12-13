@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Download, Loader2, Search, X } from 'lucide-react';
+import { monthTitle } from '../../utils/officeReport';
+import { recordTitles, saveExcel, type RecordKind, type Sheet } from '../../utils/reportRecords';
+import { input, primaryButton } from '../../pages/Manager/employees/ui';
+
+/** Status words in the records are English; these are shown in Arabic */
+const statusAr: Record<string, string> = {
+  paid: 'مدفوع', unpaid: 'غير مدفوع', partial: 'مدفوع جزئياً', pending: 'قيد الانتظار', present: 'حاضر', late: 'متأخر', absent: 'غائب',
+  approved: 'معتمدة', refused: 'مرفوضة', 'waiting for manager': 'بانتظار المدير', 'waiting for hr': 'بانتظار الموارد البشرية',
+};
+
+/** Long lists are cut on screen; the totals and the Excel file always use every row */
+const SHOWN = 300;
+
+const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+/** One month's records as a table, with search, totals and Excel */
+export default function RecordsModal({ kind, month, sheets, loading, error, note, isAr, onClose }: {
+  kind: RecordKind;
+  month: string;
+  sheets: Sheet[];
+  loading: boolean;
+  error: string;
+  note?: string;
+  isAr: boolean;
+  onClose: () => void;
+}) {
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const [tab, setTab] = useState(0);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+
+  const sheet = sheets[tab] || sheets[0];
+  const find = query.trim().toLowerCase();
+  const rows = find ? sheet.rows.filter(r => Object.values(r).some(v => String(v).toLowerCase().includes(find))) : sheet.rows;
+  const totals = sheet.columns.map(c => (c.money ? rows.reduce((sum, r) => sum + Number(r[c.key] || 0), 0) : null));
+  const hasTotals = totals.some(t => t !== null) && rows.length > 0;
+
+  const show = (key: string, money: boolean | undefined, value: string | number) => {
+    if (money) return omr(Number(value || 0));
+    if (isAr && key === 'Status') return statusAr[String(value).toLowerCase()] || value || '—';
+    return value === '' ? '—' : value;
+  };
+
+  // On document.body, so the page's own spacing cannot push the overlay down
+  return createPortal(
+    <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-3" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={recordTitles[kind][isAr ? 1 : 0]} onClick={e => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-6xl flex-col rounded-xl bg-white shadow-xl">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">{recordTitles[kind][isAr ? 1 : 0]} · {monthTitle(month, isAr)}</h2>
+            {note && <p className="text-xs text-amber-700">{note}</p>}
+          </div>
+          <button type="button" onClick={onClose} aria-label={L('Close', 'إغلاق')} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {sheets.length > 1 && (
+              <div className="flex rounded-lg bg-gray-100 p-1">
+                {sheets.map((s, i) => (
+                  <button key={s.name} type="button" onClick={() => setTab(i)} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${tab === i ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>
+                    {s.label[isAr ? 1 : 0]} ({s.rows.length})
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="relative w-56">
+              <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input className={`${input} ps-9`} aria-label={L('Search', 'بحث')} placeholder={L('Search', 'بحث')} value={query} onChange={e => setQuery(e.target.value)} />
+            </div>
+          </div>
+          <button type="button" className={primaryButton} disabled={loading || !sheets.some(s => s.rows.length)} onClick={() => saveExcel(kind, month, sheets)}>
+            <span className="flex items-center gap-1.5"><Download size={15} /> {L('Download Excel', 'تنزيل إكسل')}</span>
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-auto border-t border-gray-100">
+          {loading ? (
+            <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>
+          ) : error ? (
+            <p role="alert" className="p-5 text-sm font-medium text-red-700">{error}</p>
+          ) : !rows.length ? (
+            <p className="p-10 text-center text-sm text-gray-500">
+              {find ? L('Nothing matches your search.', 'لا توجد نتائج للبحث.') : L('No records for this month.', 'لا توجد سجلات لهذا الشهر.')}
+            </p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-gray-50">
+                <tr>
+                  {sheet.columns.map(c => <th key={c.key} className="whitespace-nowrap px-4 py-2 text-start text-xs font-semibold text-gray-500">{isAr ? c.ar : c.key}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {rows.slice(0, SHOWN).map((r, i) => (
+                  <tr key={i} className="hover:bg-gray-50">
+                    {sheet.columns.map(c => <td key={c.key} className={`whitespace-nowrap px-4 py-2 text-gray-800 ${c.money ? 'tabular-nums' : ''}`}>{show(c.key, c.money, r[c.key])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+              {hasTotals && (
+                <tfoot className="sticky bottom-0 bg-gray-100 font-bold">
+                  <tr>
+                    {totals.map((t, i) => (
+                      <td key={sheet.columns[i].key} className="whitespace-nowrap px-4 py-2 tabular-nums text-gray-900">
+                        {t !== null ? omr(t) : i === 0 ? L('Total', 'المجموع') : ''}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          )}
+        </div>
+
+        <p className="border-t border-gray-100 px-5 py-2 text-xs text-gray-500">
+          {rows.length > SHOWN
+            ? L(`Showing ${SHOWN} of ${rows.length} rows. Search, or download Excel to see all.`, `يُعرض ${SHOWN} من ${rows.length} سطراً. ابحث أو نزّل ملف إكسل لرؤية الكل.`)
+            : L(`${rows.length} rows`, `عدد السطور: ${rows.length}`)}
+        </p>
+      </div>
+    </div>
+  , document.body);
+}

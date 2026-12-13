@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, Clock, CreditCard, Download, FileText, Loader2, Wallet } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { CalendarDays, Clock, CreditCard, Download, Eye, FileText, Loader2, Wallet } from 'lucide-react';
 import OfficeReportModal from '../../components/reports/OfficeReportModal';
+import RecordsModal from '../../components/reports/RecordsModal';
 import { supabase } from '../../lib/supabaseClient';
-import { dsrCollectedAmount, dsrCollectedDate } from '../../utils/dsrSync';
-import { leaveState } from '../../utils/leave';
-import { computeFigures, loadReport, loadSource, monthTitle, receivedIn, thisMonth, type SavedReport, type Source } from '../../utils/officeReport';
+import { computeFigures, listReports, loadReport, loadSource, monthTitle, thisMonth, type ReportRow, type SavedReport, type Source } from '../../utils/officeReport';
+import { buildSheets, loadPayroll, saveExcel, type RecordKind } from '../../utils/reportRecords';
 import { primaryButton, plainButton, input } from './employees/ui';
 
 const card = 'rounded-xl border border-gray-200 bg-white';
@@ -22,7 +21,12 @@ export default function ExecutiveReports() {
   const [saved, setSaved] = useState<SavedReport | null>(null);
   const [savedError, setSavedError] = useState('');
   const [open, setOpen] = useState(false);
+  const [reports, setReports] = useState<ReportRow[]>([]);
   const [notice, setNotice] = useState('');
+  /** The records open on screen */
+  const [viewing, setViewing] = useState<RecordKind | null>(null);
+  const [payroll, setPayroll] = useState<{ month: string; rows: any[]; error: string } | null>(null);
+  const closeView = useCallback(() => setViewing(null), []);
 
   const load = useCallback(async () => setSource(await loadSource()), []);
   const loadSaved = useCallback(async () => {
@@ -31,7 +35,10 @@ export default function ExecutiveReports() {
     setSavedError(error);
   }, [month]);
 
+  const loadList = useCallback(async () => setReports(await listReports()), []);
+
   useEffect(() => { void loadSaved(); }, [loadSaved]);
+  useEffect(() => { void loadList(); }, [loadList]);
 
   useEffect(() => {
     void load();
@@ -52,6 +59,13 @@ export default function ExecutiveReports() {
     };
   }, [load]);
 
+  // Payroll is read each time it is opened, so it is never an old copy
+  useEffect(() => {
+    if (viewing !== 'payroll') return;
+    setPayroll(null);
+    void loadPayroll(month).then(result => setPayroll({ month, ...result }));
+  }, [viewing, month]);
+
   if (!source) {
     return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#A11212]" /></div>;
   }
@@ -60,88 +74,26 @@ export default function ExecutiveReports() {
   // A final report keeps its numbers, so the tiles show those
   const figures = saved?.final && saved.figures ? saved.figures : live;
 
-  const nameOf = (id: string) => source.people.find(p => p.id === id || p.hrIds.includes(id))?.name || '';
-
-  const writeExcel = (name: string, sheets: [string, object[]][]) => {
-    const book = XLSX.utils.book_new();
-    sheets.forEach(([sheet, rows]) => XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), sheet));
-    XLSX.writeFile(book, `${name}_${month}.xlsx`);
-    setNotice('');
-  };
   const nothing = () => setNotice(L(`Nothing to download for ${monthTitle(month, false)}.`, `لا يوجد ما يمكن تنزيله لشهر ${monthTitle(month, true)}.`));
 
-  const downloadSales = () => {
-    const rows = (list: typeof source.sales) => list.map(d => ({
-      'Sale date': d.date || '',
-      Employee: d.employee_name || '',
-      Client: d.company_name || '',
-      CR: d.cr_number || '',
-      Service: d.service || '',
-      Status: d.status,
-      'Amount (OMR)': Number(d.amount || 0),
-      'Paid (OMR)': dsrCollectedAmount(d),
-      'Gov fee (OMR)': Number(d.gov_fee || 0),
-      'Payment date': dsrCollectedDate(d),
-      'Payment method': d.payment_method || '',
-    }));
-    const received = receivedIn(source.sales, month);
-    const made = source.sales.filter(d => String(d.date || '').startsWith(month));
-    if (!received.length && !made.length) return nothing();
-    writeExcel('Sales', [['Money_Received', rows(received)], ['Sales_Made', rows(made)]]);
+  const download = async (kind: RecordKind) => {
+    let paid: any[] = [];
+    if (kind === 'payroll') {
+      const result = await loadPayroll(month);
+      if (result.error) return setNotice(result.error);
+      paid = result.rows;
+    }
+    if (saveExcel(kind, month, buildSheets(kind, source, month, isAr, paid))) setNotice('');
+    else nothing();
   };
 
-  const downloadPayroll = async () => {
-    const [y, m] = month.split('-').map(Number);
-    // Payroll is saved under the month's English name, for example "December 2026"
-    const key = new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
-    const { data, error } = await supabase.from('hr_payroll_runs').select('*').eq('month', key);
-    if (error) return setNotice(error.message);
-    if (!data?.length) return nothing();
-    writeExcel('Payroll', [['Payroll', data.map((r: any) => ({
-      Name: nameOf(r.employee_id),
-      Basic: Number(r.basic_salary || 0),
-      Housing: Number(r.housing_allowance || 0),
-      Transport: Number(r.transport_allowance || 0),
-      Other: Number(r.other_allowance || 0),
-      Overtime: Number(r.overtime || 0),
-      Bonus: Number(r.bonuses || 0) + Number(r.incentives || 0),
-      Deductions: Number(r.deductions || 0),
-      'Net salary': Number(r.net_salary || 0),
-      Status: r.status || '',
-    }))]]);
-  };
-
-  const downloadAttendance = () => {
-    const rows = source.attendance.filter(a => String(a.work_date || '').startsWith(month));
-    if (!rows.length) return nothing();
-    writeExcel('Attendance_records', [['Records', rows.map(a => ({
-      Date: a.work_date,
-      Name: nameOf(a.employee_id),
-      'Check in': a.check_in || '',
-      'Check out': a.check_out || '',
-      Status: a.status || '',
-    }))]]);
-  };
-
-  const downloadLeave = () => {
-    const rows = source.leaves.filter(l => l.start_date <= `${month}-31` && l.end_date >= `${month}-01`);
-    if (!rows.length) return nothing();
-    const status = { waiting: 'Waiting for manager', with_hr: 'Waiting for HR', approved: 'Approved', rejected: 'Refused' };
-    writeExcel('Leave', [['Leave', rows.map(l => ({
-      Name: nameOf(l.employee_id),
-      Type: l.type || '',
-      From: l.start_date,
-      To: l.end_date,
-      Days: Number(l.days || 0),
-      Status: status[leaveState(l)],
-    }))]]);
-  };
+  const payrollReady = payroll?.month === month ? payroll : null;
 
   const tiles = [
-    [L('Money received', 'المبالغ المستلمة'), `${omr(figures.sales.received)} ${L('OMR', 'ر.ع')}`],
-    [L('Government fees', 'الرسوم الحكومية'), `${omr(figures.sales.govFees)} ${L('OMR', 'ر.ع')}`],
-    [L('Jobs completed', 'الأعمال المنجزة'), figures.jobsDone],
-    [L('New clients', 'العملاء الجدد'), figures.newClients],
+    [L('Money received', 'المبالغ المستلمة'), `${omr(figures.sales.received)} ${L('OMR', 'ر.ع')}`, 'sales'],
+    [L('Government fees', 'الرسوم الحكومية'), `${omr(figures.sales.govFees)} ${L('OMR', 'ر.ع')}`, 'sales'],
+    [L('Jobs completed', 'الأعمال المنجزة'), figures.jobsDone, 'jobs'],
+    [L('New clients', 'العملاء الجدد'), figures.newClients, 'clients'],
   ] as const;
 
   const state = saved?.final ? [L('Final', 'نهائي'), 'bg-green-50 text-green-700']
@@ -149,18 +101,18 @@ export default function ExecutiveReports() {
       : [L('Not saved yet', 'لم يُحفظ بعد'), 'bg-gray-100 text-gray-600'];
 
   const downloads = [
-    { title: L('Sales', 'المبيعات'), text: L('Money received and sales made', 'المبالغ المستلمة والمبيعات'), icon: Wallet, run: downloadSales },
-    { title: L('Payroll', 'الرواتب'), text: L('Salaries saved for the month', 'الرواتب المحفوظة للشهر'), icon: CreditCard, run: downloadPayroll },
-    { title: L('Attendance', 'الحضور'), text: L('Check-in and check-out records', 'سجلات الحضور والانصراف'), icon: Clock, run: downloadAttendance },
-    { title: L('Leave', 'الإجازات'), text: L('Leave requests in the month', 'طلبات الإجازة في الشهر'), icon: CalendarDays, run: downloadLeave },
-  ];
+    { kind: 'sales', title: L('Sales', 'المبيعات'), text: L('Money received and sales made', 'المبالغ المستلمة والمبيعات'), icon: Wallet },
+    { kind: 'payroll', title: L('Payroll', 'الرواتب'), text: L('Salaries saved for the month', 'الرواتب المحفوظة للشهر'), icon: CreditCard },
+    { kind: 'attendance', title: L('Attendance', 'الحضور'), text: L('Check-in and check-out records', 'سجلات الحضور والانصراف'), icon: Clock },
+    { kind: 'leave', title: L('Leave', 'الإجازات'), text: L('Leave requests in the month', 'طلبات الإجازة في الشهر'), icon: CalendarDays },
+  ] as const;
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{L('Reports', 'التقارير')}</h1>
-          <p className="text-sm text-gray-500">{L('Choose a month, then open the report or download the records.', 'اختر الشهر ثم افتح التقرير أو نزّل السجلات.')}</p>
+          <p className="text-sm text-gray-500">{L('Choose a month, then open the report or view the records.', 'اختر الشهر ثم افتح التقرير أو اعرض السجلات.')}</p>
         </div>
         <div className="w-52">
           <input type="month" aria-label={L('Month', 'الشهر')} className={input} value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} />
@@ -194,17 +146,39 @@ export default function ExecutiveReports() {
           </div>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {tiles.map(([label, value]) => (
-            <div key={label} className="rounded-lg bg-gray-50 p-3">
-              <p className="text-xs text-gray-500">{label}</p>
-              <p className="mt-1 text-xl font-bold text-gray-900">{value}</p>
-            </div>
+          {tiles.map(([label, value, kind]) => (
+            <button key={label} type="button" onClick={() => setViewing(kind)} className="cursor-pointer rounded-lg bg-gray-50 p-3 text-start hover:bg-gray-100">
+              <span className="block text-xs text-gray-500">{label}</span>
+              <span className="mt-1 block text-xl font-bold text-gray-900">{value}</span>
+              <span className="mt-1 flex items-center gap-1 text-xs text-[#A11212]"><Eye size={12} /> {L('View records', 'عرض السجلات')}</span>
+            </button>
           ))}
         </div>
       </div>
 
       <div className={`${card} divide-y divide-gray-100`}>
-        <h2 className="px-5 py-3 text-sm font-bold text-gray-900">{L('Downloads (Excel)', 'التنزيلات (إكسل)')}</h2>
+        <h2 className="px-5 py-3 text-sm font-bold text-gray-900">{L('Saved reports', 'التقارير المحفوظة')}</h2>
+        {!reports.length && <p className="px-5 py-4 text-sm text-gray-500">{L('No report saved yet. Open a report and press Save.', 'لا يوجد تقرير محفوظ بعد. افتح تقريراً واضغط حفظ.')}</p>}
+        {reports.map(r => (
+          <div key={r.month} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+            <div>
+              <p className="text-sm font-medium text-gray-900">{monthTitle(r.month, isAr)}</p>
+              <p className="text-xs text-gray-500">
+                {[r.preparedBy, r.savedAt && L('saved ', 'حُفظ ') + new Date(r.savedAt).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB')].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${r.final ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>
+                {r.final ? L('Final', 'نهائي') : L('Draft', 'مسودة')}
+              </span>
+              <button type="button" className={plainButton} onClick={() => { setMonth(r.month); setOpen(true); }}>{L('Open', 'فتح')}</button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className={`${card} divide-y divide-gray-100`}>
+        <h2 className="px-5 py-3 text-sm font-bold text-gray-900">{L('Records', 'السجلات')}</h2>
         {downloads.map(d => (
           <div key={d.title} className="flex items-center justify-between gap-3 px-5 py-3">
             <div className="flex items-center gap-3">
@@ -214,19 +188,40 @@ export default function ExecutiveReports() {
                 <p className="text-xs text-gray-500">{d.text}</p>
               </div>
             </div>
-            <button type="button" className={plainButton} onClick={d.run}>
-              <span className="flex items-center gap-1.5"><Download size={15} /> {L('Download', 'تنزيل')}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" className={plainButton} onClick={() => setViewing(d.kind)}>
+                <span className="flex items-center gap-1.5"><Eye size={15} /> {L('View', 'عرض')}</span>
+              </button>
+              <button type="button" className={plainButton} onClick={() => void download(d.kind)}>
+                <span className="flex items-center gap-1.5"><Download size={15} /> {L('Excel', 'إكسل')}</span>
+              </button>
+            </div>
           </div>
         ))}
       </div>
+
+      {viewing && (
+        <RecordsModal
+          key={`${viewing}-${month}`}
+          kind={viewing}
+          month={month}
+          sheets={buildSheets(viewing, source, month, isAr, payrollReady?.rows)}
+          loading={viewing === 'payroll' && !payrollReady}
+          error={viewing === 'payroll' ? payrollReady?.error || '' : ''}
+          note={saved?.final && (viewing === 'sales' || viewing === 'jobs' || viewing === 'clients')
+            ? L("These are today's records. The final report keeps the numbers it was saved with.", 'هذه سجلات اليوم. التقرير النهائي يحتفظ بالأرقام التي حُفظ بها.')
+            : undefined}
+          isAr={isAr}
+          onClose={closeView}
+        />
+      )}
 
       {open && (
         <OfficeReportModal
           month={month}
           figures={live}
           isAr={isAr}
-          onClose={changed => { setOpen(false); if (changed) void loadSaved(); }}
+          onClose={changed => { setOpen(false); if (changed) { void loadSaved(); void loadList(); } }}
         />
       )}
     </div>

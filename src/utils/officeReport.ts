@@ -96,7 +96,7 @@ export const monthTitle = (month: string, isAr: boolean) => {
   return new Date(y, m - 1, 1).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { month: 'long', year: 'numeric' });
 };
 
-const dayOf = (value?: string | null) => (value ? getLocalTodayDate(new Date(value)) : '');
+export const dayOf = (value?: string | null) => (value ? getLocalTodayDate(new Date(value)) : '');
 const lower = (v?: string | null) => (v || '').trim().toLowerCase();
 
 /* ── Loading ───────────────────────────────────────────────────────── */
@@ -116,20 +116,26 @@ export interface Source {
 
 export async function loadSource(): Promise<Source> {
   const missing: string[] = [];
-  const read = async (name: string, query: PromiseLike<{ data: any; error: any }>) => {
-    const { data, error } = await query;
-    if (error) missing.push(name);
-    return (data as any[]) || [];
+  // Supabase returns at most 1000 rows at a time, so read page by page until the end
+  const read = async (name: string, table: string, columns = '*') => {
+    const rows: any[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + 999);
+      if (error) { missing.push(name); break; }
+      rows.push(...((data as any[]) || []));
+      if (!data || data.length < 1000) break;
+    }
+    return rows;
   };
   const [sales, staff, leaves, works, clients, quotations, leads, attendance] = await Promise.all([
     fetchCloudDSREntries(),
     loadEmployees().catch(() => { missing.push('staff'); return { people: [] as Person[] }; }),
-    read('leave', supabase.from('hr_leave_requests').select('*')),
-    read('work', supabase.from('services').select('*, clients(company_name, is_archived)')),
-    read('clients', supabase.from('clients').select('id, created_at')),
-    read('quotations', supabase.from('quotations').select('*')),
-    read('leads', supabase.from('crm_leads').select('id, created_at')),
-    read('attendance', supabase.from('hr_attendance').select('*').order('work_date', { ascending: false }).limit(5000)),
+    read('leave', 'hr_leave_requests'),
+    read('work', 'services', '*, clients(company_name, is_archived)'),
+    read('clients', 'clients'),
+    read('quotations', 'quotations'),
+    read('leads', 'crm_leads', 'id, created_at'),
+    read('attendance', 'hr_attendance'),
   ]);
   return { sales, people: staff.people, leaves, works, clients, quotations, leads, attendance, missing };
 }
@@ -266,6 +272,26 @@ export async function loadReport(month: string): Promise<{ report: SavedReport |
     },
     error: '',
   };
+}
+
+export interface ReportRow {
+  /** YYYY-MM */
+  month: string;
+  final: boolean;
+  preparedBy: string;
+  savedAt: string;
+}
+
+/** Every saved report, newest month first. A load error is shown by loadReport */
+export async function listReports(): Promise<ReportRow[]> {
+  const { data } = await supabase.from('monthly_performance_reports').select('*')
+    .order('year', { ascending: false }).order('month', { ascending: false });
+  return (data || []).filter((r: any) => r.report_data?.version === 2).map((r: any) => ({
+    month: `${r.year}-${String(r.month + 1).padStart(2, '0')}`,
+    final: r.status === 'approved',
+    preparedBy: r.report_data.manual?.preparedBy || '',
+    savedAt: r.updated_at || r.report_date || '',
+  }));
 }
 
 /** Returns an error message, or '' when the database confirmed the save */
