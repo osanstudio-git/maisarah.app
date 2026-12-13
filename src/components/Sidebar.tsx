@@ -84,6 +84,8 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
         <nav className="flex-1 overflow-y-auto px-3 py-3 [scrollbar-color:rgba(255,255,255,0.25)_transparent] [scrollbar-width:thin]">
           {groups.map((group, index) => {
             const shown = isGroupOpen(group.title, index, group.items);
+            // A closed group still shows how many things are waiting inside it
+            const hidden = shown ? 0 : group.items.reduce((sum, i) => sum + (i.badge || 0), 0);
             return (
               <div key={group.title || 'top'} className={index ? 'mt-4' : ''}>
                 {group.title && (
@@ -94,7 +96,12 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
                     className="flex w-full items-center justify-between px-3 pb-1.5 text-xs font-medium text-white/55 hover:text-white cursor-pointer"
                   >
                     {group.title}
-                    <ChevronDown size={13} className={`transition-transform ${shown ? '' : isAr ? 'rotate-90' : '-rotate-90'}`} />
+                    <span className="flex items-center gap-2">
+                      {!!hidden && (
+                        <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold leading-5 text-[#A11212]">{hidden}</span>
+                      )}
+                      <ChevronDown size={13} className={`transition-transform ${shown ? '' : isAr ? 'rotate-90' : '-rotate-90'}`} />
+                    </span>
                   </button>
                 )}
                 {shown && (

@@ -56,7 +56,6 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
 
         { section: L('Work', 'العمل'), title: L('Work Tracker', 'متابعة الأعمال'), icon: Activity, path: '/manager/operations' },
         { title: L('Staff Workload', 'أعمال الموظفين'), icon: Briefcase, path: '/manager/employee-works' },
-        { title: L('Approvals', 'الموافقات'), icon: ClipboardCheck, path: '/manager/approvals', badge: waiting },
 
         { section: L('Clients', 'العملاء'), title: L('Clients', 'العملاء'), icon: Building2, path: '/manager/clients' },
         { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/manager/club' },
@@ -65,7 +64,8 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: L('Sales Register', 'سجل المبيعات'), icon: FileSpreadsheet, path: '/accountant/dsr' },
         { title: L('Cash Flow', 'التدفق النقدي'), icon: FileBarChart, path: '/accountant/cashflow' },
 
-        { section: L('HR', 'الموارد البشرية'), title: L('Employees', 'الموظفون'), icon: Users, path: '/manager/hr' },
+        { section: L('HR', 'الموارد البشرية'), title: L('Approvals', 'الموافقات'), icon: ClipboardCheck, path: '/manager/approvals', badge: waiting },
+        { title: L('Employees', 'الموظفون'), icon: Users, path: '/manager/hr' },
         { title: L('Payroll', 'الرواتب'), icon: CreditCard, path: '/accountant/payroll' },
         { title: L('Attendance', 'الحضور'), icon: Clock, path: '/hr/attendance' },
         { title: L('Leave', 'الإجازات'), icon: Calendar, path: '/hr/leave' },
