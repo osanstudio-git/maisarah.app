@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient';
+import { EXPIRY_WARNING_DAYS, daysLeft } from '../../utils/companyDocs';
 import { openDocument, pathFromUrl } from '../../utils/documentFiles';
 import {
   Search, User, Phone, MapPin, Briefcase, DollarSign,
@@ -48,175 +49,6 @@ interface Employee {
   transfers: Array<{ fromDept: string; toDept: string; date: string }>;
 }
 
-const MOCK_EMPLOYEES: Employee[] = [
-  {
-    id: 'EMP-001',
-    name: 'Ahmed Al-Kharusi',
-    role: 'Senior Auditor',
-    dept: 'Audit',
-    email: 'ahmed.k@maisarah.om',
-    phone: '+968 9123 4567',
-    companyPhone: '+968 2456 0001',
-    civilId: '109876543',
-    passportNo: 'OM1234567',
-    residencyNo: 'PR9876543',
-    nationality: 'Omani',
-    dob: '1988-05-12',
-    gender: 'Male',
-    maritalStatus: 'Married',
-    joinedDate: '2020-01-15',
-    immediateSupervisor: 'Fatma Al-Harthy',
-    basicSalary: 1800,
-    type: 'Experienced',
-    accommodationStatus: 'Lives with family',
-    allowances: { transport: 150, housing: 300, other: 100 },
-    education: [
-      { degree: 'Bachelor of Science', field: 'Accounting', institution: 'Sultan Qaboos University', year: '2010' }
-    ],
-    experience: [
-      { role: 'Auditor', company: 'Deloitte Oman', duration: '4 Years' }
-    ],
-    family: [
-      { name: 'Muna Al-Kharusi', relation: 'Spouse', dob: '1992-08-22' },
-      { name: 'Faisal Al-Kharusi', relation: 'Son', dob: '2018-04-11' }
-    ],
-    emergencyContact: { name: 'Salim Al-Kharusi', relation: 'Brother', phone: '+968 9988 7766' },
-    documents: [
-      { name: 'Passport Copy', type: 'passport', expiry: '2028-10-12', status: 'active' },
-      { name: 'Civil ID Card', type: 'civil_id', expiry: '2026-08-24', status: 'active' },
-      { name: 'Employment Contract', type: 'contract', expiry: '2025-01-15', status: 'warning' },
-      { name: 'Degree Certificate', type: 'certificate', expiry: 'N/A', status: 'active' }
-    ],
-    promotions: [
-      { from: 'Auditor', to: 'Senior Auditor', date: '2022-06-01' }
-    ],
-    disciplinaries: [],
-    bonuses: [
-      { amount: 500, reason: 'Annual Performance Bonus', date: '2023-12-25' }
-    ],
-    transfers: [
-      { fromDept: 'Finance Support', toDept: 'Audit', date: '2021-03-01' }
-    ]
-  },
-  {
-    id: 'EMP-002',
-    name: 'Sara Al-Balushi',
-    role: 'Tax Consultant',
-    dept: 'Tax & VAT',
-    email: 'sara.b@maisarah.om',
-    phone: '+968 9234 5678',
-    companyPhone: '+968 2456 0002',
-    civilId: '108765432',
-    passportNo: 'OM2345678',
-    residencyNo: 'PR8765432',
-    nationality: 'Omani',
-    dob: '1991-09-30',
-    gender: 'Female',
-    maritalStatus: 'Single',
-    joinedDate: '2021-08-01',
-    immediateSupervisor: 'Fatma Al-Harthy',
-    basicSalary: 1500,
-    type: 'Experienced',
-    accommodationStatus: 'Lives with family',
-    allowances: { transport: 150, housing: 250, other: 50 },
-    education: [
-      { degree: 'Master of Taxation', field: 'Tax Law', institution: 'University of Bedfordshire', year: '2015' }
-    ],
-    experience: [
-      { role: 'Tax Associate', company: 'EY Oman', duration: '3 Years' }
-    ],
-    family: [],
-    emergencyContact: { name: 'Fatma Al-Balushi', relation: 'Mother', phone: '+968 9333 4455' },
-    documents: [
-      { name: 'Passport Copy', type: 'passport', expiry: '2026-04-18', status: 'warning' },
-      { name: 'Civil ID Card', type: 'civil_id', expiry: '2024-02-10', status: 'expired' },
-      { name: 'Employment Contract', type: 'contract', expiry: '2026-08-01', status: 'active' }
-    ],
-    promotions: [],
-    disciplinaries: [
-      { type: 'Written Warning', reason: 'Repeated late check-ins without valid justification', date: '2023-04-12', action: 'Warning issued' }
-    ],
-    bonuses: [
-      { amount: 300, reason: 'Quarterly Target Achievement', date: '2023-09-30' }
-    ],
-    transfers: []
-  },
-  {
-    id: 'EMP-003',
-    name: 'Mohammed Al-Abri',
-    role: 'Audit Intern',
-    dept: 'Audit',
-    email: 'mohammed.a@maisarah.om',
-    phone: '+968 9876 5432',
-    companyPhone: '+968 2456 0003',
-    civilId: '107654321',
-    passportNo: 'OM3456789',
-    residencyNo: 'PR7654321',
-    nationality: 'Omani',
-    dob: '2000-01-01',
-    gender: 'Male',
-    maritalStatus: 'Single',
-    joinedDate: '2026-02-15',
-    immediateSupervisor: 'Ahmed Al-Kharusi',
-    basicSalary: 450,
-    type: 'Trainee',
-    accommodationStatus: 'Company Accommodation',
-    allowances: { transport: 50, housing: 100, other: 0 },
-    education: [
-      { degree: 'Diploma', field: 'Accounting', institution: 'Higher College of Technology', year: '2024' }
-    ],
-    experience: [],
-    family: [],
-    emergencyContact: { name: 'Ali Al-Abri', relation: 'Father', phone: '+968 9911 2233' },
-    documents: [
-      { name: 'Civil ID Card', type: 'civil_id', expiry: '2028-12-31', status: 'active' }
-    ],
-    promotions: [],
-    disciplinaries: [],
-    bonuses: [],
-    transfers: []
-  },
-  {
-    id: 'EMP-004',
-    name: 'Tarek Mahmoud',
-    role: 'Tax Consultant',
-    dept: 'Tax & VAT',
-    email: 'tarek.m@maisarah.om',
-    phone: '+968 9444 5566',
-    companyPhone: '+968 2456 0004',
-    civilId: '209876543',
-    passportNo: 'EG9876543',
-    residencyNo: 'PR5566778',
-    nationality: 'Egyptian',
-    dob: '1985-11-20',
-    gender: 'Male',
-    maritalStatus: 'Married',
-    joinedDate: '2022-03-01',
-    immediateSupervisor: 'Sara Al-Balushi',
-    basicSalary: 1400,
-    type: 'Experienced',
-    accommodationStatus: 'Lives with family',
-    allowances: { transport: 150, housing: 250, other: 50 },
-    education: [
-      { degree: 'Bachelor of Commerce', field: 'Accounting', institution: 'Cairo University', year: '2007' }
-    ],
-    experience: [
-      { role: 'Senior Tax Officer', company: 'Cairo Tax Authority', duration: '8 Years' }
-    ],
-    family: [
-      { name: 'Yasmine Mahmoud', relation: 'Spouse', dob: '1990-05-15' }
-    ],
-    emergencyContact: { name: 'Moustafa Mahmoud', relation: 'Brother', phone: '+20 100 123 4567' },
-    documents: [
-      { name: 'Passport Copy', type: 'passport', expiry: '2029-05-01', status: 'active' as const },
-      { name: 'Civil ID Card', type: 'civil_id', expiry: '2025-11-01', status: 'active' as const }
-    ],
-    promotions: [],
-    disciplinaries: [],
-    bonuses: [],
-    transfers: []
-  }
-];
 
 // Helper to determine work schedule based on nationality
 export const getWorkSchedule = (nationality: string) => {
@@ -586,7 +418,6 @@ export default function HREmployees() {
       return () => clearTimeout(timer);
     }
   }, [notification.show]);
-  const [viewingDoc, setViewingDoc] = useState<{ name: string; type: string; expiry: string; status: string; employeeName: string } | null>(null);
 
   // ── Tab-Specific In-Place Edit States & Handlers ──
   // 1. Compensation (Salary) Edit State
@@ -923,34 +754,46 @@ export default function HREmployees() {
     if (!selectedEmp || !newDocForm.name.trim()) return;
     try {
       setSavingDoc(true);
+      const expiry = newDocForm.expiry || '';
+      const days = expiry ? daysLeft(expiry) : null;
       const newDocItem = {
         name: newDocForm.name.trim(),
         type: newDocForm.type,
-        expiry: newDocForm.expiry || '2028-12-31',
-        status: 'active',
+        expiry: expiry || 'N/A',
+        status: (days === null ? 'active' : days < 0 ? 'expired' : days <= EXPIRY_WARNING_DAYS ? 'warning' : 'active') as 'active' | 'expired' | 'warning',
         url: newDocForm.url || undefined
       };
 
       const updatedDocs = [...(selectedEmp.documents || []), newDocItem];
 
-      // Update hr_employees.documents
-      await supabase.from('hr_employees').update({
-        documents: updatedDocs
-      }).eq('id', selectedEmp.id);
+      // The record shown on the HR Documents page
+      const { error: recordError } = await supabase.from('hr_documents').insert({
+        employee_id: selectedEmp.id,
+        doc_name: newDocItem.name,
+        doc_type: newDocForm.type,
+        number: newDocForm.number.trim() || null,
+        expiry_date: expiry || null,
+        file_url: newDocForm.url || null,
+        status: newDocItem.status === 'expired' ? 'Expired' : newDocItem.status === 'warning' ? 'Expiring Soon' : 'Active'
+      });
+      if (recordError) throw recordError;
 
-      // Also create record in hr_documents table
-      try {
-        await supabase.from('hr_documents').insert({
-          employee_id: selectedEmp.id,
-          doc_name: newDocForm.name.trim(),
-          doc_type: newDocForm.type as any,
-          number: newDocForm.number || `DOC-${Date.now().toString().slice(-6)}`,
-          expiry_date: newDocForm.expiry || '2028-12-31',
-          file_url: newDocForm.url || null,
-          status: 'Active'
+      // The list on the employee's own file
+      const { data: onProfile, error: profileError } = await supabase.from('hr_employees')
+        .update({ documents: updatedDocs })
+        .eq('id', selectedEmp.id)
+        .select('id');
+      if (profileError) throw profileError;
+      if (!onProfile?.length) {
+        setIsAddingDoc(false);
+        setNewDocForm({ name: '', type: 'Civil ID', expiry: '', number: '', url: '' });
+        setNotification({
+          show: true,
+          title: isAr ? 'حفظت جزئياً' : 'Saved in HR Documents only',
+          message: isAr ? 'هذا الشخص ليس له ملف موارد بشرية بعد، فلن تظهر الوثيقة في ملفه. احفظ بيانات الموظف أولاً.' : 'This person has no HR file yet, so it will not show here. Save their details first.',
+          type: 'error'
         });
-      } catch (dErr) {
-        console.warn('hr_documents insert notice:', dErr);
+        return;
       }
 
       const updatedEmployees = employees.map(emp => {
@@ -975,6 +818,12 @@ export default function HREmployees() {
       });
     } catch (err) {
       console.error('Error adding document:', err);
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ' : 'Error',
+        message: isAr ? 'لم يتم حفظ الوثيقة.' : 'The document was not saved.',
+        type: 'error'
+      });
     } finally {
       setSavingDoc(false);
     }
@@ -1630,7 +1479,7 @@ export default function HREmployees() {
           relation: formData.emergencyRelation,
           phone: formData.emergencyPhone
         },
-        documents: [{ name: 'Civil ID Card', type: 'civil_id', expiry: '2028-12-31', status: 'active' as const }],
+        documents: [],
         promotions: [],
         disciplinaries: [],
         bonuses: [],
@@ -3144,27 +2993,21 @@ export default function HREmployees() {
                                 }`}>
                                 {doc.status}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (doc.url) {
+                              {doc.url ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
                                     const stored = pathFromUrl(doc.url);
                                     if (stored) void openDocument(stored);
-                                    else window.open(doc.url, '_blank');
-                                  } else {
-                                    setViewingDoc({
-                                      name: doc.name,
-                                      type: doc.type,
-                                      expiry: doc.expiry,
-                                      status: doc.status,
-                                      employeeName: selectedEmp.name
-                                    });
-                                  }
-                                }}
-                                className="text-[10px] font-black text-gray-500 hover:text-[#A11212] uppercase cursor-pointer"
-                              >
-                                View
-                              </button>
+                                    else window.open(doc.url, '_blank', 'noopener');
+                                  }}
+                                  className="text-[10px] font-black text-gray-500 hover:text-[#A11212] uppercase cursor-pointer"
+                                >
+                                  {isAr ? 'عرض' : 'View'}
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-gray-400">{isAr ? 'لا يوجد ملف' : 'No file'}</span>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -4164,104 +4007,6 @@ export default function HREmployees() {
         </div>
       )}
 
-      {/* ── Document Viewer Modal ── */}
-      {viewingDoc && (
-        <div className="fixed inset-0 z-55 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col border border-gray-100 animate-scale-up">
-            {/* Header */}
-            <div className="px-6 py-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-              <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">Document Preview</h3>
-                <p className="text-[10px] text-gray-400 font-bold mt-1">File: {viewingDoc.name}</p>
-              </div>
-              <button
-                onClick={() => setViewingDoc(null)}
-                className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-200 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Document Content Wrapper */}
-            <div className="p-8 bg-gray-100 flex-1 flex justify-center items-center">
-              <div className="bg-white w-full aspect-[1/1.414] rounded-2xl shadow-md border border-gray-200 p-6 flex flex-col justify-between relative overflow-hidden">
-                {/* Watermark Logo */}
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.03] select-none">
-                  <div className="w-64 h-64 bg-[#A11212] rounded-full flex items-center justify-center text-white text-[120px] font-black">م</div>
-                </div>
-
-                {/* Doc Header */}
-                <div className="border-b-2 border-[#A11212] pb-4 flex justify-between items-center">
-                  <div>
-                    <h4 className="text-[10px] font-black text-[#A11212] tracking-widest uppercase">Maisarah HR Registry</h4>
-                    <p className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Secured Document Vault</p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[9px] bg-green-50 text-green-700 font-black px-2 py-0.5 rounded border border-green-150 uppercase tracking-widest">
-                      {viewingDoc.status}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Doc Body */}
-                <div className="my-8 space-y-6 flex-1 flex flex-col justify-center">
-                  <div className="text-center">
-                    <span className="text-[10px] text-[#A11212] font-black uppercase tracking-widest">Official Document</span>
-                    <h2 className="text-xl font-black text-gray-900 mt-1 uppercase tracking-wider">{viewingDoc.type}</h2>
-                  </div>
-
-                  <div className="space-y-3 bg-gray-50 p-4 rounded-xl border border-gray-150 text-xs">
-                    <div className="flex justify-between border-b border-gray-200/50 pb-2">
-                      <span className="text-gray-400 font-bold">Employee Name:</span>
-                      <span className="font-black text-gray-900">{viewingDoc.employeeName}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-gray-200/50 pb-2">
-                      <span className="text-gray-400 font-bold">Document Type:</span>
-                      <span className="font-black text-gray-900">{viewingDoc.type}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-gray-200/50 pb-2">
-                      <span className="text-gray-400 font-bold">File Reference:</span>
-                      <span className="font-mono text-gray-700">{viewingDoc.name}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-400 font-bold">Expiry Date:</span>
-                      <span className="font-black text-[#A11212]">{viewingDoc.expiry}</span>
-                    </div>
-                  </div>
-
-                  <div className="text-[8px] text-gray-400 text-center font-bold">
-                    This document copy is verified by the Maisarah Human Resources Department.
-                  </div>
-                </div>
-
-                {/* Doc Footer */}
-                <div className="border-t border-gray-150 pt-4 flex justify-between items-center text-[7px] text-gray-400 font-bold">
-                  <span>SYSTEM HASH: SHA-256/MSRH-{viewingDoc.name.split('.')[0]}</span>
-                  <span>CONFIDENTIAL</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Footer Buttons */}
-            <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex gap-3">
-              <button
-                onClick={() => {
-                  alert('Document download initiated successfully.');
-                }}
-                className="flex-1 py-2.5 bg-[#A11212] text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-[#800e0e] transition-all cursor-pointer"
-              >
-                Download PDF
-              </button>
-              <button
-                onClick={() => setViewingDoc(null)}
-                className="flex-1 py-2.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
