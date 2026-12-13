@@ -58,7 +58,6 @@ import DepartmentPerformance from './pages/Manager/DepartmentPerformance';
 import ManagerServiceTracker from './pages/Manager/ServiceTracker';
 import ClientManagement from './pages/Manager/ClientManagement';
 import FinancialControl from './pages/Manager/FinancialControl';
-import StrategicAnalytics from './pages/Manager/StrategicAnalytics';
 import ExecutiveApprovals from './pages/Manager/ExecutiveApprovals';
 import ExecutiveReports from './pages/Manager/ExecutiveReports';
 import ManagerBusinessClub from './pages/Manager/ManagerBusinessClub';
@@ -154,7 +153,7 @@ function App() {
               <Route path="/manager/club" element={<ManagerBusinessClub />} />
               <Route path="/manager/departments" element={<DepartmentPerformance />} />
               <Route path="/manager/hr" element={<EmployeeManagement />} />
-              <Route path="/manager/analytics" element={<Navigate to="/manager/reports?tab=strategic" replace />} />
+              <Route path="/manager/analytics" element={<Navigate to="/manager/reports" replace />} />
               <Route path="/manager/approvals" element={<ExecutiveApprovals />} />
               <Route path="/manager/reports" element={<ExecutiveReports />} />
               <Route path="/manager/activity-log" element={<SystemControl />} />
