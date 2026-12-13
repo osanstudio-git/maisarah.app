@@ -107,8 +107,8 @@ CREATE INDEX IF NOT EXISTS idx_notifications_role ON public.notifications(role);
 -- 5. STORAGE BUCKET: `documents` (Company Legal Documents & Job Deliverables)
 -- ----------------------------------------------------------------------------
 INSERT INTO storage.buckets (id, name, public)
-VALUES ('documents', 'documents', true)
-ON CONFLICT (id) DO UPDATE SET public = true;
+VALUES ('documents', 'documents', false)
+ON CONFLICT (id) DO NOTHING;   -- access rules: documents_setup.sql
 
 -- Storage RLS: allow authenticated users to upload and anyone to read
 DO $$

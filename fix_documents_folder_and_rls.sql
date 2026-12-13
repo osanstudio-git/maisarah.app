@@ -12,7 +12,7 @@ ALTER TABLE public.services ADD COLUMN IF NOT EXISTS job_documents JSONB DEFAULT
 
 -- 2. Ensure `documents` Storage bucket exists
 INSERT INTO storage.buckets (id, name, public)
-VALUES ('documents', 'documents', true)
+VALUES ('documents', 'documents', false)
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. Storage Policies for `documents` bucket (folders under `companies/<client_id>/...` and `jobs/<job_id>/...`)

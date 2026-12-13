@@ -2,8 +2,8 @@
 -- Maisarah: Messages page
 -- Run once in the Supabase SQL Editor. Safe to run again.
 --   * private chats are seen only by the two people
---   * client chats: the manager sees all; other staff only their own clients
---     (assigned to them, or they have a job for that client)
+--   * client chats: the manager and Client Relations (CRM) see all; other staff
+--     only their own clients (assigned to them, or they have a job for that client)
 --   * "Read Only" on the team channel is enforced by the database
 --   * attached files are stored privately (10 MB each)
 --   * unread counts and a bell notification for new messages
@@ -71,6 +71,18 @@ as $$
   );
 $$;
 
+-- Manager and Client Relations look after every client
+create or replace function public.sees_all_clients(person uuid)
+returns boolean language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = person
+      and (p.role::text in ('manager','crm')
+           or coalesce(to_jsonb(p.secondary_roles), '[]'::jsonb) ?| array['manager','crm'])
+  );
+$$;
+
 create or replace function public.person_name(person uuid)
 returns text language sql stable security definer set search_path = public
 as $$
@@ -115,7 +127,7 @@ $$;
 create or replace function public.can_chat_client(client text)
 returns boolean language sql stable security definer set search_path = public
 as $$
-  select public.is_manager_person(auth.uid())
+  select public.sees_all_clients(auth.uid())
       or (public.is_office_person(auth.uid()) and (
             exists (select 1 from public.clients c
                      where c.id::text = client and to_jsonb(c) ->> 'assigned_employee_id' = auth.uid()::text)
@@ -270,7 +282,7 @@ begin
       select to_jsonb(c) ->> 'company_name' into heading from public.clients c where c.id = new.client_id;
       people := array(
         select p.id from public.profiles p
-        where public.is_manager_person(p.id)
+        where public.sees_all_clients(p.id)
            or (public.is_office_person(p.id) and (
                 exists (select 1 from public.clients c where c.id = new.client_id and to_jsonb(c) ->> 'assigned_employee_id' = p.id::text)
              or exists (select 1 from public.services s where s.client_id::text = new.client_id::text and to_jsonb(s) ->> 'employee_id' = p.id::text))));

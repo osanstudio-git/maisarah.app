@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
+import { signStoredUrl } from '../../utils/documentFiles';
 import {
   Folder, FileText, Search, PlusCircle, Download, UploadCloud, Eye, Trash2, Calendar,
   AlertTriangle, ShieldAlert, CheckCircle2, Loader2, X, Printer, Copy, Check, ExternalLink,
@@ -587,6 +588,8 @@ export default function HRDocuments() {
         });
       }
 
+      parsedDocs = await Promise.all(parsedDocs.map(async d => ({ ...d, fileUrl: await signStoredUrl(d.fileUrl) })));
+
       setDocuments(parsedDocs);
       localStorage.setItem('hr_documents', JSON.stringify(parsedDocs));
     } catch (err) {
@@ -696,6 +699,7 @@ export default function HRDocuments() {
       console.warn('Direct hr_documents DB insert notice:', err);
     }
 
+    tempDoc.fileUrl = await signStoredUrl(tempDoc.fileUrl);
     const nextDocs = [tempDoc, ...documents];
     setDocuments(nextDocs);
     localStorage.setItem('hr_documents', JSON.stringify(nextDocs));
@@ -739,10 +743,11 @@ export default function HRDocuments() {
           console.warn('Storage upload fallback:', e);
         }
 
-        // Update in state
-        setDocuments(prev => prev.map(d => d.id === docId ? { ...d, fileUrl: fileUrlToSave } : d));
+        // Update in state, with a link that works now (the saved one only records where the file is)
+        const viewUrl = await signStoredUrl(fileUrlToSave);
+        setDocuments(prev => prev.map(d => d.id === docId ? { ...d, fileUrl: viewUrl } : d));
         if (viewingDoc && viewingDoc.id === docId) {
-          setViewingDoc(prev => prev ? { ...prev, fileUrl: fileUrlToSave } : null);
+          setViewingDoc(prev => prev ? { ...prev, fileUrl: viewUrl } : null);
         }
 
         // Update in localStorage
@@ -792,7 +797,7 @@ export default function HRDocuments() {
       window.print();
       return;
     }
-    const isPdf = doc.fileUrl && (doc.fileUrl.startsWith('data:application/pdf') || doc.fileUrl.endsWith('.pdf'));
+    const isPdf = doc.fileUrl && (doc.fileUrl.startsWith('data:application/pdf') || doc.fileUrl.split('?')[0].toLowerCase().endsWith('.pdf'));
     printWindow.document.write(`
       <!DOCTYPE html>
       <html dir="${isAr ? 'rtl' : 'ltr'}">
@@ -1177,7 +1182,7 @@ export default function HRDocuments() {
               <div className="p-6">
                 {viewingDoc.fileUrl ? (
                   // ── CASE 1: File/Image is uploaded ──
-                  viewingDoc.fileUrl.startsWith('data:application/pdf') || viewingDoc.fileUrl.toLowerCase().endsWith('.pdf') ? (
+                  viewingDoc.fileUrl.startsWith('data:application/pdf') || viewingDoc.fileUrl.split('?')[0].toLowerCase().endsWith('.pdf') ? (
                     <div className="space-y-3">
                       <div className="relative rounded-2xl overflow-hidden border border-gray-200 bg-gray-100">
                         <iframe

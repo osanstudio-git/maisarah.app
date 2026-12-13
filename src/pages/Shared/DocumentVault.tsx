@@ -1,626 +1,326 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { supabase } from '../../lib/supabaseClient';
-import { useAuth } from '../../hooks/useAuth';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  Folder,
-  FolderOpen,
-  UploadCloud,
-  File,
-  Download,
-  Trash2,
-  Building2,
-  AlertTriangle,
-  Search,
-  RefreshCw,
-  ShieldCheck,
-  Briefcase,
-  FileText
-} from 'lucide-react';
+import { ChevronLeft, Folder, FolderOpen, Search, Upload } from 'lucide-react';
+import { supabase } from '../../lib/supabaseClient';
 import CompanyDocumentManager, { type CompanyDocument } from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
+import FileRow from '../../components/common/FileRow';
 import {
-  DOCUMENTS_BUCKET,
-  ensureCompanyDocumentFolder,
-  getCompanyVaultPrefix,
-  isFolderPlaceholder,
-} from '../../utils/companyFolder';
+  BUCKET, deleteDocument, downloadDocument, formatDay, formatSize, openDocument, storageName,
+  tooLarge, uploadDocument, useDocumentFiles,
+} from '../../utils/documentFiles';
+import { documentGaps, expiryText, TONES, STANDARD_DOCUMENTS } from '../../utils/companyDocs';
+import { isFolderPlaceholder } from '../../utils/companyFolder';
+import { ErrorBox, primaryButton } from '../Manager/employees/ui';
 
-interface VaultClient {
+interface Company {
   id: string;
   company_name?: string | null;
-  full_name?: string | null;
   cr_number?: string | null;
-  civil_id?: string | null;
-  tax_number?: string | null;
   vat_number?: string | null;
+  tax_number?: string | null;
+  portal_user_id?: string | null;
   common_documents?: CompanyDocument[] | null;
   is_archived?: boolean | null;
-  created_at?: string;
 }
+interface Job { id: string; title: string; status?: string; job_documents?: JobDocument[] | null }
+interface Stored { path: string; name: string; size: number; created_at?: string; fromClient: boolean }
 
-interface VaultStorageFile {
-  name: string;
-  fullPath: string;
-  size: number;
-  created_at?: string;
-  source: 'vault' | 'legacy';
-}
-
-interface ClientServiceJob {
-  id: string;
-  title: string;
-  status?: string;
-  job_documents?: JobDocument[] | null;
-  created_at?: string;
-}
+type Tab = 'company' | 'files' | 'work';
 
 const DocumentVault: React.FC = () => {
-  const { t, i18n } = useTranslation();
-  const { user, role } = useAuth();
+  const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = useCallback((en: string, ar: string) => (isAr ? ar : en), [isAr]);
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('company') || '';
 
-  const [clients, setClients] = useState<VaultClient[]>([]);
-  const [clientsLoading, setClientsLoading] = useState(true);
-  const [folderSearch, setFolderSearch] = useState('');
-  const [selectedClient, setSelectedClient] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'legal' | 'vault' | 'deliverables'>('legal');
-
-  const [vaultFiles, setVaultFiles] = useState<VaultStorageFile[]>([]);
-  const [clientJobs, setClientJobs] = useState<ClientServiceJob[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [search, setSearch] = useState('');
+  const [show, setShow] = useState<'expiring' | 'missing'>('expiring');
+  const [tab, setTab] = useState<Tab>('company');
+  const [stored, setStored] = useState<Stored[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [loadingFiles, setLoadingFiles] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
+  const openRef = useRef(openId);
+  openRef.current = openId;
+  const { files, save, reload } = useDocumentFiles(openId);
 
-  const fetchClients = useCallback(async () => {
-    setClientsLoading(true);
-    setError('');
-    try {
-      let { data, error: queryErr } = await supabase
-        .from('clients')
-        .select('id, company_name, cr_number, civil_id, tax_number, vat_number, common_documents, is_archived, created_at')
-        .order('created_at', { ascending: false });
+  const nameOf = useCallback((c: Company) => c.company_name || L('Company', 'شركة'), [L]);
 
-      if (queryErr && queryErr.message?.includes('column')) {
-        const fallback = await supabase
-          .from('clients')
-          .select('id, company_name, cr_number, created_at')
-          .order('created_at', { ascending: false });
-        data = fallback.data as any;
-        queryErr = fallback.error;
-      }
-
-      if (queryErr) throw queryErr;
-
-      const activeOnly = ((data as VaultClient[]) || []).filter(c => !c.is_archived);
-      setClients(activeOnly);
-    } catch (err: any) {
-      console.error('Error loading client folders:', err);
-      setError(
-        err?.message ||
-          (isAr ? 'تعذر تحميل مجلدات العملاء. تحقق من الصلاحيات.' : 'Could not load company folders. Check database permissions.')
-      );
-    } finally {
-      setClientsLoading(false);
-    }
-  }, [isAr]);
-
-  const fetchCompanyFolderContents = useCallback(async (clientId: string, companyLabel?: string | null) => {
-    setFilesLoading(true);
-    setError('');
-    try {
-      const vaultPrefix = getCompanyVaultPrefix(clientId);
-
-      const [vaultRes, legacyRes, jobsRes] = await Promise.all([
-        supabase.storage
-          .from(DOCUMENTS_BUCKET)
-          .list(vaultPrefix, { limit: 100, offset: 0, sortBy: { column: 'created_at', order: 'desc' } }),
-        supabase.storage
-          .from(DOCUMENTS_BUCKET)
-          .list(`${clientId}`, { limit: 100, offset: 0, sortBy: { column: 'created_at', order: 'desc' } }),
-        supabase
-          .from('services')
-          .select('id, title, status, job_documents, created_at')
-          .eq('client_id', clientId)
-          .order('created_at', { ascending: false }),
-      ]);
-
-      const combinedFiles: VaultStorageFile[] = [];
-
-      if (vaultRes.data) {
-        vaultRes.data.forEach((f: any) => {
-          if (f.id && !isFolderPlaceholder(f.name)) {
-            combinedFiles.push({
-              name: f.name,
-              fullPath: `${vaultPrefix}/${f.name}`,
-              size: f.metadata?.size || 0,
-              created_at: f.created_at,
-              source: 'vault',
-            });
-          }
-        });
-      }
-
-      if (legacyRes.data) {
-        legacyRes.data.forEach((f: any) => {
-          if (f.id && !isFolderPlaceholder(f.name)) {
-            combinedFiles.push({
-              name: f.name,
-              fullPath: `${clientId}/${f.name}`,
-              size: f.metadata?.size || 0,
-              created_at: f.created_at,
-              source: 'legacy',
-            });
-          }
-        });
-      }
-
-      // If no files exist yet in the vault prefix, lazily ensure folder structure exists
-      if ((!vaultRes.data || vaultRes.data.length === 0) && role !== 'client') {
-        ensureCompanyDocumentFolder(clientId, companyLabel);
-      }
-
-      setVaultFiles(combinedFiles);
-      setClientJobs((jobsRes.data as ClientServiceJob[]) || []);
-
-      if (vaultRes.error && vaultRes.error.message !== 'The resource was not found') {
-        console.warn('Vault list notice:', vaultRes.error.message);
-      }
-    } catch (err: any) {
-      console.error('Error fetching company folder contents:', err);
-      if (err?.message !== 'The resource was not found') {
-        setError(t('vault.fetchError'));
-      }
-    } finally {
-      setFilesLoading(false);
-    }
-  }, [role, t]);
+  const loadCompanies = useCallback(async () => {
+    const [list, allowed] = await Promise.all([
+      supabase.from('clients').select('*'),
+      supabase.rpc('document_companies'),
+    ]);
+    setLoading(false);
+    setNeedsSetup(!!allowed.error);
+    if (list.error) return setError(list.error.message);
+    const mine = allowed.error ? null : new Set((allowed.data || []).map(String));
+    setCompanies(((list.data || []) as Company[]).filter(c => !c.is_archived && (!mine || mine.has(c.id))));
+  }, []);
 
   useEffect(() => {
-    if (role === 'client') {
-      setSelectedClient(user?.id || null);
-      setClientsLoading(false);
-    } else {
-      fetchClients();
+    loadCompanies();
+    const channel = supabase
+      .channel('document-vault-clients')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => loadCompanies())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [loadCompanies]);
 
-      const channel = supabase
-        .channel('document-vault-clients-live')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchClients())
-        .subscribe();
+  const sorted = useMemo(() => [...companies].sort((a, b) => nameOf(a).localeCompare(nameOf(b))), [companies, nameOf]);
+  const listed = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? sorted.filter(c => nameOf(c).toLowerCase().includes(q) || (c.cr_number || '').toLowerCase().includes(q)) : sorted;
+  }, [sorted, search, nameOf]);
+  const gaps = useMemo(() => sorted.map(c => ({ company: c, ...documentGaps(c) })), [sorted]);
+  const active = companies.find(c => c.id === openId) || null;
+  const login = active?.portal_user_id && active.portal_user_id !== active.id ? active.portal_user_id : '';
 
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    }
-  }, [role, user?.id, fetchClients]);
-
-  const selectedClientObj = useMemo(
-    () => clients.find(c => c.id === selectedClient) || null,
-    [clients, selectedClient]
-  );
+  const loadFiles = useCallback(async () => {
+    if (!openId) return;
+    // Office files, what the client uploaded, and the places older uploads were kept
+    const folders: [string, boolean][] = [
+      [`companies/${openId}/vault`, false], [openId, false],
+      [`companies/${openId}/uploads`, true], [`${openId}/uploads`, true],
+      ...(login ? [[`${login}/uploads`, true] as [string, boolean]] : []),
+    ];
+    const [lists, work] = await Promise.all([
+      Promise.all(folders.map(([folder]) => supabase.storage.from(BUCKET).list(folder, { limit: 1000, sortBy: { column: 'created_at', order: 'desc' } }))),
+      supabase.from('services').select('id, title, status, job_documents, created_at').eq('client_id', openId).order('created_at', { ascending: false }),
+    ]);
+    if (openRef.current !== openId) return; // another company was opened meanwhile
+    setStored(lists.flatMap((res, i) => (res.data || [])
+      .filter((f: any) => f.id && !isFolderPlaceholder(f.name))
+      .map((f: any) => ({ path: `${folders[i][0]}/${f.name}`, name: f.name, size: f.metadata?.size || 0, created_at: f.created_at, fromClient: folders[i][1] }))));
+    setJobs((work.data || []) as Job[]);
+    setLoadingFiles(false);
+  }, [openId, login]);
 
   useEffect(() => {
-    if (selectedClient) {
-      fetchCompanyFolderContents(selectedClient, selectedClientObj?.company_name || selectedClientObj?.full_name);
-    }
-  }, [selectedClient, fetchCompanyFolderContents]);
+    setStored([]);
+    setJobs([]);
+    setError('');
+    setTab('company');
+    setLoadingFiles(!!openId);
+  }, [openId]);
+  useEffect(() => { loadFiles(); }, [loadFiles]);
 
-  const filteredClients = useMemo(() => {
-    const q = folderSearch.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(c =>
-      (c.company_name || '').toLowerCase().includes(q) ||
-      (c.full_name || '').toLowerCase().includes(q) ||
-      (c.cr_number || '').toLowerCase().includes(q) ||
-      (c.civil_id || '').toLowerCase().includes(q)
-    );
-  }, [clients, folderSearch]);
+  const realName = (f: Stored) => files[f.path]?.file_name || f.name.replace(/^\d+_/, '');
+  const cannotOpen = () => setError(L('Could not open the file.', 'تعذر فتح الملف.'));
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file || !selectedClient) return;
-
+  const upload = async (file: File) => {
+    const problem = tooLarge(file, isAr);
+    if (problem) return setError(problem);
     setUploading(true);
     setError('');
-
-    const parts = file.name.split('.');
-    const ext = parts.length > 1 ? `.${parts.pop()}` : '';
-    const baseClean = parts.join('.').replace(/[^a-zA-Z0-9._-]/g, '_') || 'document';
-    const fileName = `${baseClean}_${Date.now()}${ext}`;
-    const filePath = `${getCompanyVaultPrefix(selectedClient)}/${fileName}`;
-
     try {
-      const { error: uploadError } = await supabase.storage
-        .from(DOCUMENTS_BUCKET)
-        .upload(filePath, file, { upsert: true });
-
-      if (uploadError) throw uploadError;
-
-      await fetchCompanyFolderContents(selectedClient, selectedClientObj?.company_name);
+      const path = `companies/${openId}/vault/${storageName(file)}`;
+      await uploadDocument(path, file);
+      const failed = await save(path, file.name, false);
+      if (failed) throw new Error(failed);
+      await loadFiles();
     } catch (err: any) {
-      console.error('Upload error:', err);
-      setError(err?.message || t('vault.uploadError'));
+      setError(`${L('Not saved', 'لم يتم الحفظ')}: ${err.message}`);
     } finally {
       setUploading(false);
-      event.target.value = '';
     }
   };
 
-  const handleDownload = async (file: VaultStorageFile) => {
-    try {
-      const { data, error: dlErr } = await supabase.storage
-        .from(DOCUMENTS_BUCKET)
-        .download(file.fullPath);
-
-      if (dlErr) throw dlErr;
-
-      const url = URL.createObjectURL(data);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.name;
-      document.body.appendChild(link);
-      link.click();
-      URL.revokeObjectURL(url);
-      document.body.removeChild(link);
-    } catch (err: any) {
-      console.error('Download error:', err);
-      setError(err?.message || t('vault.downloadError'));
-    }
+  const remove = async (f: Stored) => {
+    if (!window.confirm(L(`Delete "${realName(f)}"? This cannot be undone.`, `حذف "${realName(f)}"؟ لا يمكن التراجع.`))) return;
+    setError('');
+    if (!(await deleteDocument(f.path))) return setError(L('Not deleted. You may not have permission.', 'لم يتم الحذف. قد لا تملك الصلاحية.'));
+    reload();
+    loadFiles();
   };
 
-  const handleDelete = async (file: VaultStorageFile) => {
-    if (!selectedClient) return;
-    if (!window.confirm(t('vault.confirmDelete'))) return;
+  const fileList = (list: Stored[], empty: string) => list.length === 0
+    ? <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">{empty}</p>
+    : (
+      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+        {list.map(f => (
+          <FileRow
+            key={f.path}
+            isAr={isAr}
+            title={realName(f)}
+            detail={[formatSize(f.size), formatDay(f.created_at, isAr)].filter(Boolean).join(' · ')}
+            shared={files[f.path]?.shared}
+            onShare={f.fromClient ? undefined : async value => setError(await save(f.path, realName(f), value))}
+            onView={async () => { if (!(await openDocument(f.path))) cannotOpen(); }}
+            onDownload={async () => { if (!(await downloadDocument(f.path, realName(f)))) cannotOpen(); }}
+            onDelete={() => remove(f)}
+          />
+        ))}
+      </ul>
+    );
 
-    try {
-      const { error: delErr } = await supabase.storage
-        .from(DOCUMENTS_BUCKET)
-        .remove([file.fullPath]);
-
-      if (delErr) throw delErr;
-      await fetchCompanyFolderContents(selectedClient, selectedClientObj?.company_name);
-    } catch (err: any) {
-      console.error('Delete error:', err);
-      setError(err?.message || t('vault.deleteError'));
-    }
+  const office = stored.filter(f => !f.fromClient);
+  const fromClient = stored.filter(f => f.fromClient);
+  const rows = gaps.filter(g => (show === 'expiring' ? g.expiring.length : g.missing.length) > 0);
+  const titleOf = (d: CompanyDocument) => {
+    const standard = STANDARD_DOCUMENTS.find(s => s.key === d.key);
+    return standard ? L(standard.en, standard.ar) : d.title;
   };
-
-  const formatBytes = (bytes: number, decimals = 2) => {
-    if (!+bytes) return '0 Bytes';
-    const k = 1024;
-    const dm = decimals < 0 ? 0 : decimals;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
-  };
+  const choose = (id: string) => setParams(id ? { company: id } : {});
 
   return (
-    <div className="h-[calc(100vh-8rem)] flex flex-col md:flex-row bg-white rounded-3xl shadow-xl border border-gray-100 overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
-
-      {/* Left Sidebar: Automatically Generated Company Folders */}
-      {role !== 'client' && (
-        <div className="w-full md:w-80 border-b md:border-b-0 md:border-e border-gray-100 flex flex-col bg-gray-50/50 flex-shrink-0 max-h-72 md:max-h-none">
-          <div className="p-5 bg-white border-b border-gray-100 flex-shrink-0 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-black text-gray-900 text-sm flex items-center gap-2.5 tracking-tight uppercase">
-                <Folder className="text-brand-dark" size={19} />
-                {t('vault.clientFolders')}
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-brand-dark border border-rose-100">
-                  {filteredClients.length}
-                </span>
-              </h3>
-              <button
-                type="button"
-                onClick={fetchClients}
-                className="p-1.5 text-gray-400 hover:text-brand-dark hover:bg-gray-100 rounded-lg transition cursor-pointer"
-                title={isAr ? 'تحديث المجلدات' : 'Refresh folders'}
-              >
-                <RefreshCw size={14} className={clientsLoading ? 'animate-spin' : ''} />
-              </button>
-            </div>
-
-            <div className="relative">
-              <Search className={`absolute ${isAr ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
-              <input
-                type="text"
-                value={folderSearch}
-                onChange={(e) => setFolderSearch(e.target.value)}
-                placeholder={isAr ? 'بحث باسم الشركة أو السجل التجاري...' : 'Search company or CR...'}
-                className={`w-full ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark`}
-              />
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto">
-            {clientsLoading ? (
-              <div className="flex justify-center p-10">
-                <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-brand-dark" />
-              </div>
-            ) : filteredClients.length === 0 ? (
-              <div className="p-8 text-center text-gray-400">
-                <Building2 size={32} className="mx-auto mb-2 opacity-25" />
-                <p className="text-xs font-bold text-gray-500">
-                  {isAr ? 'لا توجد مجلدات شركات مطابقة' : 'No company folders found'}
-                </p>
-              </div>
-            ) : (
-              filteredClients.map(client => {
-                const displayName = client.company_name || client.full_name || 'Company';
-                const isSelected = selectedClient === client.id;
-                const legalDocsCount = Array.isArray(client.common_documents) ? client.common_documents.length : 0;
-
-                return (
-                  <button
-                    key={client.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedClient(client.id);
-                      setActiveSubTab('legal');
-                    }}
-                    className={`w-full text-start px-4 py-3.5 border-b border-gray-100/80 transition-all flex items-center gap-3 cursor-pointer ${
-                      isSelected
-                        ? 'bg-red-50/70 border-s-4 border-s-brand-dark'
-                        : 'hover:bg-white'
-                    }`}
-                  >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                      isSelected ? 'bg-brand-dark text-white' : 'bg-white border border-gray-200 text-gray-500'
-                    }`}>
-                      {isSelected ? <FolderOpen size={18} /> : <Folder size={18} />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="font-black text-gray-900 text-xs truncate">{displayName}</h4>
-                      <div className="flex items-center gap-2 mt-0.5 text-[10px] font-bold text-gray-400">
-                        {client.cr_number ? (
-                          <span className="font-mono">CR: {client.cr_number}</span>
-                        ) : client.civil_id ? (
-                          <span className="font-mono">ID: {client.civil_id}</span>
-                        ) : (
-                          <span>{isAr ? 'ملف شركة' : 'Company Folder'}</span>
-                        )}
-                        {legalDocsCount > 0 && (
-                          <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-100">
-                            {legalDocsCount} {isAr ? 'وثائق' : 'docs'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
+    <div dir={isAr ? 'rtl' : 'ltr'} className="flex h-full min-h-[24rem] overflow-hidden rounded-xl border border-gray-200 bg-white">
+      {/* Companies */}
+      <div className={`w-full shrink-0 flex-col border-e border-gray-200 md:flex md:w-72 ${openId ? 'hidden' : 'flex max-h-72 md:max-h-none'}`}>
+        <div className="relative border-b border-gray-100 p-2">
+          <Search size={15} className="absolute start-5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            aria-label={L('Search', 'بحث')}
+            placeholder={L('Search company or CR…', 'بحث باسم الشركة أو السجل…')}
+            className="w-full rounded-lg border border-gray-200 py-2 pe-3 ps-9 text-sm outline-none focus:border-[#A11212]"
+          />
         </div>
-      )}
-
-      {/* Main Folder Workspace */}
-      <div className="flex-1 flex flex-col h-full bg-white min-w-0">
-
-        {/* Header */}
-        <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row items-start sm:items-center justify-between bg-white gap-4 shadow-xs z-10">
-          <div className={isAr ? 'text-right' : 'text-left'}>
-            <h3 className="font-black text-xl text-gray-900 flex items-center gap-2.5 tracking-tight">
-              {role === 'client'
-                ? t('vault.myDocuments')
-                : (selectedClientObj?.company_name || selectedClientObj?.full_name || t('vault.selectFolder'))}
-            </h3>
-            {selectedClient && (
-              <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-gray-500 font-semibold">
-                <span className="inline-flex items-center gap-1.5 text-emerald-700">
-                  <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-                  {t('vault.secureStorage')}
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <p className="p-6 text-center text-sm text-gray-500">{L('Loading…', 'جارٍ التحميل…')}</p>
+          ) : listed.length === 0 ? (
+            <p className="p-6 text-center text-sm text-gray-500">{search ? L('Nothing found', 'لا توجد نتائج') : L('No clients of yours yet', 'لا يوجد عملاء لديك بعد')}</p>
+          ) : listed.map(c => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => choose(c.id)}
+              className={`flex w-full cursor-pointer items-center gap-3 border-b border-gray-50 p-3 text-start ${c.id === openId ? 'bg-red-50' : 'hover:bg-gray-50'}`}
+            >
+              {c.id === openId ? <FolderOpen size={18} className="shrink-0 text-[#A11212]" /> : <Folder size={18} className="shrink-0 text-gray-400" />}
+              <span className="min-w-0">
+                <bdi className="block truncate text-sm font-semibold text-gray-900">{nameOf(c)}</bdi>
+                <span className="block text-xs text-gray-500">
+                  {c.cr_number && <><bdi>CR: {c.cr_number}</bdi> · </>}{L(`${c.common_documents?.length || 0} documents`, `${c.common_documents?.length || 0} مستندات`)}
                 </span>
-                {selectedClientObj?.cr_number && (
-                  <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px] font-black">
-                    CR: {selectedClientObj.cr_number}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {selectedClient && (activeSubTab === 'vault' || role === 'client') && (
-            <div className="flex-shrink-0 w-full sm:w-auto">
-              <label className="cursor-pointer bg-brand-dark hover:bg-red-800 text-white px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-md active:scale-95">
-                {uploading ? (
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-white/30 border-t-white" />
-                ) : (
-                  <>
-                    <UploadCloud size={16} />
-                    {t('vault.uploadFile')}
-                  </>
-                )}
-                <input
-                  type="file"
-                  className="hidden"
-                  onChange={handleFileUpload}
-                  disabled={uploading}
-                />
-              </label>
-            </div>
-          )}
+              </span>
+            </button>
+          ))}
         </div>
+      </div>
 
-        {/* Sub-folder tabs for staff when a company is selected */}
-        {selectedClient && role !== 'client' && (
-          <div className="px-5 py-2.5 border-b border-gray-100 bg-gray-50/70 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('legal')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
-                activeSubTab === 'legal'
-                  ? 'bg-brand-dark text-white shadow-sm'
-                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              <ShieldCheck size={14} />
-              {isAr ? 'الوثائق القانونية الرسمية' : 'Company Legal Docs'}
-              <span className="opacity-80">({selectedClientObj?.common_documents?.length || 0})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('vault')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
-                activeSubTab === 'vault'
-                  ? 'bg-brand-dark text-white shadow-sm'
-                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              <FileText size={14} />
-              {isAr ? 'ملفات ومرفقات الشركة' : 'General Company Files'}
-              <span className="opacity-80">({vaultFiles.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('deliverables')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition cursor-pointer ${
-                activeSubTab === 'deliverables'
-                  ? 'bg-brand-dark text-white shadow-sm'
-                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              <Briefcase size={14} />
-              {isAr ? 'مخرجات الخدمات والأعمال' : 'Job Deliverables'}
-              <span className="opacity-80">({clientJobs.length})</span>
-            </button>
-          </div>
+      {/* One company, or what needs attention */}
+      <div className={`min-w-0 flex-1 flex-col md:flex ${openId ? 'flex' : 'flex border-t border-gray-200 md:border-t-0'}`}>
+        {needsSetup && (
+          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-800">
+            {L('Run documents_setup.sql in Supabase. Until then the files are not private.', 'شغّل ملف documents_setup.sql في Supabase. حتى ذلك الحين الملفات ليست خاصة.')}
+          </p>
         )}
-
-        {error && (
-          <div className="mx-5 mt-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-2xl flex items-center gap-3 text-xs font-bold shadow-xs">
-            <AlertTriangle size={16} className="shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 bg-gray-50/30">
-          {!selectedClient ? (
-            <div className="h-full flex flex-col items-center justify-center text-gray-400 p-8">
-              <div className="w-20 h-20 bg-white shadow-xl rounded-full flex items-center justify-center mb-5">
-                <Folder size={40} className="text-brand-dark opacity-30" />
-              </div>
-              <h4 className="font-black text-gray-900 uppercase tracking-tight text-lg mb-1.5">{t('vault.selectFolder')}</h4>
-              <p className="text-xs font-medium max-w-[300px] text-center opacity-70">{t('vault.selectToView')}</p>
-            </div>
-          ) : activeSubTab === 'legal' && role !== 'client' && selectedClientObj ? (
-            <CompanyDocumentManager
-              key={selectedClientObj.id}
-              clientId={selectedClientObj.id}
-              companyName={selectedClientObj.company_name || selectedClientObj.full_name || 'Company'}
-              crNumber={selectedClientObj.cr_number}
-              taxNumber={selectedClientObj.tax_number}
-              vatNumber={selectedClientObj.vat_number}
-              existingDocuments={selectedClientObj.common_documents || []}
-              isAr={isAr}
-              onDocumentsUpdated={(updatedDocs) => {
-                setClients(prev =>
-                  prev.map(c => (c.id === selectedClientObj.id ? { ...c, common_documents: updatedDocs } : c))
-                );
-              }}
-            />
-          ) : activeSubTab === 'deliverables' && role !== 'client' ? (
-            filesLoading ? (
-              <div className="flex justify-center p-14">
-                <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-brand-dark" />
-              </div>
-            ) : clientJobs.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-gray-400 border-2 border-dashed border-gray-200 rounded-3xl p-10 bg-white/60">
-                <Briefcase size={40} className="mb-3 opacity-25" />
-                <p className="font-black text-xs uppercase tracking-wider">
-                  {isAr ? 'لا توجد أعمال أو خدمات مسجلة لهذه الشركة' : 'No service deliverables recorded for this company yet'}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {clientJobs.map(job => (
-                  <div key={job.id} className="bg-white border border-gray-100 rounded-2xl p-4 shadow-xs space-y-3">
-                    <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
-                      <div>
-                        <h4 className="font-black text-sm text-gray-900">{job.title}</h4>
-                        <p className="text-[11px] font-bold text-gray-400 capitalize">
-                          {(job.status || 'ongoing').replace('_', ' ')}
-                        </p>
-                      </div>
-                    </div>
-                    <JobDeliverableManager
-                      key={job.id}
-                      jobId={job.id}
-                      clientId={selectedClient}
-                      jobTitle={job.title}
-                      existingDocuments={job.job_documents}
-                      isAr={isAr}
-                      onDocumentsUpdated={(updatedDocs) => {
-                        setClientJobs(prev =>
-                          prev.map(j => (j.id === job.id ? { ...j, job_documents: updatedDocs } : j))
-                        );
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-            )
-          ) : filesLoading ? (
-            <div className="flex justify-center p-14">
-              <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-brand-dark" />
-            </div>
-          ) : vaultFiles.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-gray-400 border-2 border-dashed border-gray-200 rounded-3xl p-10 bg-white/50">
-              <div className="p-5 bg-white rounded-full shadow-lg mb-4 opacity-30">
-                <File size={40} />
-              </div>
-              <p className="font-black uppercase tracking-widest text-xs mb-1">{t('vault.noFiles')}</p>
-              <p className="text-[11px] text-gray-400">
-                {isAr ? 'استخدم زر الرفع أعلاه لإضافة ملفات عامة داخل مجلد الشركة' : 'Use the Upload button above to add general files inside this company folder'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {vaultFiles.map((file) => (
-                <div key={file.fullPath} className="bg-white border border-gray-100 rounded-2xl p-4 flex items-center justify-between hover:shadow-lg transition-all group">
-                  <div className={`flex items-center gap-3.5 overflow-hidden ${isAr ? 'text-right' : 'text-left'}`}>
-                    <div className="w-12 h-12 rounded-xl bg-red-50 text-brand-dark flex items-center justify-center flex-shrink-0 group-hover:bg-brand-dark group-hover:text-white transition-colors">
-                      <File size={20} />
-                    </div>
-                    <div className="overflow-hidden">
-                      <p className="font-black text-gray-900 text-xs truncate" title={file.name}>{file.name}</p>
-                      <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider flex items-center gap-2">
-                        <span>{formatBytes(file.size)}</span>
-                        {file.created_at && (
-                          <>
-                            <span className="w-1 h-1 bg-gray-200 rounded-full" />
-                            <span>{new Date(file.created_at).toLocaleDateString()}</span>
-                          </>
-                        )}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleDownload(file)}
-                      className="p-2.5 text-gray-400 hover:text-brand-dark hover:bg-red-50 rounded-xl transition-all cursor-pointer"
-                      title={t('vault.download')}
-                    >
-                      <Download size={17} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(file)}
-                      className="p-2.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all cursor-pointer"
-                      title={t('vault.delete')}
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                </div>
+        {!active ? (
+          <div className="flex-1 overflow-y-auto p-4">
+            <h2 className="mb-3 text-base font-semibold text-gray-900">{L('Needs attention', 'يحتاج إلى متابعة')}</h2>
+            <div className="mb-3 flex flex-wrap gap-2">
+              {([['expiring', L('Expired or expiring', 'منتهية أو على وشك'), gaps.filter(g => g.expiring.length).length], ['missing', L('Missing documents', 'مستندات ناقصة'), gaps.filter(g => g.missing.length).length]] as const).map(([id, label, count]) => (
+                <button key={id} type="button" aria-pressed={show === id} onClick={() => setShow(id)} className={`cursor-pointer rounded-lg border px-3 py-2 text-sm font-semibold ${show === id ? 'border-[#A11212] bg-red-50 text-[#A11212]' : 'border-gray-200 text-gray-700'}`}>
+                  {label} ({count})
+                </button>
               ))}
             </div>
-          )}
-        </div>
+            <ErrorBox text={error} />
+            {!loading && rows.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
+                {show === 'expiring' ? L('No expiry date is due within 30 days. Add dates inside each company.', 'لا يوجد ما ينتهي خلال 30 يوماً. أضف التواريخ داخل كل شركة.') : L('Nothing is missing.', 'لا يوجد نقص.')}
+              </p>
+            ) : (
+              <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+                {rows.map(g => (
+                  <li key={g.company.id}>
+                    <button type="button" onClick={() => choose(g.company.id)} className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-start hover:bg-gray-50">
+                      <bdi className="text-sm font-semibold text-gray-900">{nameOf(g.company)}</bdi>
+                      <span className="flex flex-wrap gap-1.5">
+                        {show === 'expiring'
+                          ? g.expiring.map(d => {
+                            const e = expiryText(d.expires_on, isAr)!;
+                            return <span key={d.key} className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONES[e.tone]}`}>{titleOf(d)}: {e.text}</span>;
+                          })
+                          : g.missing.map(s => <span key={s.key} className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{L(s.en, s.ar)}</span>)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 border-b border-gray-100 p-3">
+              <button type="button" onClick={() => choose('')} aria-label={L('Back', 'رجوع')} title={L('Back', 'رجوع')} className="cursor-pointer rounded-lg p-1.5 text-gray-500 hover:bg-gray-100">
+                <ChevronLeft size={20} className={isAr ? 'rotate-180' : ''} />
+              </button>
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-semibold text-gray-900"><bdi>{nameOf(active)}</bdi></h2>
+                {active.cr_number && <p className="text-xs text-gray-500">CR: {active.cr_number}</p>}
+              </div>
+            </div>
+            <div role="tablist" className="flex flex-wrap gap-1 border-b border-gray-100 p-2">
+              {([
+                ['company', L('Company documents', 'وثائق الشركة'), active.common_documents?.length || 0],
+                ['files', L('Other files', 'ملفات أخرى'), stored.length],
+                ['work', L('Work files', 'ملفات الأعمال'), jobs.reduce((n, j) => n + (j.job_documents?.length || 0), 0)],
+              ] as const).map(([id, label, count]) => (
+                <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ${tab === id ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-50'}`}>
+                  {label} ({count})
+                </button>
+              ))}
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <ErrorBox text={error} />
+              {tab === 'company' ? (
+                <CompanyDocumentManager
+                  key={active.id}
+                  clientId={active.id}
+                  companyName={nameOf(active)}
+                  existingDocuments={active.common_documents || []}
+                  isAr={isAr}
+                  onDocumentsUpdated={docs => setCompanies(list => list.map(c => (c.id === active.id ? { ...c, common_documents: docs } : c)))}
+                />
+              ) : loadingFiles ? (
+                <p className="text-center text-sm text-gray-500">{L('Loading…', 'جارٍ التحميل…')}</p>
+              ) : tab === 'files' ? (
+                <>
+                  <section className="space-y-2">
+                    <h3 className="text-sm font-semibold text-gray-900">{L('Uploaded by the client', 'رفعها العميل')}</h3>
+                    {fileList(fromClient, L('The client has not uploaded anything.', 'لم يرفع العميل أي ملف.'))}
+                  </section>
+                  <section className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-gray-900">{L('Office files', 'ملفات المكتب')}</h3>
+                      <input ref={picker} type="file" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(f); }} />
+                      <button type="button" className={primaryButton} disabled={uploading} onClick={() => picker.current?.click()}>
+                        <span className="flex items-center gap-1.5"><Upload size={14} /> {uploading ? L('Uploading…', 'جارٍ الرفع…') : L('Upload file', 'رفع ملف')}</span>
+                      </button>
+                    </div>
+                    {fileList(office, L('No office files yet.', 'لا توجد ملفات بعد.'))}
+                  </section>
+                </>
+              ) : jobs.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">{L('No work recorded for this company.', 'لا توجد أعمال لهذه الشركة.')}</p>
+              ) : jobs.map(job => (
+                <section key={job.id} className="space-y-2">
+                  <h3 className="text-sm font-semibold text-gray-900"><bdi>{job.title}</bdi></h3>
+                  <JobDeliverableManager
+                    jobId={job.id}
+                    clientId={active.id}
+                    jobTitle={job.title}
+                    existingDocuments={job.job_documents}
+                    isAr={isAr}
+                    onDocumentsUpdated={docs => setJobs(list => list.map(j => (j.id === job.id ? { ...j, job_documents: docs } : j)))}
+                  />
+                </section>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient';
+import { openDocument, pathFromUrl } from '../../utils/documentFiles';
 import {
   Search, User, Phone, MapPin, Briefcase, DollarSign,
   GraduationCap, Award, Users as FamilyIcon, PhoneCall,
@@ -3147,7 +3148,9 @@ export default function HREmployees() {
                                 type="button"
                                 onClick={() => {
                                   if (doc.url) {
-                                    window.open(doc.url, '_blank');
+                                    const stored = pathFromUrl(doc.url);
+                                    if (stored) void openDocument(stored);
+                                    else window.open(doc.url, '_blank');
                                   } else {
                                     setViewingDoc({
                                       name: doc.name,
