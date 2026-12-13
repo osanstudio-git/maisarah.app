@@ -9,6 +9,9 @@ import {
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import EmployeeTimesheet from '../../components/employee/EmployeeTimesheet';
+import {
+  fetchHolidaysFromDB, fetchWorkSchedulesFromDB, getDayScheduleForEmployee, resolveEmployeeCategory
+} from '../../utils/workScheduleConfig';
 import MyRequests from '../../components/employee/MyRequests';
 import NumericInput from '../../components/common/NumericInput';
 
@@ -381,7 +384,7 @@ function formatDisplayTime(rawTime?: string | null): string {
             durationMinutes,
             breakDuration: breakMins,
             status: (l.status?.toLowerCase() === 'late' ? 'late' : 'present'),
-            location: l.location || 'Office HQ'
+            location: l.location || ''
           };
         });
 
@@ -505,110 +508,65 @@ function formatDisplayTime(rawTime?: string | null): string {
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  // --- Real-Time Instant Clock In / Clock Out (0ms Optimistic UI + Direct DB) ---
+  // --- Check in / check out: the button only reports success once the database has saved it ---
   const handleClockToggle = async () => {
     if (isTogglingClock) return;
     setIsTogglingClock(true);
 
     const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-    const shortTime = formatDisplayTime(timeStr.slice(0, 5));
-    const empId = await getEffectiveEmployeeId();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    const show = (type: 'success' | 'error', message: string) => {
+      setClockToast({ type, message });
+      setTimeout(() => setClockToast(null), 6000);
+    };
 
     try {
-      if (!isClockedIn) {
-        // Immediate optimistic UI response (0ms lag, no page reload needed)
-        const checkInHour = now.getHours();
-        const statusVal = checkInHour >= 9 ? 'Late' : 'Present';
-        setIsClockedIn(true);
-        setActiveClockLog({
-          id: 'temp-' + Date.now(),
-          name: employeeName,
-          role: employeeRole,
-          date: todayStr,
-          checkIn: shortTime,
-          checkOut: '--',
-          duration: isAr ? 'قيد العمل' : 'Active',
-          durationMinutes: 0,
-          breakDuration: 0,
-          status: statusVal.toLowerCase() as any,
-          location: 'Office HQ'
-        });
+      const empId = await getEffectiveEmployeeId();
+      const { data: rows, error: readError } = await supabase
+        .from('hr_attendance')
+        .select('*')
+        .eq('employee_id', empId)
+        .eq('work_date', todayStr)
+        .limit(1);
+      if (readError) throw readError;
+      const row = rows?.[0];
 
-        const payload = {
-          employee_id: empId,
-          work_date: todayStr,
-          check_in: timeStr,
-          check_out: null,
-          status: statusVal,
-          break_duration: 0,
-          location: 'Office HQ'
-        };
-
-        const { error } = await supabase
-          .from('hr_attendance')
-          .upsert(payload, { onConflict: 'employee_id,work_date' });
-
-        if (error) {
-          console.warn('DB upsert error on clock in:', error);
-          throw error;
-        }
-
-        setClockToast({
-          type: 'success',
-          message: isAr ? 'تم تسجيل حضورك بنجاح في النظام!' : 'Clocked in successfully! Have a productive shift.'
-        });
-        setTimeout(() => setClockToast(null), 4000);
-
-        // Silent authoritative sync in background
-        await fetchAttendanceLogs();
-      } else {
-        // Immediate optimistic UI response (0ms lag)
-        setIsClockedIn(false);
-        setActiveClockLog(prev => prev ? {
-          ...prev,
-          checkOut: shortTime,
-          duration: isAr ? 'مكتمل' : 'Completed'
-        } : null);
-
-        // Update database with checkout time
-        const { error } = await supabase
-          .from('hr_attendance')
-          .update({
-            check_out: timeStr
-          })
-          .eq('employee_id', empId)
-          .eq('work_date', todayStr);
-
-        if (error) {
-          console.warn('DB update error on clock out, attempting upsert fallback:', error);
-          await supabase.from('hr_attendance').upsert({
-            employee_id: empId,
-            work_date: todayStr,
-            check_out: timeStr
-          }, { onConflict: 'employee_id,work_date' });
-        }
-
-        setClockToast({
-          type: 'success',
-          message: isAr ? 'تم تسجيل انصرافك بنجاح في النظام!' : 'Clocked out successfully! Great work today.'
-        });
-        setTimeout(() => setClockToast(null), 4000);
-
-        // Silent authoritative sync in background
-        await fetchAttendanceLogs();
+      // A second check-in must never wipe the morning's times
+      if (row?.check_in && row?.check_out) {
+        show('error', isAr ? 'سجلت انصرافك اليوم. اطلب من الموارد البشرية التعديل.' : 'You already checked out today. Ask HR if it needs correcting.');
+        return;
       }
+
+      const checkingIn = !row?.check_in;
+      let write;
+      if (checkingIn) {
+        await Promise.all([fetchWorkSchedulesFromDB(), fetchHolidaysFromDB()]);
+        const { data: hrRow } = await supabase.from('hr_employees').select('nationality').eq('id', empId).maybeSingle();
+        const day = getDayScheduleForEmployee(todayStr, resolveEmployeeCategory(hrRow || undefined));
+        const late = !day.isOffDay && now.getHours() * 60 + now.getMinutes() > day.scheduledStartMins;
+        const values = { check_in: timeStr, check_out: null, status: late ? 'Late' : 'Present' };
+        write = row
+          ? supabase.from('hr_attendance').update(values).eq('id', row.id)
+          : supabase.from('hr_attendance').insert({ employee_id: empId, work_date: todayStr, ...values });
+      } else {
+        write = supabase.from('hr_attendance').update({ check_out: timeStr }).eq('id', row.id);
+      }
+
+      const { data: saved, error } = await write.select('id');
+      if (error) throw error;
+      if (!saved?.length) throw new Error('The database did not allow this change.');
+
+      setIsClockedIn(checkingIn);
+      show('success', checkingIn
+        ? (isAr ? 'تم تسجيل حضورك.' : 'Checked in.')
+        : (isAr ? 'تم تسجيل انصرافك.' : 'Checked out.'));
     } catch (err: any) {
       console.error('Error toggling attendance:', err);
-      // Revert in case of failure
-      await fetchAttendanceLogs();
-      setClockToast({
-        type: 'error',
-        message: isAr ? 'حدث خطأ أثناء تحديث بيانات الحضور في قاعدة البيانات' : 'Failed to update attendance in database. Please try again.'
-      });
-      setTimeout(() => setClockToast(null), 4000);
+      show('error', `${isAr ? 'لم يتم الحفظ' : 'Not saved'}: ${err?.message || err}`);
     } finally {
+      await fetchAttendanceLogs();
       setIsTogglingClock(false);
     }
   };

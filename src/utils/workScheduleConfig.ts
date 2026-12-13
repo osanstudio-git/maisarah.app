@@ -130,7 +130,7 @@ export const fetchWorkSchedulesFromDB = async (): Promise<{ omani: DaySchedule[]
 export const fetchHolidaysFromDB = async (): Promise<HolidayItem[] | null> => {
   try {
     const { data, error } = await supabase.from('hr_holidays').select('*').order('start_date', { ascending: true });
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
 
     const holidays: HolidayItem[] = data.map((h: any) => ({
       id: h.id,
@@ -172,31 +172,23 @@ export const getWorkSchedules = (): { omani: DaySchedule[]; expat: DaySchedule[]
 };
 
 /**
- * Save updated work schedules to Supabase DB and local storage
+ * Save the work schedules. Returns the database error, or '' when saved.
  */
-export const saveWorkSchedules = (schedules: { omani: DaySchedule[]; expat: DaySchedule[] }): void => {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(schedules));
-      window.dispatchEvent(new CustomEvent(EVENT_SCHEDULE_CHANGED, { detail: schedules }));
-    } catch (e) {
-      console.error('Error saving work schedules locally:', e);
-    }
-  }
-
-  // Persist to Supabase DB
-  supabase
+export const saveWorkSchedules = async (schedules: { omani: DaySchedule[]; expat: DaySchedule[] }): Promise<string> => {
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
     .from('hr_work_schedules')
     .upsert([
-      { id: 'Omani', category: 'Omani', schedule_json: schedules.omani, updated_at: new Date().toISOString() },
-      { id: 'Expat', category: 'Expat', schedule_json: schedules.expat, updated_at: new Date().toISOString() }
+      { id: 'Omani', category: 'Omani', schedule_json: schedules.omani, updated_at: now },
+      { id: 'Expat', category: 'Expat', schedule_json: schedules.expat, updated_at: now }
     ], { onConflict: 'id' })
-    .then(({ error }) => {
-      if (error) {
-        console.warn('Note: Could not upsert to public.hr_work_schedules in DB yet:', error.message);
-      }
-    })
-    .catch(err => console.warn('Supabase schedule upsert exception:', err));
+    .select('id');
+  if (error) return error.message;
+  if (!data?.length) return 'The database did not allow this change.';
+
+  localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(schedules));
+  window.dispatchEvent(new CustomEvent(EVENT_SCHEDULE_CHANGED, { detail: schedules }));
+  return '';
 };
 
 /**
@@ -208,7 +200,7 @@ export const getHolidays = (): HolidayItem[] => {
     const raw = localStorage.getItem(HOLIDAY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.warn('Error reading holidays:', e);
@@ -216,59 +208,33 @@ export const getHolidays = (): HolidayItem[] => {
   return DEFAULT_HOLIDAYS;
 };
 
-/**
- * Save updated holidays list to Supabase DB and local storage
- */
-export const saveHolidays = (holidays: HolidayItem[]): void => {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(HOLIDAY_STORAGE_KEY, JSON.stringify(holidays));
-      window.dispatchEvent(new CustomEvent(EVENT_HOLIDAY_CHANGED, { detail: holidays }));
-    } catch (e) {
-      console.error('Error saving holidays locally:', e);
-    }
-  }
-
-  // Persist to Supabase DB
-  const payload = holidays.map(h => ({
-    id: h.id,
-    name_en: h.nameEn,
-    name_ar: h.nameAr,
-    start_date: h.startDate,
-    end_date: h.endDate,
-    target_category: h.targetCategory || 'All',
-    notes: h.notes || null
-  }));
-
-  supabase
+/** Add a holiday. Returns the database error, or '' when saved. */
+export const addHoliday = async (h: HolidayItem): Promise<string> => {
+  const { data, error } = await supabase
     .from('hr_holidays')
-    .upsert(payload, { onConflict: 'id' })
-    .then(({ error }) => {
-      if (error) {
-        console.warn('Note: Could not upsert to public.hr_holidays in DB yet:', error.message);
-      }
+    .insert({
+      id: h.id,
+      name_en: h.nameEn,
+      name_ar: h.nameAr,
+      start_date: h.startDate,
+      end_date: h.endDate,
+      target_category: h.targetCategory || 'All',
+      notes: h.notes || null
     })
-    .catch(err => console.warn('Supabase holidays upsert exception:', err));
+    .select('id');
+  if (error) return error.message;
+  if (!data?.length) return 'The database did not allow this change.';
+  await fetchHolidaysFromDB();
+  return '';
 };
 
-/**
- * Delete holiday from Supabase DB and local storage
- */
-export const deleteHoliday = (id: string, currentList: HolidayItem[]): void => {
-  const updated = currentList.filter(h => h.id !== id);
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(HOLIDAY_STORAGE_KEY, JSON.stringify(updated));
-    window.dispatchEvent(new CustomEvent(EVENT_HOLIDAY_CHANGED, { detail: updated }));
-  }
-
-  supabase
-    .from('hr_holidays')
-    .delete()
-    .eq('id', id)
-    .then(({ error }) => {
-      if (error) console.warn('Note: Could not delete from public.hr_holidays:', error.message);
-    })
-    .catch(err => console.warn('Supabase holiday delete exception:', err));
+/** Remove a holiday. Returns the database error, or '' when removed. */
+export const deleteHoliday = async (id: string): Promise<string> => {
+  const { data, error } = await supabase.from('hr_holidays').delete().eq('id', id).select('id');
+  if (error) return error.message;
+  if (!data?.length) return 'The database did not allow this change.';
+  await fetchHolidaysFromDB();
+  return '';
 };
 
 /**
@@ -340,7 +306,7 @@ export const getDayScheduleForEmployee = (
     isOffDay: dayRule.isOffDay,
     startTime: dayRule.startTime,
     endTime: dayRule.endTime,
-    scheduledStartMins: (sh || 8) * 60 + (sm || 30),
+    scheduledStartMins: (Number.isNaN(sh) ? 8 : sh) * 60 + (sm || 0),
     scheduledEndMins: (eh || 17) * 60 + (em || 0)
   };
 };

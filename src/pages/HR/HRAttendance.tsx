@@ -1,1319 +1,709 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import * as XLSX from 'xlsx';
+import { AlertTriangle, CalendarOff, CheckCircle2, Clock, Download, Search, Trash2, X, XCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { useAuth } from '../../hooks/useAuth';
+import { getDepartmentById } from '../../config/departments';
+import { evaluateDay, hoursText, toMinutes, type AttendanceLogRow, type DayResult, type DayState } from '../../utils/attendance';
 import {
-  Clock, Search, Download, ArrowUpRight, ArrowDownLeft,
-  CheckCircle2, XCircle, AlertTriangle, Coffee, Loader2, Plus, Edit, X, Save,
-  Calendar, Filter, CalendarDays, Settings2, Trash2, Sun, Moon, Briefcase, RefreshCw, Palmtree
-} from 'lucide-react';
-import NumericInput from '../../components/common/NumericInput';
-import {
-  getWorkSchedules,
-  saveWorkSchedules,
-  getHolidays,
-  saveHolidays,
-  DEFAULT_OMANI_SCHEDULE,
-  DEFAULT_EXPAT_SCHEDULE,
-  deleteHoliday,
-  type DaySchedule,
-  type HolidayItem,
-  type EmployeeCategory
+  addHoliday, DEFAULT_EXPAT_SCHEDULE, DEFAULT_OMANI_SCHEDULE, deleteHoliday, resolveEmployeeCategory,
+  saveWorkSchedules, type DaySchedule, type EmployeeCategory, type HolidayItem,
 } from '../../utils/workScheduleConfig';
 
-interface AttendanceRecord {
+const card = 'rounded-xl border border-gray-200 bg-white';
+const input = 'rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#A11212] disabled:bg-gray-50 disabled:text-gray-400';
+const primaryButton = 'cursor-pointer rounded-lg bg-[#A11212] px-4 py-2 text-sm font-semibold text-white hover:bg-[#8a0f0f] disabled:cursor-not-allowed disabled:opacity-50';
+const plainButton = 'cursor-pointer rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50';
+const th = 'px-4 py-3 text-start font-medium';
+
+interface Person {
+  /** Id used for new records: the same one the employee's own check-in uses */
   id: string;
-  employeeId: string;
-  employeeName: string;
-  role: string;
-  dept: string;
-  date: string;
-  checkIn: string;
-  checkOut: string;
-  workingHours: string;
-  status: 'Present' | 'Late' | 'Absent' | 'On Leave';
-  breakDuration: number; // in minutes
-  location: string;
+  ids: string[];
+  name: string;
+  department: string;
+  category: EmployeeCategory;
+  hasNationality: boolean;
+  joined: string | null;
+}
+
+interface Data {
+  people: Person[];
+  logs: AttendanceLogRow[];
+  leave: { employee_id: string; start_date: string; end_date: string }[];
+  holidays: HolidayItem[];
+  omani: DaySchedule[];
+  expat: DaySchedule[];
+  schedulesSaved: boolean;
+}
+
+type Tab = 'daily' | 'monthly' | 'hours' | 'holidays';
+
+const lower = (v?: string | null) => (v || '').trim().toLowerCase();
+const pad = (n: number) => String(n).padStart(2, '0');
+const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const daysOf = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${month}-${pad(i + 1)}`);
+};
+
+async function loadData(month: string): Promise<Data> {
+  const days = daysOf(month);
+  const [profiles, hr, logs, leave, holidays, schedules] = await Promise.all([
+    supabase.from('profiles').select('*'),
+    supabase.from('hr_employees').select('*'),
+    supabase.from('hr_attendance').select('*').gte('work_date', days[0]).lte('work_date', days[days.length - 1]),
+    supabase.from('hr_leave_requests').select('*').lte('start_date', days[days.length - 1]).gte('end_date', days[0]),
+    supabase.from('hr_holidays').select('*').order('start_date', { ascending: true }),
+    supabase.from('hr_work_schedules').select('*'),
+  ]);
+  const error = profiles.error || hr.error || logs.error || leave.error || holidays.error || schedules.error;
+  if (error) throw new Error(error.message);
+
+  const records: any[] = hr.data || [];
+  const used = new Set<string>();
+  const people: Person[] = [];
+  const add = (profile: any, mine: any[]) => {
+    if (mine.some(h => lower(h.status) === 'inactive')) return;
+    const h = mine[0];
+    const departmentId = profile?.department_id || h?.department_id || '';
+    people.push({
+      id: h?.id || profile.id,
+      ids: Array.from(new Set([profile?.id, ...mine.map(r => r.id)].filter(Boolean))),
+      name: h?.full_name || profile?.full_name || (profile?.email || h?.email || '').split('@')[0],
+      department: getDepartmentById(departmentId)?.name || h?.dept || '',
+      category: resolveEmployeeCategory(h),
+      hasNationality: !!h?.nationality,
+      joined: h?.joined_date || null,
+    });
+  };
+  for (const p of profiles.data || []) {
+    if (p.role === 'client') continue;
+    const mine = records.filter(h => h.id === p.id || (h.email && lower(h.email) === lower(p.email)));
+    mine.forEach(h => used.add(h.id));
+    if (p.role !== 'manager') add(p, mine);
+  }
+  const clientEmails = new Set((profiles.data || []).filter((p: any) => p.role === 'client').map((p: any) => lower(p.email)));
+  for (const h of records) {
+    if (used.has(h.id) || h.status === 'pending_placement' || clientEmails.has(lower(h.email))) continue;
+    add(null, [h]);
+  }
+
+  const scheduleOf = (name: EmployeeCategory) =>
+    (schedules.data || []).find((r: any) => r.id === name || r.category === name)?.schedule_json as DaySchedule[] | undefined;
+
+  return {
+    people: people.sort((a, b) => a.name.localeCompare(b.name)),
+    logs: (logs.data || []) as AttendanceLogRow[],
+    leave: (leave.data || []).filter((l: any) =>
+      lower(l.manager_approval) !== 'rejected' && (lower(l.hr_approval) === 'approved' || lower(l.status) === 'approved')),
+    holidays: (holidays.data || []).map((h: any) => ({
+      id: h.id,
+      nameEn: h.name_en || h.name_ar,
+      nameAr: h.name_ar || h.name_en,
+      startDate: h.start_date,
+      endDate: h.end_date || h.start_date,
+      targetCategory: h.target_category || 'All',
+    })),
+    omani: scheduleOf('Omani') || DEFAULT_OMANI_SCHEDULE,
+    expat: scheduleOf('Expat') || DEFAULT_EXPAT_SCHEDULE,
+    schedulesSaved: !!schedules.data?.length,
+  };
 }
 
 export default function HRAttendance() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const canEdit = useAuth().role === 'hr';
 
-  // Active top-level tab
-  const [activeTab, setActiveTab] = useState<'attendance' | 'schedules' | 'holidays'>('attendance');
+  const today = localDate();
+  const [tab, setTab] = useState<Tab>('daily');
+  const [date, setDate] = useState(today);
+  const [monthPick, setMonthPick] = useState(today.slice(0, 7));
+  const month = tab === 'monthly' ? monthPick : date.slice(0, 7);
 
-  // Work Schedule & Shift editor state
-  const [scheduleCategory, setScheduleCategory] = useState<EmployeeCategory>('Expat');
-  const [omaniSchedules, setOmaniSchedules] = useState<DaySchedule[]>(() => getWorkSchedules().omani);
-  const [expatSchedules, setExpatSchedules] = useState<DaySchedule[]>(() => getWorkSchedules().expat);
-  const [scheduleSaveSuccess, setScheduleSaveSuccess] = useState(false);
+  const [data, setData] = useState<Data | null>(null);
+  const [loadedMonth, setLoadedMonth] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+  const [only, setOnly] = useState<DayState | 'all'>('all');
+  const [editing, setEditing] = useState<Person | null>(null);
+  const [detail, setDetail] = useState<Person | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Holiday Manager state
-  const [holidaysList, setHolidaysList] = useState<HolidayItem[]>(() => getHolidays());
-  const [showAddHolidayModal, setShowAddHolidayModal] = useState(false);
-  const [newHoliday, setNewHoliday] = useState<Omit<HolidayItem, 'id'>>({
-    nameEn: '',
-    nameAr: '',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
-    targetCategory: 'All',
-    notes: ''
-  });
-
-  const [records, setRecords] = useState<AttendanceRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  // Period / Date selection
-  const todayStr = new Date().toISOString().split('T')[0];
-  const [viewMode, setViewMode] = useState<'today' | 'customDate' | 'month'>('today');
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [selectedMonth, setSelectedMonth] = useState<string>(todayStr.slice(0, 7));
-
-  // Edit/Punch modal state
-  const [editData, setEditData] = useState({
-    checkIn: '08:00 AM',
-    checkOut: '--',
-    breakDuration: 30,
-    status: 'Present' as AttendanceRecord['status'],
-    location: 'Office HQ (Muscat)'
-  });
-
-  // ── 1. Fetch live attendance from Supabase ─────────────────────────────────
-  const fetchAttendance = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      setLoading(true);
-      const activeDate = viewMode === 'today' ? todayStr : selectedDate;
-
-      let attQuery = supabase.from('hr_attendance').select('*');
-      if (viewMode === 'month') {
-        const [yStr, mStr] = selectedMonth.split('-');
-        const y = parseInt(yStr, 10);
-        const m = parseInt(mStr, 10);
-        const lastDay = new Date(y, m, 0).getDate();
-        const startOfMonth = `${selectedMonth}-01`;
-        const endOfMonth = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
-        attQuery = attQuery.gte('work_date', startOfMonth).lte('work_date', endOfMonth).order('work_date', { ascending: false });
-      } else {
-        attQuery = attQuery.eq('work_date', activeDate);
-      }
-
-      // Fetch profiles, hr_employees, and target attendance logs
-      const [{ data: profData }, { data: hrData }, { data: attLogs }, { data: leaveReqs }] = await Promise.all([
-        supabase.from('profiles').select('*'),
-        supabase.from('hr_employees').select('id, full_name, email, role, dept'),
-        attQuery,
-        supabase.from('hr_leave_requests').select('employee_id, start_date, end_date, hr_approval')
-      ]);
-
-      // Unified employee map
-      const empMap = new Map<string, { id: string; name: string; role: string; dept: string }>();
-
-      (profData || []).filter(p => p.role !== 'client').forEach(p => {
-        empMap.set(p.id, {
-          id: p.id,
-          name: p.full_name || p.email?.split('@')[0] || 'Staff Member',
-          role: p.role || 'Employee',
-          dept: p.department_id || p.department || 'General'
-        });
-      });
-
-      (hrData || []).forEach(h => {
-        if (!empMap.has(h.id)) {
-          empMap.set(h.id, {
-            id: h.id,
-            name: h.full_name || h.email?.split('@')[0] || 'Staff Member',
-            role: h.role || 'Employee',
-            dept: h.dept || 'General'
-          });
-        }
-      });
-
-      const employees = Array.from(empMap.values());
-
-      // Helper to check if employee is on approved leave
-      const isOnLeaveOnDate = (empId: string, dStr: string) => {
-        return (leaveReqs || []).some((l: any) =>
-          l.employee_id === empId &&
-          l.hr_approval === 'Approved' &&
-          dStr >= l.start_date &&
-          dStr <= l.end_date
-        );
-      };
-
-// Helper to format 24h string to 12h AM/PM
-function formatDisplayTime(rawTime?: string | null): string {
-  if (!rawTime || rawTime === '--') return '--';
-  const clean = rawTime.trim();
-  if (clean.includes('AM') || clean.includes('PM') || clean.includes('ص') || clean.includes('م')) {
-    return clean;
-  }
-  const parts = clean.split(':');
-  const h = parseInt(parts[0], 10);
-  const m = parseInt(parts[1] || '0', 10);
-  if (isNaN(h) || isNaN(m)) return rawTime;
-  const period = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 || 12;
-  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
-}
-
-      let calculatedRecords: AttendanceRecord[] = [];
-
-      if (viewMode === 'month') {
-        // In Month View, render all recorded shifts in this month
-        calculatedRecords = (attLogs || []).map((log: any) => {
-          const emp = empMap.get(log.employee_id) || {
-            id: log.employee_id,
-            name: 'Staff Member',
-            role: 'Employee',
-            dept: 'General'
-          };
-
-          const rawIn = log.check_in ? log.check_in.slice(0, 5) : null;
-          const rawOut = log.check_out ? log.check_out.slice(0, 5) : null;
-          const checkIn = rawIn ? formatDisplayTime(rawIn) : '--';
-          const checkOut = rawOut ? formatDisplayTime(rawOut) : '--';
-          const breakDuration = Number(log.break_duration || 0);
-
-          let workingHours = '0h';
-          if (rawIn && rawOut) {
-            const [ih, im] = rawIn.split(':').map(Number);
-            const [oh, om] = rawOut.split(':').map(Number);
-            if (!isNaN(ih) && !isNaN(im) && !isNaN(oh) && !isNaN(om)) {
-              const diffM = Math.max(0, (oh * 60 + om) - (ih * 60 + im) - breakDuration);
-              workingHours = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
-            }
-          } else if (rawIn) {
-            workingHours = isAr ? 'قيد العمل' : 'Active';
-          }
-
-          return {
-            id: log.id.toString(),
-            employeeId: emp.id,
-            employeeName: emp.name,
-            role: emp.role,
-            dept: emp.dept,
-            date: log.work_date,
-            checkIn,
-            checkOut,
-            workingHours,
-            status: (log.status as any) || 'Present',
-            breakDuration,
-            location: log.location || 'Office HQ (Muscat)'
-          };
-        });
-      } else {
-        // Daily View (Today or Custom Date)
-        calculatedRecords = employees.map(emp => {
-          const log = (attLogs || []).find((a: any) => a.employee_id === emp.id);
-          const onLeave = isOnLeaveOnDate(emp.id, activeDate);
-
-          const rawIn = log?.check_in ? log.check_in.slice(0, 5) : null;
-          const rawOut = log?.check_out ? log.check_out.slice(0, 5) : null;
-          const checkIn = rawIn ? formatDisplayTime(rawIn) : '--';
-          const checkOut = rawOut ? formatDisplayTime(rawOut) : '--';
-
-          let status: AttendanceRecord['status'] = 'Absent';
-          let breakDuration = 0;
-          let location = 'Office HQ (Muscat)';
-
-          if (onLeave) {
-            status = 'On Leave';
-          } else if (log) {
-            status = (log.status as any) || 'Present';
-            breakDuration = Number(log.break_duration || 0);
-            location = log.location || 'Office HQ (Muscat)';
-          }
-
-          // Calculate hours
-          let workingHours = '0h';
-          if (rawIn && rawOut) {
-            const [ih, im] = rawIn.split(':').map(Number);
-            const [oh, om] = rawOut.split(':').map(Number);
-            if (!isNaN(ih) && !isNaN(im) && !isNaN(oh) && !isNaN(om)) {
-              const diffM = Math.max(0, (oh * 60 + om) - (ih * 60 + im) - breakDuration);
-              workingHours = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
-            }
-          } else if (rawIn) {
-            if (activeDate === todayStr) {
-              const [ih, im] = rawIn.split(':').map(Number);
-              if (!isNaN(ih) && !isNaN(im)) {
-                const now = new Date();
-                const elapsedM = Math.max(0, (now.getHours() * 60 + now.getMinutes()) - (ih * 60 + im));
-                workingHours = `${isAr ? 'قيد العمل' : 'Active'} (${Math.floor(elapsedM / 60)}h ${elapsedM % 60}m)`;
-              } else {
-                workingHours = isAr ? 'قيد العمل' : 'Active';
-              }
-            } else {
-              workingHours = isAr ? 'قيد العمل' : 'Active';
-            }
-          }
-
-          return {
-            id: log?.id?.toString() || `temp-${emp.id}`,
-            employeeId: emp.id,
-            employeeName: emp.name,
-            role: emp.role,
-            dept: emp.dept,
-            date: activeDate,
-            checkIn,
-            checkOut,
-            workingHours,
-            status,
-            breakDuration,
-            location
-          };
-        });
-      }
-
-      setRecords(calculatedRecords);
-      localStorage.setItem('hr_attendance_cache', JSON.stringify(calculatedRecords));
-    } catch (err) {
-      console.error('Error fetching HR attendance:', err);
-    } finally {
-      setLoading(false);
+      setData(await loadData(month));
+      setLoadedMonth(month);
+      setLoadError('');
+    } catch (err: any) {
+      setLoadError(err?.message || String(err));
     }
-  }, [todayStr, selectedDate, selectedMonth, viewMode, isAr]);
+  }, [month]);
 
   useEffect(() => {
-    fetchAttendance();
-
-    // Realtime subscription on hr_attendance
-    const channel = supabase
-      .channel('hr_attendance_realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'hr_attendance' },
-        () => {
-          fetchAttendance();
-        }
-      )
-      .subscribe();
-
+    void load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 500);
+    };
+    const channel = supabase.channel('hr-attendance-live');
+    ['hr_attendance', 'hr_leave_requests', 'hr_holidays', 'hr_work_schedules']
+      .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
     return () => {
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [fetchAttendance]);
+  }, [load]);
 
-  // ── 2. Save / Punch Attendance Log in Supabase ────────────────────────────
-  const handleSaveAttendance = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRecord) return;
+  const ready = !!data && loadedMonth === month;
+  const now = new Date();
+  const nowMins = now.getHours() * 60 + now.getMinutes();
 
-    setSaving(true);
-    try {
-      const activeDate = viewMode === 'today' ? todayStr : selectedDate;
-      const payload = {
-        employee_id: selectedRecord.employeeId,
-        work_date: viewMode === 'month' ? selectedRecord.date : activeDate,
-        check_in: editData.checkIn !== '--' ? editData.checkIn : null,
-        check_out: editData.checkOut !== '--' ? editData.checkOut : null,
-        break_duration: Number(editData.breakDuration || 0),
-        status: editData.status,
-        location: editData.location
-      };
-
-      const { error } = await supabase
-        .from('hr_attendance')
-        .upsert(payload, { onConflict: 'employee_id,work_date' });
-
-      if (error) throw error;
-
-      setShowEditModal(false);
-      fetchAttendance();
-    } catch (err: any) {
-      console.error('Error saving attendance in DB:', err);
-      alert(isAr ? 'فشل تحديث سجل الحضور في قاعدة البيانات' : 'Failed to update attendance log in DB');
-    } finally {
-      setSaving(false);
-    }
+  const logOf = (p: Person, day: string) => {
+    const mine = (data?.logs || []).filter(l => l.work_date === day && p.ids.includes(l.employee_id));
+    return mine.find(l => l.check_in) || mine[0];
   };
-
-  const handleOpenEdit = (rec: AttendanceRecord) => {
-    setSelectedRecord(rec);
-    setEditData({
-      checkIn: rec.checkIn !== '--' ? rec.checkIn : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      checkOut: rec.checkOut !== '--' ? rec.checkOut : '--',
-      breakDuration: rec.breakDuration || 0,
-      status: rec.status,
-      location: rec.location || 'Office HQ (Muscat)'
-    });
-    setShowEditModal(true);
-  };
-
-  const handleExportCSV = () => {
-    const headers = ['Employee Name', 'Role', 'Department', 'Date', 'Check-In', 'Check-Out', 'Hours Worked', 'Break (Mins)', 'Status', 'Location'];
-    const rows = filteredRecords.map(r => [
-      `"${r.employeeName}"`,
-      `"${r.role}"`,
-      `"${r.dept}"`,
-      r.date,
-      r.checkIn,
-      r.checkOut,
-      `"${r.workingHours}"`,
-      r.breakDuration,
-      r.status,
-      `"${r.location}"`
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    const label = viewMode === 'month' ? selectedMonth : (viewMode === 'today' ? todayStr : selectedDate);
-    link.setAttribute('download', `Maisarah_Staff_Attendance_${label}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // ── 3. Work Schedule Handlers ──────────────────────────────────────────────
-  const activeSchedules = scheduleCategory === 'Omani' ? omaniSchedules : expatSchedules;
-
-  const handleUpdateScheduleDay = (dayIndex: number, field: keyof DaySchedule, val: any) => {
-    if (scheduleCategory === 'Omani') {
-      const updated = [...omaniSchedules];
-      updated[dayIndex] = { ...updated[dayIndex], [field]: val };
-      setOmaniSchedules(updated);
-    } else {
-      const updated = [...expatSchedules];
-      updated[dayIndex] = { ...updated[dayIndex], [field]: val };
-      setExpatSchedules(updated);
-    }
-  };
-
-  const handleSaveAllSchedules = () => {
-    saveWorkSchedules({ omani: omaniSchedules, expat: expatSchedules });
-    setScheduleSaveSuccess(true);
-    setTimeout(() => setScheduleSaveSuccess(false), 3000);
-  };
-
-  const handleResetToDefaults = () => {
-    if (scheduleCategory === 'Omani') {
-      setOmaniSchedules(DEFAULT_OMANI_SCHEDULE);
-      saveWorkSchedules({ omani: DEFAULT_OMANI_SCHEDULE, expat: expatSchedules });
-    } else {
-      setExpatSchedules(DEFAULT_EXPAT_SCHEDULE);
-      saveWorkSchedules({ omani: omaniSchedules, expat: DEFAULT_EXPAT_SCHEDULE });
-    }
-    setScheduleSaveSuccess(true);
-    setTimeout(() => setScheduleSaveSuccess(false), 2500);
-  };
-
-  // ── 4. Holiday Management Handlers ─────────────────────────────────────────
-  const handleAddNewHoliday = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newHoliday.nameEn.trim() && !newHoliday.nameAr.trim()) return;
-
-    const item: HolidayItem = {
-      id: `hol-${Date.now()}`,
-      nameEn: newHoliday.nameEn.trim() || newHoliday.nameAr.trim(),
-      nameAr: newHoliday.nameAr.trim() || newHoliday.nameEn.trim(),
-      startDate: newHoliday.startDate,
-      endDate: newHoliday.endDate || newHoliday.startDate,
-      targetCategory: newHoliday.targetCategory,
-      notes: newHoliday.notes
-    };
-
-    const updated = [...holidaysList, item];
-    setHolidaysList(updated);
-    saveHolidays(updated);
-    setShowAddHolidayModal(false);
-    setNewHoliday({
-      nameEn: '',
-      nameAr: '',
-      startDate: todayStr,
-      endDate: todayStr,
-      targetCategory: 'All',
-      notes: ''
-    });
-  };
-
-  const handleDeleteHoliday = (id: string) => {
-    if (!confirm(isAr ? 'هل تريد حذف هذه العطلة من التقويم؟' : 'Remove this holiday from the calendar?')) return;
-    deleteHoliday(id, holidaysList);
-    setHolidaysList(prev => prev.filter(h => h.id !== id));
-  };
-
-  const filteredRecords = records.filter(rec => {
-    const matchesSearch = rec.employeeName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          rec.dept.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || rec.status.toLowerCase() === statusFilter.toLowerCase();
-    return matchesSearch && matchesStatus;
+  const resultOf = (p: Person, day: string): DayResult => evaluateDay({
+    date: day,
+    today,
+    nowMins,
+    category: p.category,
+    schedule: p.category === 'Omani' ? data!.omani : data!.expat,
+    holidays: data!.holidays,
+    log: logOf(p, day),
+    onLeave: data!.leave.some(l => p.ids.includes(l.employee_id) && day >= l.start_date && day <= l.end_date),
+    joined: p.joined,
   });
 
-  // KPI calculations
-  const totalEmployees = records.length;
-  const presentCount = records.filter(r => r.status === 'Present' || r.status === 'Late').length;
-  const absentCount = records.filter(r => r.status === 'Absent').length;
-  const lateCount = records.filter(r => r.status === 'Late').length;
-  const breakExceededCount = records.filter(r => r.breakDuration > 60).length;
+  const stateName: Record<DayState, string> = {
+    present: L('Present', 'حاضر'),
+    late: L('Late', 'متأخر'),
+    absent: L('Absent', 'غائب'),
+    leave: L('On leave', 'في إجازة'),
+    off: L('Day off', 'راحة أسبوعية'),
+    holiday: L('Holiday', 'عطلة'),
+    waiting: L('Not in yet', 'لم يسجل بعد'),
+    none: '—',
+  };
+  const stateStyle: Record<DayState, string> = {
+    present: 'bg-green-50 text-green-700',
+    late: 'bg-amber-50 text-amber-700',
+    absent: 'bg-red-50 text-red-700',
+    leave: 'bg-blue-50 text-blue-700',
+    off: 'bg-gray-100 text-gray-500',
+    holiday: 'bg-gray-100 text-gray-500',
+    waiting: 'bg-gray-100 text-gray-600',
+    none: 'text-gray-400',
+  };
+  const badge = (r: DayResult) => (
+    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${stateStyle[r.state]}`}>
+      {stateName[r.state]}{r.state === 'late' ? ` ${r.lateMins}m` : ''}
+    </span>
+  );
+  const checkOutText = (r: DayResult) =>
+    r.checkOut || (r.missingCheckOut ? <span className="text-red-600">{L('Missing', 'لم يسجل')}</span> : '—');
+
+  const query = search.trim().toLowerCase();
+  const people = (data?.people || []).filter(p => !query || [p.name, p.department].some(v => v.toLowerCase().includes(query)));
+
+  /* ── Daily ── */
+  const dayRows = ready ? people.map(p => ({ p, r: resultOf(p, date) })) : [];
+  const count = (...states: DayState[]) => dayRows.filter(x => states.includes(x.r.state)).length;
+  const shownRows = dayRows.filter(x => only === 'all' || x.r.state === only || (only === 'present' && x.r.state === 'late'));
+  const tiles: { key: DayState; label: string; value: number; icon: typeof Clock }[] = [
+    { key: 'present', label: L('Present', 'حاضر'), value: count('present', 'late'), icon: CheckCircle2 },
+    { key: 'late', label: L('Late', 'متأخر'), value: count('late'), icon: AlertTriangle },
+    date === today && count('waiting')
+      ? { key: 'waiting', label: L('Not in yet', 'لم يسجل بعد'), value: count('waiting'), icon: Clock }
+      : { key: 'absent', label: L('Absent', 'غائب'), value: count('absent'), icon: XCircle },
+    { key: 'leave', label: L('On leave', 'في إجازة'), value: count('leave'), icon: CalendarOff },
+  ];
+
+  /* ── Monthly ── */
+  const monthDays = daysOf(month).filter(d => d <= today);
+  const summaryOf = (p: Person) => {
+    const results = monthDays.map(day => resultOf(p, day));
+    const of = (s: DayState) => results.filter(r => r.state === s).length;
+    return {
+      present: of('present') + of('late'),
+      late: of('late'),
+      absent: of('absent'),
+      leave: of('leave'),
+      workedMins: results.reduce((a, r) => a + r.workedMins, 0),
+      lateMins: results.reduce((a, r) => a + r.lateMins, 0),
+      noCheckOut: results.filter(r => r.missingCheckOut).length,
+    };
+  };
+  const summaries = ready && tab === 'monthly' ? people.map(p => ({ p, s: summaryOf(p) })) : [];
+
+  const download = () => {
+    const book = XLSX.utils.book_new();
+    const all = (data?.people || []).map(p => ({ p, s: summaryOf(p) }));
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(all.map(({ p, s }) => ({
+      Employee: p.name,
+      Department: p.department,
+      'Days present': s.present,
+      'Days late': s.late,
+      'Days absent': s.absent,
+      'Days on leave': s.leave,
+      'Hours worked': Number((s.workedMins / 60).toFixed(2)),
+      'Late minutes': s.lateMins,
+      'Missing check-out': s.noCheckOut,
+    }))), 'Summary');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(monthDays.flatMap(day =>
+      (data?.people || []).map(p => ({ p, r: resultOf(p, day) }))
+        .filter(({ r }) => r.state !== 'none')
+        .map(({ p, r }) => ({
+          Date: day,
+          Employee: p.name,
+          Status: r.state,
+          'Check in': r.checkIn,
+          'Check out': r.checkOut,
+          'Hours worked': Number((r.workedMins / 60).toFixed(2)),
+          'Late minutes': r.lateMins,
+        })))), 'Daily');
+    XLSX.writeFile(book, `Attendance_${month}.xlsx`);
+  };
+
+  const done = (text: string) => {
+    setEditing(null);
+    setMessage({ ok: true, text });
+    void load();
+  };
+
+  const tabs: { key: Tab; label: string }[] = [
+    { key: 'daily', label: L('Daily log', 'السجل اليومي') },
+    { key: 'monthly', label: L('Monthly report', 'التقرير الشهري') },
+    { key: 'hours', label: L('Work hours', 'ساعات العمل') },
+    { key: 'holidays', label: L('Holidays', 'العطلات') },
+  ];
+  const noNationality = (data?.people || []).filter(p => !p.hasNationality).length;
+  const searchBox = (
+    <label className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2">
+      <Search size={15} className="text-gray-400" />
+      <input value={search} onChange={e => setSearch(e.target.value)} placeholder={L('Search name or department', 'ابحث بالاسم أو القسم')} className="w-52 text-sm outline-none" />
+    </label>
+  );
+  const empty = (columns: number) => (
+    <tr><td colSpan={columns} className="px-4 py-10 text-center text-gray-500">{ready ? L('No employees found.', 'لا يوجد موظفون.') : loadError ? '—' : L('Loading…', 'جارٍ التحميل…')}</td></tr>
+  );
+  const nameCell = (p: Person) => (
+    <td className="px-4 py-3">
+      <span className="font-medium text-gray-900">{p.name}</span>
+      {p.department && <span className="block text-xs text-gray-500">{p.department}</span>}
+    </td>
+  );
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
-      
-      {/* ── Top Level HR Navigation Tabs ───────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-gray-150 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setActiveTab('attendance')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all ${
-              activeTab === 'attendance'
-                ? 'bg-[#A11212] text-white shadow-xs'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Clock size={16} />
-            <span>{isAr ? 'سجل الحضور اليومي' : 'Staff Daily Attendance'}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('schedules')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all ${
-              activeTab === 'schedules'
-                ? 'bg-[#A11212] text-white shadow-xs'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Settings2 size={16} />
-            <span>{isAr ? 'مواعيد وورديات العمل (عمانيون / وافدون)' : 'Work Schedules & Shifts (Omani / Expat)'}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('holidays')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all ${
-              activeTab === 'holidays'
-                ? 'bg-[#A11212] text-white shadow-xs'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Palmtree size={16} />
-            <span>{isAr ? 'جدول العطلات الرسمية والإجازات' : 'Holiday & Leave Calendar'}</span>
-          </button>
-        </div>
-
-        {activeTab === 'schedules' && (
-          <div className="flex items-center gap-2">
-            {scheduleSaveSuccess && (
-              <span className="text-xs font-bold text-green-600 flex items-center gap-1 animate-pulse">
-                <CheckCircle2 size={15} /> {isAr ? 'تم حفظ التعديلات بنجاح' : 'Schedules Saved & Applied!'}
-              </span>
-            )}
-            <button
-              onClick={handleSaveAllSchedules}
-              className="bg-[#A11212] text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center gap-1.5 shadow-xs"
-            >
-              <Save size={14} />
-              {isAr ? 'حفظ السياسة وتطبيقها' : 'Save & Apply Policy'}
-            </button>
-          </div>
-        )}
-
-        {activeTab === 'holidays' && (
-          <button
-            onClick={() => setShowAddHolidayModal(true)}
-            className="bg-[#A11212] text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center gap-1.5 shadow-xs"
-          >
-            <Plus size={14} />
-            {isAr ? 'إضافة عطلة رسمية جديدة' : 'Add Official Holiday'}
-          </button>
-        )}
+    <div dir={isAr ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5">
+      <div>
+        <h1 className="text-2xl font-semibold text-gray-900">{L('Attendance', 'الحضور')}</h1>
+        <p className="text-sm text-gray-500">
+          {canEdit ? L('Check-ins from the employee portal', 'تسجيلات الحضور من بوابة الموظف') : L('Check-ins from the employee portal. Only HR can change them.', 'تسجيلات الحضور من بوابة الموظف. التعديل للموارد البشرية فقط.')}
+        </p>
       </div>
 
-      {/* ═════════════════════════════════════════════════════════════════════════
-          TAB 1: STAFF DAILY ATTENDANCE
-      ═════════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'attendance' && (
-        <div className="space-y-6 animate-in fade-in duration-200">
-          {/* KPI Panel */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'حاضر اليوم' : 'Present Today'}</p>
-                <h3 className="text-2xl font-black text-gray-900 mt-1">{presentCount} / {totalEmployees}</h3>
-              </div>
-              <div className="w-10 h-10 bg-green-50 rounded-xl flex items-center justify-center text-green-600">
-                <CheckCircle2 size={20} />
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'الغياب' : 'Absences'}</p>
-                <h3 className="text-2xl font-black text-gray-900 mt-1">{absentCount}</h3>
-              </div>
-              <div className="w-10 h-10 bg-red-50 rounded-xl flex items-center justify-center text-red-600">
-                <XCircle size={20} />
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'متأخر' : 'Late Arrival'}</p>
-                <h3 className="text-2xl font-black text-gray-900 mt-1">{lateCount}</h3>
-              </div>
-              <div className="w-10 h-10 bg-orange-50 rounded-xl flex items-center justify-center text-orange-600">
-                <AlertTriangle size={20} />
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'تجاوز فترة الاستراحة' : 'Exceeded Breaks'}</p>
-                <h3 className="text-2xl font-black text-red-600 mt-1">{breakExceededCount}</h3>
-              </div>
-              <div className="w-10 h-10 bg-red-50 rounded-xl flex items-center justify-center text-[#A11212]">
-                <Coffee size={20} />
-              </div>
-            </div>
-          </div>
-
-      {/* ── Table & Filters ────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm">
-        {/* Period / Date Selector Toolbar */}
-        <div className="p-4 bg-white border-b border-gray-150 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-black uppercase tracking-wider text-gray-400 mr-1">
-              {isAr ? 'عرض الحضور حسب:' : 'View By:'}
-            </span>
-
-            {/* Mode: Today */}
-            <button
-              onClick={() => {
-                setViewMode('today');
-                setSelectedDate(todayStr);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                viewMode === 'today'
-                  ? 'bg-[#A11212] text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              {isAr ? 'اليوم' : 'Today'}
-            </button>
-
-            {/* Mode: Specific Date */}
-            <button
-              onClick={() => setViewMode('customDate')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                viewMode === 'customDate'
-                  ? 'bg-[#A11212] text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              {isAr ? 'يوم محدد' : 'Specific Date'}
-            </button>
-
-            {/* Mode: Full Month */}
-            <button
-              onClick={() => setViewMode('month')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                viewMode === 'month'
-                  ? 'bg-[#A11212] text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              {isAr ? 'سجل الشهر كاملاً' : 'Full Month Timesheet'}
-            </button>
-          </div>
-
-          {/* Conditional Pickers */}
-          <div className="flex items-center gap-2">
-            {viewMode === 'customDate' && (
-              <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-xl">
-                <Calendar size={14} className="text-gray-400" />
-                <label className="text-[9px] font-black uppercase text-gray-500 tracking-wider">
-                  {isAr ? 'التاريخ:' : 'Date:'}
-                </label>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-gray-900 outline-none cursor-pointer"
-                />
-              </div>
-            )}
-
-            {viewMode === 'month' && (
-              <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-xl">
-                <Calendar size={14} className="text-gray-400" />
-                <label className="text-[9px] font-black uppercase text-gray-500 tracking-wider">
-                  {isAr ? 'الشهر:' : 'Month:'}
-                </label>
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-gray-900 outline-none cursor-pointer"
-                />
-              </div>
-            )}
-          </div>
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <AlertTriangle size={16} />
+          <span className="flex-1">{L('Could not load', 'تعذر التحميل')}: {loadError}</span>
+          <button type="button" className={plainButton} onClick={() => void load()}>{L('Try again', 'إعادة المحاولة')}</button>
         </div>
+      )}
+      {message && (
+        <div role={message.ok ? 'status' : 'alert'} className={`flex items-center justify-between gap-3 rounded-lg p-3 text-sm ${message.ok ? 'bg-gray-100 text-gray-800' : 'bg-red-50 text-red-700'}`}>
+          {message.text}
+          <button type="button" aria-label={L('Dismiss', 'إخفاء')} className="cursor-pointer" onClick={() => setMessage(null)}><X size={15} /></button>
+        </div>
+      )}
 
-        {/* Filters Header */}
-        <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row gap-4 items-center justify-between bg-gray-50/50">
-          <div className="flex flex-1 w-full gap-2">
-            <div className="relative flex-1">
-              <Search size={16} className={`absolute ${isAr ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400`} />
-              <input
-                type="text"
-                placeholder={isAr ? 'البحث بالاسم أو القسم...' : 'Search by name or department...'}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full bg-white border border-gray-200 rounded-xl py-2.5 ${isAr ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-xs font-bold outline-none focus:border-[#A11212] transition-colors`}
-              />
-            </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-4 text-xs font-bold outline-none focus:border-[#A11212]"
-            >
-              <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-              <option value="present">{isAr ? 'حاضر' : 'Present'}</option>
-              <option value="late">{isAr ? 'متأخر' : 'Late'}</option>
-              <option value="absent">{isAr ? 'غائب' : 'Absent'}</option>
-              <option value="on leave">{isAr ? 'في إجازة' : 'On Leave'}</option>
-            </select>
-          </div>
-          <button 
-            onClick={handleExportCSV}
-            className="bg-gray-900 text-white text-xs font-black uppercase tracking-wider px-4 py-2.5 rounded-xl flex items-center gap-1.5 hover:bg-gray-800 transition-colors w-full sm:w-auto justify-center"
-          >
-            <Download size={14} /> {isAr ? 'تصدير التقرير (CSV)' : 'Export Logs (CSV)'}
+      <div className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1 sm:w-fit">
+        {tabs.map(t => (
+          <button key={t.key} type="button" onClick={() => { setTab(t.key); setMessage(null); }} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${tab === t.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>
+            {t.label}
           </button>
-        </div>
+        ))}
+      </div>
 
-        {/* Attendance Table */}
-        <div className="overflow-x-auto">
-          {loading ? (
-            <div className="p-12 text-center text-gray-400">
-              <Loader2 size={28} className="animate-spin text-[#A11212] mx-auto mb-2" />
-              <p className="text-xs font-bold">{isAr ? 'جاري مزامنة سجلات الحضور...' : 'Syncing live attendance...'}</p>
+      {tab === 'daily' && (
+        <>
+          <div className={`${card} grid gap-3 p-4 sm:grid-cols-4`}>
+            {tiles.map(t => (
+              <button key={t.key} type="button" onClick={() => setOnly(only === t.key ? 'all' : t.key)} className={`cursor-pointer rounded-lg bg-gray-50 p-3 text-start ${only === t.key ? 'ring-2 ring-[#A11212]' : ''}`}>
+                <span className="flex items-center gap-2 text-xs font-medium text-gray-500">
+                  <span className="rounded-md bg-white p-1.5 text-[#A11212]"><t.icon size={14} /></span>
+                  {t.label}
+                </span>
+                <span className="mt-2 block text-2xl font-semibold text-gray-900">{ready ? t.value : '…'}</span>
+              </button>
+            ))}
+          </div>
+          <div className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
+              <input type="date" className={input} value={date} max={today} onChange={e => { if (e.target.value) setDate(e.target.value); setOnly('all'); }} />
+              {searchBox}
             </div>
-          ) : (
-            <table className="w-full text-start">
-              <thead>
-                <tr className="bg-white border-b border-gray-100">
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الموظف' : 'Employee'}</th>
-                  {viewMode === 'month' && (
-                    <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'التاريخ' : 'Date'}</th>
-                  )}
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'تسجيل الدخول' : 'Check-In'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'تسجيل الخروج' : 'Check-Out'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'ساعات العمل' : 'Work Hours'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الاستراحة' : 'Break'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الموقع' : 'Location'}</th>
-                  <th className="px-6 py-4 text-start text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="px-6 py-4 text-center text-[9px] font-black uppercase text-gray-400 tracking-widest">{isAr ? 'إجراء' : 'Action'}</th>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-xs text-gray-500">
+                  <tr>
+                    <th className={th}>{L('Employee', 'الموظف')}</th>
+                    <th className={th}>{L('Check in', 'الحضور')}</th>
+                    <th className={th}>{L('Check out', 'الانصراف')}</th>
+                    <th className={th}>{L('Hours', 'الساعات')}</th>
+                    <th className={th}>{L('Status', 'الحالة')}</th>
+                    {canEdit && <th className="px-4 py-3" />}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {shownRows.map(({ p, r }) => (
+                    <tr key={p.id}>
+                      {nameCell(p)}
+                      <td className="px-4 py-3 text-gray-700" dir="ltr">{r.checkIn || '—'}</td>
+                      <td className="px-4 py-3 text-gray-700" dir="ltr">{checkOutText(r)}</td>
+                      <td className="px-4 py-3 text-gray-700" dir="ltr">{hoursText(r.workedMins)}</td>
+                      <td className="px-4 py-3">{badge(r)}</td>
+                      {canEdit && (
+                        <td className="px-4 py-3 text-end">
+                          <button type="button" className={plainButton} onClick={() => setEditing(p)}>{L('Edit', 'تعديل')}</button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                  {!shownRows.length && empty(canEdit ? 6 : 5)}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {tab === 'monthly' && (
+        <div className={card}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
+            <div className="flex flex-wrap gap-2">
+              <input type="month" className={input} value={monthPick} max={today.slice(0, 7)} onChange={e => { if (e.target.value) setMonthPick(e.target.value); }} />
+              {searchBox}
+            </div>
+            <button type="button" className={`${primaryButton} flex items-center gap-2`} disabled={!ready || !data?.people.length} onClick={download}>
+              <Download size={15} /> {L('Download Excel', 'تنزيل Excel')}
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-xs text-gray-500">
+                <tr>
+                  <th className={th}>{L('Employee', 'الموظف')}</th>
+                  <th className={th}>{L('Present', 'حاضر')}</th>
+                  <th className={th}>{L('Late', 'متأخر')}</th>
+                  <th className={th}>{L('Absent', 'غائب')}</th>
+                  <th className={th}>{L('On leave', 'إجازة')}</th>
+                  <th className={th}>{L('Hours', 'الساعات')}</th>
+                  <th className={th}>{L('No check out', 'بدون انصراف')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
-                {filteredRecords.map(rec => {
-                  const breakExceeded = rec.breakDuration > 60;
-                  return (
-                    <tr key={rec.id} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="px-6 py-4">
-                        <p className="font-black text-sm text-gray-900">{rec.employeeName}</p>
-                        <p className="text-[10px] text-gray-500 font-bold">{rec.role} · {rec.dept}</p>
-                      </td>
-                      {viewMode === 'month' && (
-                        <td className="px-6 py-4 text-xs font-bold text-gray-700">{rec.date}</td>
-                      )}
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-gray-700">
-                          {rec.checkIn !== '--' && <ArrowDownLeft size={14} className="text-green-500" />}
-                          {rec.checkIn}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-gray-700">
-                          {rec.checkOut !== '--' && <ArrowUpRight size={14} className="text-red-500" />}
-                          {rec.checkOut}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 font-black text-xs text-gray-900">{rec.workingHours}</td>
-                      <td className="px-6 py-4">
-                        {rec.breakDuration > 0 ? (
-                          <div className="flex items-center gap-2">
-                            <span className={`text-xs font-black ${breakExceeded ? 'text-red-600' : 'text-gray-700'}`}>
-                              {rec.breakDuration}m
-                            </span>
-                            {breakExceeded && (
-                              <span className="bg-red-50 text-red-700 text-[8px] font-black px-1.5 py-0.5 rounded">
-                                Exceeded
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-gray-400 text-xs">—</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 text-xs font-bold text-gray-500">{rec.location}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${
-                          rec.status === 'Present' ? 'bg-green-50 text-green-700 border border-green-150' :
-                          rec.status === 'Late' ? 'bg-orange-50 text-orange-700 border border-orange-150' :
-                          rec.status === 'Absent' ? 'bg-red-50 text-red-700 border border-red-150' :
-                          'bg-blue-50 text-blue-700 border border-blue-150'
-                        }`}>
-                          {rec.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <button
-                          onClick={() => handleOpenEdit(rec)}
-                          className="bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 text-[10px] font-black uppercase px-2.5 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1"
-                        >
-                          <Edit size={12} /> {isAr ? 'تعديل / تسجيل' : 'Log / Edit'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+              <tbody className="divide-y divide-gray-100">
+                {summaries.map(({ p, s }) => (
+                  <tr key={p.id} onClick={() => setDetail(p)} className="cursor-pointer hover:bg-gray-50">
+                    {nameCell(p)}
+                    <td className="px-4 py-3">{s.present}</td>
+                    <td className="px-4 py-3">{s.late}</td>
+                    <td className={`px-4 py-3 ${s.absent ? 'font-medium text-red-600' : ''}`}>{s.absent}</td>
+                    <td className="px-4 py-3">{s.leave}</td>
+                    <td className="px-4 py-3" dir="ltr">{hoursText(s.workedMins)}</td>
+                    <td className="px-4 py-3">{s.noCheckOut}</td>
+                  </tr>
+                ))}
+                {!summaries.length && empty(7)}
               </tbody>
             </table>
-          )}
-        </div>
-      </div>
-    </div>
-  )}
-
-  {/* ═════════════════════════════════════════════════════════════════════════
-      TAB 2: WORK SCHEDULES & SHIFTS (OMANI VS EXPAT)
-  ═════════════════════════════════════════════════════════════════════════ */}
-  {activeTab === 'schedules' && (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Category Switcher & Policy Description */}
-      <div className="bg-white rounded-3xl border border-gray-150 p-6 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h3 className="text-base font-black text-gray-900 tracking-tight flex items-center gap-2">
-              <Settings2 size={18} className="text-[#A11212]" />
-              {isAr ? 'سياسة مواعيد العمل وساعات الدوام' : 'Work Schedule & Shift Policies'}
-            </h3>
-            <p className="text-xs text-gray-500 font-medium mt-1">
-              {isAr
-                ? 'تحديد أوقات الدوام الرسمي، أيام العمل، والإجازات الأسبوعية (L) للموظفين العمانيين والوافدين'
-                : 'Configure official shift hours, working days, and weekly off-days (L) for Omani and Expat staff.'}
-            </p>
           </div>
-
-          {/* Category Toggle Pills */}
-          <div className="flex items-center gap-2 bg-gray-100 p-1.5 rounded-2xl border border-gray-200">
-            <button
-              onClick={() => setScheduleCategory('Expat')}
-              className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                scheduleCategory === 'Expat'
-                  ? 'bg-white text-gray-900 shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
-              }`}
-            >
-              🌍 {isAr ? 'الموظفون الوافدون (Expats)' : 'Expat Staff'}
-            </button>
-            <button
-              onClick={() => setScheduleCategory('Omani')}
-              className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                scheduleCategory === 'Omani'
-                  ? 'bg-white text-gray-900 shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
-              }`}
-            >
-              🇴🇲 {isAr ? 'الموظفون العمانيون (Omanis)' : 'Omani Staff'}
-            </button>
-          </div>
-        </div>
-
-        {/* Policy Summary Callout */}
-        <div className="bg-red-50/50 border border-red-100 rounded-2xl p-4 flex items-start gap-3">
-          <div className="w-8 h-8 rounded-xl bg-[#A11212]/10 text-[#A11212] flex items-center justify-center shrink-0 mt-0.5 font-black text-xs">
-            {scheduleCategory === 'Omani' ? 'OM' : 'EX'}
-          </div>
-          <div className="text-xs space-y-1">
-            <div className="font-black text-gray-900">
-              {scheduleCategory === 'Omani'
-                ? (isAr ? 'نظام دوام الموظف العماني:' : 'Omani Staff Shift Policy:')
-                : (isAr ? 'نظام دوام الموظف الوافد:' : 'Expat Staff Shift Policy:')}
-            </div>
-            <div className="text-gray-600 leading-relaxed">
-              {scheduleCategory === 'Omani' ? (
-                isAr
-                  ? 'الجمعة والسبت: إجازة أسبوعية (L) • الأحد إلى الأربعاء: 08:30 إلى 17:00 • الخميس: 08:30 إلى 16:00'
-                  : 'Friday & Saturday: Day Off (L) • Sunday to Wednesday: 08:30 to 17:00 • Thursday: 08:30 to 16:00'
-              ) : (
-                isAr
-                  ? 'الجمعة: إجازة أسبوعية (L) • السبت: دوام عمل من 10:00 إلى 16:00 • الأحد إلى الأربعاء: 08:30 إلى 17:00 • الخميس: 08:30 إلى 16:00'
-                  : 'Friday: Day Off (L) • Saturday: Working Day (10:00 to 16:00) • Sunday to Wednesday: 08:30 to 17:00 • Thursday: 08:30 to 16:00'
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Day by Day Schedule Table */}
-      <div className="bg-white rounded-3xl border border-gray-150 overflow-hidden shadow-xs">
-        <div className="p-4 bg-gray-50/50 border-b border-gray-150 flex items-center justify-between">
-          <span className="text-[10px] font-black uppercase tracking-wider text-gray-400">
-            {isAr ? 'جدول الأيام وساعات الوردية' : 'WEEKLY SHIFT SCHEDULE'}
-          </span>
-          <button
-            onClick={handleResetToDefaults}
-            className="text-xs font-bold text-gray-500 hover:text-[#A11212] flex items-center gap-1 transition-colors"
-          >
-            <RefreshCw size={13} />
-            {isAr ? 'استعادة الجدول الافتراضي' : 'Reset to Standard'}
-          </button>
-        </div>
-
-        <div className="divide-y divide-gray-100">
-          {activeSchedules.map((day, idx) => {
-            const isFriOrSat = day.dayOfWeek === 5 || day.dayOfWeek === 6;
-            
-            // Calculate shift duration
-            let shiftDurationLabel = '--';
-            if (!day.isOffDay && day.startTime && day.endTime) {
-              const [sh, sm] = day.startTime.split(':').map(Number);
-              const [eh, em] = day.endTime.split(':').map(Number);
-              const diff = Math.max(0, (eh * 60 + em) - (sh * 60 + sm));
-              shiftDurationLabel = `${Math.floor(diff / 60)}h ${diff % 60}m`;
-            }
-
-            return (
-              <div
-                key={day.dayOfWeek}
-                className={`p-4 flex flex-wrap items-center justify-between gap-4 transition-colors ${
-                  day.isOffDay ? 'bg-gray-50/50' : 'hover:bg-gray-50/80'
-                }`}
-              >
-                {/* Day Name & Indicator */}
-                <div className="w-44 flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs ${
-                    day.isOffDay ? 'bg-gray-200 text-gray-600' : 'bg-red-50 text-[#A11212]'
-                  }`}>
-                    {day.dayOfWeek === 5 ? 'L' : day.dayOfWeek === 6 ? (scheduleCategory === 'Omani' ? 'L' : 'Sat') : (idx + 1)}
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-black text-gray-900">{isAr ? day.dayNameAr : day.dayNameEn}</h4>
-                    <span className="text-[10px] text-gray-400 font-bold block">
-                      {day.isOffDay ? (isAr ? 'إجازة أسبوعية' : 'Day Off') : (isAr ? 'يوم عمل رسمي' : 'Official Workday')}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Day Off Toggle */}
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={day.isOffDay}
-                      onChange={(e) => handleUpdateScheduleDay(idx, 'isOffDay', e.target.checked)}
-                      className="w-4 h-4 rounded text-[#A11212] focus:ring-[#A11212] cursor-pointer"
-                    />
-                    <span className={`text-xs font-bold ${day.isOffDay ? 'text-amber-700' : 'text-gray-600'}`}>
-                      {isAr ? 'إجازة أسبوعية (L)' : 'Day Off (L)'}
-                    </span>
-                  </label>
-                </div>
-
-                {/* Start Time & End Time */}
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black uppercase text-gray-400">
-                      {isAr ? 'البدء:' : 'Start:'}
-                    </span>
-                    <input
-                      type="time"
-                      disabled={day.isOffDay}
-                      value={day.startTime}
-                      onChange={(e) => handleUpdateScheduleDay(idx, 'startTime', e.target.value)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${
-                        day.isOffDay
-                          ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
-                          : 'bg-white border-gray-200 text-gray-900 focus:border-[#A11212] focus:ring-1 focus:ring-[#A11212]'
-                      }`}
-                    />
-                  </div>
-
-                  <span className="text-gray-300 font-bold">→</span>
-
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black uppercase text-gray-400">
-                      {isAr ? 'الانتهاء:' : 'End:'}
-                    </span>
-                    <input
-                      type="time"
-                      disabled={day.isOffDay}
-                      value={day.endTime}
-                      onChange={(e) => handleUpdateScheduleDay(idx, 'endTime', e.target.value)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${
-                        day.isOffDay
-                          ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
-                          : 'bg-white border-gray-200 text-gray-900 focus:border-[#A11212] focus:ring-1 focus:ring-[#A11212]'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                {/* Duration Badge */}
-                <div className="w-28 text-right">
-                  {day.isOffDay ? (
-                    <span className="inline-block px-2.5 py-1 rounded-lg text-[10px] font-black bg-gray-100 text-gray-500 uppercase tracking-wider">
-                      {isAr ? 'إجازة (L)' : 'Off (L)'}
-                    </span>
-                  ) : (
-                    <span className="inline-block px-2.5 py-1 rounded-lg text-[10px] font-black bg-emerald-50 text-emerald-700 uppercase tracking-wider">
-                      {shiftDurationLabel}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Save Footer Bar */}
-        <div className="p-4 bg-gray-50 border-t border-gray-150 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-gray-500 font-medium">
-            {isAr
-              ? 'تنعكس هذه التغييرات فوراً على ساعات الحضور والانصراف واحتساب التأخير والإجازات في تقويم الموظفين.'
-              : 'Changes apply immediately across staff punch schedules, late arrival thresholds, and calendar timesheets.'}
-          </p>
-          <button
-            onClick={handleSaveAllSchedules}
-            className="bg-[#A11212] text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center gap-1.5 shadow-xs"
-          >
-            <Save size={14} />
-            {isAr ? 'حفظ السياسة لجميع الموظفين' : 'Save Policy Changes'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )}
-
-  {/* ═════════════════════════════════════════════════════════════════════════
-      TAB 3: HOLIDAY & LEAVE CALENDAR
-  ═════════════════════════════════════════════════════════════════════════ */}
-  {activeTab === 'holidays' && (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl border border-gray-150 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h3 className="text-base font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <Palmtree size={18} className="text-[#A11212]" />
-            {isAr ? 'جدول العطلات الرسمية والمناسبات' : 'Official Holidays & Company Off-Days'}
-          </h3>
-          <p className="text-xs text-gray-500 font-medium mt-1">
-            {isAr
-              ? 'تظهر العطلات المسجلة هنا تلقائياً في تقويم وسجل دوام جميع الموظفين كأيام إجازة رسمية بدون تسجيل غياب'
-              : 'Registered holidays automatically reflect on all employee timesheets and heatmap calendars as official off-days.'}
+          <p className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">
+            {L('A working day with no check-in counts as absent. Click a name to see each day.', 'يوم العمل دون تسجيل حضور يعد غياباً. اضغط على الاسم لعرض الأيام.')}
           </p>
         </div>
+      )}
 
-        <button
-          onClick={() => setShowAddHolidayModal(true)}
-          className="bg-[#A11212] text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center gap-1.5 shadow-xs"
-        >
-          <Plus size={15} />
-          {isAr ? 'إضافة عطلة رسمية' : 'Add New Holiday'}
-        </button>
+      {(tab === 'hours' || tab === 'holidays') && !ready && <div className={`${card} p-10 text-center text-gray-500`}>{loadError ? '—' : L('Loading…', 'جارٍ التحميل…')}</div>}
+      {tab === 'hours' && ready && data && (
+        <WorkHours data={data} isAr={isAr} canEdit={canEdit} noNationality={noNationality} onMessage={setMessage} onSaved={load} />
+      )}
+      {tab === 'holidays' && ready && data && (
+        <Holidays holidays={data.holidays} isAr={isAr} canEdit={canEdit} onMessage={setMessage} onSaved={load} />
+      )}
+
+      {editing && data && (
+        <EditDay
+          person={editing}
+          date={date}
+          log={logOf(editing, date)}
+          schedule={editing.category === 'Omani' ? data.omani : data.expat}
+          isAr={isAr}
+          onClose={() => setEditing(null)}
+          onSaved={() => done(L('Attendance saved.', 'تم حفظ الحضور.'))}
+        />
+      )}
+
+      {detail && ready && (
+        <Dialog title={`${detail.name} · ${month}`} isAr={isAr} onClose={() => setDetail(null)}>
+          <table className="w-full text-sm">
+            <tbody className="divide-y divide-gray-100">
+              {monthDays.map(day => ({ day, r: resultOf(detail, day) })).filter(x => x.r.state !== 'none').map(({ day, r }) => (
+                <tr key={day}>
+                  <td className="py-2 pe-3 text-gray-700">{new Date(`${day}T12:00:00`).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+                  <td className="py-2 pe-3 text-gray-700" dir="ltr">{r.checkIn ? <>{r.checkIn} – {checkOutText(r)}</> : '—'}</td>
+                  <td className="py-2 pe-3 text-gray-700" dir="ltr">{hoursText(r.workedMins)}</td>
+                  <td className="py-2 text-end">{badge(r)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Dialog({ title, isAr, onClose, children }: { title: string; isAr: boolean; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4">
+      <div role="dialog" aria-modal="true" className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-xl bg-white shadow-xl">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
+          <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+          <button type="button" onClick={onClose} aria-label={isAr ? 'إغلاق' : 'Close'} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
+        </div>
+        <div className="overflow-y-auto p-5">{children}</div>
       </div>
+    </div>
+  );
+}
 
-      {/* Holidays List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {holidaysList.map((h) => (
-          <div
-            key={h.id}
-            className="bg-white rounded-2xl border border-gray-150 p-5 shadow-xs hover:border-gray-200 transition-all flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-start justify-between gap-2">
-                <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center font-black text-sm shrink-0">
-                  🌴
-                </div>
-                <button
-                  onClick={() => handleDeleteHoliday(h.id)}
-                  className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                  title={isAr ? 'حذف العطلة' : 'Delete Holiday'}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
+function EditDay({ person, date, log, schedule, isAr, onClose, onSaved }: {
+  person: Person;
+  date: string;
+  log?: AttendanceLogRow;
+  schedule: DaySchedule[];
+  isAr: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const [kind, setKind] = useState(!log?.check_in && (log?.status === 'Absent' || log?.status === 'On Leave') ? log.status : 'Worked');
+  const [checkIn, setCheckIn] = useState(log?.check_in?.slice(0, 5) || '');
+  const [checkOut, setCheckOut] = useState(log?.check_out?.slice(0, 5) || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-              <h4 className="text-sm font-black text-gray-900 mt-3">{isAr ? h.nameAr : h.nameEn}</h4>
-              <p className="text-[11px] text-gray-500 font-medium mt-0.5">{isAr ? h.nameEn : h.nameAr}</p>
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const worked = kind === 'Worked';
+    if (worked && checkOut && checkOut <= checkIn) return setError(L('Check out must be after check in.', 'يجب أن يكون الانصراف بعد الحضور.'));
+    setBusy(true);
+    setError('');
+    const [y, m, d] = date.split('-').map(Number);
+    const day = schedule.find(s => s.dayOfWeek === new Date(y, m - 1, d).getDay());
+    const late = !day?.isOffDay && (toMinutes(checkIn) ?? 0) > (toMinutes(day?.startTime) ?? 24 * 60);
+    const values = {
+      check_in: worked ? checkIn : null,
+      check_out: worked && checkOut ? checkOut : null,
+      status: worked ? (late ? 'Late' : 'Present') : kind,
+    };
+    const query = log
+      ? supabase.from('hr_attendance').update(values).eq('id', log.id)
+      : supabase.from('hr_attendance').insert({ employee_id: person.id, work_date: date, ...values });
+    const { data, error: saveError } = await query.select('id');
+    setBusy(false);
+    if (saveError) return setError(`${L('Not saved', 'لم يتم الحفظ')}: ${saveError.message}`);
+    if (!data?.length) return setError(L('Not saved: the database did not allow this change.', 'لم يتم الحفظ: قاعدة البيانات لم تسمح بالتغيير.'));
+    onSaved();
+  };
 
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-gray-700">
-                  <Calendar size={14} className="text-[#A11212]" />
-                  <span>
-                    {h.startDate} {h.endDate && h.endDate !== h.startDate ? `— ${h.endDate}` : ''}
-                  </span>
-                </div>
+  return (
+    <Dialog title={`${person.name} · ${date}`} isAr={isAr} onClose={onClose}>
+      {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">{error}</p>}
+      <form onSubmit={save} className="space-y-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-500">{L('Status', 'الحالة')}</span>
+          <select className={`${input} w-full`} value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="Worked">{L('Came to work', 'حضر للعمل')}</option>
+            <option value="Absent">{L('Absent', 'غائب')}</option>
+            <option value="On Leave">{L('On leave', 'في إجازة')}</option>
+          </select>
+        </label>
+        {kind === 'Worked' && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-gray-500">{L('Check in', 'الحضور')}</span>
+              <input type="time" required className={`${input} w-full`} value={checkIn} onChange={e => setCheckIn(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-gray-500">{L('Check out', 'الانصراف')}</span>
+              <input type="time" className={`${input} w-full`} value={checkOut} onChange={e => setCheckOut(e.target.value)} />
+            </label>
+          </div>
+        )}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className={plainButton} onClick={onClose}>{L('Cancel', 'إلغاء')}</button>
+          <button type="submit" className={primaryButton} disabled={busy}>{busy ? L('Saving…', 'جارٍ الحفظ…') : L('Save', 'حفظ')}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
 
-                <div className="flex items-center gap-2">
-                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
-                    {h.targetCategory === 'All'
-                      ? (isAr ? 'جميع الموظفين' : 'All Staff')
-                      : h.targetCategory === 'Omani'
-                      ? (isAr ? 'العمانيون فقط' : 'Omani Staff Only')
-                      : (isAr ? 'الوافدون فقط' : 'Expat Staff Only')}
-                  </span>
-                </div>
+type Notify = (message: { ok: boolean; text: string }) => void;
 
-                {h.notes && (
-                  <p className="text-[11px] text-gray-500 italic mt-1 bg-gray-50 p-2 rounded-xl border border-gray-100">
-                    {h.notes}
-                  </p>
-                )}
-              </div>
-            </div>
+function WorkHours({ data, isAr, canEdit, noNationality, onMessage, onSaved }: {
+  data: Data;
+  isAr: boolean;
+  canEdit: boolean;
+  noNationality: number;
+  onMessage: Notify;
+  onSaved: () => Promise<void>;
+}) {
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const [category, setCategory] = useState<EmployeeCategory>('Omani');
+  const [schedules, setSchedules] = useState(() => ({ omani: data.omani, expat: data.expat }));
+  const [busy, setBusy] = useState(false);
+  const key = category === 'Omani' ? 'omani' : 'expat';
 
-            <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-[10px] font-bold text-gray-400">
-              <span>{isAr ? 'معتمد في التقويم' : 'Active in Timesheet'}</span>
-              <span className="text-green-600 flex items-center gap-1 font-black">
-                <CheckCircle2 size={12} /> {isAr ? 'مطبق' : 'Applied'}
+  const change = (dayOfWeek: number, values: Partial<DaySchedule>) =>
+    setSchedules(s => ({ ...s, [key]: s[key].map(d => (d.dayOfWeek === dayOfWeek ? { ...d, ...values } : d)) }));
+
+  const save = async () => {
+    setBusy(true);
+    const error = await saveWorkSchedules(schedules);
+    setBusy(false);
+    if (error) return onMessage({ ok: false, text: `${L('Not saved', 'لم يتم الحفظ')}: ${error}` });
+    onMessage({ ok: true, text: L('Work hours saved.', 'تم حفظ ساعات العمل.') });
+    await onSaved();
+  };
+
+  return (
+    <div className={card}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
+        <select className={input} value={category} onChange={e => setCategory(e.target.value as EmployeeCategory)}>
+          <option value="Omani">{L('Omani staff', 'الموظفون العمانيون')}</option>
+          <option value="Expat">{L('Expat staff', 'الموظفون الوافدون')}</option>
+        </select>
+        {canEdit && <button type="button" className={primaryButton} disabled={busy} onClick={save}>{busy ? L('Saving…', 'جارٍ الحفظ…') : L('Save work hours', 'حفظ ساعات العمل')}</button>}
+      </div>
+      {!data.schedulesSaved && <p className="bg-amber-50 px-4 py-2 text-xs text-amber-800">{L('These are the standard hours. Nothing has been saved yet.', 'هذه ساعات العمل الافتراضية ولم يتم حفظ شيء بعد.')}</p>}
+      {noNationality > 0 && (
+        <p className="bg-amber-50 px-4 py-2 text-xs text-amber-800">
+          {L(`${noNationality} employee(s) have no nationality and follow the Expat hours. Add it on the Employees page.`, `${noNationality} موظف بدون جنسية ويتبعون ساعات الوافدين. أضفها من صفحة الموظفين.`)}
+        </p>
+      )}
+      <div className="divide-y divide-gray-100">
+        {schedules[key].map(d => (
+          <div key={d.dayOfWeek} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
+            <span className="w-28 font-medium text-gray-900">{isAr ? d.dayNameAr : d.dayNameEn}</span>
+            <label className="flex w-28 items-center gap-2 text-gray-600">
+              <input type="checkbox" className="accent-[#A11212]" disabled={!canEdit} checked={d.isOffDay} onChange={e => change(d.dayOfWeek, { isOffDay: e.target.checked })} />
+              {L('Day off', 'راحة')}
+            </label>
+            {!d.isOffDay && (
+              <span className="flex items-center gap-2">
+                <input type="time" className={input} disabled={!canEdit} value={d.startTime} onChange={e => change(d.dayOfWeek, { startTime: e.target.value })} />
+                <span className="text-gray-400">{L('to', 'إلى')}</span>
+                <input type="time" className={input} disabled={!canEdit} value={d.endTime} onChange={e => change(d.dayOfWeek, { endTime: e.target.value })} />
               </span>
-            </div>
+            )}
           </div>
         ))}
       </div>
     </div>
-  )}
+  );
+}
 
-  {/* ═════════════════════════════════════════════════════════════════════════
-      ADD HOLIDAY MODAL
-  ═════════════════════════════════════════════════════════════════════════ */}
-  {showAddHolidayModal && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-xs p-4">
-      <form onSubmit={handleAddNewHoliday} className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-          <div>
-            <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider flex items-center gap-2">
-              <Palmtree size={16} className="text-[#A11212]" />
-              {isAr ? 'إضافة عطلة رسمية جديدة' : 'Add Official Holiday'}
-            </h3>
-            <p className="text-xs text-gray-500 font-bold mt-0.5">
-              {isAr ? 'سوف تنعكس على تقويم الموظفين كإجازة معتمدة' : 'Will reflect on employee timesheets as off-days'}
-            </p>
-          </div>
-          <button type="button" onClick={() => setShowAddHolidayModal(false)} className="p-1.5 hover:bg-gray-100 rounded-lg">
-            <X size={18} className="text-gray-400" />
-          </button>
-        </div>
+function Holidays({ holidays, isAr, canEdit, onMessage, onSaved }: {
+  holidays: HolidayItem[];
+  isAr: boolean;
+  canEdit: boolean;
+  onMessage: Notify;
+  onSaved: () => Promise<void>;
+}) {
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const blank = { name: '', start: '', end: '', target: 'All' };
+  const [form, setForm] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  const targets: Record<string, string> = { All: L('Everyone', 'الجميع'), Omani: L('Omani staff', 'العمانيون'), Expat: L('Expat staff', 'الوافدون') };
 
-        <div className="p-6 space-y-4">
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-              {isAr ? 'اسم العطلة (بالإنجليزية)' : 'Holiday Name (English)'}
-            </label>
-            <input
-              type="text"
-              required
-              value={newHoliday.nameEn}
-              onChange={(e) => setNewHoliday({ ...newHoliday, nameEn: e.target.value })}
-              placeholder="e.g. Oman National Day, Eid Al Fitr"
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-            />
-          </div>
+  const run = async (action: Promise<string>, success: string) => {
+    setBusy(true);
+    const error = await action;
+    setBusy(false);
+    if (error) return onMessage({ ok: false, text: `${L('Not saved', 'لم يتم الحفظ')}: ${error}` });
+    onMessage({ ok: true, text: success });
+    setForm(blank);
+    await onSaved();
+  };
 
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-              {isAr ? 'اسم العطلة (بالعربية)' : 'Holiday Name (Arabic)'}
-            </label>
-            <input
-              type="text"
-              value={newHoliday.nameAr}
-              onChange={(e) => setNewHoliday({ ...newHoliday, nameAr: e.target.value })}
-              placeholder="مثال: العيد الوطني العماني المجيد"
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-            />
-          </div>
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    const end = form.end || form.start;
+    if (end < form.start) return onMessage({ ok: false, text: L('The end date is before the start date.', 'تاريخ النهاية قبل تاريخ البداية.') });
+    void run(addHoliday({
+      id: `hol-${Date.now()}`,
+      nameEn: form.name.trim(),
+      nameAr: form.name.trim(),
+      startDate: form.start,
+      endDate: end,
+      targetCategory: form.target as HolidayItem['targetCategory'],
+    }), L('Holiday added.', 'تمت إضافة العطلة.'));
+  };
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                {isAr ? 'تاريخ البداية' : 'Start Date'}
-              </label>
-              <input
-                type="date"
-                required
-                value={newHoliday.startDate}
-                onChange={(e) => setNewHoliday({ ...newHoliday, startDate: e.target.value, endDate: e.target.value > newHoliday.endDate ? e.target.value : newHoliday.endDate })}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                {isAr ? 'تاريخ النهاية' : 'End Date'}
-              </label>
-              <input
-                type="date"
-                required
-                value={newHoliday.endDate}
-                onChange={(e) => setNewHoliday({ ...newHoliday, endDate: e.target.value })}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-              {isAr ? 'الفئة المستهدفة' : 'Target Category'}
-            </label>
-            <select
-              value={newHoliday.targetCategory}
-              onChange={(e) => setNewHoliday({ ...newHoliday, targetCategory: e.target.value as any })}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-            >
-              <option value="All">{isAr ? 'جميع الموظفين (All Employees)' : 'All Employees'}</option>
-              <option value="Omani">{isAr ? 'الموظفون العمانيون فقط' : 'Omani Staff Only'}</option>
-              <option value="Expat">{isAr ? 'الموظفون الوافدون فقط' : 'Expat Staff Only'}</option>
+  return (
+    <div className={card}>
+      {canEdit && (
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3 border-b border-gray-100 p-4">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-500">{L('Holiday name', 'اسم العطلة')}</span>
+            <input required className={input} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-500">{L('From', 'من')}</span>
+            <input required type="date" className={input} value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-500">{L('To (optional)', 'إلى (اختياري)')}</span>
+            <input type="date" className={input} value={form.end} min={form.start} onChange={e => setForm({ ...form, end: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-500">{L('For', 'لـ')}</span>
+            <select className={input} value={form.target} onChange={e => setForm({ ...form, target: e.target.value })}>
+              {Object.entries(targets).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-              {isAr ? 'ملاحظات / وصف' : 'Notes / Description'}
-            </label>
-            <textarea
-              rows={2}
-              value={newHoliday.notes}
-              onChange={(e) => setNewHoliday({ ...newHoliday, notes: e.target.value })}
-              placeholder={isAr ? 'تفاصيل إضافية عن العطلة...' : 'Additional holiday details...'}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 text-xs font-bold outline-none focus:border-[#A11212]"
-            />
-          </div>
-
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowAddHolidayModal(false)}
-              className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-gray-200 transition-colors"
-            >
-              {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              className="flex-1 bg-[#A11212] text-white py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center justify-center gap-1.5"
-            >
-              <Plus size={15} />
-              {isAr ? 'إضافة العطلة' : 'Add Holiday'}
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-  )}
-
-      {/* ── Edit / Punch Modal ────────────────────────────────────────────── */}
-      {showEditModal && selectedRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-xs p-4">
-          <form onSubmit={handleSaveAttendance} className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-              <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">
-                  {isAr ? 'تسجيل وتحديث الحضور' : 'Log & Update Attendance'}
-                </h3>
-                <p className="text-xs text-gray-500 font-bold mt-0.5">{selectedRecord.employeeName}</p>
-              </div>
-              <button type="button" onClick={() => setShowEditModal(false)} className="p-1.5 hover:bg-gray-100 rounded-lg"><X size={18} className="text-gray-400" /></button>
-            </div>
-            
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'الحالة' : 'Attendance Status'}
-                </label>
-                <select
-                  value={editData.status}
-                  onChange={(e) => setEditData({ ...editData, status: e.target.value as any })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                >
-                  <option value="Present">{isAr ? 'حاضر (Present)' : 'Present'}</option>
-                  <option value="Late">{isAr ? 'متأخر (Late)' : 'Late'}</option>
-                  <option value="Absent">{isAr ? 'غائب (Absent)' : 'Absent'}</option>
-                  <option value="On Leave">{isAr ? 'في إجازة (On Leave)' : 'On Leave'}</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'وقت الدخول' : 'Check-In Time'}
-                  </label>
-                  <input
-                    type="text"
-                    value={editData.checkIn}
-                    onChange={(e) => setEditData({ ...editData, checkIn: e.target.value })}
-                    placeholder="08:00 AM"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'وقت الخروج' : 'Check-Out Time'}
-                  </label>
-                  <input
-                    type="text"
-                    value={editData.checkOut}
-                    onChange={(e) => setEditData({ ...editData, checkOut: e.target.value })}
-                    placeholder="05:00 PM"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'مدة الاستراحة (بالدقائق)' : 'Break Duration (Minutes)'}
-                </label>
-                <NumericInput
-                  min="0"
-                  max="180"
-                  value={editData.breakDuration}
-                  onValueChange={(val) => setEditData({ ...editData, breakDuration: val })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'الموقع' : 'Location'}
-                </label>
-                <input
-                  type="text"
-                  value={editData.location}
-                  onChange={(e) => setEditData({ ...editData, location: e.target.value })}
-                  placeholder="Office HQ (Muscat)"
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowEditModal(false)}
-                  className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-gray-200 transition-colors"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex-1 bg-[#A11212] text-white py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center justify-center gap-1.5"
-                >
-                  {saving && <Loader2 size={14} className="animate-spin" />}
-                  {isAr ? 'حفظ التحديث' : 'Save Update'}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
+          </label>
+          <button type="submit" className={primaryButton} disabled={busy}>{L('Add holiday', 'إضافة عطلة')}</button>
+        </form>
       )}
+      <div className="divide-y divide-gray-100">
+        {holidays.map(h => (
+          <div key={h.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+            <span className="flex-1 font-medium text-gray-900">{isAr ? h.nameAr : h.nameEn}</span>
+            <span className="text-gray-600" dir="ltr">{h.startDate}{h.endDate !== h.startDate ? ` → ${h.endDate}` : ''}</span>
+            <span className="w-28 text-gray-500">{targets[h.targetCategory || 'All']}</span>
+            {canEdit && (
+              <button
+                type="button"
+                aria-label={L('Remove holiday', 'حذف العطلة')}
+                disabled={busy}
+                className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                onClick={() => { if (confirm(L(`Remove "${h.nameEn}"?`, `حذف "${h.nameAr}"؟`))) void run(deleteHoliday(h.id), L('Holiday removed.', 'تم حذف العطلة.')); }}
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
+        ))}
+        {!holidays.length && <p className="px-4 py-10 text-center text-sm text-gray-500">{L('No holidays added.', 'لا توجد عطلات مضافة.')}</p>}
+      </div>
     </div>
   );
 }
