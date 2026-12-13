@@ -285,26 +285,6 @@ const ExecutiveReports = () => {
   };
 
   // ── 3. EXPORT WPS SIF FILE (.CSV) ──
-  const downloadWPSFile = () => {
-    const headers = ['RecordType', 'EmployeeCivilID', 'EmployeeName', 'BankCode', 'AccountNumber', 'SalaryMonth', 'BasicSalary', 'Allowances', 'Deductions', 'NetSalary'];
-    const rows = [
-      ['EDR', '10892341', 'Shahad Al-Harthi', 'BMUS', '04230192837401', '2026-11', '400.000', '150.000', '35.000', '515.000'],
-      ['EDR', '10984722', 'Azhar Al-Mamari', 'BMUS', '04230182736402', '2026-11', '420.000', '160.000', '38.000', '542.000'],
-      ['EDR', '11029384', 'Shafnas Mohammed', 'NBO', '01020394857601', '2026-11', '350.000', '100.000', '25.000', '425.000'],
-      ['EDR', '10748291', 'Yusuf Al-Balushi', 'BMUS', '04230174829103', '2026-11', '300.000', '80.000', '20.000', '360.000'],
-      ['EDR', '10583920', 'Riyas Khan', 'BHOF', '03010293847501', '2026-11', '320.000', '90.000', '22.000', '388.000']
-    ];
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `WPS_SIF_BankMuscat_Maisarah_${new Date().toISOString().slice(0, 7)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   return (
     <div className="space-y-6 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
       {/* ── Screen Header (Hidden on Print) ───────────────────────────── */}
@@ -497,28 +477,21 @@ const ExecutiveReports = () => {
             <div>
               <div className="flex justify-between items-start mb-3">
                 <span className="text-[10px] font-black uppercase tracking-wider bg-purple-50 text-purple-800 px-2 py-0.5 rounded-full border border-purple-100">
-                  {isAr ? 'نظام حماية الأجور WPS' : 'CBO / WPS SIF'}
+                  {isAr ? 'شهري' : 'Monthly'}
                 </span>
                 <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
                   <CreditCard size={16} />
                 </div>
               </div>
               <h3 className="font-black text-sm text-gray-900">
-                {isAr ? 'مسير الرواتب المعتمد (WPS)' : 'Payroll Sheet (WPS)'}
+                {isAr ? 'الرواتب' : 'Payroll'}
               </h3>
               <p className="text-xs text-gray-500 mt-1 line-clamp-2">
-                {isAr ? 'مسير رواتب الموظفين، الخصومات والبدلات، وتصدير ملف بنك مسقط الإلكتروني SIF.' : 'Staff compensation roster, deductions, and Bank Muscat / Central Bank SIF export.'}
+                {isAr ? 'رواتب الموظفين لكل شهر ومن تم الدفع له.' : 'Staff salaries for each month and who is paid.'}
               </p>
             </div>
 
             <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2">
-              <button
-                onClick={downloadWPSFile}
-                className="flex-1 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs transition-transform active:scale-95"
-              >
-                <Download size={14} />
-                <span>{isAr ? 'ملف WPS (.csv)' : 'WPS (.csv)'}</span>
-              </button>
               <Link
                 to="/accountant/payroll"
                 className="p-2 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-bold transition-colors"

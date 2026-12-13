@@ -88,22 +88,20 @@ export default function AccountantDashboard() {
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [dsrList, setDsrList] = useState<DSREntry[]>([]);
-  const [pendingPayroll, setPendingPayroll] = useState<any[]>([]);
+  const [paidRuns, setPaidRuns] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifPanel, setShowNotifPanel] = useState(false);
-  const [showPayrollQueue, setShowPayrollQueue] = useState(false);
 
   // ── Fetch All Financial Data ───────────────────────────────────────────────
   const fetchAllData = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const [invRes, srvRes, dsrCloud, notifRes, hrEmpRes, payRunRes] = await Promise.all([
+      const [invRes, srvRes, dsrCloud, notifRes, payRunRes] = await Promise.all([
         supabase.from('invoices').select('*').order('created_at', { ascending: false }),
         supabase.from('services').select('*').order('created_at', { ascending: false }).limit(40),
         fetchCloudDSREntries().catch(() => getDSREntries()),
         supabase.from('notifications').select('*').eq('role', 'accountant').order('created_at', { ascending: false }),
-        supabase.from('hr_employees').select('*'),
-        supabase.from('hr_payroll_runs').select('*').eq('month', 'November 2026')
+        supabase.from('hr_payroll_runs').select('basic_salary').eq('status', 'Paid').eq('month', new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }))
       ]);
 
       setInvoices((invRes.data as InvoiceRecord[]) || []);
@@ -111,33 +109,7 @@ export default function AccountantDashboard() {
       setDsrList(dsrCloud || getDSREntries());
       setNotifications(notifRes.data || []);
 
-      const hrEmps = (hrEmpRes.data || []).filter((e: any) => e.status !== 'inactive');
-      const payRuns = (payRunRes.data || []) as any[];
-      const currentMonthStr = 'November 2026';
-      const paidCacheKey = `accountant_paid_payroll_${currentMonthStr.replace(/\s+/g, '_')}`;
-      const localPaidIds = JSON.parse(localStorage.getItem(paidCacheKey) || '[]');
-
-      const livePayrollQueue = hrEmps.map((emp: any) => {
-        const liveRun = payRuns.find(r => r.employee_id === emp.id);
-        const allowances = emp.allowances || {};
-        const isPaid = liveRun?.status === 'Paid' || localPaidIds.includes(emp.id);
-        return {
-          id: liveRun?.id || `PAY-${emp.id.slice(0, 8)}`,
-          employeeId: emp.id,
-          employeeName: emp.full_name || 'Staff Member',
-          dept: emp.dept || 'Consultancy',
-          basicSalary: Number(emp.basic_salary || (liveRun ? liveRun.basic_salary : 1200)),
-          allowances: {
-            transport: Number(allowances.transport || (liveRun ? liveRun.transport_allowance : 150)),
-            housing: Number(allowances.housing || (liveRun ? liveRun.housing_allowance : 250)),
-            other: Number(allowances.other || (liveRun ? liveRun.other_allowance : 50))
-          },
-          deductions: liveRun ? Number(liveRun.deductions || 0) : (emp.nationality?.toLowerCase() === 'omani' ? 119 : 50),
-          status: isPaid ? 'Paid' : 'Pending'
-        };
-      });
-
-      setPendingPayroll(livePayrollQueue);
+      setPaidRuns(payRunRes.data || []);
     } catch (err) {
       console.error('Error fetching accountant dashboard data:', err);
     } finally {
@@ -197,9 +169,7 @@ export default function AccountantDashboard() {
     const lastMonthEarnings = baselineEarnings * 0.88;
 
     // 2. Spending (Gov fees + Operational costs + Payroll)
-    const payrollExpenses = pendingPayroll
-      .filter(p => p.status === 'Paid')
-      .reduce((acc, curr) => acc + (curr.basicSalary || 0), 0);
+    const payrollExpenses = paidRuns.reduce((acc, curr) => acc + (Number(curr.basic_salary) || 0), 0);
 
     const baseSpending = dsrGovFees + payrollExpenses + 1435.0;
     const totalSpending = baseSpending > 1000 ? baseSpending : 3533.0;
@@ -232,7 +202,7 @@ export default function AccountantDashboard() {
         ]
       }
     };
-  }, [invoices, dsrList, pendingPayroll, selectedDept, isAr]);
+  }, [invoices, dsrList, paidRuns, selectedDept, isAr]);
 
   // ── Monthly Bar Chart Data (Jan - Dec) ─────────────────────────────────────
   const monthlyChartData = useMemo(() => {
@@ -346,14 +316,6 @@ export default function AccountantDashboard() {
       return b.dateStr.localeCompare(a.dateStr);
     });
   }, [invoices, services, searchQuery, statusFilter, selectedDept, sortBy, isAr]);
-
-  // Payroll Action
-  const handleDisbursePayroll = (recordId: string) => {
-    const updated = pendingPayroll.map(r => r.id === recordId ? { ...r, status: 'Paid' } : r);
-    setPendingPayroll(updated);
-    localStorage.setItem('accountant_pending_payroll', JSON.stringify(updated));
-    alert(isAr ? 'تم صرف الراتب بنجاح لحساب الموظف' : 'Salary successfully disbursed to employee account!');
-  };
 
   // Mark all notifications read
   const markAllNotifsRead = async () => {
@@ -1006,102 +968,6 @@ export default function AccountantDashboard() {
           </div>
         </div>
 
-      </div>
-
-      {/* ── 4. APPROVED STAFF PAYROLL DISBURSEMENT QUEUE (Collapsible Tab) ─────── */}
-      <div className="bg-white rounded-3xl border border-gray-150 p-6 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-          <div className="cursor-pointer" onClick={() => setShowPayrollQueue(!showPayrollQueue)}>
-            <h3 className="font-black text-gray-900 text-sm flex items-center gap-2">
-              <CreditCard className="text-[#A11212]" size={18} />
-              {isAr ? 'طابور صرف رواتب الموظفين المعتمدة' : 'Approved Staff Payroll Queue ("To be Paid")'}
-              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#A11212]/10 text-[#A11212]">
-                {pendingPayroll.filter(p => p.status !== 'Paid').length} {isAr ? 'بانتظار الصرف' : 'Pending'}
-              </span>
-            </h3>
-            <p className="text-xs text-gray-400 font-bold mt-0.5">
-              {isAr ? 'صرف مستحقات الموظفين المعتمدة نهائياً من الإدارة العامة' : 'Execute final bank salary disbursals approved by executive management.'}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link
-              to="/accountant/payroll"
-              className="px-3.5 py-1.5 rounded-xl bg-red-900 hover:bg-red-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs"
-            >
-              <span>{isAr ? 'فتح مسير الرواتب الكامل (WPS)' : 'Open Full Payroll Sheet (WPS)'}</span>
-              <ArrowUpRight size={13} />
-            </Link>
-            <button
-              onClick={() => setShowPayrollQueue(!showPayrollQueue)}
-              className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 transition cursor-pointer"
-            >
-              <ChevronDown size={18} className={`transition-transform ${showPayrollQueue ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
-        </div>
-
-        {showPayrollQueue && (
-          <div className="mt-5 overflow-x-auto rounded-2xl border border-gray-150">
-            <table className="w-full text-start text-xs">
-              <thead className="bg-gray-50 border-b border-gray-150 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                <tr>
-                  <th className="py-3 px-4 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'القسم' : 'Department'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'الأساسي' : 'Basic'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'البدلات' : 'Allowances'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'الصافي' : 'Net'}</th>
-                  <th className="py-3 px-4 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="py-3 px-4 text-end">{isAr ? 'الإجراء' : 'Action'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 bg-white">
-                {pendingPayroll.map(r => {
-                  const allowancesSum = r.allowances ? (r.allowances.transport + r.allowances.housing + r.allowances.other) : 0;
-                  const netPay = (r.basicSalary || 0) + allowancesSum + (r.overtime || 0) + (r.incentives || 0) + (r.bonuses || 0) - (r.deductions || 0);
-                  return (
-                    <tr key={r.id} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="py-3 px-4">
-                        <span className="font-black text-gray-900 block">{r.employeeName}</span>
-                        <span className="text-[10px] text-gray-400 font-mono">{r.id}</span>
-                      </td>
-                      <td className="py-3 px-4 font-bold text-gray-700">{r.dept}</td>
-                      <td className="py-3 px-4 font-mono">{r.basicSalary} OMR</td>
-                      <td className="py-3 px-4 font-mono">{allowancesSum} OMR</td>
-                      <td className="py-3 px-4 font-mono font-black text-[#A11212]">{netPay} OMR</td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                          r.status === 'Paid' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
-                        }`}>
-                          {r.status === 'Paid' ? (isAr ? 'تم الصرف' : 'Paid') : (isAr ? 'بانتظار الصرف' : 'Pending')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-end">
-                        {r.status !== 'Paid' ? (
-                          <button
-                            onClick={() => handleDisbursePayroll(r.id)}
-                            className="bg-[#A11212] text-white text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl hover:bg-[#800e0e] transition-colors shadow-2xs"
-                          >
-                            {isAr ? 'صرف الراتب' : 'Disburse'}
-                          </button>
-                        ) : (
-                          <span className="text-gray-400 font-bold text-xs italic">{isAr ? 'تم التحويل' : 'Disbursed'}</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {pendingPayroll.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="py-6 text-center text-gray-400 italic font-bold">
-                      {isAr ? 'لا توجد كشوف رواتب معتمدة في طابور الصرف حالياً' : 'No approved payroll batches in the queue.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
 
     </div>

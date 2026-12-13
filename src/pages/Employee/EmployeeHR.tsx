@@ -46,11 +46,11 @@ interface Payslip {
   transportAllowance: number;
   otherAllowance: number;
   allowances: number;
+  extras: number;
   deductions: number;
   netSalary: number;
-  status: 'Disbursed' | 'Processed' | 'Pending';
+  status: 'Paid' | 'Pending';
   disbursedDate?: string;
-  paymentRef?: string;
 }
 
 export default function EmployeeHR() {
@@ -282,70 +282,31 @@ export default function EmployeeHR() {
         .eq('employee_id', resolvedEmpId)
         .order('created_at', { ascending: false });
 
-      const totalAllowances = housing + transport + other;
-      // Oman PASI social insurance contribution (7% on basic + housing)
-      const pasiDeduction = Math.round((basic + housing) * 0.07);
-      const gross = basic + totalAllowances;
-      const net = gross - pasiDeduction;
+      const generatedPayslips: Payslip[] = (dbPayroll || []).map(p => {
+        const pBasic = Number(p.basic_salary) || 0;
+        const pHousing = Number(p.housing_allowance) || 0;
+        const pTransport = Number(p.transport_allowance) || 0;
+        const pOther = Number(p.other_allowance) || 0;
+        const pAllowances = pHousing + pTransport + pOther;
+        const extras = (Number(p.overtime) || 0) + (Number(p.incentives) || 0) + (Number(p.bonuses) || 0);
+        const pDeductions = Number(p.deductions) || 0;
+        const paid = p.status === 'Paid';
 
-      let generatedPayslips: Payslip[] = [];
-
-      if (dbPayroll && dbPayroll.length > 0) {
-        generatedPayslips = dbPayroll.map((p, idx) => {
-          const pBasic = Number(p.basic_salary) || basic;
-          const pHousing = p.housing_allowance !== undefined && p.housing_allowance !== null ? Number(p.housing_allowance) : housing;
-          const pTransport = p.transport_allowance !== undefined && p.transport_allowance !== null ? Number(p.transport_allowance) : transport;
-          const pOther = p.other_allowance !== undefined && p.other_allowance !== null ? Number(p.other_allowance) : other;
-          const pAllowances = pHousing + pTransport + pOther;
-          const pDeductions = p.deductions !== undefined && p.deductions !== null ? Number(p.deductions) : Math.round((pBasic + pHousing) * 0.07);
-          const pOvertime = Number(p.overtime || 0);
-          const pIncentives = Number(p.incentives || 0);
-          const pBonuses = Number(p.bonuses || 0);
-          const pNet = p.net_salary !== undefined && p.net_salary !== null
-            ? Number(p.net_salary)
-            : (pBasic + pAllowances + pOvertime + pIncentives + pBonuses - pDeductions);
-
-          const dateStr = p.created_at ? new Date(p.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
-
-          return {
-            id: p.id ? String(p.id) : `PAY-${(p.month || 'RUN').replace(/\s+/g, '-').toUpperCase()}-${idx + 1}`,
-            month: p.month || p.period || 'Current',
-            basicSalary: pBasic,
-            housingAllowance: pHousing,
-            transportAllowance: pTransport,
-            otherAllowance: pOther,
-            allowances: pAllowances,
-            deductions: pDeductions,
-            netSalary: pNet,
-            status: p.status === 'Paid' ? 'Disbursed' : (p.status || 'Disbursed'),
-            disbursedDate: dateStr,
-            paymentRef: `WPS-BMAIS-${p.id ? p.id.replace(/[^0-9]/g, '').slice(0, 6) : String(idx + 1000)}`
-          };
-        });
-      }
-
-      // If no DB payroll records yet, generate authoritative live statement from employee database salary
-      if (generatedPayslips.length === 0) {
-        const currentMonthName = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
-        const currentRefDate = new Date().toISOString().split('T')[0];
-
-        generatedPayslips = [
-          {
-            id: `PAY-${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${resolvedEmpId.slice(0, 4).toUpperCase()}`,
-            month: currentMonthName,
-            basicSalary: basic,
-            housingAllowance: housing,
-            transportAllowance: transport,
-            otherAllowance: other,
-            allowances: totalAllowances,
-            deductions: pasiDeduction,
-            netSalary: net,
-            status: 'Disbursed',
-            disbursedDate: currentRefDate,
-            paymentRef: `WPS-BMAIS-${resolvedEmpId.replace(/[^0-9]/g, '').slice(0, 6) || '202611'}`
-          }
-        ];
-      }
+        return {
+          id: String(p.id),
+          month: p.month,
+          basicSalary: pBasic,
+          housingAllowance: pHousing,
+          transportAllowance: pTransport,
+          otherAllowance: pOther,
+          allowances: pAllowances,
+          extras,
+          deductions: pDeductions,
+          netSalary: Number(p.net_salary ?? pBasic + pAllowances + extras - pDeductions),
+          status: paid ? 'Paid' : 'Pending',
+          disbursedDate: paid ? String(p.updated_at || p.created_at || '').slice(0, 10) : undefined
+        };
+      });
 
       setPayslips(generatedPayslips);
     } catch (err) {
@@ -943,17 +904,17 @@ function formatDisplayTime(rawTime?: string | null): string {
 
     doc.setTextColor(grayText[0], grayText[1], grayText[2]);
     doc.setFont('Helvetica', 'normal');
-    doc.text('Payment Ref:', 120, 51);
+    doc.text('Status:', 120, 51);
     doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
     doc.setFont('Helvetica', 'bold');
-    doc.text(payslip.paymentRef || 'WPS-DIRECT', 150, 51);
+    doc.text(payslip.status, 150, 51);
 
     doc.setTextColor(grayText[0], grayText[1], grayText[2]);
     doc.setFont('Helvetica', 'normal');
-    doc.text('Disbursed Date:', 120, 58);
+    doc.text('Paid on:', 120, 58);
     doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
     doc.setFont('Helvetica', 'bold');
-    doc.text(payslip.disbursedDate || 'Direct Deposit', 150, 58);
+    doc.text(payslip.disbursedDate || 'Not paid yet', 150, 58);
 
     // Earnings & Deductions Tables
     doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
@@ -995,27 +956,26 @@ function formatDisplayTime(rawTime?: string | null): string {
     doc.text(`+${(payslip.otherAllowance || 0).toLocaleString()} OMR`, 72, 116);
     doc.line(14, 118, 98, 118);
 
-    const grossSalary = payslip.basicSalary + payslip.allowances;
+    doc.setFont('Helvetica', 'normal');
+    doc.text('Overtime + Bonus', 16, 121);
     doc.setFont('Helvetica', 'bold');
-    doc.text('Total Gross Earnings', 16, 126);
-    doc.text(`+${grossSalary.toLocaleString()} OMR`, 72, 126);
+    doc.text(`+${payslip.extras.toLocaleString()} OMR`, 72, 121);
+
+    const grossSalary = payslip.basicSalary + payslip.allowances + payslip.extras;
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Total Gross Earnings', 16, 128);
+    doc.text(`+${grossSalary.toLocaleString()} OMR`, 72, 128);
 
     // Deductions
     doc.setFont('Helvetica', 'normal');
-    doc.text('Social Protection / PASI', 112, 92);
+    doc.text('Deductions', 112, 92);
     doc.setFont('Helvetica', 'bold');
     doc.text(`-${payslip.deductions.toLocaleString()} OMR`, 170, 92);
     doc.line(110, 94, 196, 94);
 
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Tax / Statutory Withholding', 112, 100);
     doc.setFont('Helvetica', 'bold');
-    doc.text('0 OMR', 170, 100);
-    doc.line(110, 102, 196, 102);
-
-    doc.setFont('Helvetica', 'bold');
-    doc.text('Total Deductions', 112, 126);
-    doc.text(`-${payslip.deductions.toLocaleString()} OMR`, 170, 126);
+    doc.text('Total Deductions', 112, 128);
+    doc.text(`-${payslip.deductions.toLocaleString()} OMR`, 170, 128);
 
     // Net Salary Box
     doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
@@ -1023,7 +983,7 @@ function formatDisplayTime(rawTime?: string | null): string {
     doc.setTextColor(255, 255, 255);
     doc.setFont('Helvetica', 'bold');
     doc.setFontSize(11);
-    doc.text('NET DISBURSED AMOUNT:', 20, 149);
+    doc.text('NET SALARY:', 20, 149);
     doc.setFontSize(15);
     doc.text(`${payslip.netSalary.toLocaleString()} OMR`, 142, 150);
 
@@ -1031,8 +991,7 @@ function formatDisplayTime(rawTime?: string | null): string {
     doc.setTextColor(grayText[0], grayText[1], grayText[2]);
     doc.setFont('Helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text('This payslip is electronically generated and digitally authenticated by Maisarah Group HR & Finance Dept.', 14, 168);
-    doc.text('Bank routing processed via Oman Wages Protection System (WPS) compliant channel.', 14, 173);
+    doc.text('This payslip is generated from the Maisarah payroll records.', 14, 168);
 
     doc.save(`Payslip_${employeeName.replace(/\s+/g, '_')}_${payslip.month.replace(/\s+/g, '_')}.pdf`);
   };
@@ -1449,13 +1408,12 @@ function formatDisplayTime(rawTime?: string | null): string {
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="font-black text-xs text-gray-900">{payslip.month}</h4>
-                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          {payslip.status || 'Disbursed'}
+                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">
+                          {payslip.status}
                         </span>
                       </div>
                       <p className="text-[10px] text-gray-600 font-bold mt-0.5">
                         <span className="text-[#A11212] font-black">{payslip.netSalary.toLocaleString()} OMR</span> Net
-                        <span className="text-gray-400 font-normal ml-2">({payslip.paymentRef || 'WPS Verified'})</span>
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1521,13 +1479,12 @@ function formatDisplayTime(rawTime?: string | null): string {
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="font-black text-sm text-gray-900">{payslip.month}</h4>
-                      <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        {payslip.status || 'Disbursed'}
+                      <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-700">
+                        {payslip.status}
                       </span>
                     </div>
                     <p className="text-xs text-gray-600 font-bold mt-1">
                       <span className="text-[#A11212] font-black text-sm">{payslip.netSalary.toLocaleString()} OMR</span> Net
-                      <span className="text-gray-400 font-normal ml-2">({payslip.paymentRef || 'WPS Verified'})</span>
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1580,7 +1537,7 @@ function formatDisplayTime(rawTime?: string | null): string {
                     </span>
                   </div>
                   <p className="text-xs text-gray-500 font-bold mt-0.5">
-                    {selectedPayslipModal.month} • {isAr ? 'مرجع التحويل:' : 'Ref:'} {selectedPayslipModal.paymentRef || 'WPS-DIRECT'}
+                    {selectedPayslipModal.month}
                   </p>
                 </div>
               </div>
@@ -1609,8 +1566,8 @@ function formatDisplayTime(rawTime?: string | null): string {
                 <p className="font-bold text-gray-900 mt-0.5">{employeeProfile.dept}</p>
               </div>
               <div>
-                <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'تاريخ الصرف' : 'Disbursed Date'}</p>
-                <p className="font-bold text-gray-900 mt-0.5">{selectedPayslipModal.disbursedDate || 'Direct Deposit'}</p>
+                <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'تاريخ الصرف' : 'Paid on'}</p>
+                <p className="font-bold text-gray-900 mt-0.5">{selectedPayslipModal.disbursedDate || (isAr ? 'لم يُدفع بعد' : 'Not paid yet')}</p>
               </div>
             </div>
 
@@ -1639,10 +1596,14 @@ function formatDisplayTime(rawTime?: string | null): string {
                   <span className="text-gray-600 font-medium">{isAr ? 'بدلات أخرى:' : 'Other Allowances:'}</span>
                   <span className="font-bold text-gray-900">+{(selectedPayslipModal.otherAllowance || 0).toLocaleString()} OMR</span>
                 </div>
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-gray-600 font-medium">{isAr ? 'إضافي ومكافأة:' : 'Overtime + Bonus:'}</span>
+                  <span className="font-bold text-gray-900">+{selectedPayslipModal.extras.toLocaleString()} OMR</span>
+                </div>
                 <div className="flex justify-between items-center text-xs pt-2 border-t border-emerald-200/60 font-black">
                   <span className="text-emerald-900">{isAr ? 'إجمالي الراتب (Gross):' : 'Total Gross Earnings:'}</span>
                   <span className="text-emerald-700">
-                    +{(selectedPayslipModal.basicSalary + selectedPayslipModal.allowances).toLocaleString()} OMR
+                    +{(selectedPayslipModal.basicSalary + selectedPayslipModal.allowances + selectedPayslipModal.extras).toLocaleString()} OMR
                   </span>
                 </div>
               </div>
@@ -1651,18 +1612,14 @@ function formatDisplayTime(rawTime?: string | null): string {
               <div className="bg-red-50/40 border border-red-100 rounded-2xl p-4 space-y-2.5">
                 <h4 className="text-xs font-black uppercase tracking-wider text-red-800 flex items-center gap-1.5 pb-1 border-b border-red-100">
                   <ShieldCheck size={14} />
-                  {isAr ? 'تفاصيل الاستقطاعات' : 'Statutory Deductions'}
+                  {isAr ? 'تفاصيل الاستقطاعات' : 'Deductions'}
                 </h4>
 
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'التأمينات الاجتماعية (PASI):' : 'Social Insurance (PASI):'}</span>
+                  <span className="text-gray-600 font-medium">{isAr ? 'الخصومات:' : 'Deductions:'}</span>
                   <span className="font-bold text-red-600">-{selectedPayslipModal.deductions.toLocaleString()} OMR</span>
                 </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'ضرائب / استقطاعات أخرى:' : 'Withholding Taxes:'}</span>
-                  <span className="font-bold text-gray-500">0 OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs pt-7 border-t border-red-200/60 font-black">
+                <div className="flex justify-between items-center text-xs pt-2 border-t border-red-200/60 font-black">
                   <span className="text-red-900">{isAr ? 'إجمالي الاستقطاعات:' : 'Total Deductions:'}</span>
                   <span className="text-red-600">-{selectedPayslipModal.deductions.toLocaleString()} OMR</span>
                 </div>
@@ -1673,7 +1630,7 @@ function formatDisplayTime(rawTime?: string | null): string {
             <div className="bg-gradient-to-r from-red-900 to-[#A11212] text-white p-5 rounded-2xl shadow-md flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-widest text-red-200">
-                  {isAr ? 'صافي الراتب المستحق في الحساب' : 'Net Disbursed Take-Home Pay'}
+                  {isAr ? 'صافي الراتب' : 'Net Salary'}
                 </p>
                 <p className="text-2xl font-black tracking-tight mt-0.5">
                   {selectedPayslipModal.netSalary.toLocaleString()} <span className="text-sm font-bold text-red-200">OMR</span>

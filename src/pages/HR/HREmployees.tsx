@@ -702,7 +702,7 @@ export default function HREmployees() {
           housing_allowance: housing,
           transport_allowance: transport,
           other_allowance: other
-        }).eq('employee_id', selectedEmp.id);
+        }).eq('employee_id', selectedEmp.id).eq('status', 'Pending');
       } catch (prErr) {
         console.warn('Payroll runs sync note:', prErr);
       }

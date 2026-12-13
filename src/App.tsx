@@ -43,7 +43,7 @@ import EmployeeDSR from './pages/Employee/EmployeeDSR';
 
 // Accountant Views
 import AccountantDashboard from './pages/Accountant/AccountantDashboard';
-import AccountantPayroll from './pages/Accountant/AccountantPayroll';
+import HRPayroll from './pages/HR/HRPayroll';
 import CashFlowAnalysis from './pages/Accountant/CashFlowAnalysis';
 import InvoiceManagement from './pages/Accountant/InvoiceManagement';
 import ExpenseTracking from './pages/Accountant/ExpenseTracking';
@@ -135,7 +135,7 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={['accountant', 'manager']} />}>
               <Route path="/accountant" element={<AccountantDashboard />} />
               <Route path="/accountant/dsr" element={<DSRRegister />} />
-              <Route path="/accountant/payroll" element={<AccountantPayroll />} />
+              <Route path="/accountant/payroll" element={<HRPayroll />} />
               <Route path="/accountant/cashflow" element={<CashFlowAnalysis />} />
               <Route path="/accountant/invoices" element={<InvoiceManagement />} />
               <Route path="/accountant/expenses" element={<ExpenseTracking />} />
