@@ -53,7 +53,7 @@ import DSRRegister from './pages/Accountant/DSRRegister';
 // Manager Views
 import ManagerDashboard from './pages/Manager/ManagerDashboard';
 import EmployeeManagement from './pages/Manager/EmployeeManagement';
-import SystemControl from './pages/Manager/SystemControl';
+import ActivityLog from './pages/Manager/ActivityLog';
 import DepartmentPerformance from './pages/Manager/DepartmentPerformance';
 import ManagerServiceTracker from './pages/Manager/ServiceTracker';
 import ClientManagement from './pages/Manager/ClientManagement';
@@ -156,7 +156,7 @@ function App() {
               <Route path="/manager/analytics" element={<Navigate to="/manager/reports" replace />} />
               <Route path="/manager/approvals" element={<ExecutiveApprovals />} />
               <Route path="/manager/reports" element={<ExecutiveReports />} />
-              <Route path="/manager/activity-log" element={<SystemControl />} />
+              <Route path="/manager/activity-log" element={<ActivityLog />} />
               <Route path="/manager/messages" element={<Messaging />} />
               <Route path="/manager/documents" element={<DocumentVault />} />
             </Route>
