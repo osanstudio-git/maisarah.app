@@ -7,12 +7,15 @@ import { supabase } from '../../lib/supabaseClient';
 import { computeFigures, deleteReport, listReports, loadReport, loadSource, monthTitle, thisMonth, type ReportRow, type SavedReport, type Source } from '../../utils/officeReport';
 import { buildSheets, loadPayroll, recordFileNames, recordTitles, saveExcel, type RecordKind } from '../../utils/reportRecords';
 import { primaryButton, plainButton, input } from './employees/ui';
+import { useServiceList } from '../../utils/serviceCatalog';
 
 const card = 'rounded-xl border border-gray-200 bg-white';
 const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 export default function ExecutiveReports() {
   const { i18n } = useTranslation();
+  // Services added by staff decide which department a job belongs to
+  useServiceList();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
 

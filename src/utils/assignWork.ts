@@ -27,9 +27,12 @@ export function serviceDepartment(raw?: string | null): string {
   return '';
 }
 
-/** The department a job is counted under: the saved one, else the one its service belongs to */
+/**
+ * The department a job is counted under: the one its service belongs to. Only a service
+ * that is not on the list falls back to the department saved on the job.
+ */
 export const departmentOfJob = (w: { department_id?: string | null; title?: string | null }): string =>
-  serviceDepartment(w.department_id) || departmentOfService(w.title || '') || departmentOfSale({ service: w.title });
+  departmentOfService(w.title || '') || serviceDepartment(w.department_id) || departmentOfSale({ service: w.title });
 
 export async function loadStaff(): Promise<StaffMember[]> {
   const [profiles, hr] = await Promise.all([

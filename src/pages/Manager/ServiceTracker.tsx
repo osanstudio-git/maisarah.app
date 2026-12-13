@@ -5,7 +5,7 @@ import ComboWork from '../../components/crm/ComboWork';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments } from '../../config/departments';
-import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
 import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
 import { getLocalTodayDate } from '../../utils/dsrSync';
 
@@ -131,7 +131,11 @@ export default function ManagerServiceTracker() {
     const found = departments.find(d => d.id === id);
     return found ? (isAr ? found.name_ar : found.name) : L('Not set', 'غير محدد');
   };
-  const departmentOf = (w: Work) => serviceDepartment(w.department_id);
+  // '' when no department matches, so the job shows no department
+  const departmentOf = (w: Work) => {
+    const id = departmentOfJob(w);
+    return id === 'other' ? '' : id;
+  };
   const staffName = (id: string | null) => staff.find(s => s.id === id)?.name || '';
   const clientName = (w: Work) => w.clients?.company_name || '—';
   const openCount = (id: string) => works.filter(w => w.employee_id === id && w.status !== 'completed').length;

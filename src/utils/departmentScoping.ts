@@ -61,7 +61,7 @@ export const DEPARTMENT_KEYWORDS: Record<string, string[]> = {
     'quarterly', 'penalty reduction', 'vat return', 'tax cert'
   ],
   income_tax: [
-    'income tax', 'corporate tax', 'tax card', 'zero filing', '0 filing',
+    'income tax', 'corporate tax', 'tax card', '0 filing',
     'profit & loss', 'p&l', 'tax objection', 'tax calculation', 'annual return'
   ],
   audit: [

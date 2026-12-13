@@ -5,6 +5,7 @@
 import * as XLSX from 'xlsx';
 import { getDepartmentById } from '../config/departments';
 import { supabase } from '../lib/supabaseClient';
+import { departmentOfJob } from './assignWork';
 import { dsrCollectedAmount, dsrCollectedDate } from './dsrSync';
 import { leaveState } from './leave';
 import { dayOf, receivedIn, type Source } from './officeReport';
@@ -144,7 +145,7 @@ export function buildSheets(kind: RecordKind, source: Source, month: string, isA
           'Completed on': dayOf(w.completed_at),
           Job: w.title || '',
           Client: w.clients?.company_name || '',
-          Department: department(w.department_id),
+          Department: department(departmentOfJob(w)),
           Staff: nameOf(w.employee_id),
         }))
         .sort((a, b) => b['Completed on'].localeCompare(a['Completed on'])),

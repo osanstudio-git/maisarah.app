@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import RecordsModal from '../../components/reports/RecordsModal';
 import { supabase } from '../../lib/supabaseClient';
 import { departmentName, departmentRows, departmentSheets, type DepartmentRow } from '../../utils/departmentRecords';
 import { fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
 import { monthTitle, readAll, thisMonth } from '../../utils/officeReport';
+import { useServiceList } from '../../utils/serviceCatalog';
 import { OLD_DAYS } from '../../utils/workAge';
 import { loadEmployees, type Person } from './employees/data';
 import { input } from './employees/ui';
@@ -26,7 +28,11 @@ export default function DepartmentPerformance() {
   const [month, setMonth] = useState(thisMonth);
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
-  const [viewing, setViewing] = useState('');
+  // The open department is in the address, so the browser's Back button returns to the table
+  const [params, setParams] = useSearchParams();
+  const viewing = params.get('department') || '';
+  // Services added by staff decide which department a job belongs to
+  const services = useServiceList();
 
   const load = useCallback(async () => {
     let incomplete = false;
@@ -58,7 +64,7 @@ export default function DepartmentPerformance() {
     };
   }, [load]);
 
-  const rows = useMemo(() => (data ? departmentRows(data.sales, data.people, data.works, month) : []), [data, month]);
+  const rows = useMemo(() => (data ? departmentRows(data.sales, data.people, data.works, month) : []), [data, month, services]);
 
   const columns: { label: string; value: (r: DepartmentRow) => number; money?: boolean; warn?: boolean }[] = [
     { label: L('Staff', 'الموظفون'), value: r => r.staff.length },
@@ -74,6 +80,39 @@ export default function DepartmentPerformance() {
   const shown = rows.filter(r => r.id !== 'other' || columns.some(c => c.value(r)));
   const open = rows.find(r => r.id === viewing);
 
+  const monthPicker = (
+    <div className="w-52">
+      <input type="month" className={input} aria-label={L('Month', 'الشهر')} value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} />
+    </div>
+  );
+  const warning = failed && (
+    <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
+      {L('Some records could not be loaded, so these numbers may be incomplete. Please reload the page.', 'تعذر تحميل بعض السجلات، وقد تكون الأرقام غير مكتملة. يرجى إعادة تحميل الصفحة.')}
+    </p>
+  );
+
+  if (open && data) {
+    return (
+      <>
+        {warning}
+        <RecordsModal
+          inline
+          key={open.id}
+          title={[departmentName(open.id, false), departmentName(open.id, true)]}
+          fileName={`Department_${open.id}`}
+          month={month}
+          sheets={departmentSheets(open, data.people, month)}
+          loading={false}
+          error=""
+          isAr={isAr}
+          backLabel={L('Back to all departments', 'العودة إلى جميع الأقسام')}
+          actions={monthPicker}
+          onClose={() => setParams({})}
+        />
+      </>
+    );
+  }
+
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5 pb-12">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -81,16 +120,10 @@ export default function DepartmentPerformance() {
           <h1 className="text-xl font-bold text-gray-900">{L('Departments', 'الأقسام')}</h1>
           <p className="text-sm text-gray-500">{L('All departments side by side', 'مقارنة جميع الأقسام')} · {monthTitle(month, isAr)}</p>
         </div>
-        <div className="w-52">
-          <input type="month" className={input} aria-label={L('Month', 'الشهر')} value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} />
-        </div>
+        {monthPicker}
       </div>
 
-      {failed && (
-        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
-          {L('Some records could not be loaded, so these numbers may be incomplete. Please reload the page.', 'تعذر تحميل بعض السجلات، وقد تكون الأرقام غير مكتملة. يرجى إعادة تحميل الصفحة.')}
-        </p>
-      )}
+      {warning}
 
       {!data ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>
@@ -106,7 +139,7 @@ export default function DepartmentPerformance() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {shown.map(r => (
-                  <tr key={r.id} onClick={() => setViewing(r.id)} className="cursor-pointer hover:bg-amber-50">
+                  <tr key={r.id} onClick={() => setParams({ department: r.id })} className="cursor-pointer hover:bg-amber-50">
                     <td className="min-w-[180px] px-4 py-3">
                       <button type="button" className="flex cursor-pointer items-center gap-1 text-start font-semibold text-gray-900">
                         {departmentName(r.id, isAr)}
@@ -134,20 +167,6 @@ export default function DepartmentPerformance() {
               'المبالغ بالريال العماني. الأعمال المفتوحة والمبالغ المتبقية حتى نهاية الشهر (حتى اليوم للشهر الحالي). اضغط على القسم لعرض سجلاته.')}
           </p>
         </>
-      )}
-
-      {open && data && (
-        <RecordsModal
-          key={`${open.id}-${month}`}
-          title={[departmentName(open.id, false), departmentName(open.id, true)]}
-          fileName={`Department_${open.id}`}
-          month={month}
-          sheets={departmentSheets(open, data.people, month)}
-          loading={false}
-          error=""
-          isAr={isAr}
-          onClose={() => setViewing('')}
-        />
       )}
     </div>
   );

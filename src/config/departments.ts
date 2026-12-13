@@ -83,6 +83,7 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
     services: [
       'VAT registration',
       'VAT filing',
+      'VAT zero filing',
       'VAT consultancy',
       'VAT cancellation',
       'Tax certificate',
@@ -92,6 +93,7 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
     ],
     services_ar: {
       'VAT registration': 'التسجيل في ضريبة القيمة المضافة',
+      'VAT zero filing': 'إقرار صفري لضريبة القيمة المضافة',
       'VAT filing': 'إقرار ضريبة القيمة المضافة',
       'VAT consultancy': 'استشارات القيمة المضافة',
       'VAT cancellation': 'إلغاء التسجيل الضريبي',
@@ -143,7 +145,7 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
     ],
     services: [
       'Income tax filing',
-      'Zero filing',
+      'Income tax zero filing',
       'Tax card renewal',
       'Profit & loss preparation',
       'Tax calculation',
@@ -151,7 +153,7 @@ export const DEPARTMENTS: Record<string, DepartmentConfig> = {
     ],
     services_ar: {
       'Income tax filing': 'إقرار ضريبة الدخل',
-      'Zero filing': 'إقرار صفري',
+      'Income tax zero filing': 'إقرار صفري لضريبة الدخل',
       'Tax card renewal': 'تجديد البطاقة الضريبية',
       'Profit & loss preparation': 'إعداد حساب الأرباح والخسائر',
       'Tax calculation': 'احتساب الضريبة',
