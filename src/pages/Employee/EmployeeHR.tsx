@@ -13,6 +13,7 @@ import {
   fetchHolidaysFromDB, fetchWorkSchedulesFromDB, getDayScheduleForEmployee, resolveEmployeeCategory
 } from '../../utils/workScheduleConfig';
 import MyRequests from '../../components/employee/MyRequests';
+import { LEAVE_TYPES, datesOverlap, leaveTypeName, pickBalance, type BalanceRow } from '../../utils/leave';
 import NumericInput from '../../components/common/NumericInput';
 
 interface AttendanceLog {
@@ -105,6 +106,7 @@ export default function EmployeeHR() {
 
   // --- Leave Form States ---
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [myBalance, setMyBalance] = useState<BalanceRow | null>(null);
   const [isSubmittingLeave, setIsSubmittingLeave] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [leaveSuccess, setLeaveSuccess] = useState<string | null>(null);
@@ -150,7 +152,7 @@ export default function EmployeeHR() {
 
       if (dbLeaves && dbLeaves.length > 0) {
         dbLeaves.forEach((leave: any) => {
-          const isMine = empId ? (leave.employee_id === empId || (user?.id && leave.employee_id === user.id)) : true;
+          const isMine = leave.employee_id === empId || leave.employee_id === user?.id;
           if (isMine) {
             liveList.push({
               id: leave.id.toString(),
@@ -167,52 +169,14 @@ export default function EmployeeHR() {
         });
       }
 
-      // 2. Auto-sync any previously stuck requests from local storage directly to DB
-      const savedLeaves = localStorage.getItem('hr_leave_requests');
-      if (savedLeaves && empId) {
-        try {
-          const localLeaves = JSON.parse(savedLeaves) as LeaveRequest[];
-          for (const local of localLeaves) {
-            const alreadyInDb = liveList.some(
-              l => l.startDate === local.startDate && l.endDate === local.endDate && l.type === local.type
-            );
-            if (!alreadyInDb && local.startDate && local.endDate) {
-              const { data: inserted, error: insErr } = await supabase
-                .from('hr_leave_requests')
-                .insert([{
-                  employee_id: empId,
-                  type: local.type || 'Annual Leave',
-                  start_date: local.startDate,
-                  end_date: local.endDate,
-                  days: Number(local.days) || 1,
-                  manager_approval: local.managerApproval || 'Pending',
-                  hr_approval: local.hrApproval || 'Pending',
-                  notes: local.notes || null
-                }])
-                .select()
-                .maybeSingle();
+      // Older versions of the HR leave page left everyone's requests in the browser
+      localStorage.removeItem('hr_leave_requests');
 
-              if (!insErr && inserted) {
-                liveList.unshift({
-                  id: inserted.id.toString(),
-                  employeeName: employeeName,
-                  type: inserted.type,
-                  startDate: inserted.start_date,
-                  endDate: inserted.end_date,
-                  days: Number(inserted.days),
-                  managerApproval: inserted.manager_approval || 'Pending',
-                  hrApproval: inserted.hr_approval || 'Pending',
-                  notes: inserted.notes || ''
-                });
-              }
-            }
-          }
-          // Clean up local storage once migrated to live database
-          localStorage.removeItem('hr_leave_requests');
-        } catch (syncErr) {
-          console.warn('Sync local leaves warning:', syncErr);
-        }
-      }
+      const { data: balRows } = await supabase
+        .from('hr_leave_balances')
+        .select('*')
+        .in('employee_id', [empId, user?.id].filter(Boolean) as string[]);
+      setMyBalance(pickBalance((balRows as BalanceRow[]) || [], [empId, user?.id || '']));
 
       setLeaveRequests(liveList);
     } catch (e) {
@@ -422,6 +386,13 @@ function formatDisplayTime(rawTime?: string | null): string {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'hr_leave_requests' },
+        () => {
+          fetchLeaves();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hr_leave_balances' },
         () => {
           fetchLeaves();
         }
@@ -684,6 +655,15 @@ function formatDisplayTime(rawTime?: string | null): string {
     const eDate = new Date(leaveForm.endDate);
     if (eDate < s) {
       setLeaveError(isAr ? 'تاريخ نهاية الإجازة لا يمكن أن يكون قبل تاريخ البداية.' : 'End date cannot be earlier than start date.');
+      return;
+    }
+
+    const clash = leaveRequests.find(r => r.managerApproval !== 'Rejected' && r.hrApproval !== 'Rejected'
+      && datesOverlap(r.startDate, r.endDate, leaveForm.startDate, leaveForm.endDate));
+    if (clash) {
+      setLeaveError(isAr
+        ? `لديك طلب إجازة بالفعل من ${clash.startDate} إلى ${clash.endDate}.`
+        : `You already have leave from ${clash.startDate} to ${clash.endDate}.`);
       return;
     }
 
@@ -1159,6 +1139,16 @@ function formatDisplayTime(rawTime?: string | null): string {
               <Calendar className="text-[#A11212]" size={18} />
               {isAr ? 'تقديم طلب إجازة جديد' : 'Submit Leave Request'}
             </h3>
+            <div className="grid grid-cols-2 gap-3 mb-4">
+              {([['annual', isAr ? 'المتبقي من الإجازة السنوية' : 'Annual days left'], ['sick', isAr ? 'المتبقي من الإجازة المرضية' : 'Sick days left']] as const).map(([kind, label]) => (
+                <div key={kind} className="rounded-xl bg-gray-50 p-3">
+                  <p className="text-xs text-gray-500">{label}</p>
+                  <p className="text-lg font-bold text-gray-900">
+                    {myBalance?.set_at ? Number(myBalance[kind] ?? 0) : <span className="text-sm font-medium text-gray-400">{isAr ? 'لم يحدد بعد' : 'Not set yet'}</span>}
+                  </p>
+                </div>
+              ))}
+            </div>
             <form onSubmit={handleLeaveSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1168,11 +1158,7 @@ function formatDisplayTime(rawTime?: string | null): string {
                     onChange={(e) => setLeaveForm({ ...leaveForm, type: e.target.value })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
                   >
-                    <option value="Annual Leave">Annual Leave (30 Days)</option>
-                    <option value="Sick Leave">Sick Leave (Medical Certificate Required)</option>
-                    <option value="Casual Leave">Casual Leave</option>
-                    <option value="Maternity Leave">Maternity Leave</option>
-                    <option value="Paternity Leave">Paternity Leave</option>
+                    {LEAVE_TYPES.map(t => <option key={t.value} value={t.value}>{leaveTypeName(t.value, isAr)}</option>)}
                   </select>
                 </div>
                 <div>

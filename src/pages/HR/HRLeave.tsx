@@ -1,653 +1,680 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import { Check, Download, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
+import { loadEmployees, today, type Person } from '../Manager/employees/data';
+import { ErrorBox, Field, Modal, input, plainButton, primaryButton } from '../Manager/employees/ui';
 import {
-  Calendar, Check, X, FileText, Info, PlusCircle, AlertCircle, Clock, CheckCircle2, Loader2, User, Mail
-} from 'lucide-react';
-import NumericInput from '../../components/common/NumericInput';
+  LEAVE_TYPES, balanceKind, datesOverlap, leaveDays, leaveState, leaveTypeName, pickBalance,
+  type BalanceRow, type LeaveRow, type LeaveState,
+} from '../../utils/leave';
 
-interface EmployeeProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  dept: string;
-}
+type Tab = 'requests' | 'balances' | 'away';
+type Filter = 'open' | LeaveState | 'all';
 
-interface LeaveRequest {
-  id: string | number;
-  employeeId: string;
-  employeeName: string;
-  type: string;
-  startDate: string;
-  endDate: string;
-  days: number;
-  managerApproval: 'Pending' | 'Approved' | 'Rejected';
-  hrApproval: 'Pending' | 'Approved' | 'Rejected';
-  notes?: string;
-  sickLeaveDetails?: string;
-  createdAt?: string;
-}
+const card = 'rounded-xl border border-gray-200 bg-white';
+const th = 'px-4 py-2 text-start font-medium';
+const td = 'px-4 py-3 align-top';
+const smallButton = 'cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40';
 
-interface LeaveBalance {
-  employeeId: string;
-  employeeName: string;
-  annual: number;
-  sick: number;
-  maternity: number;
-  paternity: number;
-  marriageUsed: boolean;
-  hajjUsed: boolean;
-}
+const addDays = (date: string, count: number) => new Date(Date.parse(date) + count * 86_400_000).toISOString().slice(0, 10);
 
 export default function HRLeave() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const { user, role } = useAuth();
+  // HR confirms leave here. The manager only looks here and approves on the Approvals page.
+  const isHr = role === 'hr';
 
-  const [employees, setEmployees] = useState<EmployeeProfile[]>([]);
-  const [requests, setRequests] = useState<LeaveRequest[]>([]);
-  const [balances, setBalances] = useState<LeaveBalance[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [leaves, setLeaves] = useState<LeaveRow[]>([]);
+  const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [showApplyModal, setShowApplyModal] = useState(false);
-  const [inboxFilter, setInboxFilter] = useState<'pending' | 'all'>('pending');
+  const [loadError, setLoadError] = useState('');
+  const [setupNeeded, setSetupNeeded] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
 
-  const getTimeAgo = (dateStr?: string) => {
-    if (!dateStr) return '2h ago';
-    const diff = Date.now() - new Date(dateStr).getTime();
-    if (isNaN(diff) || diff < 0) return 'Recently';
-    const mins = Math.floor(diff / (1000 * 60));
-    if (mins < 60) return `${Math.max(1, mins)}m ago`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours}h ago`;
-    const days = Math.floor(hours / 24);
-    return `${days}d ago`;
-  };
+  const [tab, setTab] = useState<Tab>('requests');
+  const [filter, setFilter] = useState<Filter>('open');
+  const [search, setSearch] = useState('');
 
-  // New Request Form State
-  const [newReq, setNewReq] = useState({
-    employeeId: '',
-    type: 'Annual Leave',
-    startDate: '',
-    endDate: '',
-    days: 1,
-    notes: ''
-  });
+  const [deciding, setDeciding] = useState<{ row: LeaveRow; decision: 'Approved' | 'Rejected' } | null>(null);
+  const [reason, setReason] = useState('');
+  const [adding, setAdding] = useState<{ employeeId: string; type: string; start: string; end: string; notes: string } | null>(null);
+  const [editing, setEditing] = useState<{ person: Person; annual: string; sick: string } | null>(null);
+  const [history, setHistory] = useState<Person | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
-  // ── 1. Fetch Employees, Balances & Leave Requests ─────────────────────────
-  const fetchAllLeaveData = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      setLoading(true);
-
-      // Fetch Profiles and HR Employees
-      const [{ data: profData }, { data: hrData }, { data: leaveReqData }, { data: leaveBalData }] = await Promise.all([
-        supabase.from('profiles').select('*'),
-        supabase.from('hr_employees').select('id, full_name, email, role, dept'),
-        supabase.from('hr_leave_requests').select('*').order('created_at', { ascending: false }),
-        supabase.from('hr_leave_balances').select('*')
+      const [staff, leave, balance] = await Promise.all([
+        loadEmployees(),
+        supabase.from('hr_leave_requests').select('*').order('start_date', { ascending: false }),
+        supabase.from('hr_leave_balances').select('*'),
       ]);
-
-      // Build unified employee map
-      const empMap = new Map<string, EmployeeProfile>();
-      (profData || []).filter(p => p.role !== 'client').forEach(p => {
-        empMap.set(p.id, {
-          id: p.id,
-          name: p.full_name || p.email?.split('@')[0] || 'Employee',
-          email: p.email || '',
-          role: p.role || 'Staff',
-          dept: p.department_id || p.department || 'General'
-        });
-      });
-
-      (hrData || []).forEach(h => {
-        if (!empMap.has(h.id)) {
-          empMap.set(h.id, {
-            id: h.id,
-            name: h.full_name || h.email?.split('@')[0] || 'Employee',
-            email: h.email || '',
-            role: h.role || 'Staff',
-            dept: h.dept || 'General'
-          });
-        }
-      });
-
-      const empList = Array.from(empMap.values());
-      setEmployees(empList);
-
-      if (empList.length > 0 && !newReq.employeeId) {
-        setNewReq(prev => ({ ...prev, employeeId: empList[0].id }));
-      }
-
-      // Map leave requests
-      const parsedRequests: LeaveRequest[] = (leaveReqData || []).map((req: any) => {
-        const emp = empMap.get(req.employee_id);
-        return {
-          id: req.id,
-          employeeId: req.employee_id,
-          employeeName: emp ? emp.name : 'Staff Member',
-          type: req.type || 'Annual Leave',
-          startDate: req.start_date || '',
-          endDate: req.end_date || '',
-          days: Number(req.days || 1),
-          managerApproval: (req.manager_approval as any) || 'Pending',
-          hrApproval: (req.hr_approval as any) || 'Pending',
-          notes: req.notes || '',
-          sickLeaveDetails: req.sick_leave_details || '',
-          createdAt: req.created_at
-        };
-      });
-
-      setRequests(parsedRequests);
-      localStorage.setItem('hr_leave_requests', JSON.stringify(parsedRequests));
-
-      // Map leave balances
-      const parsedBalances: LeaveBalance[] = empList.map(emp => {
-        const dbBal = (leaveBalData || []).find((b: any) => b.employee_id === emp.id);
-        return {
-          employeeId: emp.id,
-          employeeName: emp.name,
-          annual: dbBal ? Number(dbBal.annual ?? 30) : 30,
-          sick: dbBal ? Number(dbBal.sick ?? 15) : 15,
-          maternity: dbBal ? Number(dbBal.maternity ?? 98) : 98,
-          paternity: dbBal ? Number(dbBal.paternity ?? 7) : 7,
-          marriageUsed: dbBal ? Boolean(dbBal.marriage_used) : false,
-          hajjUsed: dbBal ? Boolean(dbBal.hajj_used) : false
-        };
-      });
-
-      setBalances(parsedBalances);
-    } catch (e) {
-      console.error('Error fetching HR leave data:', e);
-    } finally {
-      setLoading(false);
+      const failed = leave.error || balance.error;
+      if (failed) throw new Error(failed.message);
+      // The set_at column only exists after leave_setup.sql has been run
+      const probe = await supabase.from('hr_leave_balances').select('set_at').limit(1);
+      setSetupNeeded(!!probe.error && /set_at/.test(probe.error.message));
+      setPeople(staff.people);
+      setLeaves((leave.data as LeaveRow[]) || []);
+      setBalances((balance.data as BalanceRow[]) || []);
+      setLoadError('');
+    } catch (error: any) {
+      setLoadError(error.message || String(error));
     }
-  }, [newReq.employeeId]);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    fetchAllLeaveData();
-
-    // ── Supabase Realtime Subscriptions ─────────────────────────────────────
-    const channel = supabase
-      .channel('hr_leave_live_realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'hr_leave_requests' },
-        () => {
-          fetchAllLeaveData();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'hr_leave_balances' },
-        () => {
-          fetchAllLeaveData();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'profiles' },
-        () => {
-          fetchAllLeaveData();
-        }
-      )
-      .subscribe();
-
+    void load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void load(), 500);
+    };
+    const channel = supabase.channel('hr-leave-live');
+    ['hr_leave_requests', 'hr_leave_balances', 'profiles', 'hr_employees']
+      .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
+    channel.subscribe();
     return () => {
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [fetchAllLeaveData]);
+  }, [load]);
 
-  // ── 2. Handle Approve / Reject ───────────────────────────────────────────
-  const handleAction = async (requestId: string | number, action: 'Approve' | 'Reject') => {
-    const targetReq = requests.find(r => r.id === requestId);
-    if (!targetReq) return;
+  /* ── Lookups ───────────────────────────────────────────────────── */
 
-    // The manager approves first, then HR confirms
-    if (action === 'Approve' && targetReq.managerApproval !== 'Approved') return;
+  const idsOf = (p: Person) => [p.id, ...p.hrIds];
+  const personOf = (id: string) => people.find(p => idsOf(p).includes(id));
+  const nameOf = (id: string) => personOf(id)?.name || L('Unknown staff', 'موظف غير معروف');
+  const sameStaff = (a: string, b: string) => a === b || (personOf(a) !== undefined && personOf(a) === personOf(b));
+  const staff = people.filter(p => p.active && p.role !== 'manager');
 
-    const newHrStatus = action === 'Approve' ? 'Approved' : 'Rejected';
-
-    // Optimistic UI update
-    setRequests(prev => prev.map(r => r.id === requestId ? { ...r, hrApproval: newHrStatus } : r));
-
-    try {
-      // 1. Update hr_leave_requests in Supabase
-      const { error: reqErr } = await supabase
-        .from('hr_leave_requests')
-        .update({
-          hr_approval: newHrStatus
-        })
-        .eq('id', requestId);
-
-      if (reqErr) throw reqErr;
-
-      // 2. If Approved, deduct corresponding balance in DB
-      if (action === 'Approve' && targetReq.employeeId) {
-        const leaveType = (targetReq.type || '').toLowerCase();
-        const currentBal = balances.find(b => b.employeeId === targetReq.employeeId);
-        const daysToDeduct = Number(targetReq.days || 1);
-
-        if (currentBal) {
-          let updatedAnnual = currentBal.annual;
-          let updatedSick = currentBal.sick;
-
-          if (leaveType.includes('annual')) {
-            updatedAnnual = Math.max(0, currentBal.annual - daysToDeduct);
-          } else if (leaveType.includes('sick')) {
-            updatedSick = Math.max(0, currentBal.sick - daysToDeduct);
-          }
-
-          // Upsert to hr_leave_balances in Supabase
-          const { error: balErr } = await supabase
-            .from('hr_leave_balances')
-            .upsert({
-              employee_id: targetReq.employeeId,
-              annual: updatedAnnual,
-              sick: updatedSick,
-              maternity: currentBal.maternity,
-              paternity: currentBal.paternity
-            }, { onConflict: 'employee_id' });
-
-          if (balErr) {
-            console.warn('Notice updating leave balance in DB:', balErr);
-          } else {
-            setBalances(prev => prev.map(b => b.employeeId === targetReq.employeeId ? {
-              ...b,
-              annual: updatedAnnual,
-              sick: updatedSick
-            } : b));
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Failed to sync leave decision to Supabase DB:', err);
-      fetchAllLeaveData();
-    }
+  /** Days left, or null when HR has not entered this person's balance */
+  const daysLeft = (p: Person | undefined, kind: 'annual' | 'sick') => {
+    const row = p ? pickBalance(balances, idsOf(p)) : null;
+    return row?.set_at ? Number(row[kind] ?? 0) : null;
   };
 
-  // ── 3. Handle Submit New Leave Request ────────────────────────────────────
-  const handleApply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newReq.employeeId || !newReq.startDate || !newReq.endDate) return;
+  const shortDate = (value: string) =>
+    new Date(value).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const range = (l: LeaveRow) =>
+    l.start_date === l.end_date ? shortDate(l.start_date) : `${shortDate(l.start_date)} – ${shortDate(l.end_date)}`;
+  const daysText = (count: number) => L(`${count} ${count === 1 ? 'day' : 'days'}`, `${count} يوم`);
+  const othersAway = (employeeId: string, start: string, end: string) => leaves.filter(o =>
+    !sameStaff(o.employee_id, employeeId) && leaveState(o) !== 'rejected' && datesOverlap(o.start_date, o.end_date, start, end));
 
-    setSubmitting(true);
-    try {
-      const selectedEmp = employees.find(e => e.id === newReq.employeeId);
-
-      const dbPayload = {
-        employee_id: newReq.employeeId,
-        type: newReq.type,
-        start_date: newReq.startDate,
-        end_date: newReq.endDate,
-        days: Number(newReq.days),
-        manager_approval: 'Pending',
-        hr_approval: 'Pending',
-        notes: newReq.notes || null,
-        sick_leave_details: newReq.type.includes('Sick') ? 'Tier-1 Omani Labor Law Schedule' : null
-      };
-
-      const { data, error } = await supabase
-        .from('hr_leave_requests')
-        .insert(dbPayload)
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      if (data) {
-        const newRecord: LeaveRequest = {
-          id: data.id,
-          employeeId: data.employee_id,
-          employeeName: selectedEmp?.name || 'Employee',
-          type: data.type,
-          startDate: data.start_date,
-          endDate: data.end_date,
-          days: Number(data.days),
-          managerApproval: 'Pending',
-          hrApproval: 'Pending',
-          notes: data.notes || '',
-          sickLeaveDetails: data.sick_leave_details || '',
-          createdAt: data.created_at
-        };
-
-        setRequests(prev => [newRecord, ...prev]);
-      }
-
-      setShowApplyModal(false);
-      setNewReq({
-        employeeId: employees[0]?.id || '',
-        type: 'Annual Leave',
-        startDate: '',
-        endDate: '',
-        days: 1,
-        notes: ''
-      });
-    } catch (err: any) {
-      console.error('Failed to insert leave request to Supabase:', err);
-      alert(isAr ? 'فشل حفظ طلب الإجازة في قاعدة البيانات' : 'Failed to save leave request to Supabase');
-    } finally {
-      setSubmitting(false);
-    }
+  const badge = (state: LeaveState) => {
+    const all: Record<LeaveState, [string, string]> = {
+      waiting: [L('Waiting for manager', 'بانتظار المدير'), 'bg-amber-50 text-amber-700'],
+      with_hr: [L('Waiting for HR', 'بانتظار الموارد البشرية'), 'bg-blue-50 text-blue-700'],
+      approved: [L('Approved', 'معتمدة'), 'bg-green-50 text-green-700'],
+      rejected: [L('Refused', 'مرفوضة'), 'bg-red-50 text-red-700'],
+    };
+    return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${all[state][1]}`}>{all[state][0]}</span>;
   };
 
-  const pendingRequests = requests.filter(req => req.hrApproval === 'Pending' && req.managerApproval !== 'Rejected');
+  /* ── Numbers and lists ─────────────────────────────────────────── */
+
+  const day = today();
+  const approved = leaves.filter(l => leaveState(l) === 'approved');
+  const awayToday = approved.filter(l => l.start_date <= day && l.end_date >= day);
+  const comingSoon = approved.filter(l => l.start_date > day && l.start_date <= addDays(day, 30));
+  const count = (state: LeaveState) => leaves.filter(l => leaveState(l) === state).length;
+  const upcoming = leaves
+    .filter(l => leaveState(l) !== 'rejected' && l.end_date >= day && l.start_date <= addDays(day, 60))
+    .sort((a, b) => a.start_date.localeCompare(b.start_date));
+
+  const term = search.trim().toLowerCase();
+  const shown = leaves.filter(l => {
+    const state = leaveState(l);
+    const inFilter = filter === 'all' || (filter === 'open' ? state === 'waiting' || state === 'with_hr' : state === filter);
+    return inFilter && (!term || nameOf(l.employee_id).toLowerCase().includes(term));
+  });
+  const shownStaff = staff.filter(p => !term || p.name.toLowerCase().includes(term));
+
+  /* ── Saving ────────────────────────────────────────────────────── */
+
+  const me = () => String(user?.user_metadata?.full_name || user?.email || '');
+
+  const tellEmployee = async (row: LeaveRow, ok: boolean, note: string) => {
+    const loginId = personOf(row.employee_id)?.profile?.id;
+    if (!loginId) return false;
+    const what = `${leaveTypeName(row.type || 'Annual Leave', isAr)} (${range(row)})`;
+    const { error } = await supabase.from('notifications').insert([{
+      recipient_id: loginId,
+      user_id: loginId,
+      type: 'general',
+      title: ok ? L('Leave confirmed', 'تم اعتماد إجازتك') : L('Leave refused', 'تم رفض إجازتك'),
+      message: ok
+        ? L(`HR confirmed your ${what}.`, `اعتمدت الموارد البشرية ${what}.`)
+        : L(`HR refused your ${what}. Reason: ${note}`, `رفضت الموارد البشرية ${what}. السبب: ${note}`),
+      ref_table: 'hr_leave_requests',
+    }]);
+    return !error;
+  };
+
+  /** Returns false when nothing was saved */
+  const setHrDecision = async (row: LeaveRow, decision: 'Approved' | 'Rejected' | 'Pending', note = '') => {
+    setSaving(true);
+    setNotice(null);
+    setFormError('');
+    const undo = decision === 'Pending';
+    const { data, error } = await supabase.from('hr_leave_requests').update({
+      hr_approval: decision,
+      hr_decided_by: undo ? null : me(),
+      hr_decided_at: undo ? null : new Date().toISOString(),
+      hr_note: undo ? null : note || null,
+    }).eq('id', row.id).select('id');
+    const problem = error?.message || (data?.length ? '' : L('Not saved. You may not have permission.', 'لم يُحفظ. قد لا تملك الصلاحية.'));
+    if (problem) {
+      setSaving(false);
+      setFormError(problem);
+      setNotice({ text: problem, bad: true });
+      return false;
+    }
+    const told = undo || await tellEmployee(row, decision === 'Approved', note);
+    setNotice(told
+      ? { text: L('Saved.', 'تم الحفظ.') }
+      : { text: L('Saved, but the employee could not be notified.', 'تم الحفظ، لكن تعذر إشعار الموظف.'), bad: true });
+    await load();
+    setSaving(false);
+    return true;
+  };
+
+  const openDecision = (row: LeaveRow, decision: 'Approved' | 'Rejected') => {
+    setReason('');
+    setFormError('');
+    setDeciding({ row, decision });
+  };
+
+  const confirmDecision = async () => {
+    if (!deciding) return;
+    if (await setHrDecision(deciding.row, deciding.decision, reason.trim())) setDeciding(null);
+  };
+
+  const undo = (row: LeaveRow) => {
+    if (window.confirm(L(
+      `Undo the HR decision on ${nameOf(row.employee_id)}'s leave? Any days taken off will be given back.`,
+      `التراجع عن قرار الموارد البشرية لإجازة ${nameOf(row.employee_id)}؟ سيتم إرجاع الأيام المخصومة.`,
+    ))) void setHrDecision(row, 'Pending');
+  };
+
+  const remove = async (row: LeaveRow) => {
+    if (!window.confirm(L(
+      `Delete ${nameOf(row.employee_id)}'s leave of ${range(row)}? Use this for copies and mistakes. It cannot be undone.`,
+      `حذف إجازة ${nameOf(row.employee_id)} (${range(row)})؟ استخدم هذا للنسخ المكررة والأخطاء. لا يمكن التراجع.`,
+    ))) return;
+    const { data, error } = await supabase.from('hr_leave_requests').delete().eq('id', row.id).select('id');
+    const problem = error?.message || (data?.length ? '' : L('Not deleted. You may not have permission.', 'لم يُحذف. قد لا تملك الصلاحية.'));
+    setNotice(problem ? { text: problem, bad: true } : { text: L('Deleted.', 'تم الحذف.') });
+    await load();
+  };
+
+  const saveNewLeave = async () => {
+    if (!adding) return;
+    const person = personOf(adding.employeeId);
+    const days = leaveDays(adding.start, adding.end);
+    if (!person) return setFormError(L('Choose a person.', 'اختر الموظف.'));
+    if (!days) return setFormError(L('Choose a start date and an end date that is not earlier.', 'اختر تاريخ بداية وتاريخ نهاية لا يسبقه.'));
+    const clash = leaves.find(l => sameStaff(l.employee_id, person.id) && leaveState(l) !== 'rejected'
+      && datesOverlap(l.start_date, l.end_date, adding.start, adding.end));
+    if (clash) return setFormError(L(`${person.name} already has leave on ${range(clash)}.`, `لدى ${person.name} إجازة بالفعل في ${range(clash)}.`));
+
+    setSaving(true);
+    setFormError('');
+    const { error } = await supabase.from('hr_leave_requests').insert([{
+      employee_id: person.id,
+      type: adding.type,
+      start_date: adding.start,
+      end_date: adding.end,
+      days,
+      manager_approval: 'Pending',
+      hr_approval: 'Pending',
+      notes: adding.notes.trim() || null,
+    }]);
+    setSaving(false);
+    if (error) return setFormError(error.message);
+    setAdding(null);
+    setNotice({ text: L('Added. The manager approves it first.', 'تمت الإضافة. يوافق عليها المدير أولاً.') });
+    await load();
+  };
+
+  const saveBalance = async () => {
+    if (!editing) return;
+    const annual = Number(editing.annual);
+    const sick = Number(editing.sick);
+    if (editing.annual.trim() === '' || editing.sick.trim() === '' || !Number.isFinite(annual) || !Number.isFinite(sick)) {
+      return setFormError(L('Enter both numbers.', 'أدخل الرقمين.'));
+    }
+    setSaving(true);
+    setFormError('');
+    const row = pickBalance(balances, idsOf(editing.person));
+    const { data, error } = await supabase.from('hr_leave_balances').upsert({
+      employee_id: row?.employee_id || editing.person.id,
+      annual,
+      sick,
+      set_at: new Date().toISOString(),
+      set_by: me(),
+    }, { onConflict: 'employee_id' }).select('employee_id');
+    setSaving(false);
+    if (error || !data?.length) return setFormError(error?.message || L('Not saved. You may not have permission.', 'لم يُحفظ. قد لا تملك الصلاحية.'));
+    setEditing(null);
+    setNotice({ text: L('Balance saved.', 'تم حفظ الرصيد.') });
+    await load();
+  };
+
+  /** Approved days of one kind that start in this calendar year */
+  const takenThisYear = (p: Person, match: (type: string) => boolean) => approved
+    .filter(l => idsOf(p).includes(l.employee_id) && l.start_date.startsWith(day.slice(0, 4)) && match(l.type || ''))
+    .reduce((sum, l) => sum + Number(l.days || 0), 0);
+
+  const download = () => {
+    const summary = staff.map(p => ({
+      Name: p.name,
+      Department: p.department,
+      'Annual days left': daysLeft(p, 'annual') ?? 'Not set',
+      'Sick days left': daysLeft(p, 'sick') ?? 'Not set',
+      'Annual taken this year': takenThisYear(p, t => balanceKind(t) === 'annual'),
+      'Sick taken this year': takenThisYear(p, t => balanceKind(t) === 'sick'),
+      'Other leave this year': takenThisYear(p, t => !balanceKind(t)),
+    }));
+    const requests = leaves.map(l => ({
+      Name: nameOf(l.employee_id),
+      Type: l.type || '',
+      From: l.start_date,
+      To: l.end_date,
+      Days: Number(l.days || 0),
+      Status: ({ waiting: 'Waiting for manager', with_hr: 'Waiting for HR', approved: 'Approved', rejected: 'Refused' })[leaveState(l)],
+      Notes: l.notes || '',
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(summary), 'Balances');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(requests), 'Requests');
+    XLSX.writeFile(book, `Leave_${day}.xlsx`);
+  };
+
+  /* ── Screen ────────────────────────────────────────────────────── */
+
+  if (loading) {
+    return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#A11212]" /></div>;
+  }
+
+  const tiles = [
+    [L('On leave today', 'في إجازة اليوم'), awayToday.length],
+    [L('Waiting for manager', 'بانتظار المدير'), count('waiting')],
+    [L('Waiting for HR', 'بانتظار الموارد البشرية'), count('with_hr')],
+    [L('Starting in 30 days', 'تبدأ خلال ٣٠ يوماً'), comingSoon.length],
+  ] as const;
+
+  const left = (value: number | null) => value === null
+    ? <span className="text-gray-400">{L('Not set', 'غير محدد')}</span>
+    : <span className={`font-semibold ${value < 0 ? 'text-red-700' : 'text-gray-900'}`}>{daysText(value)}</span>;
+
+  const decisionFacts = deciding && (() => {
+    const row = deciding.row;
+    const kind = balanceKind(row.type);
+    const have = kind ? daysLeft(personOf(row.employee_id), kind) : null;
+    return { kind, have, days: Number(row.days || 0), away: othersAway(row.employee_id, row.start_date, row.end_date) };
+  })();
+
+  const addDaysCount = adding ? leaveDays(adding.start, adding.end) : 0;
+  const addKind = adding ? balanceKind(adding.type) : null;
+  const addHave = adding && addKind ? daysLeft(personOf(adding.employeeId), addKind) : null;
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
-      
-      {/* ── Header Actions ─────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-            <Calendar className="text-[#A11212]" size={24} />
-            {isAr ? 'طلب وإجازة الموظفين' : 'Leave & Holiday Management'}
-          </h2>
-          <p className="text-xs text-gray-500 font-bold">{isAr ? 'متصل بقاعدة بيانات ميسرة وقوانين العمل العمانية المعتمدة' : 'Real-time Supabase sync & compliant with Sultanate of Oman Labor Laws'}</p>
-        </div>
-        <button
-          onClick={() => setShowApplyModal(true)}
-          className="bg-[#A11212] text-white text-xs font-black uppercase tracking-wider px-4.5 py-3 rounded-xl flex items-center gap-1.5 hover:bg-[#800e0e] shadow-sm transition-all"
-        >
-          <PlusCircle size={16} /> {isAr ? 'تقديم طلب إجازة جديد' : 'Submit Leave Request'}
-        </button>
-      </div>
-
-      {/* ── Omani Labor Law Quick Reference Info Card ────────────────────── */}
-      <div className="bg-[#A11212]/5 border border-[#A11212]/15 rounded-2xl p-5 flex flex-col md:flex-row gap-4 items-start">
-        <Info className="text-[#A11212] flex-shrink-0 mt-0.5" size={20} />
-        <div>
-          <h4 className="text-xs font-black text-gray-900 uppercase tracking-wide mb-1">Omani Labor Law Reference Checklist</h4>
-          <p className="text-[11px] text-gray-600 leading-relaxed">
-            • <strong>Annual Leave:</strong> 30 calendar days per year. · 
-            • <strong>Paternity Leave:</strong> 7 days paid leave. · 
-            • <strong>Maternity Leave:</strong> 98 days paid leave. · 
-            • <strong>Marriage Leave:</strong> 3 days. · 
-            • <strong>Hajj Leave:</strong> 15 days (granted once). · 
-            • <strong>Sick Leave Schedule:</strong> 1-21 Days: 100% Pay | 22-35 Days: 75% Pay | 36-70 Days: 50% Pay | 71-182 Days: 25% Pay.
+          <h1 className="text-2xl font-bold text-gray-900">{L('Leave', 'الإجازات')}</h1>
+          <p className="text-sm text-gray-500">
+            {isHr
+              ? L('The manager approves first, then you confirm here.', 'يوافق المدير أولاً ثم تؤكد من هنا.')
+              : L('View only. You approve leave on the Approvals page and HR confirms it.', 'للعرض فقط. توافق على الإجازات من صفحة الموافقات ثم تؤكدها الموارد البشرية.')}
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <details className="relative">
+            <summary className={`${plainButton} list-none`}>{L('Leave rules', 'قواعد الإجازات')}</summary>
+            <div className="absolute end-0 z-20 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-700 shadow-lg">
+              <ul className="space-y-1">
+                <li>{L('Annual: 30 calendar days a year', 'السنوية: ٣٠ يوماً في السنة')}</li>
+                <li>{L('Sick: up to 182 days. Pay: days 1–21 100%, 22–35 75%, 36–70 50%, 71–182 25%', 'المرضية: حتى ١٨٢ يوماً. الأجر: ١–٢١ ١٠٠٪، ٢٢–٣٥ ٧٥٪، ٣٦–٧٠ ٥٠٪، ٧١–١٨٢ ٢٥٪')}</li>
+                <li>{L('Maternity: 98 days', 'الأمومة: ٩٨ يوماً')}</li>
+                <li>{L('Paternity: 7 days', 'الأبوة: ٧ أيام')}</li>
+                <li>{L('Marriage: 3 days', 'الزواج: ٣ أيام')}</li>
+                <li>{L('Hajj: 15 days, once', 'الحج: ١٥ يوماً، مرة واحدة')}</li>
+              </ul>
+              <p className="mt-2 text-xs text-gray-500">{L('A short guide. Check the official law text. Reduced sick pay is not calculated here.', 'دليل مختصر. راجع نص القانون الرسمي. لا يُحسب خصم الأجر المرضي هنا.')}</p>
+            </div>
+          </details>
+          <button type="button" className={plainButton} onClick={download}>
+            <span className="flex items-center gap-1.5"><Download size={15} /> {L('Excel', 'إكسل')}</span>
+          </button>
+          {isHr ? (
+            <button type="button" className={primaryButton} onClick={() => { setFormError(''); setAdding({ employeeId: '', type: 'Annual Leave', start: '', end: '', notes: '' }); }}>
+              <span className="flex items-center gap-1.5"><Plus size={15} /> {L('Add leave', 'إضافة إجازة')}</span>
+            </button>
+          ) : (
+            <Link to="/manager/approvals" className={primaryButton}>{L('Go to Approvals', 'الذهاب إلى الموافقات')}</Link>
+          )}
+        </div>
       </div>
 
-      {/* ── Content Grid ───────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Left Side: Leave Requests Inbox (Synchronized with Live DB) */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="bg-white rounded-[2rem] border border-gray-150 p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-              <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
-                <Mail size={18} className="text-[#A11212]" />
-                {isAr ? 'صندوق طلبات الإجازة' : 'Leave Requests Inbox'}
-              </h3>
-              <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setInboxFilter('pending')}
-                  className={`px-3 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
-                    inboxFilter === 'pending'
-                      ? 'bg-white text-gray-900 shadow-xs'
-                      : 'text-gray-500 hover:text-gray-900'
-                  }`}
-                >
-                  {isAr ? 'المعلقة' : 'Pending'} ({pendingRequests.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInboxFilter('all')}
-                  className={`px-3 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer ${
-                    inboxFilter === 'all'
-                      ? 'bg-white text-gray-900 shadow-xs'
-                      : 'text-gray-500 hover:text-gray-900'
-                  }`}
-                >
-                  {isAr ? 'كل الطلبات' : 'All Requests'} ({requests.length})
-                </button>
-              </div>
+      <ErrorBox text={loadError && `${L('Could not load leave: ', 'تعذر تحميل الإجازات: ')}${loadError}`} />
+      {setupNeeded && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-800">
+          {L('One setup step is left: run leave_setup.sql in Supabase. Until then HR cannot confirm leave or save balances.',
+            'بقيت خطوة إعداد: شغّل leave_setup.sql في Supabase. حتى ذلك لا يمكن تأكيد الإجازات أو حفظ الأرصدة.')}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className={`rounded-lg p-3 text-sm font-medium ${notice.bad ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>{notice.text}</p>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tiles.map(([label, value]) => (
+          <div key={label} className={`${card} p-4`}>
+            <p className="text-xs text-gray-500">{label}</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900">{value}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex rounded-lg bg-gray-100 p-1">
+          {([['requests', L('Requests', 'الطلبات')], ['balances', L('Balances', 'الأرصدة')], ['away', L('Who is away', 'من في إجازة')]] as const).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setTab(id)} className={`cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium ${tab === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab !== 'away' && (
+          <div className="flex flex-wrap gap-2">
+            <div className="relative w-56">
+              <Search size={15} className="absolute start-3 top-2.5 text-gray-400" />
+              <input className={`${input} ps-9`} placeholder={L('Search name', 'ابحث بالاسم')} value={search} onChange={e => setSearch(e.target.value)} />
             </div>
+            {tab === 'requests' && (
+              <div className="w-52"><select className={input} value={filter} onChange={e => setFilter(e.target.value as Filter)}>
+                <option value="open">{L('Waiting', 'قيد الانتظار')}</option>
+                <option value="with_hr">{L('Waiting for HR', 'بانتظار الموارد البشرية')}</option>
+                <option value="waiting">{L('Waiting for manager', 'بانتظار المدير')}</option>
+                <option value="approved">{L('Approved', 'معتمدة')}</option>
+                <option value="rejected">{L('Refused', 'مرفوضة')}</option>
+                <option value="all">{L('All', 'الكل')}</option>
+              </select></div>
+            )}
+          </div>
+        )}
+      </div>
 
-            {loading ? (
-              <div className="p-12 text-center text-gray-400">
-                <Loader2 size={28} className="animate-spin text-[#A11212] mx-auto mb-2" />
-                <p className="text-xs font-bold">{isAr ? 'جاري مزامنة الطلبات...' : 'Syncing live leave requests...'}</p>
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                {(inboxFilter === 'pending' ? pendingRequests : requests).map(req => (
-                  <div key={req.id} className="bg-gray-50/80 rounded-2xl p-4 sm:p-5 border border-gray-150 hover:border-gray-300 transition-all shadow-2xs">
-                    <div className="flex justify-between items-start mb-2">
-                      <span className="text-[9px] font-black text-orange-600 bg-orange-100 px-2.5 py-0.5 rounded uppercase tracking-widest">
-                        {req.type}
-                      </span>
-                      <span className="text-[10px] text-gray-400 font-bold">{getTimeAgo(req.createdAt)}</span>
-                    </div>
-
-                    <p className="text-xs sm:text-sm font-bold text-gray-900">{req.employeeName}</p>
-                    <p className="text-[11px] sm:text-xs text-gray-500 font-medium mt-1">
-                      {isAr
-                        ? `طلب إجازة لمدة ${req.days} أيام من ${req.startDate} إلى ${req.endDate}.`
-                        : `Requesting ${req.days} days from ${req.startDate}${req.endDate && req.endDate !== req.startDate ? ` to ${req.endDate}` : ''}.`}
-                    </p>
-
-                    {req.notes && (
-                      <p className="text-[11px] text-gray-600 italic mt-2 bg-white/80 p-2.5 rounded-xl border border-gray-150">
-                        "{req.notes}"
-                      </p>
-                    )}
-
-                    {req.hrApproval === 'Pending' && req.managerApproval !== 'Rejected' ? (
-                      <>
-                      {req.managerApproval !== 'Approved' && (
-                        <p className="mt-3 text-[11px] font-bold text-amber-700">{isAr ? 'بانتظار موافقة المدير' : 'Waiting for the manager to approve'}</p>
+      {tab === 'requests' && (
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="bg-gray-50 text-xs text-gray-500">
+              <tr>
+                <th className={th}>{L('Name', 'الاسم')}</th>
+                <th className={th}>{L('Leave', 'الإجازة')}</th>
+                <th className={th}>{L('Dates', 'التواريخ')}</th>
+                <th className={th}>{L('Days', 'الأيام')}</th>
+                <th className={th}>{L('Status', 'الحالة')}</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {shown.map(l => {
+                const state = leaveState(l);
+                const hrDecided = ['approved', 'rejected'].includes((l.hr_approval || '').toLowerCase());
+                const why = state === 'rejected' ? l.hr_note || l.decision_note : '';
+                return (
+                  <tr key={l.id}>
+                    <td className={`${td} font-medium text-gray-900`}>{nameOf(l.employee_id)}</td>
+                    <td className={td}>
+                      {leaveTypeName(l.type || 'Annual Leave', isAr)}
+                      {l.notes && <p className="max-w-xs text-xs text-gray-500">{l.notes}</p>}
+                      {why && <p className="max-w-xs text-xs text-red-700">{L('Reason: ', 'السبب: ')}{why}</p>}
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>{range(l)}</td>
+                    <td className={td}>{Number(l.days || 0)}</td>
+                    <td className={td}>{badge(state)}</td>
+                    <td className={td}>
+                      {isHr && (
+                        <div className="flex justify-end gap-2">
+                          {state === 'with_hr' && (
+                            <button type="button" disabled={setupNeeded || saving} onClick={() => openDecision(l, 'Approved')} className={`${smallButton} border-[#A11212] bg-[#A11212] text-white`}>
+                              <span className="flex items-center gap-1"><Check size={13} /> {L('Confirm', 'تأكيد')}</span>
+                            </button>
+                          )}
+                          {(state === 'with_hr' || state === 'waiting') && (
+                            <button type="button" disabled={setupNeeded || saving} onClick={() => openDecision(l, 'Rejected')} className={`${smallButton} border-gray-200 text-gray-700`}>
+                              <span className="flex items-center gap-1"><X size={13} /> {L('Refuse', 'رفض')}</span>
+                            </button>
+                          )}
+                          {hrDecided && (
+                            <button type="button" disabled={setupNeeded || saving} onClick={() => undo(l)} className={`${smallButton} border-gray-200 text-gray-700`}>
+                              <span className="flex items-center gap-1"><RotateCcw size={13} /> {L('Undo', 'تراجع')}</span>
+                            </button>
+                          )}
+                          <button type="button" onClick={() => remove(l)} aria-label={L('Delete', 'حذف')} title={L('Delete', 'حذف')} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-700">
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       )}
-                      <div className="flex gap-2 mt-4 pt-3 border-t border-gray-200/60">
-                        <button
-                          onClick={() => handleAction(req.id, 'Reject')}
-                          className="flex-1 bg-white border border-gray-200 hover:bg-gray-100 text-[10px] font-black uppercase tracking-widest py-2 rounded-xl transition-colors cursor-pointer text-gray-700 shadow-2xs"
-                        >
-                          {isAr ? 'رفض' : 'DENY'}
-                        </button>
-                        <button
-                          onClick={() => handleAction(req.id, 'Approve')}
-                          disabled={req.managerApproval !== 'Approved'}
-                          className="disabled:opacity-40 disabled:cursor-not-allowed flex-1 bg-[#A11212] hover:bg-[#800e0e] text-white text-[10px] font-black uppercase tracking-widest py-2 rounded-xl transition-colors cursor-pointer shadow-xs"
-                        >
-                          {isAr ? 'اعتماد' : 'APPROVE'}
-                        </button>
-                      </div>
-                      </>
-                    ) : req.managerApproval === 'Rejected' ? (
-                      <p className="mt-3 pt-3 border-t border-gray-200/60 text-[11px] font-bold text-red-700">{isAr ? 'رفضه المدير' : 'Rejected by the manager'}</p>
-                    ) : (
-                      <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-200/60">
-                        <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md ${
-                          req.hrApproval === 'Approved' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                        }`}>
-                          {req.hrApproval === 'Approved' ? (isAr ? 'معتمد من الموارد البشرية' : 'Approved by HR') : (isAr ? 'مرفوض' : 'Denied by HR')}
-                        </span>
-                        <button
-                          onClick={() => handleAction(req.id, req.hrApproval === 'Approved' ? 'Reject' : 'Approve')}
-                          className="text-[10px] font-bold text-gray-500 hover:text-brand-dark underline cursor-pointer"
-                        >
-                          {isAr ? 'تغيير الحالة' : 'Change Decision'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                    </td>
+                  </tr>
+                );
+              })}
+              {!shown.length && (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-400">{L('No leave to show here.', 'لا توجد إجازات هنا.')}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-                {(inboxFilter === 'pending' ? pendingRequests : requests).length === 0 && (
-                  <div className="p-8 text-center text-gray-400 border border-dashed border-gray-200 rounded-2xl bg-gray-50/50">
-                    <CheckCircle2 size={32} className="mx-auto mb-2 opacity-20 text-green-600" />
-                    <p className="font-bold text-sm">
-                      {inboxFilter === 'pending'
-                        ? (isAr ? 'لا توجد طلبات إجازة معلقة حالياً' : 'No pending leave requests.')
-                        : (isAr ? 'لا توجد أي طلبات إجازة مسجلة' : 'No leave requests recorded yet.')}
-                    </p>
-                    {inboxFilter === 'pending' && requests.length > 0 && (
+      {tab === 'balances' && (
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="bg-gray-50 text-xs text-gray-500">
+              <tr>
+                <th className={th}>{L('Name', 'الاسم')}</th>
+                <th className={th}>{L('Annual left', 'المتبقي السنوي')}</th>
+                <th className={th}>{L('Sick left', 'المتبقي المرضي')}</th>
+                <th className={th}>{L('Taken this year', 'المأخوذ هذا العام')}</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {shownStaff.map(p => (
+                <tr key={p.id}>
+                  <td className={td}>
+                    <button type="button" onClick={() => setHistory(p)} className="cursor-pointer text-start font-medium text-gray-900 hover:underline">{p.name}</button>
+                    <p className="text-xs text-gray-500">{p.department}</p>
+                  </td>
+                  <td className={td}>{left(daysLeft(p, 'annual'))}</td>
+                  <td className={td}>{left(daysLeft(p, 'sick'))}</td>
+                  <td className={td}>{daysText(takenThisYear(p, () => true))}</td>
+                  <td className={`${td} text-end`}>
+                    {isHr && (
                       <button
-                        onClick={() => setInboxFilter('all')}
-                        className="mt-3 text-xs font-bold text-[#A11212] hover:underline cursor-pointer"
+                        type="button"
+                        disabled={setupNeeded}
+                        onClick={() => { setFormError(''); setEditing({ person: p, annual: String(daysLeft(p, 'annual') ?? ''), sick: String(daysLeft(p, 'sick') ?? '') }); }}
+                        className={`${smallButton} border-gray-200 text-gray-700`}
                       >
-                        {isAr ? 'عرض الطلبات السابقة' : 'View past requests'} ({requests.length}) &rarr;
+                        <span className="flex items-center gap-1"><Pencil size={13} /> {L('Set balance', 'تحديد الرصيد')}</span>
                       </button>
                     )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                  </td>
+                </tr>
+              ))}
+              {!shownStaff.length && (
+                <tr><td colSpan={5} className="px-4 py-10 text-center text-gray-400">{L('No staff found.', 'لا يوجد موظفون.')}</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
+      )}
 
-        {/* Right Side: Employee Leave Balances Summary */}
-        <div className="space-y-4">
-          <h3 className="text-xs font-black text-gray-500 uppercase tracking-widest flex items-center gap-1.5">
-            <User size={14} /> {isAr ? 'أرصدة إجازات الموظفين الحية' : 'Employee Leave Balances'}
-          </h3>
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-xs space-y-4 max-h-[600px] overflow-y-auto">
-            {balances.map(b => (
-              <div key={b.employeeId} className="border-b border-gray-50 last:border-b-0 pb-4 last:pb-0 space-y-2">
-                <h4 className="font-black text-xs text-gray-900">{b.employeeName}</h4>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-gray-50 p-2 rounded-lg text-center border border-gray-100">
-                    <p className="text-[9px] text-gray-400 font-bold">{isAr ? 'الرصيد السنوي' : 'Annual Bal'}</p>
-                    <p className="text-xs font-black text-gray-800">{b.annual} {isAr ? 'يوم' : 'Days'}</p>
-                  </div>
-                  <div className="bg-gray-50 p-2 rounded-lg text-center border border-gray-100">
-                    <p className="text-[9px] text-gray-400 font-bold">{isAr ? 'الرصيد المرضي' : 'Sick Bal'}</p>
-                    <p className="text-xs font-black text-gray-800">{b.sick} {isAr ? 'يوم' : 'Days'}</p>
-                  </div>
+      {tab === 'away' && (
+        <div className={`${card} divide-y divide-gray-100`}>
+          <p className="px-4 py-2 text-xs text-gray-500">{L('Today and the next 60 days', 'اليوم والـ ٦٠ يوماً القادمة')}</p>
+          {upcoming.map(l => (
+            <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+              <div>
+                <p className="font-medium text-gray-900">
+                  {nameOf(l.employee_id)}
+                  {l.start_date <= day && <span className="ms-2 rounded-full bg-[#A11212]/10 px-2 py-0.5 text-xs text-[#A11212]">{L('Today', 'اليوم')}</span>}
+                </p>
+                <p className="text-xs text-gray-500">{personOf(l.employee_id)?.department} · {leaveTypeName(l.type || 'Annual Leave', isAr)} · {range(l)} · {daysText(Number(l.days || 0))}</p>
+              </div>
+              {badge(leaveState(l))}
+            </div>
+          ))}
+          {!upcoming.length && <p className="px-4 py-10 text-center text-sm text-gray-400">{L('Nobody is on leave in this time.', 'لا أحد في إجازة خلال هذه الفترة.')}</p>}
+        </div>
+      )}
+
+      {deciding && decisionFacts && (
+        <Modal
+          title={deciding.decision === 'Approved' ? L('Confirm leave', 'تأكيد الإجازة') : L('Refuse leave', 'رفض الإجازة')}
+          isAr={isAr}
+          onClose={() => setDeciding(null)}
+          footer={
+            <>
+              <button type="button" className={plainButton} onClick={() => setDeciding(null)}>{L('Cancel', 'إلغاء')}</button>
+              <button type="button" className={primaryButton} disabled={saving || (deciding.decision === 'Rejected' && !reason.trim())} onClick={confirmDecision}>
+                {deciding.decision === 'Approved' ? L('Confirm', 'تأكيد') : L('Refuse', 'رفض')}
+              </button>
+            </>
+          }
+        >
+          <ErrorBox text={formError} />
+          <p className="text-sm text-gray-900">
+            <strong>{nameOf(deciding.row.employee_id)}</strong> · {leaveTypeName(deciding.row.type || 'Annual Leave', isAr)} · {range(deciding.row)} · {daysText(decisionFacts.days)}
+          </p>
+          {deciding.decision === 'Approved' ? (
+            <div className="mt-3 space-y-2 text-sm">
+              {decisionFacts.kind && (decisionFacts.have === null ? (
+                <p className="rounded-lg bg-amber-50 p-3 text-amber-800">{L('This balance is not set yet. Set it on the Balances tab after confirming.', 'لم يُحدد هذا الرصيد بعد. حدده من تبويب الأرصدة بعد التأكيد.')}</p>
+              ) : (
+                <p className={`rounded-lg p-3 ${decisionFacts.have < decisionFacts.days ? 'bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'}`}>
+                  {L(`Days left: ${decisionFacts.have}. After this leave: ${decisionFacts.have - decisionFacts.days}.`, `المتبقي: ${decisionFacts.have}. بعد هذه الإجازة: ${decisionFacts.have - decisionFacts.days}.`)}
+                </p>
+              ))}
+              <p className="rounded-lg bg-gray-50 p-3 text-gray-700">
+                {decisionFacts.away.length
+                  ? `${L('Also away then: ', 'في إجازة أيضاً: ')}${decisionFacts.away.map(o => `${nameOf(o.employee_id)} (${range(o)})`).join(' · ')}`
+                  : L('Nobody else is away on these dates.', 'لا أحد غيره في إجازة في هذه التواريخ.')}
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3">
+              <Field label={L('Reason (the employee will see it)', 'السبب (سيراه الموظف)')}>
+                <textarea className={input} rows={3} value={reason} onChange={e => setReason(e.target.value)} />
+              </Field>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {adding && (
+        <Modal
+          title={L('Add leave', 'إضافة إجازة')}
+          isAr={isAr}
+          onClose={() => setAdding(null)}
+          footer={
+            <>
+              <button type="button" className={plainButton} onClick={() => setAdding(null)}>{L('Cancel', 'إلغاء')}</button>
+              <button type="button" className={primaryButton} disabled={saving} onClick={saveNewLeave}>{L('Save', 'حفظ')}</button>
+            </>
+          }
+        >
+          <ErrorBox text={formError} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={L('Person', 'الموظف')}>
+              <select className={input} value={adding.employeeId} onChange={e => setAdding({ ...adding, employeeId: e.target.value })}>
+                <option value="">{L('Choose…', 'اختر…')}</option>
+                {staff.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </Field>
+            <Field label={L('Leave type', 'نوع الإجازة')}>
+              <select className={input} value={adding.type} onChange={e => setAdding({ ...adding, type: e.target.value })}>
+                {LEAVE_TYPES.map(t => <option key={t.value} value={t.value}>{leaveTypeName(t.value, isAr)}</option>)}
+              </select>
+            </Field>
+            <Field label={L('From', 'من')}>
+              <input type="date" className={input} value={adding.start} onChange={e => setAdding({ ...adding, start: e.target.value, end: !adding.end || adding.end < e.target.value ? e.target.value : adding.end })} />
+            </Field>
+            <Field label={L('To', 'إلى')}>
+              <input type="date" className={input} min={adding.start} value={adding.end} onChange={e => setAdding({ ...adding, end: e.target.value })} />
+            </Field>
+          </div>
+          {addDaysCount > 0 && (
+            <p className={`mt-3 rounded-lg p-3 text-sm ${addHave !== null && addHave < addDaysCount ? 'bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'}`}>
+              {daysText(addDaysCount)}
+              {addHave !== null && L(` · ${addHave} left`, ` · المتبقي ${addHave}`)}
+              {addHave !== null && addHave < addDaysCount && L(' · more than the balance', ' · أكثر من الرصيد')}
+            </p>
+          )}
+          <div className="mt-4">
+            <Field label={L('Notes', 'ملاحظات')}>
+              <textarea className={input} rows={2} value={adding.notes} onChange={e => setAdding({ ...adding, notes: e.target.value })} />
+            </Field>
+          </div>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal
+          title={`${L('Set balance', 'تحديد الرصيد')} · ${editing.person.name}`}
+          isAr={isAr}
+          onClose={() => setEditing(null)}
+          footer={
+            <>
+              <button type="button" className={plainButton} onClick={() => setEditing(null)}>{L('Cancel', 'إلغاء')}</button>
+              <button type="button" className={primaryButton} disabled={saving} onClick={saveBalance}>{L('Save', 'حفظ')}</button>
+            </>
+          }
+        >
+          <ErrorBox text={formError} />
+          <p className="mb-3 text-sm text-gray-500">{L('Enter the days this person has left today.', 'أدخل الأيام المتبقية لهذا الموظف اليوم.')}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={L('Annual days left', 'الأيام السنوية المتبقية')}>
+              <input type="number" step="0.5" className={input} value={editing.annual} onChange={e => setEditing({ ...editing, annual: e.target.value })} />
+            </Field>
+            <Field label={L('Sick days left', 'الأيام المرضية المتبقية')}>
+              <input type="number" step="0.5" className={input} value={editing.sick} onChange={e => setEditing({ ...editing, sick: e.target.value })} />
+            </Field>
+          </div>
+        </Modal>
+      )}
+
+      {history && (
+        <Modal title={history.name} isAr={isAr} onClose={() => setHistory(null)}>
+          <div className="divide-y divide-gray-100">
+            {leaves.filter(l => idsOf(history).includes(l.employee_id)).map(l => (
+              <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                <div>
+                  <p className="font-medium text-gray-900">{leaveTypeName(l.type || 'Annual Leave', isAr)}</p>
+                  <p className="text-xs text-gray-500">{range(l)} · {daysText(Number(l.days || 0))}</p>
                 </div>
+                {badge(leaveState(l))}
               </div>
             ))}
-            {balances.length === 0 && !loading && (
-              <p className="text-xs text-gray-400 text-center py-4">{isAr ? 'لا توجد بيانات موظفين' : 'No employee balances found.'}</p>
+            {!leaves.some(l => idsOf(history).includes(l.employee_id)) && (
+              <p className="py-6 text-center text-sm text-gray-400">{L('No leave yet.', 'لا توجد إجازات بعد.')}</p>
             )}
           </div>
-        </div>
-
-      </div>
-
-      {/* ── Submit Modal ───────────────────────────────────────────────────── */}
-      {showApplyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-xs p-4">
-          <form onSubmit={handleApply} className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-              <h3 className="text-sm font-black text-gray-900 uppercase tracking-wider">
-                {isAr ? 'تقديم طلب إجازة جديد' : 'New Leave Request'}
-              </h3>
-              <button type="button" onClick={() => setShowApplyModal(false)} className="p-1.5 hover:bg-gray-100 rounded-lg"><X size={18} className="text-gray-400" /></button>
-            </div>
-            
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'اختيار الموظف' : 'Select Employee'}
-                </label>
-                <select
-                  value={newReq.employeeId}
-                  onChange={(e) => setNewReq({ ...newReq, employeeId: e.target.value })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                >
-                  {employees.map(emp => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.dept} - {emp.role})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'نوع الإجازة' : 'Leave Type'}
-                </label>
-                <select
-                  value={newReq.type}
-                  onChange={(e) => setNewReq({ ...newReq, type: e.target.value })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                >
-                  <option value="Annual Leave">Annual Leave (30 Days)</option>
-                  <option value="Sick Leave">Sick Leave (Omani 4-Tier Schedule)</option>
-                  <option value="Maternity Leave">Maternity Leave (98 Days)</option>
-                  <option value="Paternity Leave">Paternity Leave (7 Days)</option>
-                  <option value="Marriage Leave">Marriage Leave (3 Days)</option>
-                  <option value="Hajj Leave">Hajj Leave (15 Days)</option>
-                  <option value="Exam Leave">Exam Leave (15 Days)</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'تاريخ البداية' : 'Start Date'}
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={newReq.startDate}
-                    onChange={(e) => setNewReq({ ...newReq, startDate: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                    {isAr ? 'تاريخ النهاية' : 'End Date'}
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={newReq.endDate}
-                    onChange={(e) => setNewReq({ ...newReq, endDate: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'عدد الأيام' : 'Days Duration'}
-                </label>
-                <NumericInput
-                  min="1"
-                  required
-                  value={newReq.days}
-                  onValueChange={(val) => setNewReq({ ...newReq, days: val })}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
-                  {isAr ? 'ملاحظات / تقرير طبي' : 'Notes / Medical Document reference'}
-                </label>
-                <textarea
-                  value={newReq.notes}
-                  onChange={(e) => setNewReq({ ...newReq, notes: e.target.value })}
-                  placeholder="e.g. sick certificate reference, travel destination..."
-                  rows={3}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:border-[#A11212] resize-none"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowApplyModal(false)}
-                  className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-gray-200 transition-colors"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex-1 bg-[#A11212] text-white py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-[#800e0e] transition-colors flex items-center justify-center gap-1.5"
-                >
-                  {submitting && <Loader2 size={14} className="animate-spin" />}
-                  {isAr ? 'إرسال الطلب' : 'Submit'}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
+        </Modal>
       )}
     </div>
   );

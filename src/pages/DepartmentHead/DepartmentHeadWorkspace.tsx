@@ -750,10 +750,15 @@ const DepartmentHeadWorkspace = () => {
   // ── Action: HOD Leave Request Approval ─────────────────────────────────────
   const handleHodLeaveAction = async (id: string, action: 'Approved' | 'Rejected') => {
     try {
-      await supabase
+      const { data: saved, error: saveErr } = await supabase
         .from('hr_leave_requests')
         .update({ manager_approval: action })
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
+      if (saveErr || !saved?.length) {
+        alert(isAr ? 'لم يتم حفظ القرار.' : `Not saved: ${saveErr?.message || 'you may not have permission.'}`);
+        return;
+      }
 
       setHodLeaveRequests(prev => prev.map(r => r.id === id ? { ...r, manager_approval: action, managerApproval: action } : r));
       alert(action === 'Approved' 

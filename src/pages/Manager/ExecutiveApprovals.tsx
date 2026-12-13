@@ -29,7 +29,7 @@ interface RequestRow extends Decision {
 }
 
 interface Person { name: string; loginId: string }
-interface Balance { employee_id: string; annual?: number | null; sick?: number | null }
+interface Balance { employee_id: string; annual?: number | null; sick?: number | null; set_at?: string | null }
 
 type Kind = 'all' | 'leave' | 'request';
 type State = 'waiting' | 'approved' | 'rejected' | 'with_hr';
@@ -142,7 +142,8 @@ export default function ExecutiveApprovals() {
   const leaveFacts = (l: LeaveRow) => {
     const balance = balances.find(b => b.employee_id === l.employee_id);
     const type = lower(l.type);
-    const left = type.includes('annual') ? Number(balance?.annual ?? 30) : type.includes('sick') ? Number(balance?.sick ?? 15) : null;
+    // Only show a balance HR has entered; automatic starting numbers are not real
+    const left = !balance?.set_at ? null : type.includes('annual') ? Number(balance.annual ?? 0) : type.includes('sick') ? Number(balance.sick ?? 0) : null;
     const away = leaves.filter(o =>
       o.id !== l.id && o.employee_id !== l.employee_id && leaveState(o) !== 'rejected'
       && o.start_date <= l.end_date && o.end_date >= l.start_date);
