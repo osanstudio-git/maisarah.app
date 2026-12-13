@@ -174,6 +174,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         console.warn('Profiles query notice:', profileErr.message);
       }
       
+      // People deactivated by the manager may not use the portal
+      if (profileData?.role !== 'manager') {
+        const { data: blocked } = await supabase
+          .from('hr_employees')
+          .select('id')
+          .eq('status', 'inactive')
+          .or(`id.eq.${liveUser.id},email.eq."${(liveUser.email || '').toLowerCase()}"`)
+          .limit(1);
+        if (blocked?.length) {
+          await signOut();
+          return;
+        }
+      }
+
       const cachedSec: string[] = (() => {
         try { return JSON.parse(localStorage.getItem('app_user_secondary_roles') || '[]'); } catch { return []; }
       })();

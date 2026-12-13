@@ -39,6 +39,7 @@ export async function loadStaff(): Promise<StaffMember[]> {
 
   return (profiles.data || [])
     .filter((p: any) => p.role !== 'client')
+    .filter((p: any) => hrByEmail.get((p.email || '').toLowerCase())?.status !== 'inactive')
     .map((p: any) => {
       const h = hrByEmail.get((p.email || '').toLowerCase());
       const extra: string[] = Array.isArray(p.secondary_roles) ? p.secondary_roles : [];

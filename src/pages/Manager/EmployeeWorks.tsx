@@ -87,7 +87,10 @@ export default function EmployeeWorks() {
       ]);
       const error = prof.error?.message || svc.error?.message || '';
       // Keep what is already on screen when a reload fails
-      if (!prof.error) setProfiles(((prof.data as Profile[]) || []).filter(p => p.role !== 'client'));
+      if (!prof.error) {
+        const stillBusy = new Set(((svc.data as Work[]) || []).filter(w => w.status !== 'completed' && w.status !== 'cancelled').map(w => w.employee_id));
+        setProfiles(((prof.data as Profile[]) || []).filter(p => p.role !== 'client' && (stillBusy.has(p.id) || staff.some(s => s.id === p.id))));
+      }
       if (!svc.error) setWorks(((svc.data as Work[]) || []).filter(w => w.status !== 'cancelled' && !w.clients?.is_archived));
       setMembers(staff);
       setEntries(dsr || []);
