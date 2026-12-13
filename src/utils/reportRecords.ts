@@ -38,7 +38,7 @@ export const recordTitles: Record<RecordKind, [string, string]> = {
   clients: ['New clients', 'العملاء الجدد'],
 };
 
-const fileNames: Record<RecordKind, string> = {
+export const recordFileNames: Record<RecordKind, string> = {
   sales: 'Sales', payroll: 'Payroll', attendance: 'Attendance_records', leave: 'Leave', jobs: 'Completed_jobs', clients: 'New_clients',
 };
 
@@ -169,10 +169,10 @@ export function buildSheets(kind: RecordKind, source: Source, month: string, isA
 }
 
 /** Saves the sheets as one Excel file. False when there is nothing to save */
-export function saveExcel(kind: RecordKind, month: string, sheets: Sheet[]): boolean {
+export function saveExcel(fileName: string, month: string, sheets: Sheet[]): boolean {
   if (!sheets.some(s => s.rows.length)) return false;
   const book = XLSX.utils.book_new();
   sheets.forEach(s => XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(s.rows, { header: s.columns.map(c => c.key) }), s.name));
-  XLSX.writeFile(book, `${fileNames[kind]}_${month}.xlsx`);
+  XLSX.writeFile(book, `${fileName}_${month}.xlsx`);
   return true;
 }

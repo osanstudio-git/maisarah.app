@@ -6,6 +6,7 @@
 import { supabase } from '../lib/supabaseClient';
 import { loadEmployees, type Person } from '../pages/Manager/employees/data';
 import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry } from './dsrSync';
+import { departmentOfJob } from './assignWork';
 import { leaveDays, leaveState, type LeaveRow } from './leave';
 import { OLD_DAYS } from './workAge';
 
@@ -86,7 +87,7 @@ export function monthBefore(month: string) {
   return getLocalTodayDate(new Date(y, m - 2, 1)).slice(0, 7);
 }
 
-const lastDay = (month: string) => {
+export const lastDay = (month: string) => {
   const [y, m] = month.split('-').map(Number);
   return getLocalTodayDate(new Date(y, m, 0));
 };
@@ -114,17 +115,22 @@ export interface Source {
   missing: string[];
 }
 
+/** Supabase returns at most 1000 rows at a time, so read page by page until the end */
+export async function readAll(table: string, columns = '*'): Promise<{ rows: any[]; error: string }> {
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + 999);
+    if (error) return { rows, error: error.message };
+    rows.push(...((data as any[]) || []));
+    if (!data || data.length < 1000) return { rows, error: '' };
+  }
+}
+
 export async function loadSource(): Promise<Source> {
   const missing: string[] = [];
-  // Supabase returns at most 1000 rows at a time, so read page by page until the end
   const read = async (name: string, table: string, columns = '*') => {
-    const rows: any[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + 999);
-      if (error) { missing.push(name); break; }
-      rows.push(...((data as any[]) || []));
-      if (!data || data.length < 1000) break;
-    }
+    const { rows, error } = await readAll(table, columns);
+    if (error) missing.push(name);
     return rows;
   };
   const [sales, staff, leaves, works, clients, quotations, leads, attendance] = await Promise.all([
@@ -142,7 +148,7 @@ export async function loadSource(): Promise<Source> {
 
 /* ── Working out one month ─────────────────────────────────────────── */
 
-const owedOn = (d: DSREntry) =>
+export const owedOn = (d: DSREntry) =>
   d.status === 'Partial' ? Number(d.remaining_balance || 0) : d.status === 'Unpaid' ? Number(d.amount || 0) : 0;
 const valueOf = (d: DSREntry) => (d.status === 'Unpaid' ? Number(d.amount || 0) : dsrCollectedAmount(d) + owedOn(d));
 const sum = <T,>(rows: T[], of: (row: T) => number) => Number(rows.reduce((total, row) => total + of(row), 0).toFixed(3));
@@ -155,6 +161,35 @@ function money(sales: DSREntry[], month: string): Money {
   const received = sum(paid, dsrCollectedAmount);
   const govFees = sum(paid, d => Number(d.gov_fee || 0));
   return { received, govFees, income: Number((received - govFees).toFixed(3)), newSales: sum(made, valueOf), newSalesCount: made.length };
+}
+
+/** Cancelled jobs and jobs of archived clients are not counted anywhere */
+const liveWorks = (works: any[]) => works.filter(w => w.status !== 'cancelled' && !w.clients?.is_archived);
+const doneIn = (w: any, month: string) => w.status === 'completed' && dayOf(w.completed_at).startsWith(month);
+
+export interface DepartmentJobs { done: any[]; open: any[]; old: any[] }
+
+/** One month's jobs under each department, each job counted once (also used by the Departments page) */
+export function jobsByDepartment(works: any[], month: string) {
+  const end = lastDay(month);
+  // Still open at the end of the month: it existed then and was not yet finished
+  const openAtEnd = (w: any) => dayOf(w.created_at) <= end && (w.status !== 'completed' || (!!w.completed_at && dayOf(w.completed_at) > end));
+  const endDate = new Date(end < getLocalTodayDate() ? end : getLocalTodayDate()).getTime();
+  const departments = new Map<string, DepartmentJobs>();
+  liveWorks(works).forEach(w => {
+    const done = doneIn(w, month);
+    const open = openAtEnd(w);
+    if (!done && !open) return;
+    const id = departmentOfJob(w);
+    const entry = departments.get(id) || { done: [], open: [], old: [] };
+    if (done) entry.done.push(w);
+    if (open) {
+      entry.open.push(w);
+      if ((endDate - new Date(dayOf(w.created_at)).getTime()) / 86_400_000 > OLD_DAYS) entry.old.push(w);
+    }
+    departments.set(id, entry);
+  });
+  return departments;
 }
 
 export function computeFigures(source: Source, month: string): Figures {
@@ -181,26 +216,7 @@ export function computeFigures(source: Source, month: string): Figures {
   const rest = ranked.slice(8);
   const services = [...ranked.slice(0, 8), ...(rest.length ? [{ name: 'Other services', now: sum(rest, r => r.now), before: sum(rest, r => r.before) }] : [])];
 
-  const works = source.works.filter(w => w.status !== 'cancelled' && !w.clients?.is_archived);
-  const doneIn = (w: any, m: string) => w.status === 'completed' && dayOf(w.completed_at).startsWith(m);
-  // Still open at the end of the month: it existed then and was not yet finished
-  const openAtEnd = (w: any) => dayOf(w.created_at) <= end && (w.status !== 'completed' || (!!w.completed_at && dayOf(w.completed_at) > end));
-  const endDate = new Date(end < getLocalTodayDate() ? end : getLocalTodayDate()).getTime();
-  const departments = new Map<string, { done: number; open: number; old: number }>();
-  works.forEach(w => {
-    const done = doneIn(w, month);
-    const open = openAtEnd(w);
-    if (!done && !open) return;
-    const id = w.department_id || '';
-    const entry = departments.get(id) || { done: 0, open: 0, old: 0 };
-    if (done) entry.done += 1;
-    if (open) {
-      entry.open += 1;
-      if ((endDate - new Date(dayOf(w.created_at)).getTime()) / 86_400_000 > OLD_DAYS) entry.old += 1;
-    }
-    departments.set(id, entry);
-  });
-
+  const works = liveWorks(source.works);
   const staff = source.people.filter(p => p.active && p.role !== 'manager');
   const joined = (p: Person) => String(p.hr?.joined_date || '').slice(0, 10);
   const nameOf = (id: string) => source.people.find(p => p.id === id || p.hrIds.includes(id))?.name || 'Unknown staff';
@@ -224,7 +240,8 @@ export function computeFigures(source: Source, month: string): Figures {
     services,
     jobsDone: works.filter(w => doneIn(w, month)).length,
     jobsDoneBefore: works.filter(w => doneIn(w, before)).length,
-    departments: Array.from(departments, ([id, v]) => ({ id, ...v })).sort((a, b) => b.done + b.open - a.done - a.open),
+    departments: Array.from(jobsByDepartment(source.works, month), ([id, v]) => ({ id, done: v.done.length, open: v.open.length, old: v.old.length }))
+      .sort((a, b) => b.done + b.open - a.done - a.open),
     newClients: made(source.clients, month).length,
     newClientsBefore: made(source.clients, before).length,
     staff: staff.filter(p => !joined(p) || joined(p) <= end).length,

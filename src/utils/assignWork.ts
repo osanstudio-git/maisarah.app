@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabaseClient';
 import { normalizeDepartmentId } from './departmentScoping';
-import { SERVICE_DEPARTMENT_IDS } from './serviceCatalog';
+import { departmentOfSale } from './dsrDepartment';
+import { departmentOfService, SERVICE_DEPARTMENT_IDS } from './serviceCatalog';
 
 /** Who can be given work, and how they are told about it. */
 
@@ -25,6 +26,10 @@ export function serviceDepartment(raw?: string | null): string {
   if (text.includes('liquid') || text.includes('legal')) return 'liquidation';
   return '';
 }
+
+/** The department a job is counted under: the saved one, else the one its service belongs to */
+export const departmentOfJob = (w: { department_id?: string | null; title?: string | null }): string =>
+  serviceDepartment(w.department_id) || departmentOfService(w.title || '') || departmentOfSale({ service: w.title });
 
 export async function loadStaff(): Promise<StaffMember[]> {
   const [profiles, hr] = await Promise.all([

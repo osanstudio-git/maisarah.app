@@ -5,7 +5,7 @@ import OfficeReportModal from '../../components/reports/OfficeReportModal';
 import RecordsModal from '../../components/reports/RecordsModal';
 import { supabase } from '../../lib/supabaseClient';
 import { computeFigures, deleteReport, listReports, loadReport, loadSource, monthTitle, thisMonth, type ReportRow, type SavedReport, type Source } from '../../utils/officeReport';
-import { buildSheets, loadPayroll, saveExcel, type RecordKind } from '../../utils/reportRecords';
+import { buildSheets, loadPayroll, recordFileNames, recordTitles, saveExcel, type RecordKind } from '../../utils/reportRecords';
 import { primaryButton, plainButton, input } from './employees/ui';
 
 const card = 'rounded-xl border border-gray-200 bg-white';
@@ -95,7 +95,7 @@ export default function ExecutiveReports() {
       if (result.error) return setNotice(result.error);
       paid = result.rows;
     }
-    if (saveExcel(kind, month, buildSheets(kind, source, month, isAr, paid))) setNotice('');
+    if (saveExcel(recordFileNames[kind], month, buildSheets(kind, source, month, isAr, paid))) setNotice('');
     else nothing();
   };
 
@@ -218,7 +218,8 @@ export default function ExecutiveReports() {
       {viewing && (
         <RecordsModal
           key={`${viewing}-${month}`}
-          kind={viewing}
+          title={recordTitles[viewing]}
+          fileName={recordFileNames[viewing]}
           month={month}
           sheets={buildSheets(viewing, source, month, isAr, payrollReady?.rows)}
           loading={viewing === 'payroll' && !payrollReady}

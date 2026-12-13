@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { DEPARTMENTS } from '../../config/departments';
-import { departmentOfService, SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
-import { sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
+import { sendWorkNotices, type StaffMember, departmentOfJob } from '../../utils/assignWork';
 import { formatDateDMY } from '../common/DateDMYInput';
 import type { ComboClient } from './ComboWork';
 
@@ -25,9 +25,6 @@ const CARD = 'rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-sm';
 
 const groupOf = (status: string): Group =>
   status === 'completed' ? 'completed' : status === 'pending' ? 'pending' : 'progress';
-
-const departmentOfWork = (w: any): string =>
-  serviceDepartment(w.department_id) || departmentOfService(w.title || '') || OTHER;
 
 const count = (list: any[], g: Group) => list.filter(w => groupOf(w.status) === g).length;
 
@@ -74,7 +71,7 @@ export default function WorkOverview({ isAr, staff, clients, onOpenClient, onCha
 
   const byDept = new Map<string, any[]>();
   for (const w of works) {
-    const d = departmentOfWork(w);
+    const d = departmentOfJob(w);
     byDept.set(d, [...(byDept.get(d) || []), w]);
   }
   const deptIds = lockDepartment

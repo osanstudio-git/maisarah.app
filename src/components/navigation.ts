@@ -56,6 +56,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
 
         { section: L('Work', 'العمل'), title: L('Work Tracker', 'متابعة الأعمال'), icon: Activity, path: '/manager/operations' },
         { title: L('Staff Workload', 'أعمال الموظفين'), icon: Briefcase, path: '/manager/employee-works' },
+        { title: L('Departments', 'أداء الأقسام'), icon: Layers, path: '/manager/departments' },
 
         { section: L('Clients', 'العملاء'), title: L('Clients', 'العملاء'), icon: Building2, path: '/manager/clients' },
         { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/manager/club' },
@@ -71,7 +72,6 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: L('Leave', 'الإجازات'), icon: Calendar, path: '/hr/leave' },
 
         { section: L('Reports', 'التقارير'), title: L('Reports', 'التقارير'), icon: FileBarChart, path: '/manager/reports' },
-        { title: L('Departments', 'أداء الأقسام'), icon: Layers, path: '/manager/departments' },
         { title: L('Activity Log', 'سجل النشاطات'), icon: FileText, path: '/manager/activity-log' },
 
         { section: L('Other', 'أخرى'), title: t('messaging.messages'), icon: MessageCircle, path: '/manager/messages' },

@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Loader2, Search, X } from 'lucide-react';
 import { monthTitle } from '../../utils/officeReport';
-import { recordTitles, saveExcel, type RecordKind, type Sheet } from '../../utils/reportRecords';
+import { saveExcel, type Sheet } from '../../utils/reportRecords';
 import { input, primaryButton } from '../../pages/Manager/employees/ui';
 
 /** Status words in the records are English; these are shown in Arabic */
 const statusAr: Record<string, string> = {
   paid: 'مدفوع', unpaid: 'غير مدفوع', partial: 'مدفوع جزئياً', pending: 'قيد الانتظار', present: 'حاضر', late: 'متأخر', absent: 'غائب',
+  'not started': 'لم يبدأ', 'in progress': 'قيد التنفيذ', completed: 'مكتمل',
   approved: 'معتمدة', refused: 'مرفوضة', 'waiting for manager': 'بانتظار المدير', 'waiting for hr': 'بانتظار الموارد البشرية',
 };
 
@@ -15,13 +16,16 @@ const statusAr: Record<string, string> = {
 const SHOWN = 300;
 
 /** Long text may take two lines, so every column fits on the screen */
-const WRAPS = ['Client', 'Service', 'Employee', 'Name', 'Job', 'Department', 'Staff', 'Email', 'Type'];
+const WRAPS = ['Client', 'Service', 'Employee', 'Name', 'Job', 'Department', 'Staff', 'Email', 'Type', 'Job title'];
 
 const omr = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 /** One month's records as a full screen table, with search, totals and Excel */
-export default function RecordsModal({ kind, month, sheets, loading, error, note, isAr, onClose }: {
-  kind: RecordKind;
+export default function RecordsModal({ title, fileName, month, sheets, loading, error, note, isAr, onClose }: {
+  /** English and Arabic */
+  title: [string, string];
+  /** Start of the Excel file name */
+  fileName: string;
   month: string;
   sheets: Sheet[];
   loading: boolean;
@@ -54,10 +58,10 @@ export default function RecordsModal({ kind, month, sheets, loading, error, note
 
   // On document.body, so the page's own spacing cannot push the overlay down
   return createPortal(
-    <div dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={recordTitles[kind][isAr ? 1 : 0]} className="fixed inset-0 z-50 flex flex-col bg-white">
+    <div dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={title[isAr ? 1 : 0]} className="fixed inset-0 z-50 flex flex-col bg-white">
         <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
           <div>
-            <h2 className="text-base font-semibold text-gray-900">{recordTitles[kind][isAr ? 1 : 0]} · {monthTitle(month, isAr)}</h2>
+            <h2 className="text-base font-semibold text-gray-900">{title[isAr ? 1 : 0]} · {monthTitle(month, isAr)}</h2>
             {note && <p className="text-xs text-amber-700">{note}</p>}
           </div>
           <button type="button" onClick={onClose} aria-label={L('Close', 'إغلاق')} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
@@ -79,7 +83,7 @@ export default function RecordsModal({ kind, month, sheets, loading, error, note
               <input className={`${input} ps-9`} aria-label={L('Search', 'بحث')} placeholder={L('Search', 'بحث')} value={query} onChange={e => setQuery(e.target.value)} />
             </div>
           </div>
-          <button type="button" className={primaryButton} disabled={loading || !sheets.some(s => s.rows.length)} onClick={() => saveExcel(kind, month, sheets)}>
+          <button type="button" className={primaryButton} disabled={loading || !sheets.some(s => s.rows.length)} onClick={() => saveExcel(fileName, month, sheets)}>
             <span className="flex items-center gap-1.5"><Download size={15} /> {L('Download Excel', 'تنزيل إكسل')}</span>
           </button>
         </div>
