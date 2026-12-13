@@ -54,29 +54,29 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
     case 'manager':
       return [
         { title: L('Dashboard', 'لوحة التحكم'), icon: BarChart2, path: '/manager' },
+        { title: L('Approvals', 'الموافقات'), icon: ClipboardCheck, path: '/manager/approvals', badge: waiting },
+        { title: t('messaging.messages'), icon: MessageCircle, path: '/manager/messages' },
 
         { section: L('Work', 'العمل'), title: L('Work Tracker', 'متابعة الأعمال'), icon: Activity, path: '/manager/operations' },
         { title: L('Staff Workload', 'أعمال الموظفين'), icon: Briefcase, path: '/manager/employee-works' },
         { title: L('Departments', 'أداء الأقسام'), icon: Layers, path: '/manager/departments' },
 
         { section: L('Clients', 'العملاء'), title: L('Clients', 'العملاء'), icon: Building2, path: '/manager/clients' },
+        { title: t('vault.documents'), icon: Folder, path: '/manager/documents' },
         { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/manager/club' },
 
         { section: L('Finance', 'المالية'), title: L('Sales & Collections', 'المبيعات والتحصيل'), icon: Wallet, path: '/manager/finance' },
         { title: L('Sales Register', 'سجل المبيعات'), icon: FileSpreadsheet, path: '/accountant/dsr' },
         { title: L('Cash Flow', 'التدفق النقدي'), icon: FileBarChart, path: '/accountant/cashflow' },
 
-        { section: L('HR', 'الموارد البشرية'), title: L('Approvals', 'الموافقات'), icon: ClipboardCheck, path: '/manager/approvals', badge: waiting },
-        { title: L('Employees', 'الموظفون'), icon: Users, path: '/manager/hr' },
+        { section: L('HR', 'الموارد البشرية'), title: L('Employees', 'الموظفون'), icon: Users, path: '/manager/hr' },
         { title: L('Payroll', 'الرواتب'), icon: CreditCard, path: '/accountant/payroll' },
         { title: L('Attendance', 'الحضور'), icon: Clock, path: '/hr/attendance' },
         { title: L('Leave', 'الإجازات'), icon: Calendar, path: '/hr/leave' },
+        { title: L('HR Documents', 'وثائق الموظفين'), icon: FileCheck, path: '/hr/documents' },
 
         { section: L('Reports', 'التقارير'), title: L('Reports', 'التقارير'), icon: FileBarChart, path: '/manager/reports' },
         { title: L('Activity Log', 'سجل النشاطات'), icon: FileText, path: '/manager/activity-log' },
-
-        { section: L('Other', 'أخرى'), title: t('messaging.messages'), icon: MessageCircle, path: '/manager/messages' },
-        { title: t('vault.documents'), icon: Folder, path: '/manager/documents' },
       ];
     case 'hr':
       return [
