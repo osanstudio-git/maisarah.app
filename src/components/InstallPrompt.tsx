@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Download } from 'lucide-react';
+import { X, Download, Share } from 'lucide-react';
+import { isInstalledApp, isIos } from '../utils/pwa';
+
+// Once closed, do not ask again for a month
+const DISMISSED_KEY = 'maisarah_install_dismissed';
+const ASK_AGAIN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+const recentlyDismissed = () => Date.now() - Number(localStorage.getItem(DISMISSED_KEY) || 0) < ASK_AGAIN_AFTER_MS;
 
 export const InstallPrompt = () => {
   const { i18n } = useTranslation();
@@ -8,6 +14,12 @@ export const InstallPrompt = () => {
 
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showPrompt, setShowPrompt] = useState(false);
+  const iosHelp = isIos() && !deferredPrompt;
+
+  const close = () => {
+    localStorage.setItem(DISMISSED_KEY, String(Date.now()));
+    setShowPrompt(false);
+  };
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: any) => {
@@ -16,12 +28,15 @@ export const InstallPrompt = () => {
       // Stash the event so it can be triggered later.
       setDeferredPrompt(e);
 
-      // Check if already installed
-      const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
-      if (!isStandalone) {
+      if (!isInstalledApp() && !recentlyDismissed()) {
         setTimeout(() => setShowPrompt(true), 2000);
       }
     };
+
+    // iPhone and iPad never send that event, so offer the instructions ourselves
+    const iosTimer = isIos() && !isInstalledApp() && !recentlyDismissed()
+      ? window.setTimeout(() => setShowPrompt(true), 2000)
+      : 0;
 
     const handleCustomTrigger = () => {
       setShowPrompt(true);
@@ -31,6 +46,7 @@ export const InstallPrompt = () => {
     window.addEventListener('show-install-prompt', handleCustomTrigger);
 
     return () => {
+      window.clearTimeout(iosTimer);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('show-install-prompt', handleCustomTrigger);
     };
@@ -42,10 +58,8 @@ export const InstallPrompt = () => {
       const { outcome } = await deferredPrompt.userChoice;
       console.log(`User response to install prompt: ${outcome}`);
       setDeferredPrompt(null);
-      setShowPrompt(false);
-    } else {
-      setShowPrompt(false);
     }
+    close();
   };
 
   if (!showPrompt) return null;
@@ -67,23 +81,30 @@ export const InstallPrompt = () => {
           <h4 className="text-xs sm:text-sm font-extrabold text-gray-900 tracking-tight leading-tight truncate">
             {isAr ? 'تثبيت تطبيق ميسرة' : 'Install Maisarah App'}
           </h4>
-          <p className="text-[11px] text-gray-400 font-medium leading-tight mt-0.5 truncate">
-            app.maisarah.net
-          </p>
+          {iosHelp ? (
+            <p className="text-[11px] text-gray-500 font-medium leading-snug mt-0.5">
+              {isAr ? 'اضغط زر المشاركة' : 'Tap Share'} <Share size={12} className="inline -mt-0.5" />{' '}
+              {isAr ? 'ثم «إضافة إلى الشاشة الرئيسية».' : 'then "Add to Home Screen".'}
+            </p>
+          ) : (
+            <p className="text-[11px] text-gray-400 font-medium leading-tight mt-0.5 truncate">
+              app.maisarah.net
+            </p>
+          )}
         </div>
 
-        {/* Install Button */}
-        <button
+        {/* Install Button (not available on iPhone and iPad) */}
+        {!iosHelp && <button
           onClick={handleInstallClick}
           className="bg-[#A11212] hover:bg-[#850e0e] text-white py-1.5 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer flex-shrink-0"
         >
           <Download size={13} className="stroke-[2.5]" />
           <span>{isAr ? 'تثبيت' : 'Install'}</span>
-        </button>
+        </button>}
 
         {/* Close Button */}
         <button
-          onClick={() => setShowPrompt(false)}
+          onClick={close}
           className="p-1 text-gray-400 hover:text-gray-600 transition-colors cursor-pointer rounded-lg hover:bg-gray-100 flex-shrink-0"
           title={isAr ? 'إغلاق' : 'Close'}
           aria-label="Close"

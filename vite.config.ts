@@ -24,7 +24,7 @@ export default defineConfig({
         theme_color: '#A11212',
         background_color: '#ffffff',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         icons: [
           {
             src: '/pwa-192x192.png',
@@ -56,6 +56,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
         maximumFileSizeToCacheInBytes: 5000000,
         navigateFallback: null,
+        // Pages always come from the network; with no connection, show our own offline page
+        runtimeCaching: [{
+          urlPattern: ({ request }) => request.mode === 'navigate',
+          handler: 'NetworkOnly',
+          options: { precacheFallback: { fallbackURL: '/offline.html' } },
+        }],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
       },

@@ -1,18 +1,19 @@
-import React from 'react';
+import React, { lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { useLanguage } from './hooks/useLanguage';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 
 // Layout & Protection
+import PageLoader from './components/PageLoader';
 import { MainLayout } from './components/MainLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
 // Auth
 import Login from './pages/Auth/Login';
-import ResetPassword from './pages/Auth/ResetPassword';
+const ResetPassword = lazy(() => import('./pages/Auth/ResetPassword'));
 
 // Original generic Dashboard (Fallback/Demo)
-import Dashboard from './components/Dashboard';
+const Dashboard = lazy(() => import('./components/Dashboard'));
 
 const RoleDashboardRedirect = () => {
   const { role } = useAuth();
@@ -34,57 +35,57 @@ const ComingSoon = () => (
 );
 
 // Employee Views
-import EmployeeDashboard from './pages/Employee/EmployeeDashboard';
-import ClientManager from './pages/Employee/ClientManager';
-import InvoiceCreator from './pages/Employee/InvoiceCreator';
-import Transactions from './pages/Employee/Transactions';
-import EmployeeHR from './pages/Employee/EmployeeHR';
-import EmployeeDSR from './pages/Employee/EmployeeDSR';
+const EmployeeDashboard = lazy(() => import('./pages/Employee/EmployeeDashboard'));
+const ClientManager = lazy(() => import('./pages/Employee/ClientManager'));
+const InvoiceCreator = lazy(() => import('./pages/Employee/InvoiceCreator'));
+const Transactions = lazy(() => import('./pages/Employee/Transactions'));
+const EmployeeHR = lazy(() => import('./pages/Employee/EmployeeHR'));
+const EmployeeDSR = lazy(() => import('./pages/Employee/EmployeeDSR'));
 
 // Accountant Views
-import AccountantDashboard from './pages/Accountant/AccountantDashboard';
-import HRPayroll from './pages/HR/HRPayroll';
-import CashFlowAnalysis from './pages/Accountant/CashFlowAnalysis';
-import InvoiceManagement from './pages/Accountant/InvoiceManagement';
-import ExpenseTracking from './pages/Accountant/ExpenseTracking';
-import ClientPayments from './pages/Accountant/ClientPayments';
-import DSRRegister from './pages/Accountant/DSRRegister';
+const AccountantDashboard = lazy(() => import('./pages/Accountant/AccountantDashboard'));
+const HRPayroll = lazy(() => import('./pages/HR/HRPayroll'));
+const CashFlowAnalysis = lazy(() => import('./pages/Accountant/CashFlowAnalysis'));
+const InvoiceManagement = lazy(() => import('./pages/Accountant/InvoiceManagement'));
+const ExpenseTracking = lazy(() => import('./pages/Accountant/ExpenseTracking'));
+const ClientPayments = lazy(() => import('./pages/Accountant/ClientPayments'));
+const DSRRegister = lazy(() => import('./pages/Accountant/DSRRegister'));
 
 // Manager Views
-import ManagerDashboard from './pages/Manager/ManagerDashboard';
-import EmployeeManagement from './pages/Manager/EmployeeManagement';
-import ActivityLog from './pages/Manager/ActivityLog';
-import DepartmentPerformance from './pages/Manager/DepartmentPerformance';
-import ManagerServiceTracker from './pages/Manager/ServiceTracker';
-import ClientManagement from './pages/Manager/ClientManagement';
-import FinancialControl from './pages/Manager/FinancialControl';
-import ExecutiveApprovals from './pages/Manager/ExecutiveApprovals';
-import ExecutiveReports from './pages/Manager/ExecutiveReports';
-import ManagerBusinessClub from './pages/Manager/ManagerBusinessClub';
-import EmployeeWorks from './pages/Manager/EmployeeWorks';
+const ManagerDashboard = lazy(() => import('./pages/Manager/ManagerDashboard'));
+const EmployeeManagement = lazy(() => import('./pages/Manager/EmployeeManagement'));
+const ActivityLog = lazy(() => import('./pages/Manager/ActivityLog'));
+const DepartmentPerformance = lazy(() => import('./pages/Manager/DepartmentPerformance'));
+const ManagerServiceTracker = lazy(() => import('./pages/Manager/ServiceTracker'));
+const ClientManagement = lazy(() => import('./pages/Manager/ClientManagement'));
+const FinancialControl = lazy(() => import('./pages/Manager/FinancialControl'));
+const ExecutiveApprovals = lazy(() => import('./pages/Manager/ExecutiveApprovals'));
+const ExecutiveReports = lazy(() => import('./pages/Manager/ExecutiveReports'));
+const ManagerBusinessClub = lazy(() => import('./pages/Manager/ManagerBusinessClub'));
+const EmployeeWorks = lazy(() => import('./pages/Manager/EmployeeWorks'));
 
 // Department Head Views
-import DepartmentHeadWorkspace from './pages/DepartmentHead/DepartmentHeadWorkspace';
+const DepartmentHeadWorkspace = lazy(() => import('./pages/DepartmentHead/DepartmentHeadWorkspace'));
 
 // HR Views
-import HRWorkspace from './pages/HR/HRWorkspace';
+const HRWorkspace = lazy(() => import('./pages/HR/HRWorkspace'));
 
 // CRM & Sales Views
-import CRMPortal from './pages/CRM/CRMPortal';
-import FieldSalesPortal from './pages/Sales/FieldSalesPortal';
+const CRMPortal = lazy(() => import('./pages/CRM/CRMPortal'));
+const FieldSalesPortal = lazy(() => import('./pages/Sales/FieldSalesPortal'));
 
 // Client Views
-import ClientDashboard from './pages/Client/ClientDashboard';
-import ServiceTracker from './pages/Client/ServiceTracker';
+const ClientDashboard = lazy(() => import('./pages/Client/ClientDashboard'));
+const ServiceTracker = lazy(() => import('./pages/Client/ServiceTracker'));
 
 // Shared Views
-import Messaging from './pages/Shared/Messaging';
-import ManagerMessages from './pages/Manager/ManagerMessages';
-import DocumentVault from './pages/Shared/DocumentVault';
+const Messaging = lazy(() => import('./pages/Shared/Messaging'));
+const ManagerMessages = lazy(() => import('./pages/Manager/ManagerMessages'));
+const DocumentVault = lazy(() => import('./pages/Shared/DocumentVault'));
 
 // Client specific versions of shared views
-import ClientChat from './pages/Client/ClientChat';
-import ClientVault from './pages/Client/DocumentVault';
+const ClientChat = lazy(() => import('./pages/Client/ClientChat'));
+const ClientVault = lazy(() => import('./pages/Client/DocumentVault'));
 
 // PWA & Network Components
 import { InstallPrompt } from './components/InstallPrompt';
@@ -93,8 +94,8 @@ import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 
 
 // Public Pages
-import BusinessClubLanding from './pages/Public/BusinessClubLanding';
-import ServicesDirectory from './pages/Public/ServicesDirectory';
+const BusinessClubLanding = lazy(() => import('./pages/Public/BusinessClubLanding'));
+const ServicesDirectory = lazy(() => import('./pages/Public/ServicesDirectory'));
 
 function App() {
   useLanguage(); // Initialize language listener for document layout dir
@@ -105,6 +106,7 @@ function App() {
       <InstallPrompt />
       <AppUpdatePrompt />
       <Router>
+        <PageLoader>
         <Routes>
           {/* Public Routes */}
           <Route path="/login" element={<Login />} />
@@ -237,6 +239,7 @@ function App() {
           {/* 404 Catch All */}
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        </PageLoader>
       </Router>
     </AuthProvider>
   );

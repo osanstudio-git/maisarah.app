@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
+import { isInstalledApp } from '../../utils/pwa';
 import { Lock, Mail, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 
 // The emailed reset link must work on any phone or computer. The app's normal ("pkce") links only
@@ -148,6 +149,16 @@ const Login = () => {
           {isSubmitting ? <Spinner /> : t('auth.signInButton')}
         </button>
       </form>
+
+      {/* The installed app opens here, and members (who sign in with an emailed code) need a way through */}
+      {isInstalledApp() && (
+        <p className="mt-6 border-t border-gray-100 pt-5 text-center text-sm text-gray-600">
+          {isAr ? 'عضو في نادي الأعمال؟' : 'Business Club member?'}{' '}
+          <Link to="/business-club" className="font-bold text-brand-dark hover:underline">
+            {isAr ? 'ادخل من هنا' : 'Sign in here'}
+          </Link>
+        </p>
+      )}
 
       {showForgotModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
