@@ -13,6 +13,11 @@ import { dsrBelongsToClient } from '../../utils/clientMatch';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { getDepartmentById } from '../../config/departments';
 import { daysSince, isOpenOld } from '../../utils/workAge';
+import PartnersTab from '../../components/manager/PartnersTab';
+import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
+import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
+import type { ExistingClient } from '../../components/crm/ClientDuplicates';
+import { getPartnerData, samePartner, type PartnerClient } from '../../utils/partnerData';
 import ComboWork from '../../components/crm/ComboWork';
 import CompanyDocumentManager from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
@@ -70,6 +75,11 @@ export default function ClientManagement() {
   const [entries, setEntries] = useState<DSREntry[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [partners, setPartners] = useState<B2BPartner[]>([]);
+  const [view, setView] = useState<'clients' | 'partners'>('clients');
+  const [openPartner, setOpenPartner] = useState('');
+  const [addingPartner, setAddingPartner] = useState(false);
+  const [fromPartner, setFromPartner] = useState('any');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -85,18 +95,19 @@ export default function ClientManagement() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('works');
-  const [form, setForm] = useState<{ client?: Client } | null>(null);
+  const [form, setForm] = useState<{ client?: Client; partner?: B2BPartner } | null>(null);
   const [assigning, setAssigning] = useState('');
   const [portal, setPortal] = useState<PortalAccessTarget | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [cl, svc, inv, team, dsr] = await Promise.all([
+      const [cl, svc, inv, team, dsr, b2b] = await Promise.all([
         supabase.from('clients').select('*').order('created_at', { ascending: false }),
         supabase.from('services').select('*').order('created_at', { ascending: false }),
         supabase.from('invoices').select('*'),
         loadStaff(),
         fetchCloudDSREntries(),
+        supabase.from('b2b_partners').select('*').order('name'),
       ]);
       // Keep what is already on screen when a reload fails
       if (!cl.error) setClients((cl.data as Client[]) || []);
@@ -104,7 +115,8 @@ export default function ClientManagement() {
       setInvoices((inv.data as Invoice[]) || []);
       setStaff(team);
       setEntries(dsr || []);
-      setLoadError((cl.error || svc.error)?.message || '');
+      if (!b2b.error) setPartners(((b2b.data as B2BPartner[]) || []).filter(p => !p.id?.startsWith('b2b-0')));
+      setLoadError((cl.error || svc.error || b2b.error)?.message || '');
     } catch (err: any) {
       setLoadError(err?.message || String(err));
     } finally {
@@ -120,7 +132,7 @@ export default function ClientManagement() {
       timer = setTimeout(() => void load(), 600);
     };
     const channel = supabase.channel('manager-clients-live');
-    ['clients', 'services', 'invoices', 'dsr_entries', 'profiles']
+    ['clients', 'services', 'invoices', 'dsr_entries', 'profiles', 'b2b_partners']
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
     channel.subscribe();
     window.addEventListener('maisarah_dsr_updated', refresh);
@@ -160,6 +172,45 @@ export default function ClientManagement() {
     };
   }), [clients, works, entries]);
 
+  /* ── B2B partners: same client shape and rules as the CRM ── */
+  const partnerClients = useMemo<PartnerClient[]>(() => clients.filter(c => !c.is_archived).map(c => ({
+    id: c.id,
+    name: c.contact_person ?? c.full_name ?? c.company_name ?? '',
+    companyName: c.company_name ?? undefined,
+    registrationNumber: c.cr_number ?? undefined,
+    phone: c.phone ?? '',
+    email: c.email ?? '',
+    created_at: c.created_at?.slice(0, 10) ?? '',
+    b2b_partner_id: c.b2b_partner_id ?? undefined,
+    b2b_partner_name: c.b2b_partner_name ?? undefined,
+    partner_role: c.partner_role ?? undefined,
+  })), [clients]);
+
+  const partnerData = useMemo(
+    () => new Map(partners.map(p => [p.id, getPartnerData(p, partnerClients, entries)])),
+    [partners, partnerClients, entries],
+  );
+
+  /** The partners each client belongs to */
+  const clientPartners = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    partnerData.forEach((data, partnerId) => {
+      [...data.linked.map(c => c.id), ...data.clientRows.map(r => r.id)].forEach(id => {
+        if (id) map.set(id, (map.get(id) || new Set<string>()).add(partnerId));
+      });
+    });
+    return map;
+  }, [partnerData]);
+
+  /** "via OSBIC" under a client's name */
+  const viaPartner = (c: Client) => {
+    const saved = partners.find(p => samePartner({ b2b_partner_id: c.b2b_partner_id, b2b_partner_name: c.b2b_partner_name }, p));
+    const partner = saved || partners.find(p => clientPartners.get(c.id)?.has(p.id));
+    const name = partner?.name || c.b2b_partner_name;
+    if (!name) return '';
+    return c.partner_role === 'referral' ? L(`Referred by ${name}`, `إحالة من ${name}`) : L(`via ${name}`, `عن طريق ${name}`);
+  };
+
   const live = rows.filter(r => !!r.client.is_archived === false);
   const pool = archived ? rows.filter(r => r.client.is_archived) : live;
 
@@ -168,7 +219,8 @@ export default function ClientManagement() {
   const shown = pool
     .filter(r => {
       const c = r.client;
-      if (q && ![c.company_name, c.full_name, c.cr_number, c.civil_id, contactName(c), contactPhone(c), contactEmail(c)].some(v => lower(v).includes(q))) return false;
+      if (fromPartner !== 'any' && !clientPartners.get(c.id)?.has(fromPartner)) return false;
+      if (q && ![c.company_name, c.full_name, c.cr_number, c.civil_id, c.b2b_partner_name, contactName(c), contactPhone(c), contactEmail(c)].some(v => lower(v).includes(q))) return false;
       if (type !== 'any' && isCompany(c) !== (type === 'company')) return false;
       if (show === 'open' && !r.open) return false;
       if (show === 'unpaid' && !(r.balance > 0)) return false;
@@ -186,13 +238,14 @@ export default function ClientManagement() {
       return b[sort] - a[sort] || nameOf(a.client).localeCompare(nameOf(b.client));
     });
 
-  const filtered = !!q || type !== 'any' || show !== 'all' || person !== 'any' || department !== 'any';
+  const filtered = !!q || type !== 'any' || show !== 'all' || person !== 'any' || department !== 'any' || fromPartner !== 'any';
   const clearFilters = () => {
     setSearch('');
     setType('any');
     setShow('all');
     setPerson('any');
     setDepartment('any');
+    setFromPartner('any');
     setLimit(PAGE);
   };
 
@@ -207,6 +260,18 @@ export default function ClientManagement() {
   const open = (id: string) => {
     setSelectedId(id);
     setTab('works');
+  };
+
+  /** A new-client form found that this client already exists */
+  const openExisting = async (found: ExistingClient) => {
+    if (found.is_archived && !(await setArchivedFlag(found as unknown as Client, false))) {
+      setForm(null);
+      return;
+    }
+    setForm(null);
+    setView('clients');
+    open(found.id);
+    void load();
   };
 
   const whatsApp = (c: Client) => {
@@ -293,6 +358,7 @@ export default function ClientManagement() {
       Email: contactEmail(r.client),
       Activity: r.client.industry || '',
       'Account owner': staffName(r.client.assigned_employee_id),
+      Partner: viaPartner(r.client),
       'Open works': r.open,
       'Received (OMR)': r.received.toFixed(3),
       'Balance (OMR)': r.balance.toFixed(3),
@@ -310,16 +376,53 @@ export default function ClientManagement() {
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-gray-500">{L('Every client, their works and their payments.', 'كل العملاء وأعمالهم ومدفوعاتهم.')}</p>
+        <p className="text-sm text-gray-500">{view === 'clients'
+          ? L('Every client, their works and their payments.', 'كل العملاء وأعمالهم ومدفوعاتهم.')
+          : L('Partners who send clients, with their clients and unpaid balance.', 'الشركاء الذين يرسلون العملاء، مع عملائهم والمبالغ غير المدفوعة.')}</p>
         <div className="flex gap-2">
-          <button type="button" onClick={exportList} disabled={!shown.length} className={`${plain} disabled:opacity-50`}><Download size={15} /> {L('Export Excel', 'تصدير إكسل')}</button>
-          <button type="button" onClick={() => setForm({})} className={primary}><Plus size={16} /> {L('New client', 'عميل جديد')}</button>
+          {view === 'clients' ? (
+            <>
+              <button type="button" onClick={exportList} disabled={!shown.length} className={`${plain} disabled:opacity-50`}><Download size={15} /> {L('Export Excel', 'تصدير إكسل')}</button>
+              <button type="button" onClick={() => setForm({})} className={primary}><Plus size={16} /> {L('New client', 'عميل جديد')}</button>
+            </>
+          ) : !openPartner && (
+            <button type="button" onClick={() => setAddingPartner(true)} className={primary}><Plus size={16} /> {L('Add partner', 'إضافة شريك')}</button>
+          )}
         </div>
+      </div>
+
+      <div role="tablist" className="flex gap-1 border-b border-gray-200">
+        {([['clients', L('Clients', 'العملاء'), live.length], ['partners', L('B2B partners', 'شركاء B2B'), partners.length]] as ['clients' | 'partners', string, number][]).map(([id, text, count]) => (
+          <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { setView(id); setOpenPartner(''); }} className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${view === id ? 'border-[#A11212] text-[#A11212]' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
+            {text}
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{count}</span>
+          </button>
+        ))}
       </div>
 
       {loadError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{L('Some data could not be loaded: ', 'تعذر تحميل بعض البيانات: ')}{loadError}</p>}
       {notice && <p role="status" className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${notice.bad ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-800'}`}>{notice.text}</p>}
 
+      {view === 'partners' && (
+        <PartnersTab
+          isAr={isAr}
+          partners={partners}
+          data={partnerData}
+          clients={partnerClients}
+          entries={entries}
+          openWorks={new Map(rows.map(r => [r.client.id, r.open]))}
+          balanceOf={balanceOf}
+          openId={openPartner}
+          onOpen={setOpenPartner}
+          onOpenClient={open}
+          onAddClient={partner => setForm({ partner })}
+          onRefresh={() => void load()}
+          onPartnerSaved={saved => { setPartners(prev => prev.map(p => (p.id === saved.id ? saved : p))); void load(); }}
+          onPartnerDeleted={id => { setPartners(prev => prev.filter(p => p.id !== id)); setOpenPartner(''); }}
+        />
+      )}
+
+      {view === 'clients' && (<>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {stats.map(s => (
           <button key={s.id} type="button" onClick={() => { clearFilters(); setArchived(false); setShow(s.id); }} className={`${card} cursor-pointer p-1.5 text-start ${show === s.id ? 'border-[#A11212]' : 'hover:border-gray-300'}`}>
@@ -369,6 +472,12 @@ export default function ClientManagement() {
             <option value="any">{L('All departments', 'كل الأقسام')}</option>
             {usedDepartments.map(id => <option key={id} value={id}>{departmentName(id)}</option>)}
           </select>
+          {partners.length > 0 && (
+            <select aria-label={L('From partner', 'من شريك')} value={fromPartner} onChange={e => { setFromPartner(e.target.value); setLimit(PAGE); }} className={`${control} max-w-[14rem]`}>
+              <option value="any">{L('From any source', 'من أي مصدر')}</option>
+              {partners.map(p => <option key={p.id} value={p.id}>{L(`From ${p.name}`, `من ${p.name}`)}</option>)}
+            </select>
+          )}
           <label className="inline-flex cursor-pointer items-center gap-2 px-1 text-sm text-gray-700">
             <input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} className="h-4 w-4 accent-red-800" />
             {L('Archived', 'المؤرشفة')}
@@ -401,6 +510,7 @@ export default function ClientManagement() {
                       <span className="block max-w-xs truncate text-xs text-gray-500">
                         {[c.cr_number && `CR ${c.cr_number}`, c.industry].filter(Boolean).join(' · ')}
                       </span>
+                      {viaPartner(c) && <span className="block max-w-xs truncate text-xs font-medium text-[#A11212]">{viaPartner(c)}</span>}
                     </td>
                     <td className="hidden px-3 py-3 lg:table-cell">
                       <span className="block text-gray-900">{contactName(c) || <span className="text-gray-400">{L('Not set', 'غير مسجل')}</span>}</span>
@@ -432,6 +542,7 @@ export default function ClientManagement() {
           <button type="button" onClick={() => setLimit(n => n + PAGE)} className={`${plain} mt-3 w-full`}>{L('Show more', 'عرض المزيد')}</button>
         )}
       </section>
+      </>)}
 
       {selected && (() => {
         const c = selected.client;
@@ -450,7 +561,7 @@ export default function ClientManagement() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">{isCompany(c) ? <Building2 size={18} /> : <User size={18} />}</span>
                   <div className="min-w-0">
                     <h2 className="truncate text-lg font-semibold text-gray-900">{nameOf(c)}</h2>
-                    <p className="text-sm text-gray-500">{[c.cr_number && `CR ${c.cr_number}`, c.is_archived && L('Archived', 'مؤرشف')].filter(Boolean).join(' · ')}</p>
+                    <p className="text-sm text-gray-500">{[c.cr_number && `CR ${c.cr_number}`, viaPartner(c), c.is_archived && L('Archived', 'مؤرشف')].filter(Boolean).join(' · ')}</p>
                   </div>
                 </div>
                 <button type="button" onClick={() => setSelectedId(null)} aria-label={L('Close', 'إغلاق')} className="cursor-pointer rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X size={18} /></button>
@@ -624,6 +735,8 @@ export default function ClientManagement() {
         <ClientForm
           client={form.client}
           others={clients}
+          initialPartner={form.partner}
+          onOpenExisting={found => void openExisting(found)}
           staff={staff}
           isAr={isAr}
           onClose={() => setForm(null)}
@@ -635,6 +748,21 @@ export default function ClientManagement() {
             void load();
           }}
         />
+      )}
+
+      {addingPartner && (
+        <Modal title={L('Add partner', 'إضافة شريك')} onClose={() => setAddingPartner(false)} isAr={isAr}>
+          <B2BPartnerForm
+            isAr={isAr}
+            existing={partners}
+            onCancel={() => setAddingPartner(false)}
+            onSaved={saved => {
+              setAddingPartner(false);
+              setPartners(prev => [...prev.filter(p => p.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
+              setNotice({ text: L('Partner saved.', 'تم حفظ الشريك.') });
+            }}
+          />
+        </Modal>
       )}
 
       {assigning && (

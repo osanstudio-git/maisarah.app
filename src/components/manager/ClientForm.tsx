@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import { PartnerFields } from '../dsr/PartnerFields';
 import { PartnerRoleChoice, type PartnerRole } from '../dsr/PartnerRoleChoice';
+import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../crm/ClientDuplicates';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import type { StaffMember } from '../../utils/assignWork';
 import type { CompanyDocument } from '../crm/CompanyDocumentManager';
@@ -30,6 +31,9 @@ export interface Client {
   portal_access_sent?: boolean | null;
   common_documents?: CompanyDocument[] | null;
   created_at?: string;
+  b2b_partner_id?: string | null;
+  b2b_partner_name?: string | null;
+  partner_role?: string | null;
 }
 
 export const isCompany = (c: Client) => {
@@ -89,9 +93,13 @@ interface Props {
   isAr: boolean;
   onClose: () => void;
   onSaved: (client: Client, sendAccess: boolean) => void;
+  /** Partner already chosen for a new client */
+  initialPartner?: { id: string; name: string };
+  /** Open a client that turned out to exist already */
+  onOpenExisting: (client: ExistingClient) => void;
 }
 
-export default function ClientForm({ client, others, staff, isAr, onClose, onSaved }: Props) {
+export default function ClientForm({ client, others, staff, isAr, onClose, onSaved, initialPartner, onOpenExisting }: Props) {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [type, setType] = useState<'b2b' | 'individual'>(client && !isCompany(client) ? 'individual' : 'b2b');
   const [form, setForm] = useState({
@@ -106,23 +114,48 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
     address: client?.address || '',
     owner: client?.assigned_employee_id || '',
   });
-  const [partner, setPartner] = useState({ b2b_partner_id: '', b2b_partner_name: '', partner_role: 'b2b' as PartnerRole });
+  const [partner, setPartner] = useState({
+    b2b_partner_id: initialPartner?.id || '',
+    b2b_partner_name: initialPartner?.name || '',
+    partner_role: 'b2b' as PartnerRole,
+  });
   const [sendAccess, setSendAccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const company = type === 'b2b';
 
+  // Warn about an existing client while the new one is being typed
+  const typed = { name: form.name, cr: company ? form.cr_number : '', phone: form.phone, email: form.email };
+  const duplicates = useDuplicateCheck(!client, typed);
+  const sameCrExists = duplicates.matches.some(d => d.sameCr);
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = form.name.trim();
     if (!name) return;
     const cr = company ? form.cr_number.trim() : '';
-    const same = cr && others.find(o => o.id !== client?.id && (o.cr_number || '').trim() === cr);
-    if (same && !window.confirm(L(`CR ${cr} is already used by "${same.company_name}". Save anyway?`, `السجل ${cr} مستخدم من "${same.company_name}". هل تريد الحفظ؟`))) return;
+    if (client) {
+      const same = cr && others.find(o => o.id !== client.id && (o.cr_number || '').trim() === cr);
+      if (same && !window.confirm(L(`CR ${cr} is already used by "${same.company_name}". Save anyway?`, `السجل ${cr} مستخدم من "${same.company_name}". هل تريد الحفظ؟`))) return;
+    }
 
     setSaving(true);
     setError('');
+    if (!client) {
+      // Check again against the latest list: a colleague may have added this client meanwhile
+      const latest = await duplicates.reload();
+      const found = findDuplicates(typed, latest || (others as unknown as ExistingClient[]));
+      const shown = new Set(duplicates.matches.map(d => d.client.id));
+      const blocked = found.some(d => d.sameCr);
+      if (blocked || found.some(d => !shown.has(d.client.id))) {
+        setError(blocked
+          ? L('Not saved: this CR number belongs to an existing client (see above).', 'لم يتم الحفظ: هذا السجل التجاري مسجل لعميل موجود (انظر أعلاه).')
+          : L('A similar client was just found (see above). Press Save again if yours is different.', 'وجدنا عميلاً مشابهاً (انظر أعلاه). اضغط حفظ مرة أخرى إذا كان مختلفاً.'));
+        setSaving(false);
+        return;
+      }
+    }
     const contact = form.contact.trim() || (company ? '' : name);
     const values: Record<string, unknown> = {
       company_name: name,
@@ -195,6 +228,8 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
         {label(company ? L('Company name', 'اسم الشركة') : L('Full name', 'الاسم الكامل'),
           <input required value={form.name} onChange={e => set({ name: e.target.value })} className={field} />)}
 
+        {!client && <DuplicateList isAr={isAr} matches={duplicates.matches} unavailable={duplicates.unavailable} onOpen={onOpenExisting} />}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {company
             ? label(L('CR number', 'رقم السجل التجاري'), <input inputMode="numeric" value={form.cr_number} onChange={e => set({ cr_number: e.target.value.replace(/\D/g, '').slice(0, 7) })} className={field} />)
@@ -242,10 +277,12 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
           </>
         )}
 
-        {error && <p className="text-sm font-medium text-red-600">{error}</p>}
+        {error
+          ? <p className="text-sm font-medium text-red-600">{error}</p>
+          : sameCrExists && <p className="text-sm font-medium text-red-600">{L('This CR number belongs to an existing client (see above).', 'هذا السجل التجاري مسجل لعميل موجود (انظر أعلاه).')}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="cursor-pointer rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{L('Cancel', 'إلغاء')}</button>
-          <button type="submit" disabled={saving} className="cursor-pointer rounded-lg bg-[#A11212] px-5 py-2 text-sm font-medium text-white hover:bg-[#800e0e] disabled:opacity-50">{saving ? L('Saving…', 'جارٍ الحفظ…') : L('Save', 'حفظ')}</button>
+          <button type="submit" disabled={saving || sameCrExists} className="cursor-pointer rounded-lg bg-[#A11212] px-5 py-2 text-sm font-medium text-white hover:bg-[#800e0e] disabled:opacity-50">{saving ? L('Saving…', 'جارٍ الحفظ…') : duplicates.matches.length && !sameCrExists ? L('Save anyway', 'حفظ على أي حال') : L('Save', 'حفظ')}</button>
         </div>
       </form>
     </Modal>
