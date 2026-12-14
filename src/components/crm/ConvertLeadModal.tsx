@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { X, UserCheck, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { ServiceSelect } from '../common/ServicePicker';
-import TaxPeriodFields from '../common/TaxPeriodFields';
+import PeriodGrid from '../common/PeriodGrid';
 import { DEPARTMENTS } from '../../config/departments';
-import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
+import { SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
-import { taxServiceKind, taxPeriodSuffix, defaultTaxYear } from '../../utils/taxPeriod';
+import { taxServiceKind } from '../../utils/taxPeriod';
+import { needsPeriod, periodText, quarterKey } from '../../utils/workPeriod';
 
 export interface ConvertChoice {
   title: string;
@@ -46,14 +47,15 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
   const clientName = lead.company_name || lead.contact_name;
   const firstService = (lead.services && lead.services[0]) || lead.interested_service || '';
 
-  const [service, setService] = useState(firstService);
+  // A quarter already written on the lead ("VAT filing (Q2 2026)") starts ticked
+  const asked = splitPeriod(firstService);
+  const [service, setService] = useState(asked.base);
   const [department, setDepartment] = useState(serviceDepartment(lead.department_id) || '');
   const [employeeId, setEmployeeId] = useState(lead.assigned_to || '');
   const [fee, setFee] = useState(lead.estimated_value ? String(lead.estimated_value) : '');
   const today = new Date().toISOString().split('T')[0];
   const [requestDate, setRequestDate] = useState(today);
-  const [taxYear, setTaxYear] = useState(taxServiceKind(firstService) ? defaultTaxYear(taxServiceKind(firstService)) : '');
-  const [quarters, setQuarters] = useState<string[]>([]);
+  const [period, setPeriod] = useState<string[]>(asked.quarter ? [quarterKey(Number(asked.year), Number(asked.quarter.slice(1)))] : []);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [existing, setExisting] = useState<{ id: string; company_name: string } | null>(null);
   const [useExisting, setUseExisting] = useState(true);
@@ -81,7 +83,6 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
   }, [staff, department]);
 
   const feeNum = Number(fee) || 0;
-  const kind = taxServiceKind(service);
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
 
   const submit = async () => {
@@ -89,12 +90,11 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
     if (!service.trim()) return setError(t('Please choose a service.', 'يرجى اختيار الخدمة.'));
     if (!department) return setError(t('Please choose a department.', 'يرجى اختيار القسم.'));
     if (!employeeId) return setError(t('Please choose the employee who will do the work.', 'يرجى اختيار الموظف المنفذ.'));
-    if (kind && !taxYear) return setError(t('Please choose the year.', 'يرجى اختيار السنة.'));
-    if (kind === 'vat' && quarters.length === 0) return setError(t('Please choose at least one quarter.', 'يرجى اختيار ربع واحد على الأقل.'));
+    if (needsPeriod(service) && period.length === 0) return setError(t('Please choose the period (years or quarters).', 'يرجى اختيار الفترة (السنوات أو الأرباع).'));
     setBusy(true);
     try {
       const id = await onConfirm({
-        title: service.trim() + taxPeriodSuffix(service, taxYear, quarters),
+        title: service.trim() + periodText(service, period),
         department_id: department,
         employee_id: employeeId,
         fee: feeNum,
@@ -150,19 +150,24 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
               <div className="sm:col-span-2">
                 <label className={LABEL}>{t('Service *', 'الخدمة *')}</label>
                 <ServiceSelect
+                  noPeriod
                   isAr={isAr}
                   value={service}
                   preferDept={department}
                   onChange={(s, dept) => {
                     setService(s);
                     if (dept) { setDepartment(dept); setEmployeeId(''); }
-                    const k = taxServiceKind(s);
-                    setTaxYear(k ? (taxYear || defaultTaxYear(k)) : '');
-                    if (k !== 'vat') setQuarters([]);
+                    // Years and quarters are different things: start again when the kind of tax changes
+                    if (taxServiceKind(s) !== taxServiceKind(service)) setPeriod([]);
                   }}
                 />
               </div>
-              <TaxPeriodFields isAr={isAr} service={service} year={taxYear} quarters={quarters} onChange={v => { setTaxYear(v.tax_year); setQuarters(v.tax_quarters); }} />
+              {taxServiceKind(service) && (
+                <div className="sm:col-span-2">
+                  <label className={LABEL}>{t('Period', 'الفترة')}{needsPeriod(service) ? ' *' : ''}</label>
+                  <PeriodGrid isAr={isAr} service={service} value={period} onChange={setPeriod} />
+                </div>
+              )}
               <div>
                 <label className={LABEL}>{t('Department *', 'القسم *')}</label>
                 <select value={department} onChange={e => { setDepartment(e.target.value); setEmployeeId(''); }} className={FIELD}>
@@ -189,7 +194,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
 
             <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 space-y-1 font-semibold text-gray-600">
               <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">{t('What will be created', 'ما الذي سيتم إنشاؤه')}</p>
-              <p>• {t('Work', 'عمل')}: {(service || '—') + taxPeriodSuffix(service, taxYear, quarters)} ({t('status: pending', 'الحالة: قيد الانتظار')})</p>
+              <p>• {t('Work', 'عمل')}: {(service || '—') + periodText(service, period)} ({t('status: pending', 'الحالة: قيد الانتظار')})</p>
               <p>• {t('Employee gets a notification and starts it from Transactions', 'يصل الموظف إشعار ويبدأ العمل من صفحة المعاملات')}</p>
               <p>• {t('Agreed fee', 'الأتعاب المتفق عليها')}: OMR {feeNum.toFixed(3)} ({t('no invoice now; it is created when the employee starts the work', 'بدون فاتورة الآن؛ تُنشأ عند بدء الموظف للعمل')})</p>
             </div>

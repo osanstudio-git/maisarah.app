@@ -30,6 +30,10 @@ import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { clientIdForQuoteName } from '../../utils/clientMatch';
+import PeriodGrid from '../../components/common/PeriodGrid';
+import { needsPeriod, periodText } from '../../utils/workPeriod';
+import { taxServiceKind } from '../../utils/taxPeriod';
+import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
 import { createLeadForQuote } from '../../utils/quoteLead';
 import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
@@ -785,8 +789,42 @@ export default function CRMPortal() {
     if (showClientModal && workStaff.length === 0) loadStaff().then(setWorkStaff).catch(() => {});
   }, [showClientModal]);
 
+  // Warn about an existing client while the new one is being typed
+  const typedClient = {
+    name: clientCategory === 'b2b' ? clientForm.companyName : clientForm.name,
+    cr: clientCategory === 'b2b' ? clientForm.registrationNumber : '',
+    phone: clientForm.phone,
+    email: clientForm.email,
+  };
+  const duplicates = useDuplicateCheck(showClientModal && clientCategory !== 'partner', typedClient);
+  const [clientFormError, setClientFormError] = useState('');
+  // Years or quarters ticked for each tax service of the new client
+  const [clientPeriods, setClientPeriods] = useState<Record<string, string[]>>({});
+  const [clientNotice, setClientNotice] = useState('');
+
+  useEffect(() => {
+    if (!clientNotice) return;
+    const timer = window.setTimeout(() => setClientNotice(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [clientNotice]);
+
+  const openExistingClient = async (client: ExistingClient) => {
+    if (client.is_archived) {
+      const { data, error } = await supabase.from('clients').update({ is_archived: false }).eq('id', client.id).select('id');
+      if (error || !data?.length) {
+        setClientFormError(isAr ? 'تعذرت استعادة العميل. اطلب ذلك من المدير.' : 'The client could not be restored. Ask the manager to do it.');
+        return;
+      }
+      await fetchAll();
+    }
+    setShowClientModal(false);
+    navigate(`/crm/clients/${client.id}`);
+  };
+
   const openNewClientModal = (category: 'normal' | 'b2b' | 'partner' = 'b2b', partnerId?: string, partnerName?: string) => {
     setClientCategory(category);
+    setClientFormError('');
+    setClientPeriods({});
     setClientForm({
       name: '',
       companyName: '',
@@ -1239,13 +1277,42 @@ This will add the client (if not already registered), a job task and an unpaid D
     e.preventDefault();
     if (isSubmittingClient) return;
     setIsSubmittingClient(true);
+    setClientFormError('');
 
     try {
       const isCorporate = clientCategory === 'b2b';
+      const crTyped = isCorporate ? clientForm.registrationNumber.trim() : '';
+      if (crTyped && crTyped.length !== 7) {
+        setClientFormError(isAr ? 'السجل التجاري يتكون من 7 أرقام. أكمله أو اتركه فارغاً.' : 'A CR number has 7 digits. Complete it or leave it empty.');
+        setIsSubmittingClient(false);
+        return;
+      }
+
+      // Check again against the latest list: a colleague may have added this client meanwhile
+      const latest = await duplicates.reload();
+      const found = latest ? findDuplicates(typedClient, latest) : [];
+      if (found.some(d => d.sameCr)) {
+        setClientFormError(isAr ? 'لم يتم الحفظ: هذا السجل التجاري مسجل لعميل موجود (انظر أعلاه).' : 'Not saved: this CR number belongs to an existing client (see above).');
+        setIsSubmittingClient(false);
+        return;
+      }
+      const shown = new Set(duplicates.matches.map(d => d.client.id));
+      if (found.some(d => !shown.has(d.client.id))) {
+        setClientFormError(isAr ? 'وجدنا عميلاً مشابهاً (انظر أعلاه). اضغط حفظ مرة أخرى إذا كان مختلفاً.' : 'A similar client was just found (see above). Press Save again if yours is different.');
+        setIsSubmittingClient(false);
+        return;
+      }
+
       if (clientForm.createTask && clientForm.services.length > 0) {
         const missing = clientForm.services.find(srv => !initialTaskRows[srv]?.employeeId);
         if (missing) {
-          alert(isAr ? `اختر الموظف للخدمة: ${missing}` : `Please choose an employee for: ${missing}`);
+          setClientFormError(isAr ? `اختر الموظف للخدمة: ${missing}` : `Please choose an employee for: ${missing}`);
+          setIsSubmittingClient(false);
+          return;
+        }
+        const noPeriod = clientForm.services.find(srv => needsPeriod(srv) && !clientPeriods[srv]?.length);
+        if (noPeriod) {
+          setClientFormError(isAr ? `حدد الفترة للخدمة: ${noPeriod}` : `Please choose the period for: ${noPeriod}`);
           setIsSubmittingClient(false);
           return;
         }
@@ -1318,11 +1385,13 @@ This will add the client (if not already registered), a job task and an unpaid D
           const dept = departmentOfService(srv) || 'bookkeeping';
           firstDeptId = dept;
           const fee = parseFloat(row?.fee || '') || 0;
+          // One task covers every year or quarter ticked
+          const title = srv + periodText(srv, clientPeriods[srv] || []);
 
           const payload: any = {
             client_id: newClient ? newClient.id : null,
-            title: srv,
-            description: `${srv} for ${company}${notesSuffix}`,
+            title,
+            description: `${title} for ${company}${notesSuffix}`,
             department_id: dept,
             employee_id: row.employeeId,
             status: 'pending',
@@ -1339,13 +1408,13 @@ This will add the client (if not already registered), a job task and an unpaid D
 
           const job = await supabase.from('client_jobs').insert([{
             client_id: newClient ? newClient.id : null,
-            service_type: srv,
+            service_type: title,
             billing_type: 'one_time',
             status: 'pending',
             assigned_employee: row.employeeId,
             amount: fee,
             vat_amount: +(fee * 0.05).toFixed(3),
-            description: `${srv} for ${company}${notesSuffix}`,
+            description: `${title} for ${company}${notesSuffix}`,
           }]);
           if (job.error) console.warn('client_jobs not saved:', job.error.message);
 
@@ -1353,7 +1422,7 @@ This will add the client (if not already registered), a job task and an unpaid D
             recipientId: row.employeeId,
             serviceId: res.data?.id,
             title: isAr ? 'تم تكليفك بعمل جديد' : 'New work assigned to you',
-            message: `${srv} — ${company}${fee ? `. ${isAr ? 'الأتعاب' : 'Fee'}: OMR ${fee.toFixed(3)}` : ''}`,
+            message: `${title} — ${company}${fee ? `. ${isAr ? 'الأتعاب' : 'Fee'}: OMR ${fee.toFixed(3)}` : ''}`,
           });
         }
         await sendWorkNotices(notices);
@@ -1382,7 +1451,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         });
         setIsPortalModalOpen(true);
       } else {
-        alert(isAr ? 'تم إضافة العميل بنجاح!' : '🎉 Client successfully onboarded!');
+        setClientNotice(isAr ? `تم حفظ العميل "${company}".` : `Client "${company}" saved.`);
       }
 
       setShowClientModal(false);
@@ -1408,7 +1477,7 @@ This will add the client (if not already registered), a job task and an unpaid D
       await fetchAll();
     } catch (err: any) {
       console.error('Error adding client:', err);
-      alert(err.message || 'Error adding client');
+      setClientFormError((isAr ? 'لم يتم حفظ العميل: ' : 'The client was not saved: ') + (err.message || ''));
     } finally {
       setIsSubmittingClient(false);
     }
@@ -4105,8 +4174,8 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       {/* ── UNIFIED CLIENT ONBOARDING MODAL (Normal & Corporate / B2B) ───── */}
       {showClientModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200 border border-gray-100 my-8">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200 border border-gray-100">
             
             {/* Header */}
             <div className="flex justify-between items-center border-b border-gray-100 pb-3">
@@ -4188,6 +4257,8 @@ This will add the client (if not already registered), a job task and an unpaid D
             ) : (
             <form onSubmit={handleClientSubmit} className="space-y-4 text-xs">
               
+              <p className="text-[11px] font-black uppercase tracking-wider text-gray-500">{isAr ? 'بيانات العميل' : 'Client details'}</p>
+
               {/* Category-specific fields */}
               {clientCategory === 'normal' ? (
                 /* ── FORM 1: Normal / Individual Client ── */
@@ -4221,10 +4292,11 @@ This will add the client (if not already registered), a job task and an unpaid D
                     </div>
                     <div>
                       <label className="block font-bold text-gray-700 mb-1">
-                        {isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)'}
+                        {clientForm.sendPortalAccess ? (isAr ? 'البريد الإلكتروني *' : 'Email Address *') : (isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)')}
                       </label>
                       <input
                         type="email"
+                        required={clientForm.sendPortalAccess}
                         value={clientForm.email}
                         onChange={e => setClientForm(p => ({ ...p, email: e.target.value }))}
                         placeholder={isAr ? 'اختياري (client@example.com)' : 'Optional (client@example.com)'}
@@ -4237,7 +4309,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                 /* ── FORM 2: Corporate / B2B Client ── */
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="block font-bold text-gray-700 mb-1">
                         {isAr ? 'اسم الشركة / المؤسسة *' : 'Company / Business Name *'}
                       </label>
@@ -4263,10 +4335,11 @@ This will add the client (if not already registered), a job task and an unpaid D
                         placeholder="e.g. 1088686"
                         className="w-full p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none font-bold focus:border-[#800000]"
                       />
+                      {clientForm.registrationNumber.length > 0 && clientForm.registrationNumber.length < 7 && (
+                        <p className="mt-1 text-[11px] font-bold text-amber-700">{isAr ? '7 أرقام' : '7 digits'} ({clientForm.registrationNumber.length}/7)</p>
+                      )}
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-gray-700 mb-1">
                         {isAr ? 'اسم المفوض / الشخص المسؤول *' : 'Contact Person Name *'}
@@ -4292,15 +4365,14 @@ This will add the client (if not already registered), a job task and an unpaid D
                         inputClassName="flex-1 min-w-0 p-2.5 border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-[#800000]"
                       />
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-gray-700 mb-1">
-                        {isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)'}
+                        {clientForm.sendPortalAccess ? (isAr ? 'البريد الإلكتروني *' : 'Email Address *') : (isAr ? 'البريد الإلكتروني (اختياري)' : 'Email Address (Optional)')}
                       </label>
                       <input
                         type="email"
+                        required={clientForm.sendPortalAccess}
                         value={clientForm.email}
                         onChange={e => setClientForm(p => ({ ...p, email: e.target.value }))}
                         placeholder="contact@company.om"
@@ -4325,12 +4397,25 @@ This will add the client (if not already registered), a job task and an unpaid D
                 )}
               </div>
 
+              <DuplicateList isAr={isAr} matches={duplicates.matches} unavailable={duplicates.unavailable} onOpen={openExistingClient} />
+
+              <p className="border-t border-gray-100 pt-3 text-[11px] font-black uppercase tracking-wider text-gray-500">{isAr ? 'الخدمات' : 'Services'}</p>
+
               {/* Services Package Checkboxes */}
               <div>
                 <label className="block font-bold text-gray-700 mb-1">
                   {isAr ? 'باقة الخدمات المطلوبة' : 'Services Package'}
                 </label>
                 <ServiceMultiSelect isAr={isAr} value={clientForm.services} onChange={services => setClientForm(p => ({ ...p, services }))} />
+                {!clientForm.createTask && clientForm.services.some(srv => taxServiceKind(srv)) && (
+                  <button
+                    type="button"
+                    onClick={() => setClientForm(p => ({ ...p, createTask: true }))}
+                    className="mt-2 text-start text-xs font-bold text-[#800000] underline cursor-pointer"
+                  >
+                    {isAr ? 'اختر الفترة وكلّف موظفاً بهذا العمل' : 'Choose the period and assign this work to an employee'}
+                  </button>
+                )}
               </div>
 
               {/* Notes */}
@@ -4338,8 +4423,8 @@ This will add the client (if not already registered), a job task and an unpaid D
                 <label className="block font-bold text-gray-700 mb-1">
                   {isAr ? 'ملاحظات وتفاصيل العمل (اختياري)' : 'Work Notes & Scope (Optional)'}
                 </label>
-                <input
-                  type="text"
+                <textarea
+                  rows={3}
                   value={clientForm.notes}
                   onChange={e => setClientForm(p => ({ ...p, notes: e.target.value }))}
                   placeholder={isAr ? 'ملاحظات عن متطلبات العميل...' : 'Notes about client requirements...'}
@@ -4350,7 +4435,7 @@ This will add the client (if not already registered), a job task and an unpaid D
               {/* Setup Options: Folder, Task & DSR */}
               <div className="p-3.5 bg-red-50/60 rounded-2xl border border-red-200/70 space-y-2.5">
                 <p className="text-[11px] font-black uppercase tracking-wider text-gray-700">
-                  {isAr ? 'خيارات الإنشاء التلقائي' : 'Setup Options'}
+                  {isAr ? 'الإعداد' : 'Setup'}
                 </p>
                 <label className="flex items-center gap-2.5 cursor-pointer select-none">
                   <input
@@ -4360,7 +4445,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                     className="w-4 h-4 accent-[#800000] rounded cursor-pointer"
                   />
                   <span className="text-xs font-bold text-gray-800">
-                    {isAr ? 'إنشاء مجلد مستندات للعميل' : 'Create Company Document Folder'}
+                    {isAr ? 'إنشاء مجلد مستندات للعميل' : clientCategory === 'b2b' ? 'Create Company Document Folder' : 'Create Client Document Folder'}
                   </span>
                 </label>
 
@@ -4392,6 +4477,11 @@ This will add the client (if not already registered), a job task and an unpaid D
                       return (
                         <div key={srv} className="grid grid-cols-1 sm:grid-cols-[1.2fr_1.2fr_0.7fr] gap-2 items-end bg-white/70 p-2 rounded-xl border border-red-100">
                           <div className="text-xs font-black text-gray-800 pb-2">{srv}</div>
+                          {taxServiceKind(srv) && (
+                            <div className="sm:col-span-3 sm:order-last">
+                              <PeriodGrid isAr={isAr} service={srv} value={clientPeriods[srv] || []} onChange={keys => setClientPeriods(p => ({ ...p, [srv]: keys }))} />
+                            </div>
+                          )}
                           <div>
                             <label className="block text-[11px] font-bold text-gray-700 mb-1">
                               {isAr ? 'الموظف *' : 'Employee *'}
@@ -4407,7 +4497,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                           </div>
                           <div>
                             <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                              {isAr ? 'المبلغ (اختياري)' : 'Amount (optional)'}
+                              {isAr ? 'المبلغ الإجمالي (اختياري)' : 'Total amount (optional)'}
                             </label>
                             <input
                               type="number"
@@ -4441,7 +4531,19 @@ This will add the client (if not already registered), a job task and an unpaid D
               </div>
 
               {/* Action Buttons */}
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <div className="sticky -bottom-6 -mx-6 -mb-6 bg-white px-6 py-3 border-t border-gray-100 flex flex-wrap items-center justify-end gap-2">
+                {clientFormError && <p role="alert" className="w-full text-xs font-bold text-red-700">{clientFormError}</p>}
+                {!clientFormError && duplicates.matches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={e => e.currentTarget.closest('form')?.querySelector('[role=alert]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                    className={`w-full text-start text-xs font-bold underline cursor-pointer ${duplicates.matches.some(d => d.sameCr) ? 'text-red-700' : 'text-amber-700'}`}
+                  >
+                    {duplicates.matches.some(d => d.sameCr)
+                      ? (isAr ? 'السجل التجاري مسجل لعميل موجود. اضغط للعرض.' : 'This CR number already belongs to a client. Tap to see.')
+                      : (isAr ? 'قد يكون العميل مسجلاً بالفعل. اضغط للعرض.' : 'This may already be a client. Tap to see.')}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={isSubmittingClient}
@@ -4452,14 +4554,16 @@ This will add the client (if not already registered), a job task and an unpaid D
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingClient}
+                  disabled={isSubmittingClient || duplicates.matches.some(d => d.sameCr)}
                   className="px-5 py-2.5 text-xs font-black bg-[#800000] hover:bg-[#660000] text-white rounded-xl shadow-md transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
                 >
                   {isSubmittingClient && <Loader2 size={13} className="animate-spin" />}
                   <span>
                     {isSubmittingClient
                       ? (isAr ? 'جاري حفظ العميل...' : 'Saving Client...')
-                      : (isAr ? 'حفظ العميل' : 'Save Client')}
+                      : duplicates.matches.length > 0 && !duplicates.matches.some(d => d.sameCr)
+                        ? (isAr ? 'حفظ على أي حال' : 'Save anyway')
+                        : (isAr ? 'حفظ العميل' : 'Save Client')}
                   </span>
                 </button>
               </div>
@@ -4467,6 +4571,12 @@ This will add the client (if not already registered), a job task and an unpaid D
             </form>
             )}
           </div>
+        </div>
+      )}
+
+      {clientNotice && (
+        <div role="status" className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-lg">
+          {clientNotice}
         </div>
       )}
 

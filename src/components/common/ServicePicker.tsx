@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
+import { nameSimilarity } from '../../utils/clientMatch';
 import {
   addCustomService, departmentOfService, getServiceGroups, joinPeriod, lastQuarter, PERIOD_SERVICE,
   plainService, SERVICE_DEPARTMENT_IDS, splitPeriod, useServiceList,
@@ -32,6 +33,14 @@ function ServiceList({ query, selected, isAr, preferDept, onPick }: ListProps) {
     .filter(g => g.services.length > 0);
   const exists = all.some(g => g.services.some(s => plainService(s.name) === key));
   const chosen = selected.map(s => plainService(splitPeriod(s).base));
+
+  // Keep the list clean: no years or quarters inside a name, and point out a near-identical service
+  const hasPeriod = /(^|\D)(19|20)\d{2}(\D|$)|\bq[1-4]\b|quarter|ربع/i.test(typed);
+  const near = typed.length >= 4 && !exists
+    ? all.flatMap(g => g.services.map(s => ({ ...s, departmentId: g.id, score: nameSimilarity(typed, s.name) })))
+        .filter(s => s.score >= 0.8 && !/(19|20)\d{2}/.test(s.name))
+        .sort((a, b) => b.score - a.score)[0]
+    : undefined;
 
   const save = async () => {
     if (!typed || !newDept || saving) return;
@@ -74,7 +83,17 @@ function ServiceList({ query, selected, isAr, preferDept, onPick }: ListProps) {
       </div>
 
       <div className="border-t border-gray-100 p-2">
-        {!adding ? (
+        {near && !adding && (
+          <p className="px-1.5 pb-1 font-semibold text-amber-800">
+            {isAr ? 'هل تقصد' : 'Did you mean'}{' '}
+            <button type="button" onClick={() => onPick(near.name, near.departmentId)} className="rounded-md bg-amber-100 px-2 py-0.5 font-bold cursor-pointer hover:bg-amber-200">{near.label}</button>
+          </p>
+        )}
+        {hasPeriod && !exists ? (
+          <p className="px-1.5 py-1 font-semibold text-gray-600">
+            {isAr ? 'لا تكتب السنة أو الربع في اسم الخدمة. اختر الخدمة، ثم حدد الفترة.' : 'Do not type years or quarters in the name. Pick the service, then tick the period.'}
+          </p>
+        ) : !adding ? (
           <button
             type="button"
             disabled={!typed || exists}
@@ -133,6 +152,8 @@ function useDropdown(onClose: () => void) {
 }
 
 interface SelectProps {
+  /** The screen has its own period grid, so no quarter is asked here */
+  noPeriod?: boolean;
   value: string;
   /** departmentId is '' for a name that is not in the list */
   onChange: (service: string, departmentId: string) => void;
@@ -144,14 +165,14 @@ interface SelectProps {
 }
 
 /** One service. VAT filing also asks for the quarter. */
-export function ServiceSelect({ value, onChange, isAr, preferDept, required, invalid, disabled }: SelectProps) {
+export function ServiceSelect({ value, onChange, isAr, preferDept, required, invalid, disabled, noPeriod }: SelectProps) {
   useServiceList();
   const [query, setQuery] = useState<string | null>(null);
   const { base, quarter, year } = splitPeriod(value);
   const { box, open, setOpen } = useDropdown(() => setQuery(null));
 
   const pick = (name: string, departmentId: string) => {
-    const p = plainService(name) === plainService(PERIOD_SERVICE) ? lastQuarter() : { quarter: '', year: '' };
+    const p = !noPeriod && plainService(name) === plainService(PERIOD_SERVICE) ? lastQuarter() : { quarter: '', year: '' };
     onChange(joinPeriod(name, p.quarter, p.year), departmentId);
     setQuery(null);
     setOpen(false);
@@ -192,7 +213,7 @@ export function ServiceSelect({ value, onChange, isAr, preferDept, required, inv
         <ServiceList query={query || ''} selected={value ? [value] : []} isAr={isAr} preferDept={preferDept} onPick={pick} />
       )}
 
-      {plainService(base) === plainService(PERIOD_SERVICE) && (
+      {!noPeriod && plainService(base) === plainService(PERIOD_SERVICE) && (
         <div className="mt-1.5 flex gap-2">
           <select
             aria-label={isAr ? 'الربع' : 'Quarter'}
