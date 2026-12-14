@@ -1,0 +1,340 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Loader2, PhoneForwarded, Search } from 'lucide-react';
+import { Modal } from '../manager/ClientForm';
+import { ServiceSelect } from '../common/ServicePicker';
+import { useAuth } from '../../hooks/useAuth';
+import { supabase } from '../../lib/supabaseClient';
+import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
+import { lastDigits, parseNumbers, RESULT_NAMES, type CallInfo } from '../../utils/callList';
+import { dayOf, readAll } from '../../utils/officeReport';
+import { encodeLeadNotes, normalizeStage, parseLeadNotes } from '../../utils/salesCrmSync';
+import { departmentOfService } from '../../utils/serviceCatalog';
+
+/** CRM sends phone numbers to sales people here and watches what happens to each one. */
+
+interface Row {
+  id: string;
+  name: string;
+  phone: string;
+  service: string;
+  personId: string;
+  call: CallInfo;
+  followUp: string;
+  outcome: Outcome;
+  history: any[];
+  raw: any;
+}
+
+type Outcome = 'not_called' | 'no_answer' | 'callback' | 'interested' | 'not_interested' | 'won';
+
+const OUTCOMES: [Outcome, string, string, string][] = [
+  ['not_called', 'Not called', 'لم يتصل', 'bg-gray-100 text-gray-700'],
+  ['no_answer', 'No answer', 'لا رد', 'bg-amber-50 text-amber-800'],
+  ['callback', 'Call back', 'معاودة', 'bg-blue-50 text-blue-800'],
+  ['interested', 'Interested', 'مهتم', 'bg-green-50 text-green-800'],
+  ['not_interested', 'Not interested', 'غير مهتم', 'bg-red-50 text-red-800'],
+  ['won', 'Won', 'تم الكسب', 'bg-green-100 text-green-900'],
+];
+
+const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
+const BUTTON = 'rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer disabled:opacity-40';
+const PRIMARY = 'inline-flex items-center justify-center gap-1.5 rounded-md bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#860e0e] cursor-pointer disabled:opacity-40';
+const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide text-gray-500';
+const TD = 'px-3 py-2.5 align-top';
+
+const outcomeOf = (call: CallInfo, stage: string): Outcome => {
+  if (stage === 'won') return 'won';
+  // moved on to a later stage: they were interested
+  if (call.result === 'interested' || !['new', 'contacted', 'lost'].includes(stage)) return 'interested';
+  if (call.result === 'not_interested' || stage === 'lost') return 'not_interested';
+  return call.result || 'not_called';
+};
+
+export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
+  const t = (en: string, ar: string) => (isAr ? ar : en);
+  const { user } = useAuth();
+  const [rows, setRows] = useState<Row[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [known, setKnown] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [person, setPerson] = useState('');
+  const [outcome, setOutcome] = useState<'all' | Outcome>('all');
+  const [search, setSearch] = useState('');
+  const [openId, setOpenId] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState('');
+  const [service, setService] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+
+  const refresh = useCallback(async () => {
+    const [leads, clients, people] = await Promise.all([
+      readAll('crm_leads'),
+      readAll('clients', 'id, phone'),
+      loadStaff().catch(() => [] as StaffMember[]),
+    ]);
+    if (leads.error) setMessage({ ok: false, text: `${t('Could not load:', 'تعذر التحميل:')} ${leads.error}` });
+    setStaff(people);
+    setKnown(new Set([...leads.rows, ...clients.rows].map(r => lastDigits(r.phone)).filter(d => d.length === 8)));
+    setRows(leads.rows.flatMap(r => {
+      const { meta } = parseLeadNotes(r.notes);
+      if (!meta.call) return [];
+      return [{
+        id: r.id,
+        name: r.company_name || r.contact_name || '',
+        phone: r.phone || '',
+        service: r.interested_service || '',
+        personId: r.assigned_to || '',
+        call: meta.call,
+        followUp: dayOf(meta.next_followup),
+        outcome: outcomeOf(meta.call, normalizeStage(r.status)),
+        history: meta.activity_log || [],
+        raw: r,
+      }];
+    }).sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at))));
+    setLoading(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    let timer: ReturnType<typeof setTimeout>;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, 800); };
+    const channel = supabase.channel('sales-calls')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'crm_leads' }, soon)
+      .subscribe();
+    return () => { clearTimeout(timer); supabase.removeChannel(channel); };
+  }, [refresh]);
+
+  const salesPeople = staff.filter(s => s.roles.includes('sales') && !s.roles.includes('manager'));
+  const myName = staff.find(s => s.id === user?.id)?.name || 'CRM';
+  const nameOf = (id: string) => staff.find(s => s.id === id)?.name || t('Not assigned', 'غير مسند');
+
+  // ── Sending numbers ──────────────────────────────────────────────────────
+  const { numbers, unread } = parseNumbers(text);
+  const seen = new Set<string>();
+  const fresh = numbers.filter(n => {
+    const key = lastDigits(n.phone);
+    if (known.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const skipped = numbers.filter(n => !fresh.includes(n));
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fresh.length || !chosen.length) return;
+    setBusy(true);
+    setMessage(null);
+    const now = new Date().toISOString();
+    // several sales people share the list in turn
+    const list = fresh.map((n, i) => ({ ...n, to: chosen[i % chosen.length] }));
+    const { data, error } = await supabase.from('crm_leads').insert(list.map(n => ({
+      contact_name: n.name,
+      phone: n.phone,
+      source: 'Call list',
+      interested_service: service,
+      department_id: departmentOfService(service) || null,
+      estimated_value: 0,
+      status: 'new',
+      assigned_to: n.to,
+      notes: encodeLeadNotes('', {
+        owner: nameOf(n.to),
+        services: service ? [service] : [],
+        call: { result: '', tries: 0, at: '', by: user?.id || '', sentAt: now },
+        activity_log: [{ id: `act-${Date.now()}`, timestamp: now, action: 'Number sent to call', details: nameOf(n.to), author: myName }],
+      }),
+    }))).select('id');
+    if (error || !data?.length) {
+      setMessage({ ok: false, text: error?.message || t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.') });
+    } else {
+      await sendWorkNotices(chosen.map(id => ({
+        recipientId: id,
+        title: t('New numbers to call', 'أرقام جديدة للاتصال'),
+        message: `${list.filter(n => n.to === id).length} · ${t('from', 'من')} ${myName}`,
+      })));
+      setMessage({ ok: true, text: t(`${list.length} numbers sent.`, `تم إرسال ${list.length} رقم.`) });
+      setText('');
+      setService('');
+      setChosen([]);
+      setAdding(false);
+      await refresh();
+    }
+    setBusy(false);
+  };
+
+  const move = async (row: Row, to: string) => {
+    setBusy(true);
+    const now = new Date().toISOString();
+    const { userNotes, meta } = parseLeadNotes(row.raw.notes);
+    meta.owner = nameOf(to);
+    meta.activity_log = [{ id: `act-${Date.now()}`, timestamp: now, action: 'Moved to another sales person', details: `${nameOf(row.personId)} → ${nameOf(to)}`, author: myName }, ...(meta.activity_log || [])];
+    const { data, error } = await supabase.from('crm_leads')
+      .update({ assigned_to: to, notes: encodeLeadNotes(userNotes, meta), updated_at: now }).eq('id', row.id).select('id');
+    if (error || !data?.length) {
+      setMessage({ ok: false, text: error?.message || t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.') });
+    } else {
+      await sendWorkNotices([{ recipientId: to, title: t('New numbers to call', 'أرقام جديدة للاتصال'), message: `${row.name} · ${t('from', 'من')} ${myName}` }]);
+      setMessage({ ok: true, text: t(`${row.name} moved to ${nameOf(to)}.`, `تم نقل ${row.name} إلى ${nameOf(to)}.`) });
+      await refresh();
+    }
+    setBusy(false);
+  };
+
+  /** Only for a number sent by mistake: nobody has called it */
+  const remove = async (row: Row) => {
+    if (!window.confirm(t(`Remove ${row.name} (${row.phone})?`, `حذف ${row.name} (${row.phone})؟`))) return;
+    setBusy(true);
+    const { data, error } = await supabase.from('crm_leads').delete().eq('id', row.id).select('id');
+    setMessage(error || !data?.length
+      ? { ok: false, text: error?.message || t('Not removed. You may not have permission.', 'لم يتم الحذف. قد لا تملك الصلاحية.') }
+      : { ok: true, text: t('Number removed.', 'تم حذف الرقم.') });
+    await refresh();
+    setBusy(false);
+  };
+
+  // ── Watching them ────────────────────────────────────────────────────────
+  const count = (list: Row[], id: Outcome) => list.filter(r => r.outcome === id).length;
+  const people = Array.from(new Set(rows.map(r => r.personId)));
+  const q = search.trim().toLowerCase();
+  const listed = rows.filter(r => (!person || r.personId === person)
+    && (outcome === 'all' || r.outcome === outcome)
+    && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q)));
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>;
+
+  return (
+    <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-gray-500">{t('Send phone numbers to sales people and follow each call.', 'أرسل أرقام الهواتف لمندوبي المبيعات وتابع كل مكالمة.')}</p>
+        <button type="button" className={PRIMARY} onClick={() => { setMessage(null); setAdding(true); }}><PhoneForwarded size={14} />{t('Assign numbers', 'إسناد أرقام')}</button>
+      </div>
+
+      {message && !adding && (
+        <p role="status" className={`rounded-lg border px-3 py-2.5 text-xs font-bold ${message.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{message.text}</p>
+      )}
+
+      {rows.length === 0 ? (
+        <p className="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-xs font-medium text-gray-400">{t('No numbers sent yet.', 'لم ترسل أي أرقام بعد.')}</p>
+      ) : (
+        <>
+          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-200 bg-gray-50">
+                  <th className={TH}>{t('Sales person', 'مندوب المبيعات')}</th>
+                  <th className={TH}>{t('Numbers', 'الأرقام')}</th>
+                  {OUTCOMES.map(([id, en, ar]) => <th key={id} className={TH}>{t(en, ar)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {people.map(id => {
+                  const list = rows.filter(r => r.personId === id);
+                  return (
+                    <tr key={id || 'none'} className={`border-b border-gray-100 ${person === id ? 'bg-red-50/50' : ''}`}>
+                      <td className={TD}>
+                        <button type="button" aria-pressed={person === id} onClick={() => setPerson(person === id ? '' : id)} className="font-bold text-gray-900 cursor-pointer hover:text-[#A11212]">{nameOf(id)}</button>
+                      </td>
+                      <td className={TD}>{list.length}</td>
+                      {OUTCOMES.map(([o]) => <td key={o} className={`${TD} ${o === 'not_called' && count(list, o) ? 'font-bold text-[#A11212]' : ''}`}>{count(list, o)}</td>)}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="rounded-lg border border-gray-200 bg-white">
+            <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-3 py-3">
+              <div className="relative min-w-[180px] flex-1">
+                <Search size={13} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('Search name or number', 'ابحث بالاسم أو الرقم')} className={`${FIELD} w-full ps-8`} />
+              </div>
+              <select value={person} onChange={e => setPerson(e.target.value)} aria-label={t('Sales person', 'مندوب المبيعات')} className={FIELD}>
+                <option value="">{t('All sales people', 'كل المندوبين')}</option>
+                {people.filter(Boolean).map(id => <option key={id} value={id}>{nameOf(id)}</option>)}
+              </select>
+              <select value={outcome} onChange={e => setOutcome(e.target.value as any)} aria-label={t('Result', 'النتيجة')} className={FIELD}>
+                <option value="all">{t('All results', 'كل النتائج')}</option>
+                {OUTCOMES.map(([id, en, ar]) => <option key={id} value={id}>{t(en, ar)} ({count(rows, id)})</option>)}
+              </select>
+            </div>
+            {listed.length === 0 && <p className="px-4 py-8 text-center text-xs font-medium text-gray-400">{t('No numbers match.', 'لا توجد أرقام مطابقة.')}</p>}
+            {listed.slice(0, 200).map(r => {
+              const [, en, ar, colour] = OUTCOMES.find(o => o[0] === r.outcome)!;
+              const shown = openId === r.id;
+              return (
+                <div key={r.id} data-number={r.id} className="border-b border-gray-100 px-3 py-2.5 text-xs last:border-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-[180px]">
+                      <p className="font-bold text-gray-900">{r.name}</p>
+                      <p className="text-gray-500" dir="ltr">{r.phone}</p>
+                    </div>
+                    <p className="text-gray-500">
+                      {r.call.tries ? `${t('Tries', 'المحاولات')} ${r.call.tries} · ${t('last', 'آخرها')} ${dayOf(r.call.at)}` : `${t('Sent', 'أرسل')} ${dayOf(r.call.sentAt)}`}
+                      {r.outcome === 'callback' && r.followUp ? ` · ${t('call back', 'معاودة')} ${r.followUp}` : ''}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${colour}`}>{t(en, ar)}</span>
+                      <select value={r.personId} disabled={busy} onChange={e => e.target.value && move(r, e.target.value)} aria-label={t('Sales person', 'مندوب المبيعات')} className={FIELD}>
+                        {!salesPeople.some(s => s.id === r.personId) && <option value={r.personId}>{nameOf(r.personId)}</option>}
+                        {salesPeople.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                      <button type="button" className={BUTTON} aria-expanded={shown} onClick={() => setOpenId(shown ? '' : r.id)}>{t('History', 'السجل')}</button>
+                      {r.outcome === 'not_called' && <button type="button" className={BUTTON} disabled={busy} onClick={() => remove(r)}>{t('Remove', 'حذف')}</button>}
+                    </div>
+                  </div>
+                  {shown && (
+                    <div className="mt-2 space-y-1.5 border-t border-gray-100 pt-2 text-gray-600">
+                      {r.history.map((h: any) => (
+                        <p key={h.id}><b>{h.action}</b> <span className="text-gray-400">{dayOf(h.timestamp)} · {h.author}</span>{h.details ? <span className="block">{h.details}</span> : null}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {listed.length > 200 && <p className="px-3 py-2 text-[11px] font-medium text-gray-500">{t(`Showing 200 of ${listed.length}. Search or filter to see the rest.`, `عرض 200 من ${listed.length}. ابحث أو صفّ لرؤية الباقي.`)}</p>}
+          </div>
+        </>
+      )}
+
+      {adding && (
+        <Modal title={t('Assign numbers', 'إسناد أرقام')} isAr={isAr} onClose={() => setAdding(false)}>
+          <form onSubmit={send} className="space-y-3">
+            {message && !message.ok && <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900">{message.text}</p>}
+            <label className="block text-[11px] font-bold text-gray-500">{t('Numbers: one per line, with a name if you have it', 'الأرقام: رقم في كل سطر، مع الاسم إن وجد')}
+              <textarea rows={7} value={text} onChange={e => setText(e.target.value)} placeholder={'Ahmed, 92000000\n95000000'} className={`${FIELD} mt-1 w-full`} />
+            </label>
+            {numbers.length > 0 && (
+              <p className="text-xs font-bold text-gray-700">
+                {t(`${fresh.length} new numbers`, `${fresh.length} رقم جديد`)}
+                {skipped.length > 0 && <span className="block font-medium text-amber-800">{t('Skipped, already in the system or repeated:', 'تم تخطيها لأنها موجودة أو مكررة:')} {skipped.map(n => n.phone).join(', ')}</span>}
+              </p>
+            )}
+            {unread.length > 0 && <p className="text-xs font-medium text-amber-800">{t('No phone number found in:', 'لا يوجد رقم هاتف في:')} {unread.join(' | ')}</p>}
+            <fieldset>
+              <legend className="text-[11px] font-bold text-gray-500">{t('Send to (several people share the list equally)', 'إرسال إلى (عند اختيار عدة أشخاص تقسم القائمة بالتساوي)')}</legend>
+              {salesPeople.length === 0 && <p className="mt-1 text-xs font-medium text-amber-800">{t('No employee has the Sales portal yet. The manager can add it.', 'لا يوجد موظف لديه بوابة المبيعات بعد. يمكن للمدير إضافتها.')}</p>}
+              <div className="mt-1 flex flex-wrap gap-2">
+                {salesPeople.map(s => (
+                  <label key={s.id} className="flex items-center gap-1.5 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-bold text-gray-700 cursor-pointer">
+                    <input type="checkbox" checked={chosen.includes(s.id)} onChange={e => setChosen(c => e.target.checked ? [...c, s.id] : c.filter(id => id !== s.id))} />
+                    {s.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="text-[11px] font-bold text-gray-500">{t('Service to offer (optional)', 'الخدمة المعروضة (اختياري)')}
+              <div className="mt-1"><ServiceSelect noPeriod isAr={isAr} value={service} onChange={name => setService(name)} /></div>
+            </div>
+            <button type="submit" className={`${PRIMARY} w-full`} disabled={busy || !fresh.length || !chosen.length}>
+              {fresh.length ? t(`Send ${fresh.length} numbers`, `إرسال ${fresh.length} رقم`) : t('Send numbers', 'إرسال الأرقام')}
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

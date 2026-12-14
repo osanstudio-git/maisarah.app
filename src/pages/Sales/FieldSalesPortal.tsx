@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, MapPin, MessageCircle, Phone, Plus, Search, UserCheck, UserPlus } from 'lucide-react';
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 import { Modal } from '../../components/manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
+import { isCallNumber, RESULT_NAMES, waitingCall, type CallInfo, type CallResult } from '../../utils/callList';
 import { supabase } from '../../lib/supabaseClient';
 import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
@@ -19,7 +20,7 @@ import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT
  * and register a client. Leads are the same ones CRM sees in Lead Pipeline.
  */
 
-type Tab = 'leads' | 'add' | 'visits' | 'services';
+type Tab = 'calls' | 'mine' | 'team' | 'add' | 'visits';
 
 const STAGES: SalesStage[] = ['new', 'contacted', 'consultation', 'proposal_sent', 'negotiation', 'won', 'lost'];
 /** How a stage is saved in the database */
@@ -40,6 +41,8 @@ const FIELD = 'w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 tex
 const BUTTON = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer disabled:opacity-50';
 const PRIMARY = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#8a0f0f] cursor-pointer disabled:opacity-50';
 
+/** The lead list's columns on a computer */
+const COLUMNS = 'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_10.5rem] md:gap-3';
 const today = () => new Date().toLocaleDateString('en-CA');
 const digits = (v?: string | null) => (v || '').replace(/\D/g, '');
 /** A country code on its own is not a phone number */
@@ -59,6 +62,8 @@ interface Lead {
   value: number;
   stage: SalesStage;
   mine: boolean;
+  owner: string;
+  call?: CallInfo;
   clientId: string;
   followUp: string;
   closed: string;
@@ -72,6 +77,8 @@ export default function FieldSalesPortal() {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const { user } = useAuth();
   const navigate = useNavigate();
+  // "Add lead" has its own address, so the phone's Back button returns to the list
+  const adding = useLocation().pathname.endsWith('/add');
   useServiceList();
   const myName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Sales';
 
@@ -80,8 +87,11 @@ export default function FieldSalesPortal() {
   const [quotes, setQuotes] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [tab, setTab] = useState<Tab>('leads');
-  const [mineOnly, setMineOnly] = useState(true);
+  const [picked, setTab] = useState<Tab | ''>('');
+  const [callNotes, setCallNotes] = useState<Record<string, string>>({});
+  const [callBack, setCallBack] = useState({ id: '', date: '' });
+  const [person, setPerson] = useState('');
+  const [moreFields, setMoreFields] = useState(false);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'open' | 'all' | SalesStage>('open');
   const [openId, setOpenId] = useState('');
@@ -90,15 +100,15 @@ export default function FieldSalesPortal() {
   const [lead, setLead] = useState(emptyLead);
   const [visit, setVisit] = useState<ReturnType<typeof emptyVisit> | null>(null);
   const [client, setClient] = useState<(ReturnType<typeof emptyClient> & { leadId: string }) | null>(null);
-  const [serviceSearch, setServiceSearch] = useState('');
 
   const say = (ok: boolean, text: string) => { setMessage({ ok, text }); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   const refresh = useCallback(async () => {
-    const [rows, visitRows, quoteRows] = await Promise.all([
+    const [rows, visitRows, quoteRows, staff] = await Promise.all([
       readAll('crm_leads'),
       readAll('sales_visits'),
       readAll('quotations'),
+      loadStaff().catch(() => []),
     ]);
     if (rows.error) setMessage({ ok: false, text: `Could not load leads: ${rows.error}` });
     else if (visitRows.error) setMessage({ ok: false, text: `Could not load visits: ${visitRows.error}` });
@@ -114,6 +124,9 @@ export default function FieldSalesPortal() {
         value: Number(r.estimated_value || 0),
         stage: normalizeStage(r.status),
         mine: !!user?.id && r.assigned_to === user.id,
+        // the same field "My leads" goes by, so the name always agrees with the tab
+        owner: staff.find(s => s.id === r.assigned_to)?.name || meta.owner || '',
+        call: meta.call,
         clientId: r.converted_client_id || '',
         followUp: dayOf(meta.next_followup || r.follow_up_date),
         closed: dayOf(meta.closed_at || r.converted_at || r.updated_at || r.created_at),
@@ -121,6 +134,9 @@ export default function FieldSalesPortal() {
         raw: r,
       };
     }).sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at))));
+    // open on the numbers to call, when there are some
+    const hasCalls = rows.rows.some(r => r.assigned_to === user?.id && waitingCall(parseLeadNotes(r.notes).meta.call, normalizeStage(r.status)));
+    setTab(current => current || (hasCalls ? 'calls' : 'mine'));
     setVisits(visitRows.rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
     setQuotes(Object.fromEntries(quoteRows.rows.filter(q => q.lead_id).map(q => [q.lead_id, q])));
     setLoading(false);
@@ -139,12 +155,27 @@ export default function FieldSalesPortal() {
 
   const isOpen = (l: Lead) => l.stage !== 'won' && l.stage !== 'lost';
   const isDue = (l: Lead) => isOpen(l) && !!l.followUp && l.followUp <= today();
-  const mine = leads.filter(l => l.mine);
-  const due = mine.filter(isDue);
+  const tab: Tab = adding ? 'add' : picked || 'mine';
+  const goTo = (next: Tab) => {
+    setMessage(null);
+    if (next === 'add') return navigate('/sales/add');
+    setTab(next);
+    if (adding) navigate('/sales');
+  };
+  // A number CRM sent becomes a lead once the person is interested
+  const mine = leads.filter(l => l.mine && !isCallNumber(l.call, l.stage));
+  const due = leads.filter(l => l.mine && isDue(l));
+  // call-backs that are due first, then numbers not tried yet, later call-backs last
+  const callRank = (l: Lead) => (isDue(l) ? 0 : !l.call?.tries ? 1 : l.followUp ? 3 : 2);
+  const toCall = leads.filter(l => l.mine && waitingCall(l.call, l.stage))
+    .sort((a, b) => callRank(a) - callRank(b) || a.followUp.localeCompare(b.followUp) || String(a.raw.created_at).localeCompare(String(b.raw.created_at)));
+  const real = leads.filter(l => !isCallNumber(l.call, l.stage));
   const wonThisMonth = mine.filter(l => l.stage === 'won' && l.closed.startsWith(thisMonth()));
 
   const q = search.trim().toLowerCase();
-  const listed = (mineOnly ? mine : leads)
+  const owners = Array.from(new Set(real.map(l => l.owner).filter(Boolean))).sort();
+  const team = tab === 'team';
+  const listed = (team ? real.filter(l => !person || l.owner === person) : mine)
     .filter(l => stageFilter === 'all' || (stageFilter === 'open' ? isOpen(l) : l.stage === stageFilter))
     .filter(l => !q || [l.contact, l.company, l.phone].some(v => v.toLowerCase().includes(q)))
     // follow-ups that are due come first
@@ -153,7 +184,7 @@ export default function FieldSalesPortal() {
   const service = (name: string) => getServiceGroups(isAr).flatMap(g => g.services).find(s => plainService(s.name) === plainService(name))?.label || name;
 
   /** Saves a change to a lead, keeping everything else stored in its notes */
-  const saveLead = async (l: Lead, change: { stage?: SalesStage; followUp?: string; log?: [string, string]; clientId?: string; value?: number }) => {
+  const saveLead = async (l: Lead, change: { stage?: SalesStage; followUp?: string; log?: [string, string]; clientId?: string; value?: number; call?: CallInfo }) => {
     const { userNotes, meta } = parseLeadNotes(l.raw.notes);
     const now = new Date().toISOString();
     if (change.followUp !== undefined) meta.next_followup = change.followUp;
@@ -161,6 +192,7 @@ export default function FieldSalesPortal() {
       meta.activity_log = [{ id: `act-${Date.now()}`, timestamp: now, action: change.log[0], details: change.log[1], author: myName }, ...(meta.activity_log || [])];
     }
     const values: Record<string, unknown> = { updated_at: now };
+    if (change.call) meta.call = change.call;
     if (change.stage) {
       meta.probability = STAGE_CONFIG[change.stage].probability;
       meta.closed_at = change.stage === 'won' || change.stage === 'lost' ? meta.closed_at || now : null;
@@ -202,6 +234,31 @@ export default function FieldSalesPortal() {
     run(() => saveLead(l, { stage }), t('Stage saved.', 'تم حفظ المرحلة.'));
   };
 
+  /** What happened on a call to a number CRM sent */
+  const recordCall = async (l: Lead, result: Exclude<CallResult, ''>, date = '') => {
+    if (!l.call) return;
+    const stages: Record<typeof result, SalesStage | undefined> = { no_answer: undefined, callback: 'contacted', interested: 'consultation', not_interested: 'lost' };
+    const written = (callNotes[l.id] || '').trim();
+    setTab('calls');
+    const ok = await run(
+      () => saveLead(l, {
+        call: { ...l.call!, result, tries: l.call!.tries + 1, at: new Date().toISOString() },
+        stage: stages[result],
+        followUp: date,
+        log: [`Call: ${RESULT_NAMES[result][0]}`, [written, date && `call back ${date}`].filter(Boolean).join(' · ')],
+      }),
+      result === 'interested'
+        ? t(`${l.contact} is now in My leads.`, `أصبح ${l.contact} ضمن فرصك.`)
+        : t('Call saved.', 'تم حفظ المكالمة.'),
+    );
+    if (!ok) return;
+    setCallNotes(n => ({ ...n, [l.id]: '' }));
+    setCallBack({ id: '', date: '' });
+    if (result === 'interested' && l.call.by && l.call.by !== user?.id) {
+      await sendWorkNotices([{ recipientId: l.call.by, title: t('Interested after a call', 'مهتم بعد المكالمة'), message: `${l.contact} · ${l.phone} · ${myName}` }]);
+    }
+  };
+
   const addLead = async (e: React.FormEvent) => {
     e.preventDefault();
     const phone = phoneOf(lead.phone);
@@ -228,7 +285,9 @@ export default function FieldSalesPortal() {
     }, t('Lead saved.', 'تم حفظ الفرصة.'));
     if (ok) {
       setLead(emptyLead());
-      setTab('leads');
+      setMoreFields(false);
+      setTab('mine');
+      navigate('/sales', { replace: true });
     }
   };
 
@@ -395,16 +454,16 @@ export default function FieldSalesPortal() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-3 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="mx-auto max-w-6xl space-y-3 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="grid grid-cols-3 gap-2">
         {stat(t('Follow-ups due', 'متابعات مستحقة'), due.length, due.length > 0)}
         {stat(t('My open leads', 'فرصي المفتوحة'), mine.filter(isOpen).length)}
         {stat(t('Won this month', 'المكسوبة هذا الشهر'), `${wonThisMonth.length} · OMR ${wonThisMonth.reduce((sum, l) => sum + l.value, 0).toFixed(3)}`)}
       </div>
 
-      <div className="grid grid-cols-4 gap-1 rounded-xl border border-gray-200 bg-white p-1">
-        {([['leads', t('Leads', 'الفرص')], ['add', t('Add lead', 'إضافة فرصة')], ['visits', t('Visits', 'الزيارات')], ['services', t('Services', 'الخدمات')]] as [Tab, string][]).map(([id, name]) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setMessage(null); }}
+      <div className="grid grid-cols-5 gap-1 rounded-xl border border-gray-200 bg-white p-1">
+        {([['calls', `${t('To call', 'للاتصال')}${toCall.length ? ` (${toCall.length})` : ''}`], ['mine', t('My leads', 'فرصي')], ['team', t('Team leads', 'فرص الفريق')], ['add', t('Add lead', 'إضافة فرصة')], ['visits', t('Visits', 'الزيارات')]] as [Tab, string][]).map(([id, name]) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => goTo(id)}
             className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === id ? 'bg-[#A11212] text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
             {name}
           </button>
@@ -415,17 +474,61 @@ export default function FieldSalesPortal() {
         <p role="status" className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${message.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{message.text}</p>
       )}
 
-      {tab === 'leads' && (
+      {tab === 'calls' && (
+        <>
+          {toCall.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No numbers to call.', 'لا توجد أرقام للاتصال.')}</p>}
+          <div className="grid gap-3 md:grid-cols-2">
+            {toCall.slice(0, 60).map(l => (
+              <div key={l.id} data-call={l.id} className={`${CARD} space-y-2.5 text-xs ${isDue(l) ? '!border-red-300' : ''}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-bold text-gray-900">{l.contact}</p>
+                    <p className="text-gray-600" dir="ltr">{l.phone}</p>
+                    {l.service && <p className="text-gray-500">{service(l.service)}</p>}
+                  </div>
+                  <p className={`text-end text-[11px] font-bold ${isDue(l) ? 'text-red-700' : 'text-gray-400'}`}>
+                    {l.call?.result ? t(...RESULT_NAMES[l.call.result]) : t('New', 'جديد')}
+                    {l.call?.tries ? <span className="block font-medium">{t('Tries', 'المحاولات')} {l.call.tries}</span> : null}
+                    {l.followUp && <span className="block font-medium">{l.followUp}</span>}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <a href={`tel:${l.phone.replace(/\s/g, '')}`} className={PRIMARY}><Phone size={13} />{t('Call', 'اتصال')}</a>
+                  <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
+                </div>
+                <input value={callNotes[l.id] || ''} onChange={e => setCallNotes(n => ({ ...n, [l.id]: e.target.value }))} placeholder={t('Note (optional)', 'ملاحظة (اختياري)')} className={FIELD} />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <button type="button" className={BUTTON} disabled={busy} onClick={() => recordCall(l, 'no_answer')}>{t('No answer', 'لا رد')}</button>
+                  <button type="button" className={BUTTON} disabled={busy} aria-expanded={callBack.id === l.id} onClick={() => setCallBack({ id: callBack.id === l.id ? '' : l.id, date: '' })}>{t('Call back', 'معاودة')}</button>
+                  <button type="button" className={`${BUTTON} !border-green-300 !text-green-800`} disabled={busy} onClick={() => recordCall(l, 'interested')}>{t('Interested', 'مهتم')}</button>
+                  <button type="button" className={BUTTON} disabled={busy} onClick={() => recordCall(l, 'not_interested')}>{t('Not interested', 'غير مهتم')}</button>
+                </div>
+                {callBack.id === l.id && (
+                  <div className="flex gap-2">
+                    <input type="date" min={today()} value={callBack.date} onChange={e => setCallBack({ id: l.id, date: e.target.value })} aria-label={t('Call back on', 'معاودة الاتصال في')} className={FIELD} />
+                    <button type="button" className={PRIMARY} disabled={busy || !callBack.date} onClick={() => recordCall(l, 'callback', callBack.date)}>{t('Save', 'حفظ')}</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          {toCall.length > 60 && <p className="text-center text-[11px] font-medium text-gray-500">{t(`Showing the first 60 of ${toCall.length}.`, `عرض أول 60 من ${toCall.length}.`)}</p>}
+        </>
+      )}
+
+      {(tab === 'mine' || tab === 'team') && (
         <>
           <div className="flex flex-wrap gap-2">
             <div className="relative min-w-[180px] flex-1">
               <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('Search name, company or phone', 'ابحث بالاسم أو الشركة أو الهاتف')} className={`${FIELD} ps-9`} />
             </div>
-            <select value={mineOnly ? 'mine' : 'team'} onChange={e => setMineOnly(e.target.value === 'mine')} aria-label={t('Whose leads', 'فرص من')} className={`${FIELD} !w-auto`}>
-              <option value="mine">{t('My leads', 'فرصي')} ({mine.length})</option>
-              <option value="team">{t('All team leads', 'كل فرص الفريق')} ({leads.length})</option>
-            </select>
+            {team && (
+              <select value={person} onChange={e => setPerson(e.target.value)} aria-label={t('Sales person', 'مندوب المبيعات')} className={`${FIELD} !w-auto`}>
+                <option value="">{t('All sales people', 'كل المندوبين')} ({real.length})</option>
+                {owners.map(o => <option key={o} value={o}>{o} ({real.filter(l => l.owner === o).length})</option>)}
+              </select>
+            )}
             <select value={stageFilter} onChange={e => setStageFilter(e.target.value as any)} aria-label={t('Stage', 'المرحلة')} className={`${FIELD} !w-auto`}>
               <option value="open">{t('Open', 'المفتوحة')}</option>
               <option value="all">{t('All stages', 'كل المراحل')}</option>
@@ -435,84 +538,96 @@ export default function FieldSalesPortal() {
           </div>
 
           {listed.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No leads here.', 'لا توجد فرص.')}</p>}
-          <div className="grid gap-3 lg:grid-cols-2">
-            {listed.map(l => {
-              const shown = openId === l.id;
-              const quote = quotes[l.id];
-              const history = shown ? parseLeadNotes(l.raw.notes).meta.activity_log || [] : [];
-              return (
-                <div key={l.id} data-lead={l.id} className={`${CARD} space-y-2.5 ${isDue(l) ? '!border-red-300' : ''}`}>
-                  <div className="flex items-start justify-between gap-3 text-xs">
-                    <div>
-                      <p className="font-bold text-gray-900">{l.contact}</p>
-                      <p className="text-gray-500">{[l.company, service(l.service)].filter(Boolean).join(' · ')}</p>
-                    </div>
-                    <p className="whitespace-nowrap font-black text-gray-900">OMR {l.value.toFixed(3)}</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {label(t('Stage', 'المرحلة'), (
-                      <select value={l.stage} disabled={busy} onChange={e => changeStage(l, e.target.value as SalesStage)} className={FIELD}>
+          {listed.length > 0 && (
+            <div className="space-y-2 md:space-y-0 md:overflow-hidden md:rounded-xl md:border md:border-gray-200 md:bg-white">
+              <div className={`hidden border-b border-gray-200 bg-gray-50 px-4 py-2 text-[10px] font-bold uppercase tracking-wide text-gray-500 md:grid ${COLUMNS}`}>
+                <span>{t('Lead', 'الفرصة')}</span>
+                <span>{t('Stage', 'المرحلة')}</span>
+                <span>{t('Follow-up', 'المتابعة')}</span>
+                <span>{t('Value', 'القيمة')}</span>
+                <span>{t('Contact', 'التواصل')}</span>
+              </div>
+              {listed.map(l => {
+                const shown = openId === l.id;
+                const quote = quotes[l.id];
+                const history = shown ? parseLeadNotes(l.raw.notes).meta.activity_log || [] : [];
+                return (
+                  <div key={l.id} data-lead={l.id} className={`rounded-xl border bg-white p-4 text-xs md:rounded-none md:border-0 md:border-b md:border-gray-100 md:py-2.5 ${isDue(l) ? 'border-red-300 md:bg-red-50/40' : 'border-gray-200'}`}>
+                    <div className={`grid grid-cols-2 items-center gap-2 ${COLUMNS}`}>
+                      <div className="col-span-2 min-w-0 md:col-span-1">
+                        <p className="font-bold text-gray-900">{l.contact}</p>
+                        <p className="text-gray-500">{[l.company, service(l.service)].filter(Boolean).join(' · ')}</p>
+                        {team && <p className="text-[11px] font-bold text-[#A11212]">{l.owner || t('Not assigned', 'غير مسند')}</p>}
+                      </div>
+                      <select value={l.stage} disabled={busy} aria-label={t('Stage', 'المرحلة')} onChange={e => changeStage(l, e.target.value as SalesStage)} className={FIELD}>
                         {STAGES.map(s => <option key={s} value={s}>{t(STAGE_CONFIG[s].labelEn, STAGE_CONFIG[s].labelAr)}</option>)}
                       </select>
-                    ))}
-                    {label(isDue(l) ? t('Follow-up due', 'متابعة مستحقة') : t('Next follow-up', 'المتابعة القادمة'), (
-                      <input type="date" value={l.followUp} disabled={busy || !isOpen(l)} className={`${FIELD} ${isDue(l) ? '!text-red-700' : ''}`}
+                      <input type="date" value={l.followUp} disabled={busy || !isOpen(l)} aria-label={t('Next follow-up', 'المتابعة القادمة')} className={`${FIELD} ${isDue(l) ? '!text-red-700' : ''}`}
                         onChange={e => run(() => saveLead(l, { followUp: e.target.value }), t('Follow-up saved.', 'تم حفظ المتابعة.'))} />
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {l.phone && <a href={`tel:${l.phone}`} className={BUTTON}><Phone size={13} />{t('Call', 'اتصال')}</a>}
-                    {l.phone && <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>}
-                    <button type="button" className={BUTTON} onClick={() => { setTab('visits'); setVisit({ ...emptyVisit(), leadId: l.id, client: l.company || l.contact }); }}><MapPin size={13} />{t('Log visit', 'تسجيل زيارة')}</button>
-                    {!l.clientId && l.stage !== 'lost' && <button type="button" className={BUTTON} onClick={() => openRegister(l)}><UserCheck size={13} />{t('Register client', 'تسجيل عميل')}</button>}
-                    <button type="button" className={BUTTON} aria-expanded={shown} onClick={() => { setOpenId(shown ? '' : l.id); setNote(''); }}>{shown ? t('Close', 'إغلاق') : t('Details', 'التفاصيل')}</button>
-                  </div>
-
-                  {shown && (
-                    <div className="space-y-2 border-t border-gray-100 pt-2.5 text-xs text-gray-600">
-                      <p>{[l.phone, l.email].filter(Boolean).join(' · ')}</p>
-                      {l.notes && <p className="whitespace-pre-line">{l.notes}</p>}
-                      {quote
-                        ? <p><b>{t('Quotation', 'عرض السعر')}:</b> {quote.quotation_number} · OMR {Number(quote.total_amount || 0).toFixed(3)} · {quote.status}</p>
-                        : isOpen(l) && <button type="button" className={BUTTON} disabled={busy} onClick={() => askQuotation(l)}>{t('Ask CRM for a quotation', 'طلب عرض سعر من CRM')}</button>}
-                      <form className="flex gap-2" onSubmit={async e => {
-                        e.preventDefault();
-                        if (note.trim() && await run(() => saveLead(l, { log: ['Note', note.trim()] }), t('Note saved.', 'تم حفظ الملاحظة.'))) setNote('');
-                      }}>
-                        <input value={note} onChange={e => setNote(e.target.value)} placeholder={t('Add a note', 'أضف ملاحظة')} className={FIELD} />
-                        <button type="submit" className={BUTTON} disabled={busy || !note.trim()}>{t('Add', 'إضافة')}</button>
-                      </form>
-                      {history.map((h: any) => (
-                        <p key={h.id}><b>{h.action}</b> <span className="text-gray-400">{dayOf(h.timestamp)} · {h.author}</span>{h.details ? <span className="block">{h.details}</span> : null}</p>
-                      ))}
+                      <p className="whitespace-nowrap font-black text-gray-900">OMR {l.value.toFixed(3)}</p>
+                      <div className="flex justify-end gap-1.5 md:justify-start">
+                        {l.phone && <a href={`tel:${l.phone}`} title={l.phone} aria-label={t('Call', 'اتصال')} className={BUTTON}><Phone size={13} /></a>}
+                        {l.phone && <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" className={BUTTON}><MessageCircle size={13} /></a>}
+                        <button type="button" className={BUTTON} aria-expanded={shown} onClick={() => { setOpenId(shown ? '' : l.id); setNote(''); }}>{shown ? t('Close', 'إغلاق') : t('Details', 'التفاصيل')}</button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+
+                    {shown && (
+                      <div className="mt-2.5 space-y-2 border-t border-gray-100 pt-2.5 text-gray-600">
+                        <p>{[l.phone, l.email].filter(Boolean).join(' · ')}</p>
+                        {l.notes && <p className="whitespace-pre-line">{l.notes}</p>}
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button" className={BUTTON} onClick={() => { setTab('visits'); setVisit({ ...emptyVisit(), leadId: l.id, client: l.company || l.contact }); }}><MapPin size={13} />{t('Log visit', 'تسجيل زيارة')}</button>
+                          {!l.clientId && l.stage !== 'lost' && <button type="button" className={BUTTON} onClick={() => openRegister(l)}><UserCheck size={13} />{t('Register client', 'تسجيل عميل')}</button>}
+                          {!quote && isOpen(l) && <button type="button" className={BUTTON} disabled={busy} onClick={() => askQuotation(l)}>{t('Ask CRM for a quotation', 'طلب عرض سعر من CRM')}</button>}
+                        </div>
+                        {quote && <p><b>{t('Quotation', 'عرض السعر')}:</b> {quote.quotation_number} · OMR {Number(quote.total_amount || 0).toFixed(3)} · {quote.status}</p>}
+                        <form className="flex gap-2" onSubmit={async e => {
+                          e.preventDefault();
+                          if (note.trim() && await run(() => saveLead(l, { log: ['Note', note.trim()] }), t('Note saved.', 'تم حفظ الملاحظة.'))) setNote('');
+                        }}>
+                          <input value={note} onChange={e => setNote(e.target.value)} placeholder={t('Add a note', 'أضف ملاحظة')} className={FIELD} />
+                          <button type="submit" className={BUTTON} disabled={busy || !note.trim()}>{t('Add', 'إضافة')}</button>
+                        </form>
+                        {history.map((h: any) => (
+                          <p key={h.id}><b>{h.action}</b> <span className="text-gray-400">{dayOf(h.timestamp)} · {h.author}</span>{h.details ? <span className="block">{h.details}</span> : null}</p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </>
       )}
 
       {tab === 'add' && (
-        <form onSubmit={addLead} className={`${CARD} grid gap-3 sm:grid-cols-2`} noValidate>
+        <form onSubmit={addLead} className={`${CARD} mx-auto grid max-w-2xl gap-3 sm:grid-cols-2`} noValidate>
           {label(t('Contact name *', 'اسم الشخص *'), <input value={lead.contact} onChange={e => setLead({ ...lead, contact: e.target.value })} className={FIELD} />)}
-          {label(t('Company', 'الشركة'), <input value={lead.company} onChange={e => setLead({ ...lead, company: e.target.value })} className={FIELD} />)}
           <div className="text-[11px] font-bold text-gray-500">{t('Phone / WhatsApp *', 'الهاتف / واتساب *')}
             <div className="mt-1"><PhoneInputWithCode value={lead.phone} onChange={phone => setLead(l => ({ ...l, phone }))} /></div>
           </div>
-          {label(t('Email', 'البريد الإلكتروني'), <input type="email" value={lead.email} onChange={e => setLead({ ...lead, email: e.target.value })} className={FIELD} />)}
-          {label(t('CR number', 'السجل التجاري'), <input inputMode="numeric" maxLength={7} value={lead.cr} onChange={e => setLead({ ...lead, cr: digits(e.target.value) })} className={FIELD} />)}
           <div className="text-[11px] font-bold text-gray-500">{t('Service *', 'الخدمة *')}<div className="mt-1">{serviceField(lead.service, name => setLead(l => ({ ...l, service: name })))}</div></div>
-          {label(t('Expected value (OMR)', 'القيمة المتوقعة (ر.ع)'), <input type="number" min="0" step="0.001" value={lead.value} onChange={e => setLead({ ...lead, value: e.target.value })} className={FIELD} />)}
           {label(t('Next follow-up', 'المتابعة القادمة'), <input type="date" min={today()} value={lead.followUp} onChange={e => setLead({ ...lead, followUp: e.target.value })} className={FIELD} />)}
-          {label(t('Source', 'المصدر'), (
-            <select value={lead.source} onChange={e => setLead({ ...lead, source: e.target.value })} className={FIELD}>
-              {SOURCES.map(s => <option key={s.id} value={s.id}>{isAr ? s.ar : s.en}</option>)}
-            </select>
-          ))}
-          {label(t('Location', 'الموقع'), locationField(lead.location, v => setLead(l => ({ ...l, location: v }))))}
-          {label(t('Note', 'ملاحظة'), <textarea rows={2} value={lead.note} onChange={e => setLead({ ...lead, note: e.target.value })} className={FIELD} />, true)}
+          <button type="button" aria-expanded={moreFields} onClick={() => setMoreFields(v => !v)} className="text-start text-xs font-bold text-[#A11212] cursor-pointer sm:col-span-2">
+            {moreFields ? t('Hide details', 'إخفاء التفاصيل') : t('+ More details (company, email, value…)', '+ تفاصيل أكثر (الشركة، البريد، القيمة…)')}
+          </button>
+          {moreFields && (
+            <>
+              {label(t('Company', 'الشركة'), <input value={lead.company} onChange={e => setLead({ ...lead, company: e.target.value })} className={FIELD} />)}
+              {label(t('Email', 'البريد الإلكتروني'), <input type="email" value={lead.email} onChange={e => setLead({ ...lead, email: e.target.value })} className={FIELD} />)}
+              {label(t('CR number', 'السجل التجاري'), <input inputMode="numeric" maxLength={7} value={lead.cr} onChange={e => setLead({ ...lead, cr: digits(e.target.value) })} className={FIELD} />)}
+              {label(t('Expected value (OMR)', 'القيمة المتوقعة (ر.ع)'), <input type="number" min="0" step="0.001" value={lead.value} onChange={e => setLead({ ...lead, value: e.target.value })} className={FIELD} />)}
+              {label(t('Source', 'المصدر'), (
+                <select value={lead.source} onChange={e => setLead({ ...lead, source: e.target.value })} className={FIELD}>
+                  {SOURCES.map(s => <option key={s.id} value={s.id}>{isAr ? s.ar : s.en}</option>)}
+                </select>
+              ))}
+              {label(t('Location', 'الموقع'), locationField(lead.location, v => setLead(l => ({ ...l, location: v }))))}
+              {label(t('Note', 'ملاحظة'), <textarea rows={2} value={lead.note} onChange={e => setLead({ ...lead, note: e.target.value })} className={FIELD} />, true)}
+            </>
+          )}
           {duplicateLead && (
             <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900 sm:col-span-2">
               {t('A lead with this phone or CR already exists:', 'توجد فرصة بنفس الهاتف أو السجل:')} {duplicateLead.contact} {duplicateLead.company}
@@ -566,26 +681,6 @@ export default function FieldSalesPortal() {
               {v.notes && <p className="mt-1 text-gray-600">{v.notes}</p>}
             </div>
           ))}
-        </>
-      )}
-
-      {tab === 'services' && (
-        <>
-          <input value={serviceSearch} onChange={e => setServiceSearch(e.target.value)} placeholder={t('Search services', 'ابحث في الخدمات')} className={FIELD} />
-          {getServiceGroups(isAr)
-            .map(g => ({ ...g, services: g.services.filter(s => `${s.name} ${s.label}`.toLowerCase().includes(serviceSearch.trim().toLowerCase())) }))
-            .filter(g => g.services.length > 0)
-            .map(g => (
-              <div key={g.id} className={CARD}>
-                <h3 className="mb-1 text-xs font-black text-gray-900">{isAr ? g.nameAr : g.name}</h3>
-                {g.services.map(s => (
-                  <div key={s.name} className="flex items-center justify-between gap-3 border-t border-gray-100 py-1.5 text-xs text-gray-700">
-                    <span>{s.label}</span>
-                    <button type="button" className={BUTTON} onClick={() => { setLead(l => ({ ...l, service: s.name })); setTab('add'); }}><Plus size={12} />{t('Lead', 'فرصة')}</button>
-                  </div>
-                ))}
-              </div>
-            ))}
         </>
       )}
 

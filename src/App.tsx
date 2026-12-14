@@ -223,7 +223,7 @@ function App() {
 
             {/* Field Sales Portal Routes */}
             <Route element={<ProtectedRoute allowedRoles={['sales', 'crm', 'manager', 'employee']} />}>
-              <Route path="/sales" element={<FieldSalesPortal />} />
+              <Route path="/sales/:view?" element={<FieldSalesPortal />} />
             </Route>
 
             {/* Client Routes */}

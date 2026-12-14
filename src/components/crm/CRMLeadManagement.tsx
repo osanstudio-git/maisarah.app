@@ -1,5 +1,7 @@
 import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
 import { departmentOfService } from '../../utils/serviceCatalog';
+import SalesCalls from './SalesCalls';
+import { isCallNumber, waitingCall } from '../../utils/callList';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { debounce } from '../../utils/debounce';
 import { supabase } from '../../lib/supabaseClient';
@@ -143,7 +145,9 @@ export default function CRMLeadManagement() {
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
   const [loading, setLoading] = useState(true);
   // 'pipeline' and 'table' are the two views of the Leads tab
-  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'delivery' | 'recurring'>('pipeline');
+  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'calls' | 'delivery' | 'recurring'>('pipeline');
+  // numbers sent to sales people that nobody has called yet or finished with
+  const [waitingCalls, setWaitingCalls] = useState(0);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -350,7 +354,10 @@ export default function CRMLeadManagement() {
             recurring_jobs: meta.recurring_jobs || []
           };
         });
-        setLeads(parsed);
+        // numbers being called have their own tab until the person shows interest
+        const calls = parsed.map(l => ({ lead: l, call: parseLeadNotes(l.notes).meta.call }));
+        setWaitingCalls(calls.filter(c => waitingCall(c.call, c.lead.status)).length);
+        setLeads(calls.filter(c => !isCallNumber(c.call, c.lead.status)).map(c => c.lead));
       }
 
       if (quotesRes.data) {
@@ -1221,6 +1228,8 @@ export default function CRMLeadManagement() {
       }
 
       const meta: LeadMetadata = {
+        // keep what this form does not show: payments, recurring jobs and so on
+        ...(editingLead ? parseLeadNotes(editingLead.notes).meta : {}),
         probability: Number(leadForm.probability) || (STAGE_CONFIG[leadForm.stage]?.probability ?? 10),
         services: selectedServices,
         owner: leadForm.owner || user?.user_metadata?.full_name || 'Direct Sales',
@@ -2341,6 +2350,7 @@ export default function CRMLeadManagement() {
       <div className="flex gap-1 overflow-x-auto border-b border-gray-200">
         {([
           { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: leads.length },
+          { id: 'calls', label: isAr ? 'مكالمات المبيعات' : 'Sales calls', count: waitingCalls },
           { id: 'delivery', label: isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments', count: stats.wonCount },
           { id: 'recurring', label: isAr ? 'الأعمال الدورية' : 'Recurring work', count: recurringStats.activeCount },
         ] as const).map(t => {
@@ -2360,6 +2370,8 @@ export default function CRMLeadManagement() {
           );
         })}
       </div>
+
+      {activeTab === 'calls' && <SalesCalls isAr={isAr} />}
 
       {/* ── Pipeline figures (the other tabs have their own) ───────────── */}
       {(activeTab === 'pipeline' || activeTab === 'table') && (
@@ -4501,7 +4513,7 @@ export default function CRMLeadManagement() {
                 <div className="space-y-2 pt-2 border-t border-gray-100">
                   <div className="text-[11px] font-black uppercase text-gray-400 tracking-wider flex items-center gap-1.5">
                     <Clock size={13} className="text-gray-500" />
-                    <span>{isAr ? 'سجل النشاط والتنقلات السابقة' : 'Activity & Stage History'}</span>
+                    <span>{isAr ? 'سجل النشاط والتنقلات السابقة' : 'Visits, notes & stage history'}</span>
                   </div>
                   <div className="bg-gray-50 rounded-2xl p-3 max-h-36 overflow-y-auto space-y-2 border border-gray-200/60">
                     {editingLead.activity_log.map((log, idx) => (

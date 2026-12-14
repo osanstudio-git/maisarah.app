@@ -192,6 +192,8 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     // A notice with a work attached was sent to the person doing it
     if (n.ref_table === 'services' && n.ref_id && ['employee', 'crm', 'sales', 'department_head'].includes(role || '')) navigate(`/employee/tasks?task=${n.ref_id}`);
     else if (role === 'department_head') navigate('/hod/works');
+    // numbers to call are waiting on the sales page
+    else if (role === 'sales') navigate('/sales');
   };
 
   // Mark all as read

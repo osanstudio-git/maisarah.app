@@ -4,6 +4,7 @@ import { ChevronDown, Download, Loader2, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
+import { isCallNumber } from '../../utils/callList';
 import { departmentOfJob, loadStaff, type StaffMember } from '../../utils/assignWork';
 import { paymentInfo } from '../../utils/billing';
 import { departmentName } from '../../utils/departmentRecords';
@@ -89,7 +90,8 @@ async function loadData(): Promise<Data> {
   return {
     works: works.rows.filter(w => w.status !== 'cancelled' && !w.clients?.is_archived),
     clients: clients.rows.filter(c => !c.is_archived),
-    leads: leads.rows.map(row => {
+    // phone numbers still being called are not leads yet
+    leads: leads.rows.filter(row => !isCallNumber(parseLeadNotes(row.notes).meta.call, normalizeStage(row.status))).map(row => {
       const { meta } = parseLeadNotes(row.notes);
       return {
         id: row.id,

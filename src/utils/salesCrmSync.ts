@@ -41,6 +41,8 @@ export interface LeadActivityLog {
 }
 
 export interface LeadMetadata {
+  /** A phone number CRM sent to a sales person to call (see utils/callList) */
+  call?: import('./callList').CallInfo;
   probability?: number;
   services?: string[];
   owner?: string;
