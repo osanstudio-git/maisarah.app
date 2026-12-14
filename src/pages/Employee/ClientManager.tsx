@@ -279,17 +279,6 @@ const ClientDetail = ({
     }
   };
 
-  // Toggle Job Payment Status (Unpaid -> Partially Paid -> Paid)
-  const handleTogglePayment = async (serviceId: string, currentStatus?: string | null) => {
-    const nextStatus = currentStatus === 'paid' ? 'unpaid' : currentStatus === 'partially_paid' ? 'paid' : 'partially_paid';
-    setServices(prev => prev.map(s => s.id === serviceId ? { ...s, payment_status: nextStatus } : s));
-    try {
-      await supabase.from('services').update({ payment_status: nextStatus }).eq('id', serviceId);
-    } catch (err) {
-      console.warn('Payment status update error:', err);
-    }
-  };
-
   // Toggle Tally Invoice Status (Created / Not Created)
   const handleToggleTallyInvoice = async (serviceId: string, currentIssued?: boolean | null) => {
     const nextVal = !currentIssued;
@@ -516,21 +505,19 @@ const ClientDetail = ({
                               <div className="text-sm font-black text-brand-dark">
                                 {svcCharge > 0 ? `${svcCharge.toLocaleString()} OMR` : (isAr ? 'بدون رسوم' : 'No Fee')}
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleTogglePayment(svc.id, svc.payment_status)}
-                                className={`mt-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-md border cursor-pointer transition-all ${svc.payment_status === 'paid'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              <span
+                                className={`inline-block mt-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-md border ${svc.payment_status === 'paid'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                     : svc.payment_status === 'partially_paid'
-                                      ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                                      : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                      : 'bg-red-50 text-red-700 border-red-200'
                                   }`}
-                                title={isAr ? 'انقر لتغيير حالة السداد' : 'Click to cycle payment status'}
+                                title={isAr ? 'تُحسب من سجل المبيعات' : 'From the Sales Register'}
                               >
-                                {svc.payment_status === 'paid' ? (isAr ? '✓ مسدد بالكامل' : '✓ 100% Paid') :
-                                  svc.payment_status === 'partially_paid' ? (isAr ? 'دفعة جزئية' : 'Partial') :
+                                {svc.payment_status === 'paid' ? (isAr ? '✓ مسدد بالكامل' : '✓ Paid') :
+                                  svc.payment_status === 'partially_paid' ? (isAr ? 'دفعة جزئية' : 'Part paid') :
                                     (isAr ? 'غير مسدد' : 'Unpaid')}
-                              </button>
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => handleToggleTallyInvoice(svc.id, svc.invoice_issued)}

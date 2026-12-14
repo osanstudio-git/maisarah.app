@@ -401,8 +401,9 @@ export default function Transactions() {
           }]);
         if (notifErr) console.warn('Notification notice:', notifErr);
 
-        // Step D: Auto-Register DSR Entry upon work start
-        addDSREntry({
+        // Step D: Auto-Register DSR Entry upon work start, unless money is already recorded for it
+        const { data: inRegister } = await supabase.from('dsr_entries').select('id').eq('service_id', task.id).limit(1);
+        if (!inRegister?.length) addDSREntry({
           id: `dsr-task-${task.id}`,
           date: new Date().toISOString().split('T')[0],
           // The employee fills in how it was paid; nothing is assumed for unpaid work

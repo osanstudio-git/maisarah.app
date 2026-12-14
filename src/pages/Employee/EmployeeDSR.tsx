@@ -3,6 +3,8 @@ import { taxServiceKind, taxPeriodSuffix, defaultTaxYear } from '../../utils/tax
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ensureWorkForDSR } from '../../utils/dsrWorks';
+import WorkLinkSelect from '../../components/common/WorkLinkSelect';
+import { afterSaleLinked, mayAddUnpaidSale, offerToRemoveUnpaidLine } from '../../utils/workPayment';
 import { useTranslation } from 'react-i18next';
 import {
   FileSpreadsheet, Plus, Search, Filter, Download, CheckCircle2,
@@ -105,6 +107,8 @@ export default function EmployeeDSR() {
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
   // "Also create a task" on the new DSR form: always starts unticked
   const [alsoCreateTask, setAlsoCreateTask] = useState(false);
+  const [workId, setWorkId] = useState('');
+  useEffect(() => { if (!isAddModalOpen) setWorkId(''); }, [isAddModalOpen]);
   useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
   const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>({});
 
@@ -442,6 +446,10 @@ export default function EmployeeDSR() {
     setIsSubmittingAdd(true);
 
     try {
+      if (newForm.status === 'Unpaid' && workId && !(await mayAddUnpaidSale(workId, amount => window.confirm(isAr
+          ? `لهذا العمل قيد "غير مدفوع" بالفعل بمبلغ ${amount.toFixed(3)} ر.ع. هل تضيف قيداً آخر؟`
+          : `This work already has an unpaid line of OMR ${amount.toFixed(3)}. Add another one?`)))) return;
+
       const finalServiceName = newForm.service.trim() + taxPeriodSuffix(newForm.service, newForm.tax_year, newForm.tax_quarters);
 
       const cleanCR = rawCrDigits.slice(0, 7);
@@ -513,6 +521,8 @@ Cancel = add "${finalCompanyName}" as a new client`
           payment_reference: newForm.payment_reference,
           accountant_note: newForm.accountant_note,
           invoice_issued: newForm.invoice_issued,
+          // money goes onto the work's unpaid line; an unpaid sale is linked after saving
+          service_id: newForm.status === 'Unpaid' ? undefined : workId || undefined,
         },
         { skipCloudSync: true }
       );
@@ -570,13 +580,20 @@ Cancel = add "${finalCompanyName}" as a new client`
         loadData();
       }
 
+      let linkId = workId;
       if (alsoCreateTask) {
         const work = await ensureWorkForDSR({ ...added, client_id: matchedClient?.id });
         if (!work.id) {
           alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
-        } else if (!work.created) {
+        } else if (!work.created && !workId) {
           alert(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
         }
+        linkId = linkId || work.id || '';
+      }
+      if (linkId && !syncRes.error) {
+        const lineId = syncRes.dsrId || added.id;
+        if (added.status === 'Unpaid' || !workId) await updateDSREntryAsync(lineId, { service_id: linkId });
+        await afterSaleLinked(linkId, lineId, { status: added.status, amount: added.amount });
       }
 
       // Notify Accounts Portal via Supabase Realtime (non-blocking)
@@ -615,6 +632,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       payment_method: newForm.payment_method,
       payment_reference: newForm.payment_reference || unpaidMatch.payment_reference,
       accountant_note: newForm.accountant_note || unpaidMatch.accountant_note,
+      service_id: unpaidMatch.service_id || workId || undefined,
     });
     dsrDraft.clear();
     setUnpaidMatch(null);
@@ -685,7 +703,15 @@ Cancel = add "${finalCompanyName}" as a new client`
         remaining_balance: settled ? 0 : Math.max(0, Number((total - collected).toFixed(3))),
       };
 
+      const workBefore = entries.find(x => x.id === editingEntry.id)?.service_id || '';
       const { error: syncErr } = await updateDSREntryAsync(editingEntry.id, patch);
+      const linkedTo = editingEntry.service_id || '';
+      if (!syncErr && linkedTo && linkedTo !== workBefore && editingEntry.status !== 'Unpaid') {
+        await afterSaleLinked(linkedTo, editingEntry.id, { status: editingEntry.status, amount });
+        await offerToRemoveUnpaidLine(linkedTo, editingEntry.id, amount => window.confirm(isAr
+          ? `لهذا العمل قيد "غير مدفوع" بمبلغ ${amount.toFixed(3)} ر.ع. هل تحذفه لأن هذه الدفعة تغطيه؟`
+          : `This work also has an unpaid line of OMR ${amount.toFixed(3)}. Remove it, because this payment covers it?`));
+      }
 
       // A CR added later: save it on the client and offer to fill the client's other entries
       const crSaved = await syncCrAfterEdit({
@@ -1474,6 +1500,16 @@ Cancel = add "${finalCompanyName}" as a new client`
                   onChange={v => { setAddFormErrors(prev => ({ ...prev, service: '' })); setNewForm(prev => ({ ...prev, ...v })); }}
                 />
 
+                <WorkLinkSelect
+                  isAr={isAr}
+                  className="col-span-2"
+                  clientId={(findExactClient(newForm.company_name, newForm.cr_number, allClients) || findOnlyClientByName(newForm.company_name, allClients))?.id}
+                  service={newForm.service}
+                  value={workId}
+                  onChange={setWorkId}
+                  suggest
+                />
+
                 {/* Work Execution Status */}
                 <div className="col-span-2">
                   <label className="font-semibold text-gray-700 block mb-1">
@@ -1890,6 +1926,14 @@ Cancel = add "${finalCompanyName}" as a new client`
                   />
                   {editFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{editFormErrors.service}</p>}
                 </div>
+
+                <WorkLinkSelect
+                  isAr={isAr}
+                  clientId={editingEntry.client_id || findOnlyClientByName(editingEntry.company_name, allClients)?.id}
+                  service={editingEntry.service}
+                  value={editingEntry.service_id || ''}
+                  onChange={id => setEditingEntry(prev => (prev ? { ...prev, service_id: id } : null))}
+                />
 
                 {/* Work Execution Status */}
                 <div>

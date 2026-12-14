@@ -1,6 +1,8 @@
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ensureWorkForDSR } from '../../utils/dsrWorks';
+import WorkLinkSelect from '../../components/common/WorkLinkSelect';
+import { afterSaleLinked, mayAddUnpaidSale, offerToRemoveUnpaidLine } from '../../utils/workPayment';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
@@ -134,6 +136,7 @@ export default function DSRRegister() {
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
   // "Also create a task" on the new DSR form: always starts unticked
   const [alsoCreateTask, setAlsoCreateTask] = useState(false);
+  const [workId, setWorkId] = useState('');
   useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
   // Receipt
   const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -434,6 +437,7 @@ export default function DSRRegister() {
 
   const openAdd = () => {
     setEditing(null);
+    setWorkId('');
     setNewForm(emptyForm());
     setAddFormErrors({});
     setIsAddModalOpen(true);
@@ -442,6 +446,7 @@ export default function DSRRegister() {
   const openEdit = (entry: DSREntry) => {
     const initial = formOf(entry, staff);
     setEditing({ entry, initial });
+    setWorkId(entry.service_id || '');
     setNewForm(initial);
     setAddFormErrors({});
     setIsAddModalOpen(true);
@@ -580,17 +585,28 @@ export default function DSRRegister() {
         if (changed('payment_method')) patch.payment_method = newForm.payment_method;
         if (changed('payment_reference')) patch.payment_reference = newForm.payment_reference;
         if (changed('accountant_note')) patch.accountant_note = newForm.accountant_note;
+        const workChanged = workId !== (editing.entry.service_id || '');
+        if (workChanged) patch.service_id = workId;
 
         if (Object.keys(patch).length) {
           const { error } = await updateDSREntryAsync(editing.entry.id, patch);
           if (error) {
             alert(isAr ? `تعذر حفظ التعديل في السحابة: ${error}` : `Could not save the change in the cloud: ${error}`);
+          } else if (workChanged && workId && status !== 'Unpaid') {
+            await afterSaleLinked(workId, editing.entry.id, { status, amount: amtNum });
+            await offerToRemoveUnpaidLine(workId, editing.entry.id, amount => window.confirm(isAr
+              ? `لهذا العمل قيد "غير مدفوع" بمبلغ ${amount.toFixed(3)} ر.ع. هل تحذفه لأن هذه الدفعة تغطيه؟`
+              : `This work also has an unpaid line of OMR ${amount.toFixed(3)}. Remove it, because this payment covers it?`));
           }
         }
         setIsAddModalOpen(false);
         await loadData();
         return;
       }
+
+      if (status === 'Unpaid' && workId && !(await mayAddUnpaidSale(workId, amount => window.confirm(isAr
+          ? `لهذا العمل قيد "غير مدفوع" بالفعل بمبلغ ${amount.toFixed(3)} ر.ع. هل تضيف قيداً آخر؟`
+          : `This work already has an unpaid line of OMR ${amount.toFixed(3)}. Add another one?`)))) return;
 
       const { name: finalCompanyName, client: matchedClient } = await resolveClient(typedName, cleanCR);
 
@@ -615,6 +631,8 @@ export default function DSRRegister() {
           payment_reference: newForm.payment_reference,
           accountant_note: newForm.accountant_note,
           invoice_issued: false,
+          // money goes onto the work's unpaid line; an unpaid sale is linked after saving
+          service_id: status === 'Unpaid' ? undefined : workId || undefined,
         },
         { skipCloudSync: true }
       );
@@ -629,13 +647,20 @@ export default function DSRRegister() {
         );
       }
 
+      let linkId = workId;
       if (alsoCreateTask) {
         const work = await ensureWorkForDSR({ ...added, client_id: matchedClient?.id });
         if (!work.id) {
           alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
-        } else if (!work.created) {
+        } else if (!work.created && !workId) {
           alert(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
         }
+        linkId = linkId || work.id || '';
+      }
+      if (linkId && !syncRes.error) {
+        const lineId = syncRes.dsrId || added.id;
+        if (status === 'Unpaid' || !workId) await updateDSREntryAsync(lineId, { service_id: linkId });
+        await afterSaleLinked(linkId, lineId, { status, amount: amtNum });
       }
 
       setIsAddModalOpen(false);
@@ -1504,6 +1529,17 @@ export default function DSRRegister() {
                   </select>
                   {addFormErrors.department_id && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.department_id}</p>}
                 </div>
+
+                <WorkLinkSelect
+                  isAr={isAr}
+                  className="col-span-2"
+                  clientId={(editing && newForm.company_name === editing.initial.company_name && editing.entry.client_id)
+                    || (findExactClient(newForm.company_name, newForm.cr_number, allClients) || findOnlyClientByName(newForm.company_name, allClients))?.id}
+                  service={newForm.service}
+                  value={workId}
+                  onChange={setWorkId}
+                  suggest={!editing}
+                />
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'السجل التجاري' : 'CR Number'}</label>

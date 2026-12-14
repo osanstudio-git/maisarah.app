@@ -99,8 +99,8 @@ export async function previewWorksFromDSR(clients: ClientLite[]): Promise<WorkCa
 
 /**
  * Creates the chosen works. Skips any that already exist.
- * DSR lines are deliberately not linked (service_id): deleting a work or one linked line
- * would delete every DSR line that shares the link.
+ * Old DSR lines are not linked here (service_id): which payment belongs to which work
+ * is not certain, so that is chosen on the sale itself.
  */
 export async function createWorksFromCandidates(list: WorkCandidate[], status?: 'completed' | 'ongoing'): Promise<{ created: number; skipped: number; failed: number }> {
   const { data: svc } = await supabase.from('services').select('client_id, title').not('client_id', 'is', null).limit(10000);

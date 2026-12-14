@@ -23,7 +23,7 @@ export function cycleLabel(value: string | null | undefined, isAr: boolean): str
 
 export const PAYMENT_STATUSES = [
   { value: 'unpaid', en: 'Not paid', ar: 'غير مدفوع', tone: 'bg-red-50 text-red-700 border-red-200' },
-  { value: 'partially_paid', en: '50% paid', ar: 'مدفوع 50%', tone: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { value: 'partially_paid', en: 'Part paid', ar: 'مدفوع جزئياً', tone: 'bg-amber-50 text-amber-700 border-amber-200' },
   { value: 'paid', en: 'Paid', ar: 'مدفوع', tone: 'bg-green-50 text-green-700 border-green-200' },
 ] as const;
 

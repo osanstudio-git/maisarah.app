@@ -702,6 +702,7 @@ function applyLocalDSRUpdate(
   if (patch.receipt_number !== undefined) cloudUpdate.receipt_number = patch.receipt_number || null;
   if (patch.cr_number !== undefined) cloudUpdate.cr_number = patch.cr_number || null;
   if (patch.company_name !== undefined) cloudUpdate.company_name = patch.company_name;
+  if (patch.service_id !== undefined) cloudUpdate.service_id = isUUID(patch.service_id) ? patch.service_id : null;
   if (patch.service !== undefined) cloudUpdate.service_name = patch.service;
   if (patch.employee_name !== undefined) cloudUpdate.employee_name = patch.employee_name;
   if (patch.employee_id !== undefined) cloudUpdate.employee_id = isUUID(patch.employee_id) ? patch.employee_id : null;
@@ -1103,6 +1104,31 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
 }
 
 /**
+ * New money for a work reduces the balance still shown on its earlier part payments, so nothing
+ * is owed twice. `newLineKeepsBalance`: the new line carries what is left, so they are all closed.
+ */
+export async function settleEarlierBalances(serviceId: string, newLineId: string, amount: number, newLineKeepsBalance: boolean): Promise<void> {
+  const round = (n: number) => Number(n.toFixed(3));
+  const { data } = await supabase.from('dsr_entries').select('*')
+    .eq('service_id', serviceId).eq('status', 'Partial').neq('id', newLineId)
+    .order('date', { ascending: true });
+  let left = newLineKeepsBalance ? Infinity : amount;
+  for (const row of data || []) {
+    const owed = Number(row.remaining_balance) || 0;
+    const cut = Math.min(owed, left);
+    if (cut <= 0) continue;
+    left -= cut;
+    const paid = dsrCollectedAmount(row as any);
+    const rest = round(owed - cut);
+    const change = rest > 0
+      ? { remaining_balance: rest, total_agreed_amount: round(paid + rest) }
+      : { status: 'Paid', amount: paid, paid_amount: paid, total_agreed_amount: paid, remaining_balance: 0, profit: round(paid - Number(row.gov_fee || 0)) };
+    const saved = await supabase.from('dsr_entries').update(change).eq('id', row.id).select('id');
+    if (saved.error || !saved.data?.length) console.warn('Earlier balance not closed:', saved.error?.message || row.id);
+  }
+}
+
+/**
  * Records money received for a work. Each payment is its own line, so an earlier part payment
  * is never replaced. The balance stays on the newest line only.
  */
@@ -1150,13 +1176,7 @@ export async function recordWorkPayment(
   if (saved.error) return { error: saved.error };
 
   // the earlier part payments keep their money; their balance has moved to the new line
-  for (const row of owing) {
-    const paid = dsrCollectedAmount(row);
-    const closed = await supabase.from('dsr_entries')
-      .update({ status: 'Paid', amount: paid, paid_amount: paid, total_agreed_amount: paid, remaining_balance: 0, profit: round(paid - Number(row.gov_fee || 0)) })
-      .eq('id', row.id).select('id');
-    if (closed.error || !closed.data?.length) console.warn('Earlier balance not closed:', closed.error?.message || row.id);
-  }
+  await settleEarlierBalances(payment.service_id, saved.dsrId || line.id, payment.amount, true);
 
   await fetchCloudDSREntries();
   return { remaining };
@@ -1188,7 +1208,8 @@ export async function deleteDSREntry(id: string): Promise<boolean> {
       await supabase.from('dsr_entries').delete().eq('id', id);
     } else {
       const sid = targetEntry?.service_id || (String(id).startsWith('dsr-task-') ? String(id).replace('dsr-task-', '') : '');
-      if (isUUID(sid)) await supabase.from('dsr_entries').delete().eq('service_id', sid);
+      // never the work's payments: only its line that has no money on it
+      if (isUUID(sid)) await supabase.from('dsr_entries').delete().eq('service_id', sid).eq('status', 'Unpaid');
     }
 
     return true;

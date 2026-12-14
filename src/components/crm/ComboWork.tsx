@@ -3,10 +3,13 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Plus, Search, Trash2 } from '
 import { supabase } from '../../lib/supabaseClient';
 import { DEPARTMENTS } from '../../config/departments';
 import { ServiceSelect } from '../common/ServicePicker';
+import { useAuth } from '../../hooks/useAuth';
+import { getLocalTodayDate, recordWorkPayment, type DSREntry } from '../../utils/dsrSync';
+import { REPEATING_CYCLES, workMoney } from '../../utils/workPayment';
 import { plainService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
 import BillingCycleOptions from '../common/BillingCycleOptions';
 import WorkOverview from './WorkOverview';
-import { cycleLabel, paymentInfo, PAYMENT_STATUSES, type BillingCycle, type PaymentStatus } from '../../utils/billing';
+import { cycleLabel, paymentInfo, type BillingCycle } from '../../utils/billing';
 import { departmentOfJob, loadStaff, sendWorkNotices, serviceDepartment, type StaffMember, type WorkNotice } from '../../utils/assignWork';
 
 export interface ComboClient {
@@ -37,7 +40,9 @@ interface Row {
   fee: string;
   /** '' = suggested from the service */
   cycle: BillingCycle | '';
-  payment: PaymentStatus;
+  /** Money already received; goes straight into the Sales Register */
+  received: string;
+  method: DSREntry['payment_method'];
   title: string;
   notes: string;
   open: boolean;
@@ -48,10 +53,25 @@ const FIELD = 'w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 tex
 const LABEL = 'mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-400';
 const CARD = 'rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-sm';
 
+const METHODS: [DSREntry['payment_method'], string, string][] = [
+  ['Bank transfer', 'Bank transfer', 'تحويل بنكي'],
+  ['Mobile Payment', 'Mobile Payment', 'دفع بالهاتف'],
+  ['POS', 'POS Terminal', 'جهاز نقاط البيع'],
+  ['Cash', 'Cash', 'نقداً'],
+];
+
+interface PayForm {
+  workId: string;
+  amount: string;
+  method: DSREntry['payment_method'];
+  date: string;
+  govFee: string;
+}
+
 let nextKey = 1;
 const emptyRow = (department = ''): Row => ({
   key: nextKey++, service: '', department, employeeId: '', fee: '',
-  cycle: '', payment: 'unpaid', title: '', notes: '', open: false, error: '',
+  cycle: '', received: '', method: 'Bank transfer', title: '', notes: '', open: false, error: '',
 });
 
 const cycleOf = (row: Row): BillingCycle => {
@@ -78,6 +98,9 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
 
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [works, setWorks] = useState<any[]>([]);
+  const [lines, setLines] = useState<any[]>([]);
+  const [pay, setPay] = useState<PayForm | null>(null);
+  const { user } = useAuth();
   const [supervisorId, setSupervisorId] = useState('');
   const [rows, setRows] = useState<Row[]>(() => [emptyRow(lock)]);
   const [search, setSearch] = useState<string | null>(null);
@@ -98,7 +121,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   }, []);
 
   const loadClient = useCallback(async (id: string) => {
-    if (!id) { setWorks([]); setSupervisorId(''); return; }
+    if (!id) { setWorks([]); setLines([]); setSupervisorId(''); return; }
     const [svc, row] = await Promise.all([
       supabase.from('services').select('*').eq('client_id', id).order('created_at', { ascending: false }),
       supabase.from('clients').select('*').eq('id', id).maybeSingle(),
@@ -107,12 +130,18 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     // A department head sees only their own department's works
     setWorks((svc.data || []).filter((w: any) => w.status !== 'cancelled' && (!lock || departmentOfJob(w) === lock)));
     setSupervisorId(row.data?.assigned_employee_id || '');
+    // the Sales Register lines of these works, which say what has been paid
+    const ids = (svc.data || []).map((w: any) => w.id);
+    const register = ids.length ? await supabase.from('dsr_entries').select('*').in('service_id', ids) : null;
+    if (register?.error) setMessage({ ok: false, text: `Could not load payments: ${register.error.message}` });
+    setLines(register?.data || []);
   }, [lock]);
 
   useEffect(() => {
     setRows([emptyRow(lock)]);
     setMessage(null);
     setShowDone(false);
+    setPay(null);
     loadClient(clientId);
   }, [clientId, loadClient]);
 
@@ -164,6 +193,79 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     onChanged();
   };
 
+  /** Money received for a work: saved as a line in the Sales Register and the accountant is told */
+  const recordFor = async (
+    work: { id: string; title: string; employee_id?: string | null; department_id?: string | null; charge_amount?: number | null; budget?: number | null; duration_type?: string | null },
+    money: { amount: number; method: DSREntry['payment_method']; date: string; govFee: number },
+  ) => {
+    const cr = (client?.registrationNumber || '').replace(/\D/g, '');
+    const receipt = `REC-${Date.now().toString().slice(-6)}`;
+    const result = await recordWorkPayment({
+      service_id: work.id,
+      amount: money.amount,
+      gov_fee: money.govFee,
+      payment_date: money.date,
+      payment_method: money.method,
+      receipt_number: receipt,
+      // the sale belongs to whoever does the work
+      employee_name: staffName(work.employee_id) || user?.user_metadata?.full_name || 'Staff Member',
+      employee_id: work.employee_id || user?.id,
+      department_id: serviceDepartment(work.department_id) || undefined,
+      service: work.title,
+      company_name: clientName,
+      client_id: clientId,
+      cr_number: cr.length === 7 ? cr : '',
+      accountant_note: `Payment recorded in Assign Work (${receipt})`,
+    }, {
+      fee: Number(work.charge_amount) || Number(work.budget) || 0,
+      repeats: REPEATING_CYCLES.includes(work.duration_type || ''),
+      confirmExtra: received => window.confirm(t(
+        `This work is already fully paid (OMR ${received.toFixed(3)}). Add another payment?`,
+        `هذا العمل مسجل كمدفوع بالكامل (${received.toFixed(3)} ر.ع). هل تضيف دفعة أخرى؟`,
+      )),
+    });
+    if (!result.cancelled && !result.error) {
+      const { error } = await supabase.from('notifications').insert([{
+        sender_id: user?.id || null,
+        recipient_role: 'accountant',
+        service_id: work.id,
+        title: t('New payment in the Sales Register', 'دفعة جديدة في سجل المبيعات'),
+        message: `${work.title} — ${clientName}: OMR ${money.amount.toFixed(3)}`,
+        type: 'payment_logged',
+      }]);
+      if (error) console.warn('Accounts notification:', error.message);
+    }
+    return result;
+  };
+
+  const savePayment = async (e: React.FormEvent, work: any) => {
+    e.preventDefault();
+    if (!pay || busyWork) return;
+    const amount = Number(pay.amount);
+    if (!(amount > 0)) {
+      setMessage({ ok: false, text: t('Enter the amount received.', 'أدخل المبلغ المستلم.') });
+      return;
+    }
+    setBusyWork(work.id);
+    setMessage(null);
+    const result = await recordFor(work, { amount, method: pay.method, date: pay.date || getLocalTodayDate(), govFee: Number(pay.govFee) || 0 });
+    setBusyWork('');
+    if (result.cancelled) return;
+    if (result.error) {
+      setMessage({ ok: false, text: `${t('Payment not saved', 'لم يتم حفظ الدفعة')}: ${result.error}` });
+      return;
+    }
+    setPay(null);
+    await loadClient(clientId);
+    setMessage({
+      ok: true,
+      text: result.remaining
+        ? t(`Payment saved in the Sales Register. Still to collect: OMR ${result.remaining.toFixed(3)}.`, `تم حفظ الدفعة في سجل المبيعات. المتبقي: ${result.remaining.toFixed(3)} ر.ع.`)
+        : t('Payment saved in the Sales Register.', 'تم حفظ الدفعة في سجل المبيعات.'),
+    });
+    onChanged();
+  };
+
   const assign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || !client) return;
@@ -194,6 +296,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     const saved: number[] = [];
     const failed: Record<number, string> = {};
     let billingFailed = false;
+    const unpaidSaves: string[] = [];
 
     for (const row of filled) {
       const title = row.title.trim() || row.service.trim();
@@ -210,7 +313,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         charge_amount: fee,
         budget: fee,
         duration_type: cycle,
-        payment_status: row.payment,
+        payment_status: 'unpaid',
       };
 
       let res = await supabase.from('services').insert([payload]).select('id').single();
@@ -236,12 +339,23 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       }]);
       if (job.error) { billingFailed = true; console.warn('client_jobs not saved:', job.error.message); }
 
+      const received = Number(row.received) || 0;
+      let paidText = t('Not paid', 'غير مدفوع');
+      if (received > 0) {
+        const result = await recordFor(
+          { id: res.data.id, title, employee_id: row.employeeId, department_id: row.department, charge_amount: fee, duration_type: cycle },
+          { amount: received, method: row.method, date: getLocalTodayDate(), govFee: 0 },
+        );
+        if (result.error) unpaidSaves.push(`${title}: ${result.error}`);
+        else paidText = result.remaining ? t('Part paid', 'مدفوع جزئياً') : t('Paid', 'مدفوع');
+      }
+
       const line = `${title} — ${clientName}`;
       notices.push({
         recipientId: row.employeeId,
         serviceId: res.data.id,
         title: t('New work assigned to you', 'تم تكليفك بعمل جديد'),
-        message: `${line}${fee ? `. ${t('Fee', 'الأتعاب')}: OMR ${fee.toFixed(3)}` : ''}. ${t(paymentInfo(row.payment).en, paymentInfo(row.payment).ar)}${notes ? `. ${notes.slice(0, 120)}` : ''}`,
+        message: `${line}${fee ? `. ${t('Fee', 'الأتعاب')}: OMR ${fee.toFixed(3)}` : ''}. ${paidText}${notes ? `. ${notes.slice(0, 120)}` : ''}`,
       });
       for (const head of headsOf(row.department)) {
         if (head.id === row.employeeId) continue;
@@ -274,8 +388,9 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       Object.keys(failed).length ? t(`${Object.keys(failed).length} not saved, see below.`, `لم يتم حفظ ${Object.keys(failed).length}، انظر أدناه.`) : '',
       unsent ? t(`${unsent} notification(s) could not be sent.`, `تعذر إرسال ${unsent} إشعار.`) : '',
       billingFailed ? t('Billing record was not saved.', 'لم يتم حفظ سجل الفوترة.') : '',
+      unpaidSaves.length ? `${t('Payment not saved (use Add payment below)', 'لم يتم حفظ الدفعة (استخدم إضافة دفعة)')}: ${unpaidSaves.join('; ')}` : '',
     ];
-    setMessage({ ok: !Object.keys(failed).length && !unsent && !billingFailed, text: parts.filter(Boolean).join(' ') });
+    setMessage({ ok: !Object.keys(failed).length && !unsent && !billingFailed && !unpaidSaves.length, text: parts.filter(Boolean).join(' ') });
     setSaving(false);
     if (saved.length) {
       await loadClient(client.id);
@@ -283,8 +398,8 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     }
   };
 
-  /** Change who does an existing work, when it is due, or what has been paid. */
-  const updateWork = async (work: any, change: { employee_id?: string; payment_status?: PaymentStatus }) => {
+  /** Change who does an existing work. */
+  const updateWork = async (work: any, change: { employee_id: string }) => {
     setBusyWork(work.id);
     setMessage(null);
     const { data, error } = await supabase.from('services').update(change).eq('id', work.id).select('id');
@@ -293,11 +408,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       setBusyWork('');
       return;
     }
-    const jobChange: any = {};
-    if ('employee_id' in change) jobChange.assigned_employee = change.employee_id;
-    if (Object.keys(jobChange).length) {
-      await supabase.from('client_jobs').update(jobChange).eq('client_id', work.client_id).eq('service_type', work.title);
-    }
+    await supabase.from('client_jobs').update({ assigned_employee: change.employee_id }).eq('client_id', work.client_id).eq('service_type', work.title);
 
     const next = { ...work, ...change };
     const line = `${next.title} — ${clientName}`;
@@ -305,9 +416,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     const unsent = await sendWorkNotices(recipients.map(id => ({
       recipientId: id,
       serviceId: next.id,
-      title: change.payment_status
-        ? `${t('Payment', 'الدفع')}: ${t(paymentInfo(change.payment_status).en, paymentInfo(change.payment_status).ar)}`
-        : t('New work assigned to you', 'تم تكليفك بعمل جديد'),
+      title: t('New work assigned to you', 'تم تكليفك بعمل جديد'),
       message: line,
     })));
 
@@ -444,11 +553,17 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                       </select>
                     </div>
                     <div>
-                      <label className={LABEL}>{t('Payment status', 'حالة الدفع')}</label>
-                      <select value={row.payment} onChange={e => patch(row.key, { payment: e.target.value as PaymentStatus })} className={FIELD}>
-                        {PAYMENT_STATUSES.map(p => <option key={p.value} value={p.value}>{t(p.en, p.ar)}</option>)}
-                      </select>
+                      <label className={LABEL}>{t('Received now (OMR)', 'المستلم الآن (ر.ع)')}</label>
+                      <input type="number" min="0" step="0.001" inputMode="decimal" value={row.received} placeholder={t('Nothing yet', 'لا شيء بعد')} onChange={e => patch(row.key, { received: e.target.value })} onWheel={e => e.currentTarget.blur()} className={FIELD} />
                     </div>
+                    {Number(row.received) > 0 && (
+                      <div>
+                        <label className={LABEL}>{t('Paid by', 'طريقة الدفع')}</label>
+                        <select value={row.method} onChange={e => patch(row.key, { method: e.target.value as Row['method'] })} className={FIELD}>
+                          {METHODS.map(([value, en, ar]) => <option key={value} value={value}>{t(en, ar)}</option>)}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   {row.department && !hasTeam && (
@@ -524,8 +639,10 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                   const current = staff.find(s => s.id === work.employee_id);
                   const status = STATUS[work.status] || [work.status, work.status, 'bg-gray-100 text-gray-600'];
                   const done = !isOpen(work.status);
+                  const money = workMoney(work, lines.filter(l => l.service_id === work.id));
+                  const paying = pay?.workId === work.id;
                   return (
-                    <div key={work.id} className="grid grid-cols-2 items-center gap-2 py-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_6.5rem_9rem]">
+                    <div key={work.id} className="grid grid-cols-2 items-center gap-2 py-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_6.5rem_11rem]">
                       <div className="col-span-2 md:col-span-1">
                         <p className="text-xs font-bold text-gray-900">{work.title}</p>
                         <p className="text-[11px] text-gray-400">{dept ? deptName(dept) : t('No department', 'بدون قسم')} · {cycleLabel(work.duration_type, isAr)}</p>
@@ -542,15 +659,50 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                         {options.map(option)}
                       </select>
                       <span className={`justify-self-start rounded-full px-2.5 py-1 text-[11px] font-bold ${status[2]}`}>{isAr ? status[1] : status[0]}</span>
-                      <select
-                        aria-label={t('Payment status', 'حالة الدفع')}
-                        value={paymentInfo(work.payment_status).value}
-                        disabled={busyWork === work.id}
-                        onChange={e => updateWork(work, { payment_status: e.target.value as PaymentStatus })}
-                        className={`${FIELD} ${paymentInfo(work.payment_status).tone}`}
-                      >
-                        {PAYMENT_STATUSES.map(p => <option key={p.value} value={p.value}>{t(p.en, p.ar)}</option>)}
-                      </select>
+                      <div className="col-span-2 flex items-center justify-between gap-2 md:col-span-1">
+                        <div>
+                          <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-bold ${paymentInfo(money.status).tone}`}>
+                            {t(paymentInfo(money.status).en, paymentInfo(money.status).ar)}
+                          </span>
+                          {money.lines > 0 && (
+                            <p className="mt-0.5 text-[10px] font-semibold text-gray-500">
+                              {t('Received', 'المستلم')} {money.received.toFixed(3)}{money.owing > 0 ? ` · ${t('to collect', 'المتبقي')} ${money.owing.toFixed(3)}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPay(paying ? null : { workId: work.id, amount: money.owing > 0 ? String(money.owing) : '', method: 'Bank transfer', date: getLocalTodayDate(), govFee: '' })}
+                          className="shrink-0 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer"
+                        >
+                          {paying ? t('Close', 'إغلاق') : t('Add payment', 'إضافة دفعة')}
+                        </button>
+                      </div>
+                      {paying && pay && (
+                        <form onSubmit={e => savePayment(e, work)} className="col-span-full grid grid-cols-2 gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-5">
+                          <div>
+                            <label className={LABEL}>{t('Amount (OMR)', 'المبلغ (ر.ع)')}</label>
+                            <input type="number" min="0.001" step="0.001" inputMode="decimal" required autoFocus value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} onWheel={e => e.currentTarget.blur()} className={FIELD} />
+                          </div>
+                          <div>
+                            <label className={LABEL}>{t('Paid by', 'طريقة الدفع')}</label>
+                            <select value={pay.method} onChange={e => setPay({ ...pay, method: e.target.value as PayForm['method'] })} className={FIELD}>
+                              {METHODS.map(([value, en, ar]) => <option key={value} value={value}>{t(en, ar)}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label className={LABEL}>{t('Payment date', 'تاريخ الدفع')}</label>
+                            <input type="date" required max={getLocalTodayDate()} value={pay.date} onChange={e => setPay({ ...pay, date: e.target.value })} className={FIELD} />
+                          </div>
+                          <div>
+                            <label className={LABEL}>{t('Gov. fee (if any)', 'الرسوم الحكومية')}</label>
+                            <input type="number" min="0" step="0.001" inputMode="decimal" value={pay.govFee} placeholder="0.000" onChange={e => setPay({ ...pay, govFee: e.target.value })} onWheel={e => e.currentTarget.blur()} className={FIELD} />
+                          </div>
+                          <button type="submit" disabled={busyWork === work.id} className="col-span-2 self-end rounded-xl bg-[#A11212] px-4 py-2.5 text-xs font-black text-white hover:bg-[#800e0e] disabled:opacity-50 cursor-pointer sm:col-span-1">
+                            {busyWork === work.id ? t('Saving…', 'جارٍ الحفظ…') : t('Save payment', 'حفظ الدفعة')}
+                          </button>
+                        </form>
+                      )}
                     </div>
                   );
                 })}
