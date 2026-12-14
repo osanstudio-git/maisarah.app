@@ -1003,20 +1003,24 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
     let dsrErr: any = null;
 
     if (isUUID(extractedServiceId)) {
-      const { data: existingRows } = await supabase
+      const { data: workRows } = await supabase
         .from('dsr_entries')
-        .select('id')
-        .eq('service_id', extractedServiceId)
-        .limit(1);
+        .select('id, status')
+        .eq('service_id', extractedServiceId);
 
-      if (existingRows && existingRows.length > 0) {
+      // Every payment keeps its own line. A work's line is rewritten only when it is this
+      // same record, or the unpaid line made when the work started.
+      const target = workRows?.find(r => r.id === entry.id) || workRows?.find(r => r.status === 'Unpaid');
+      if (!target && workRows?.length && entry.status === 'Unpaid') return {};
+
+      if (target) {
         const updatePayload = { ...fullPayload };
         delete updatePayload.id;
         for (let attempt = 0; attempt < 10; attempt++) {
           const { data: updatedRow, error: updErr } = await supabase
             .from('dsr_entries')
             .update(updatePayload)
-            .eq('id', existingRows[0].id)
+            .eq('id', target.id)
             .select('id')
             .single();
           dsrData = updatedRow;
@@ -1096,6 +1100,66 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
     console.warn('syncDSRToCloud encountered error:', e);
     return { error: e?.message || 'Cloud sync failed' };
   }
+}
+
+/**
+ * Records money received for a work. Each payment is its own line, so an earlier part payment
+ * is never replaced. The balance stays on the newest line only.
+ */
+export async function recordWorkPayment(
+  payment: Pick<DSREntry, 'amount' | 'gov_fee' | 'payment_date' | 'payment_method' | 'payment_reference' | 'receipt_number'
+    | 'employee_name' | 'employee_id' | 'department_id' | 'service' | 'company_name' | 'client_id' | 'cr_number' | 'accountant_note'>
+    & { service_id: string },
+  /** `repeats`: a monthly, quarterly or yearly work, paid again every period */
+  work: { fee: number; repeats: boolean; confirmExtra: (received: number) => boolean },
+): Promise<{ error?: string; cancelled?: boolean; remaining?: number }> {
+  const round = (n: number) => Number(n.toFixed(3));
+  const found = await supabase.from('dsr_entries').select('*').eq('service_id', payment.service_id);
+  if (found.error) return { error: found.error.message };
+
+  const rows: any[] = found.data || [];
+  const received = round(rows.reduce((sum, r) => sum + dsrCollectedAmount(r), 0));
+  const owing = rows.filter(r => r.status === 'Partial' && Number(r.remaining_balance) > 0);
+  const unpaid = rows.find(r => r.status === 'Unpaid');
+
+  // What was still to be paid before this payment
+  let due: number;
+  if (work.repeats) {
+    // the balance of this period, or a new period's fee
+    due = owing.reduce((sum, r) => sum + Number(r.remaining_balance), 0) || work.fee;
+  } else {
+    const agreed = work.fee || Math.max(0, ...rows.map(r => Number(r.total_agreed_amount) || 0));
+    if (agreed > 0 && received >= agreed && !work.confirmExtra(received)) return { cancelled: true };
+    due = agreed - received;
+  }
+  const remaining = round(Math.max(0, due - payment.amount));
+
+  const line: DSREntry = {
+    ...payment,
+    id: unpaid?.id || generateUUID(),
+    date: unpaid?.date || payment.payment_date || getLocalTodayDate(),
+    profit: round(payment.amount - payment.gov_fee),
+    status: remaining > 0 ? 'Partial' : 'Paid',
+    paid_amount: payment.amount,
+    total_agreed_amount: round(payment.amount + remaining),
+    remaining_balance: remaining,
+    invoice_issued: false,
+    verified_by_accountant: false,
+  };
+  const saved = await syncDSRToCloud(line);
+  if (saved.error) return { error: saved.error };
+
+  // the earlier part payments keep their money; their balance has moved to the new line
+  for (const row of owing) {
+    const paid = dsrCollectedAmount(row);
+    const closed = await supabase.from('dsr_entries')
+      .update({ status: 'Paid', amount: paid, paid_amount: paid, total_agreed_amount: paid, remaining_balance: 0, profit: round(paid - Number(row.gov_fee || 0)) })
+      .eq('id', row.id).select('id');
+    if (closed.error || !closed.data?.length) console.warn('Earlier balance not closed:', closed.error?.message || row.id);
+  }
+
+  await fetchCloudDSREntries();
+  return { remaining };
 }
 
 /**

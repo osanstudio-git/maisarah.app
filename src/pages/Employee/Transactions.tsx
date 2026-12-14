@@ -36,7 +36,7 @@ import {
   Trash2,
   Plus
 } from 'lucide-react';
-import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate, getDSREntries, updateDSREntry } from '../../utils/dsrSync';
+import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { departmentOfJob, loadStaff, type StaffMember } from '../../utils/assignWork';
 import { completeWork, reviewersOf, sendForReview } from '../../utils/workReview';
@@ -695,7 +695,7 @@ export default function Transactions() {
     }
   };
 
-  // ── Payment Logging Handler (Strictly inserts draft receipt) ───────────────
+  // ── Payment Logging Handler (register first, then the receipt) ───────────────
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTaskForPayment) return;
@@ -718,63 +718,77 @@ export default function Transactions() {
         ? selectedTaskForPayment.invoices[0].id
         : null;
 
-      // Strictly insert into receipts with status = 'draft'
+      const task = selectedTaskForPayment;
+      const paidOn = paymentData.payment_date || getLocalTodayDate();
+      const staffName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member';
+
+      // 1. The Sales Register first: it is the record of money, and the accountant checks it there
+      const saved = await recordWorkPayment({
+        service_id: task.id,
+        amount: amountPaid,
+        gov_fee: Number(paymentData.gov_fee || 0),
+        payment_date: paidOn,
+        payment_method: paymentData.payment_method as any,
+        payment_reference: paymentData.payment_reference || undefined,
+        receipt_number: generatedReceiptNo,
+        employee_name: staffName,
+        employee_id: user?.id,
+        department_id: effectiveDeptId,
+        service: task.title,
+        company_name: task.clients?.company_name || 'Valued Client',
+        client_id: task.client_id || undefined,
+        cr_number: (task.clients as any)?.cr_number || '',
+        accountant_note: paymentData.notes || `Payment logged (${generatedReceiptNo}) for ${task.title}`,
+      }, {
+        fee: Number(task.charge_amount) || Number(task.budget) || 0,
+        repeats: ['monthly', 'quarterly', 'half_yearly', 'annual', 'yearly', 'recurring'].includes(task.duration_type || ''),
+        confirmExtra: received => window.confirm(isAr
+          ? `هذا العمل مسجل كمدفوع بالكامل (${received.toFixed(3)} ر.ع). هل تضيف دفعة أخرى؟`
+          : `This work is already fully paid (OMR ${received.toFixed(3)}). Add another payment?`),
+      });
+      if (saved.cancelled) return;
+      if (saved.error) throw new Error(saved.error);
+
+      // 2. The receipt, shown to the client. No second check: the register is where it is verified
       const { error: rcpErr } = await supabase
         .from('receipts')
         .insert([{
           receipt_number: generatedReceiptNo,
           invoice_id: linkedInvoiceId,
-          service_id: selectedTaskForPayment.id,
-          client_id: selectedTaskForPayment.client_id,
+          service_id: task.id,
+          client_id: task.client_id,
           collected_by: user?.id || null,
           amount_paid: amountPaid,
           gov_fee: Number(paymentData.gov_fee || 0),
           payment_method: paymentData.payment_method,
           payment_reference: paymentData.payment_reference || '',
-          payment_date: paymentData.payment_date,
-          status: 'draft',
-          notes: paymentData.notes || `Draft payment collected for ${selectedTaskForPayment.title}`
+          payment_date: paidOn,
+          status: 'verified',
+          notes: paymentData.notes || `Payment collected for ${task.title}`
         }]);
+      if (rcpErr) console.warn('Receipt not saved:', rcpErr.message);
+      else if (linkedInvoiceId) {
+        const { error: invErr } = await supabase
+          .from('invoices')
+          .update({ status: saved.remaining ? 'partially_paid' : 'paid' })
+          .eq('id', linkedInvoiceId);
+        if (invErr) console.warn('Invoice status not updated:', invErr.message);
+      }
 
-      if (rcpErr) throw rcpErr;
-
-      // Push Realtime notification to Accounts team for verification
       const { error: notifErr } = await supabase
         .from('notifications')
         .insert([{
           sender_id: user?.id || null,
           recipient_role: 'accountant',
-          service_id: selectedTaskForPayment.id,
+          service_id: task.id,
           receipt_id: null,
-          title: isAr ? 'تسجيل دفعة جديدة للتحقق' : 'New Payment Logged for Verification',
+          title: isAr ? 'دفعة جديدة في سجل المبيعات' : 'New payment in the Sales Register',
           message: isAr
-            ? `تم تسجيل دفعة نقدية/بنكية بقيمة ${amountPaid.toFixed(3)} ر.ع للمهمة "${selectedTaskForPayment.title}". بانتظار اعتماد المحاسب والمزامنة في DSR.`
-            : `Draft payment of OMR ${amountPaid.toFixed(3)} logged for "${selectedTaskForPayment.title}" (${generatedReceiptNo}). Awaiting verification.`,
+            ? `دفعة بقيمة ${amountPaid.toFixed(3)} ر.ع للعمل "${task.title}" (${generatedReceiptNo}).`
+            : `OMR ${amountPaid.toFixed(3)} received for "${task.title}" (${generatedReceiptNo}).`,
           type: 'payment_logged'
         }]);
       if (notifErr) console.warn('Payment notification notice:', notifErr);
-
-      // Sync payment to DSR entry
-      addDSREntry({
-        id: `dsr-task-${selectedTaskForPayment.id}`,
-        date: paymentData.payment_date || new Date().toISOString().split('T')[0],
-        employee_name: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member',
-        employee_id: user?.id,
-        department_id: effectiveDeptId,
-        service: selectedTaskForPayment.title,
-        company_name: selectedTaskForPayment.clients?.company_name || 'Valued Client',
-        client_id: selectedTaskForPayment.client_id || undefined,
-        cr_number: (selectedTaskForPayment.clients as any)?.cr_number || '',
-        amount: amountPaid,
-        gov_fee: Number(paymentData.gov_fee || 0),
-        status: 'Paid',
-        payment_date: paymentData.payment_date,
-        payment_method: paymentData.payment_method as any,
-        payment_reference: paymentData.payment_reference || undefined,
-        accountant_note: `Payment logged (${generatedReceiptNo}) for ${selectedTaskForPayment.title}`,
-        invoice_issued: false,
-        receipt_number: generatedReceiptNo,
-      });
 
       // Close modal & reset
       setSelectedTaskForPayment(null);
@@ -789,11 +803,13 @@ export default function Transactions() {
 
       setNotification({
         show: true,
-        title: isAr ? 'تم تسجيل الدفعة وتحديث سجل DSR' : 'Payment Logged & DSR Updated',
-        message: isAr
-          ? `تم تسجيل الدفعة (${generatedReceiptNo}) وتحديث سجل DSR بنجاح وإرسال إشعار لفريق المحاسبة.`
-          : `Receipt ${generatedReceiptNo} logged & DSR updated. Forwarded to Accounts for verification.`,
-        type: 'success'
+        title: isAr ? 'تم تسجيل الدفعة' : 'Payment saved',
+        message: rcpErr
+          ? (isAr ? 'تم الحفظ في سجل المبيعات، لكن لم يحفظ الإيصال.' : 'Saved in the Sales Register, but the receipt was not saved.')
+          : saved.remaining
+            ? (isAr ? `${generatedReceiptNo}. المتبقي ${saved.remaining.toFixed(3)} ر.ع` : `${generatedReceiptNo}. Still to collect: OMR ${saved.remaining.toFixed(3)}`)
+            : (isAr ? `${generatedReceiptNo}. مدفوع بالكامل.` : `${generatedReceiptNo}. Fully paid.`),
+        type: rcpErr ? 'error' : 'success'
       });
     } catch (err: any) {
       setNotification({
@@ -1293,7 +1309,7 @@ export default function Transactions() {
         </div>
       )}
 
-      {/* ── MODAL: LOG DRAFT PAYMENT ───────────────────────────────────── */}
+      {/* ── MODAL: LOG PAYMENT ───────────────────────────────────── */}
       {selectedTaskForPayment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
@@ -1429,7 +1445,7 @@ export default function Transactions() {
                   disabled={isProcessingAction === selectedTaskForPayment.id}
                   className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black text-xs uppercase transition-all shadow-md shadow-emerald-600/20 disabled:opacity-50"
                 >
-                  {isProcessingAction === selectedTaskForPayment.id ? (isAr ? 'جاري التسجيل...' : 'Logging...') : (isAr ? 'تسجيل كـ مسودة إيصال' : 'Log Draft Receipt')}
+                  {isProcessingAction === selectedTaskForPayment.id ? (isAr ? 'جاري التسجيل...' : 'Logging...') : (isAr ? 'حفظ الدفعة' : 'Save payment')}
                 </button>
               </div>
             </form>

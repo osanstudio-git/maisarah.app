@@ -202,10 +202,15 @@ export default function InvoiceManagement() {
 
     try {
       // Step A: Defensively check if DSR entry already exists for this receipt
-      const { data: existingDsr } = await supabase
+      // a payment logged by staff is already in the register under its receipt number
+      const sameReceipt = receipt.receipt_number && receipt.client_id
+        ? `receipt_id.eq.${receipt.id},and(receipt_number.eq."${receipt.receipt_number}",client_id.eq.${receipt.client_id})`
+        : `receipt_id.eq.${receipt.id}`;
+      const { data: existingDsr, error: findErr } = await supabase
         .from('dsr_entries')
         .select('id')
-        .eq('receipt_id', receipt.id);
+        .or(sameReceipt);
+      if (findErr) throw findErr;
 
       // Step B: Update Receipt Status to 'verified'
       const { error: rcpErr } = await supabase
