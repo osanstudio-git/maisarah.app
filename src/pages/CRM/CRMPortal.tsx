@@ -2146,14 +2146,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       {/* 1. DASHBOARD INSIGHTS TAB */}
       {activeTab === 'dashboard' && (
-        <ModernCRMDashboard
-          isAr={isAr}
-          leads={leads}
-          clients={clients}
-          quotations={quotations}
-          onOpenAddDeal={() => handleTabChange('pipeline')}
-          onViewAllDeals={() => handleTabChange('pipeline')}
-        />
+        <ModernCRMDashboard isAr={isAr} />
       )}
 
       {/* 2 & 3. LEAD PIPELINE TAB (Phase 3 crm_leads) */}

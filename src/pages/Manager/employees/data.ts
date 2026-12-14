@@ -35,7 +35,7 @@ export const ROLES: { id: string; en: string; ar: string }[] = [
   { id: 'accountant', en: 'Accountant', ar: 'محاسب' },
   { id: 'hr', en: 'HR', ar: 'الموارد البشرية' },
   { id: 'crm', en: 'CRM', ar: 'علاقات العملاء' },
-  { id: 'sales', en: 'Field sales', ar: 'المبيعات الميدانية' },
+  { id: 'sales', en: 'Sales', ar: 'المبيعات' },
   { id: 'b2b_coordinator', en: 'B2B coordinator', ar: 'منسق الشركاء' },
   { id: 'manager', en: 'Manager', ar: 'المدير' },
 ];

@@ -96,7 +96,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     department_head: { en: 'HOD Leadership', ar: 'بوابة رئيس القسم (HOD)', icon: '👑' },
     hr: { en: 'HR Control Center', ar: 'إدارة الموارد البشرية', icon: '📋' },
     crm: { en: 'CRM & Client Portal', ar: 'بوابة علاقات العملاء', icon: '🤝' },
-    sales: { en: 'Field Sales Portal', ar: 'بوابة المبيعات الميدانية', icon: '🚀' },
+    sales: { en: 'Sales Portal', ar: 'بوابة المبيعات', icon: '🚀' },
     manager: { en: 'Executive Manager Panel', ar: 'لوحة المدير التنفيذي', icon: '⭐' }
   };
 
@@ -190,7 +190,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     }
     if (n.type !== 'job_assigned') return;
     // A notice with a work attached was sent to the person doing it
-    if (n.ref_table === 'services' && n.ref_id && ['employee', 'crm', 'department_head'].includes(role || '')) navigate(`/employee/tasks?task=${n.ref_id}`);
+    if (n.ref_table === 'services' && n.ref_id && ['employee', 'crm', 'sales', 'department_head'].includes(role || '')) navigate(`/employee/tasks?task=${n.ref_id}`);
     else if (role === 'department_head') navigate('/hod/works');
   };
 

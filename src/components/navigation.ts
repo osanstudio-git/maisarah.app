@@ -104,10 +104,12 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
       ];
     case 'sales':
       return [
-        { title: isAr ? 'بوابة المبيعات الميدانية' : 'Field Sales Portal', icon: Target, path: '/sales' },
+        { title: L('Field Sales', 'المبيعات الميدانية'), icon: Target, path: '/sales' },
         { title: isAr ? 'خط تأهيل وإدارة الفرص' : 'Lead Pipeline & Intake', icon: Layers, path: '/crm/leads' },
         { title: isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B Hub', icon: Building2, path: '/crm/clients' },
         { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
+        { title: L('My tasks', 'مهامي'), icon: Briefcase, path: '/employee/tasks' },
+        { title: L('Attendance & Leave', 'الحضور والإجازات'), icon: Clock, path: '/employee/hr' },
         { title: t('messaging.messages'), icon: MessageCircle, path: '/crm/messages' },
         { title: t('vault.documents'), icon: Folder, path: '/crm/documents' },
       ];

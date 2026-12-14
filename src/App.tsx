@@ -131,7 +131,7 @@ function App() {
             </Route>
 
             {/* Own tasks, attendance, leave and payslips, also used by CRM */}
-            <Route element={<ProtectedRoute allowedRoles={['employee', 'manager', 'department_head', 'crm']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['employee', 'manager', 'department_head', 'crm', 'sales']} />}>
               <Route path="/employee/tasks" element={<Transactions />} />
               <Route path="/employee/services" element={<Navigate to="/employee/tasks" replace />} />
               <Route path="/employee/hr" element={<EmployeeHR />} />

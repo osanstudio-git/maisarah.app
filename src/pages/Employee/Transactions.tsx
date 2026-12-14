@@ -137,8 +137,8 @@ export default function Transactions() {
     () => [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))],
     [effectiveDeptId, extraDepartments],
   );
-  /** CRM and department heads see only their own tasks here */
-  const ownOnly = role === 'crm' || role === 'department_head';
+  /** CRM, sales and department heads see only their own tasks here */
+  const ownOnly = role === 'crm' || role === 'sales' || role === 'department_head';
 
   const [team, setTeam] = useState<StaffMember[]>([]);
   useEffect(() => {
