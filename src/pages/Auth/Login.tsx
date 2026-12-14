@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
 import { Lock, Mail, AlertTriangle, CheckCircle2, X } from 'lucide-react';
@@ -148,13 +148,6 @@ const Login = () => {
           {isSubmitting ? <Spinner /> : t('auth.signInButton')}
         </button>
       </form>
-
-      <p className="mt-6 border-t border-gray-100 pt-5 text-center text-sm text-gray-600">
-        {isAr ? 'نادي ميسرة للأعمال:' : 'Maisarah Business Club:'}{' '}
-        <Link to="/business-club" className="font-bold text-brand-dark hover:underline">
-          {isAr ? 'انضم مجاناً أو ادخل كعضو' : 'Join free or sign in as a member'}
-        </Link>
-      </p>
 
       {showForgotModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">

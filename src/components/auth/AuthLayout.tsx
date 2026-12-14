@@ -31,15 +31,6 @@ const BrandPanel = ({ isAr }: { isAr: boolean }) => (
       <p className="mt-3 text-lg xl:text-xl font-bold text-red-100">
         {isAr ? 'للتدقيق والاستشارات المالية' : 'Auditing & Financial Consultant'}
       </p>
-      <div className="my-8 h-1 w-16 rounded-full bg-white/70" />
-      <p className="max-w-md text-base leading-relaxed text-red-50/90">
-        {isAr ? 'حساباتك ومستنداتك وخدماتك في بوابة آمنة واحدة.' : 'Your accounts, documents and services in one secure portal.'}
-      </p>
-      <ul className="mt-8 flex flex-wrap gap-2">
-        {(isAr ? ['التدقيق', 'الضرائب', 'مسك الدفاتر'] : ['Audit', 'Tax', 'Bookkeeping']).map(item => (
-          <li key={item} className="rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-sm font-bold">{item}</li>
-        ))}
-      </ul>
     </div>
   </aside>
 );
