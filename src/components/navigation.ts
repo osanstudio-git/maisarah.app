@@ -19,14 +19,20 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
   switch (role) {
     case 'department_head':
       return [
-        { title: isAr ? 'لوحة قيادة القسم' : 'Dashboard', icon: BarChart2, path: '/hod/dashboard' },
-        { title: isAr ? 'قيادة الفريق' : 'Team Leadership', icon: Users, path: '/hod/team-leadership' },
-        { title: isAr ? 'توجيه المهام' : 'Work Routing', icon: Send, path: '/hod/work-routing' },
-        { title: isAr ? 'رقابة الجودة والاعتمادات' : 'Quality Control', icon: ClipboardCheck, path: '/hod/quality-control' },
-        { title: isAr ? 'دليل عملاء القسم' : 'Client Directory', icon: Building2, path: '/hod/client-directory' },
-        { title: isAr ? 'تنسيق المشروعات المشتركة' : 'Coordination Hub', icon: Layers, path: '/hod/coordination' },
-        { title: isAr ? 'تقارير الأداء والأرشيف' : 'Performance Reports', icon: FileBarChart, path: '/hod/performance' },
+        { title: L('Dashboard', 'لوحة التحكم'), icon: BarChart2, path: '/hod/dashboard' },
         { title: t('messaging.messages'), icon: MessageCircle, path: '/hod/messages' },
+
+        { section: L('My department', 'قسمي'), title: L('Department works', 'أعمال القسم'), icon: Activity, path: '/hod/works' },
+        { title: L('Department clients', 'عملاء القسم'), icon: Building2, path: '/hod/clients' },
+        { title: L('Department sales', 'مبيعات القسم'), icon: Wallet, path: '/hod/sales' },
+        { title: L('Team', 'الفريق'), icon: Users, path: '/hod/team' },
+
+        { section: L('My work', 'عملي'), title: L('My tasks', 'مهامي'), icon: Briefcase, path: '/employee/tasks' },
+        { title: L('My clients', 'عملائي'), icon: Users, path: '/employee/clients' },
+        { title: isAr ? 'سجل العمليات اليومي (DSR)' : 'My DSR Register', icon: FileSpreadsheet, path: '/employee/dsr' },
+        { title: isAr ? 'العروض وخطابات الارتباط' : 'Quotes & Engagement', icon: FileText, path: '/employee/invoices' },
+        { title: L('Attendance & Leave', 'الحضور والإجازات'), icon: Clock, path: '/employee/hr' },
+        { title: t('vault.documents'), icon: Folder, path: '/employee/documents' },
       ];
     case 'employee':
       return [
@@ -113,6 +119,8 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
         { title: isAr ? 'خط تأهيل الفرص' : 'Lead Pipeline', icon: Target, path: '/crm/leads' },
         { title: isAr ? 'تكليف الأعمال' : 'Assign Work', icon: Layers, path: '/crm/combo' },
+        { title: L('My tasks', 'مهامي'), icon: Briefcase, path: '/employee/tasks' },
+        { title: L('Attendance & Leave', 'الحضور والإجازات'), icon: Clock, path: '/employee/hr' },
         { title: isAr ? 'نادي الأعمال' : 'Business Club', icon: Star, path: '/crm/club' },
         { title: t('messaging.messages'), icon: MessageCircle, path: '/crm/messages' },
         { title: t('vault.documents'), icon: Folder, path: '/crm/documents' },

@@ -120,17 +120,21 @@ function App() {
           {/* Protected Routes wrapped in Layout */}
           <Route element={<MainLayout />}>
 
-            {/* Employee Routes */}
-            <Route element={<ProtectedRoute allowedRoles={['employee', 'manager']} />}>
+            {/* Employee Routes (department heads do their own work here too) */}
+            <Route element={<ProtectedRoute allowedRoles={['employee', 'manager', 'department_head']} />}>
               <Route path="/employee" element={<EmployeeDashboard />} />
               <Route path="/employee/dsr" element={<EmployeeDSR />} />
               <Route path="/employee/clients" element={<ClientManager />} />
               <Route path="/employee/invoices" element={<InvoiceCreator />} />
+              <Route path="/employee/messages" element={<Messaging />} />
+              <Route path="/employee/documents" element={<DocumentVault />} />
+            </Route>
+
+            {/* Own tasks, attendance, leave and payslips, also used by CRM */}
+            <Route element={<ProtectedRoute allowedRoles={['employee', 'manager', 'department_head', 'crm']} />}>
               <Route path="/employee/tasks" element={<Transactions />} />
               <Route path="/employee/services" element={<Navigate to="/employee/tasks" replace />} />
               <Route path="/employee/hr" element={<EmployeeHR />} />
-              <Route path="/employee/messages" element={<Messaging />} />
-              <Route path="/employee/documents" element={<DocumentVault />} />
             </Route>
 
             {/* Accountant Routes */}
@@ -168,13 +172,12 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={['department_head', 'manager']} />}>
               <Route path="/hod" element={<Navigate to="/hod/dashboard" replace />} />
               <Route path="/hod/dashboard" element={<DepartmentHeadWorkspace />} />
-              <Route path="/hod/team-leadership" element={<DepartmentHeadWorkspace />} />
-              <Route path="/hod/work-routing" element={<DepartmentHeadWorkspace />} />
-              <Route path="/hod/quality-control" element={<DepartmentHeadWorkspace />} />
-              <Route path="/hod/client-directory" element={<DepartmentHeadWorkspace />} />
-              <Route path="/hod/coordination" element={<DepartmentHeadWorkspace />} />
-              <Route path="/hod/performance" element={<DepartmentHeadWorkspace />} />
+              <Route path="/hod/works" element={<DepartmentHeadWorkspace />} />
+              <Route path="/hod/clients" element={<DepartmentHeadWorkspace />} />
+              <Route path="/hod/sales" element={<DepartmentHeadWorkspace />} />
+              <Route path="/hod/team" element={<DepartmentHeadWorkspace />} />
               <Route path="/hod/messages" element={<Messaging />} />
+              <Route path="/hod/*" element={<Navigate to="/hod/dashboard" replace />} />
             </Route>
 
             {/* HR Routes - All 15 Modules */}

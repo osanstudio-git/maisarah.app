@@ -8,6 +8,8 @@ type AuthContextType = {
   role: string | null;
   departmentId: string | null;
   secondaryRoles: string[];
+  /** Departments the person "also works in" */
+  extraDepartments: string[];
   loading: boolean;
   sessionReady: boolean;
   signOut: () => Promise<void>;
@@ -21,6 +23,7 @@ const AuthContext = createContext<AuthContextType>({
   role: null,
   departmentId: null,
   secondaryRoles: [],
+  extraDepartments: [],
   loading: true,
   sessionReady: false,
   signOut: async () => {},
@@ -43,6 +46,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   });
   
+  const [extraDepartments, setExtraDepartments] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('app_user_extra_depts') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
   // If we already have a cached role, start loading as false for instant 0ms render
   const [loading, setLoading] = useState<boolean>(() => !localStorage.getItem('app_user_role'));
   
@@ -83,7 +94,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         const metaSecondary = Array.isArray(initialSession.user.user_metadata?.secondary_roles)
           ? initialSession.user.user_metadata.secondary_roles
           : [];
-        const combinedInitialSec = Array.from(new Set([...cachedSec, ...metaSecondary]));
+        // Only until the profile is read: it replaces this list
+        const combinedInitialSec: string[] = cachedSec.length ? cachedSec : metaSecondary;
         if (combinedInitialSec.length > 0) {
           setSecondaryRoles(combinedInitialSec);
           localStorage.setItem('app_user_secondary_roles', JSON.stringify(combinedInitialSec));
@@ -192,8 +204,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         try { return JSON.parse(localStorage.getItem('app_user_secondary_roles') || '[]'); } catch { return []; }
       })();
       const metaSec = Array.isArray(liveUser.user_metadata?.secondary_roles) ? liveUser.user_metadata.secondary_roles : [];
-      const profileSec = Array.isArray(profileData?.secondary_roles) ? profileData.secondary_roles : [];
-      const combinedSec = Array.from(new Set([...metaSec, ...profileSec, ...cachedSec]));
+      const profileSec = Array.isArray(profileData?.secondary_roles) ? profileData.secondary_roles : null;
+      // The profile is the current record. The login metadata and the browser copy can still
+      // list a portal that the manager has since removed, so they are used only without a profile.
+      const combinedSec: string[] = profileData
+        ? profileSec ?? metaSec
+        : Array.from(new Set([...metaSec, ...cachedSec]));
+
+      if (profileData) {
+        const extra: string[] = Array.isArray(profileData.extra_departments) ? profileData.extra_departments : [];
+        setExtraDepartments(extra);
+        localStorage.setItem('app_user_extra_depts', JSON.stringify(extra));
+      }
 
       setSecondaryRoles(combinedSec);
       localStorage.setItem('app_user_secondary_roles', JSON.stringify(combinedSec));
@@ -214,11 +236,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.setItem('app_user_role', activeRole);
 
       // Extract and cache department
-      const dept = profileData?.department_id || profileData?.dept || liveUser.user_metadata?.department_id || liveUser.user_metadata?.dept || localStorage.getItem('app_user_dept') || null;
-      if (dept) {
-        setDepartmentId(dept);
-        localStorage.setItem('app_user_dept', dept);
-      }
+      const dept = profileData?.department_id || profileData?.dept || liveUser.user_metadata?.department_id || liveUser.user_metadata?.dept
+        || (profileData ? null : localStorage.getItem('app_user_dept'));
+      setDepartmentId(dept);
+      if (dept) localStorage.setItem('app_user_dept', dept);
+      else localStorage.removeItem('app_user_dept');
     } catch (err) {
       console.warn("Notice during user role fetch:", err);
       const fallbackRole = currentUser.user_metadata?.role || localStorage.getItem('app_user_role') || null;
@@ -264,6 +286,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.removeItem('app_user_primary_role');
       localStorage.removeItem('app_user_secondary_roles');
       localStorage.removeItem('app_user_dept');
+      localStorage.removeItem('app_user_extra_depts');
+      setExtraDepartments([]);
       setSession(null);
       setUser(null);
       setRole(null);
@@ -274,7 +298,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ session, user, role, departmentId, secondaryRoles, loading, sessionReady, signOut, switchPortal, setActiveRole }}>
+    <AuthContext.Provider value={{ session, user, role, departmentId, secondaryRoles, extraDepartments, loading, sessionReady, signOut, switchPortal, setActiveRole }}>
       {children}
     </AuthContext.Provider>
   );

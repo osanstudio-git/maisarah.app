@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CalendarOff, Search, UserPlus, Users, Wallet } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
-import { getAllDepartments } from '../../config/departments';
+import { getAllDepartments, getDepartmentById } from '../../config/departments';
 import { loadEmployees, roleName, type NewHire, type Person } from './employees/data';
 import { LoginDetails, plainButton, primaryButton, type Login } from './employees/ui';
 import ProfileModal from './employees/ProfileModal';
@@ -84,7 +84,7 @@ export default function EmployeeManagement() {
   const base = tab === 'deactivated' ? deactivated : only === 'leave' ? onLeave : only === 'salary' ? noSalary : active;
   const shown = base.filter(p =>
     (!query || [p.name, p.email, p.jobTitle].some(v => v.toLowerCase().includes(query))) &&
-    (department === 'all' || p.departmentId === department),
+    (department === 'all' || p.departmentId === department || p.extraDepartments.includes(department)),
   );
   const open = people.find(p => p.id === openId);
 
@@ -225,7 +225,9 @@ export default function EmployeeManagement() {
                       <span className="block text-xs text-gray-500" dir="ltr">{p.email}</span>
                     </td>
                     <td className="px-4 py-3 text-gray-700">{p.jobTitle || missing}</td>
-                    <td className="px-4 py-3 text-gray-700">{p.department || missing}</td>
+                    <td className="px-4 py-3 text-gray-700">{p.department || missing}
+                      {p.extraDepartments.length > 0 && <span className="block text-xs text-gray-500">+ {p.extraDepartments.map(d => getDepartmentById(d)?.name || d).join(', ')}</span>}
+                    </td>
                     <td className="px-4 py-3 text-gray-700">
                       {p.profile ? [p.role, ...p.extraRoles.filter(r => r !== 'employee')].map(r => roleName(r, isAr)).join(isAr ? '، ' : ', ') : <span className="text-gray-400">{L('No login', 'بدون حساب')}</span>}
                     </td>

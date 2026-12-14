@@ -8,8 +8,12 @@ import { departmentOfService, SERVICE_DEPARTMENT_IDS } from './serviceCatalog';
 export interface StaffMember {
   id: string;
   name: string;
+  /** Main department and the "also works in" ones */
   departments: string[];
+  /** Departments this person is the head of */
+  headOf: string[];
   isHead: boolean;
+  roles: string[];
 }
 
 /** Service department of any stored department text, or '' when it is not one. */
@@ -34,6 +38,24 @@ export function serviceDepartment(raw?: string | null): string {
 export const departmentOfJob = (w: { department_id?: string | null; title?: string | null }): string =>
   departmentOfService(w.title || '') || serviceDepartment(w.department_id) || departmentOfSale({ service: w.title });
 
+const asList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
+const unique = (list: string[]) => Array.from(new Set(list.filter(Boolean)));
+
+/** Main department first, then the "also works in" ones */
+export function staffDepartments(p: any, fallback?: string | null): string[] {
+  return unique([p?.department_id || p?.department || fallback, ...asList(p?.extra_departments)].map(serviceDepartment));
+}
+
+export const hasHeadAccess = (p: any) =>
+  p?.role === 'department_head' || asList(p?.secondary_roles).includes('department_head');
+
+/** The departments saved as headed; a head with nothing saved heads their main department */
+export function headDepartments(p: any, fallback?: string | null): string[] {
+  if (!hasHeadAccess(p)) return [];
+  const saved = unique(asList(p?.head_of).map(serviceDepartment));
+  return saved.length ? saved : staffDepartments(p, fallback).slice(0, 1);
+}
+
 export async function loadStaff(): Promise<StaffMember[]> {
   const [profiles, hr] = await Promise.all([
     supabase.from('profiles').select('*').order('full_name'),
@@ -50,15 +72,15 @@ export async function loadStaff(): Promise<StaffMember[]> {
     .filter((p: any) => hrByEmail.get((p.email || '').toLowerCase())?.status !== 'inactive')
     .map((p: any) => {
       const h = hrByEmail.get((p.email || '').toLowerCase());
-      const extra: string[] = Array.isArray(p.secondary_roles) ? p.secondary_roles : [];
-      const departments = [p.department_id || p.department || h?.dept || h?.department_id, ...extra]
-        .map(serviceDepartment)
-        .filter(Boolean);
+      const fallback = h?.dept || h?.department_id;
+      const headOf = headDepartments(p, fallback);
       return {
         id: p.id,
         name: p.full_name || p.email || 'Staff',
-        departments: Array.from(new Set(departments)),
-        isHead: p.role === 'department_head' || extra.includes('department_head'),
+        departments: unique([...staffDepartments(p, fallback), ...headOf]),
+        headOf,
+        isHead: headOf.length > 0,
+        roles: unique([p.role, ...asList(p.secondary_roles)]),
       };
     });
 }
@@ -68,6 +90,18 @@ export interface WorkNotice {
   title: string;
   message: string;
   serviceId?: string;
+}
+
+/** Tells the heads of the departments these services belong to */
+export async function notifyHeadsOfServices(services: string[], title: string, message: string): Promise<void> {
+  const departments = unique(services.map(s => departmentOfJob({ title: s })).filter(d => SERVICE_DEPARTMENT_IDS.includes(d)));
+  if (!departments.length) return;
+  try {
+    const heads = (await loadStaff()).filter(s => s.headOf.some(d => departments.includes(d)));
+    await sendWorkNotices(heads.map(h => ({ recipientId: h.id, title, message })));
+  } catch (err) {
+    console.warn('Department heads were not notified:', err);
+  }
 }
 
 /**

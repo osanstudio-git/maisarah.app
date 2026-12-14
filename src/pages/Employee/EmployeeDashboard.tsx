@@ -108,7 +108,7 @@ const AnnouncementCard = ({ ann, isAr }: { ann: Announcement; isAr: boolean }) =
 // ---------------------------------------------------------------------------
 const EmployeeDashboard = () => {
   const { t, i18n } = useTranslation();
-  const { user, role, departmentId } = useAuth();
+  const { user, role, departmentId, extraDepartments } = useAuth();
   const isAr = i18n.language === 'ar';
   const [stats, setStats] = useState<DashboardStats>({
     totalClients: 0,
@@ -172,7 +172,8 @@ const EmployeeDashboard = () => {
           totalServicesCount = svcList.length;
           completedCount = svcList.filter(s => s.status === 'completed').length;
         } else {
-          const clientDsrSet = getDepartmentClientIdsFromDSR(user?.id, effectiveDeptId);
+          const myDepartments = [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))];
+          const clientDsrSet = new Set(myDepartments.flatMap(d => Array.from(getDepartmentClientIdsFromDSR(user?.id, d))));
           const clientServicesMap = new Map<string, Array<{ title: string; employee_id?: string | null; department_id?: string | null }>>();
           for (const s of svcList) {
             if (!s.client_id) continue;
@@ -180,14 +181,14 @@ const EmployeeDashboard = () => {
             clientServicesMap.get(s.client_id)!.push(s);
           }
           const scopedClients = allClients.filter(c =>
-            isClientRelevantToDepartment(c, user?.id, effectiveDeptId, clientServicesMap, clientDsrSet)
+            myDepartments.some(d => isClientRelevantToDepartment(c, user?.id, d, clientServicesMap, clientDsrSet))
           );
           clientsCount = scopedClients.length;
 
           const scopedServices = svcList.filter(s =>
             (s.employee_id && user?.id && s.employee_id === user.id) ||
-            (s.department_id && normalizeDepartmentId(s.department_id) === effectiveDeptId) ||
-            isServiceMatchingDepartment(s.title, effectiveDeptId)
+            (s.department_id && myDepartments.includes(normalizeDepartmentId(s.department_id))) ||
+            myDepartments.some(d => isServiceMatchingDepartment(s.title, d))
           );
           totalServicesCount = scopedServices.length;
           completedCount = scopedServices.filter(s => s.status === 'completed').length;
@@ -252,7 +253,7 @@ const EmployeeDashboard = () => {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [user?.id, role, effectiveDeptId]);
+  }, [user?.id, role, effectiveDeptId, extraDepartments]);
 
   useEffect(() => {
     fetchDashboardData(false);

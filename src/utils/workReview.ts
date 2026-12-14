@@ -1,0 +1,82 @@
+import { supabase } from '../lib/supabaseClient';
+import { departmentOfJob, sendWorkNotices, type StaffMember } from './assignWork';
+
+/**
+ * Finishing a work: the employee sends it for review and the department head approves it or
+ * sends it back. With no head, or when the work is the head's own, the employee completes it.
+ */
+
+export interface ReviewJob {
+  id: string;
+  title?: string | null;
+  department_id?: string | null;
+  employee_id?: string | null;
+  client_id?: string | null;
+  clients?: { company_name?: string | null; assigned_employee_id?: string | null } | null;
+}
+
+/** Who has to approve this work. Empty when nobody does. */
+export function reviewersOf(job: ReviewJob, staff: StaffMember[]): StaffMember[] {
+  const department = departmentOfJob(job);
+  const heads = staff.filter(s => s.headOf.includes(department));
+  return heads.some(h => h.id === job.employee_id) ? [] : heads;
+}
+
+/** Saves a change to a work. review_note is left out on a database that does not have it yet. */
+export async function saveWork(id: string, values: Record<string, unknown>): Promise<string> {
+  const payload = { ...values };
+  for (let i = 0; i < 3; i++) {
+    const { data, error } = await supabase.from('services').update(payload).eq('id', id).select('id');
+    if (!error) return data?.length ? '' : 'Not saved. You may not have permission.';
+    const missing = error.message.match(/'([^']+)' column|column "?(?:services\.)?(\w+)"? /i);
+    const column = missing?.[1] || missing?.[2];
+    if (!column || !(column in payload)) return error.message;
+    delete payload[column];
+  }
+  return 'Not saved.';
+}
+
+const lineOf = (job: ReviewJob) => [job.title, job.clients?.company_name].filter(Boolean).join(' — ');
+
+export async function sendForReview(job: ReviewJob, staff: StaffMember[], isAr: boolean): Promise<string> {
+  const error = await saveWork(job.id, { status: 'under_review', review_note: null });
+  if (error) return error;
+  const worker = staff.find(s => s.id === job.employee_id)?.name;
+  await sendWorkNotices(reviewersOf(job, staff).map(head => ({
+    recipientId: head.id,
+    title: isAr ? 'عمل بانتظار مراجعتك' : 'A work is waiting for your review',
+    message: [lineOf(job), worker].filter(Boolean).join(' · '),
+  })));
+  return '';
+}
+
+/** Marks a work finished and tells the people in CRM who look after the client */
+export async function completeWork(job: ReviewJob, staff: StaffMember[], isAr: boolean, userId?: string): Promise<string> {
+  const error = await saveWork(job.id, { status: 'completed', completed_at: new Date().toISOString(), review_note: null });
+  if (error) return error;
+  const owner = job.clients?.assigned_employee_id;
+  const crm = owner ? [owner] : staff.filter(s => s.roles.includes('crm')).map(s => s.id);
+  const tell = new Set([...crm, job.employee_id || '']);
+  tell.delete('');
+  tell.delete(userId || '');
+  await sendWorkNotices(Array.from(tell, id => ({
+    recipientId: id,
+    title: isAr ? 'تم إنجاز عمل' : 'Work completed',
+    message: lineOf(job),
+  })));
+  return '';
+}
+
+export async function sendBack(job: ReviewJob, note: string, isAr: boolean): Promise<string> {
+  const error = await saveWork(job.id, { status: 'ongoing', review_note: note || null });
+  if (error) return error;
+  if (job.employee_id) {
+    await sendWorkNotices([{
+      recipientId: job.employee_id,
+      serviceId: job.id,
+      title: isAr ? 'أعيد إليك العمل' : 'Work sent back to you',
+      message: [lineOf(job), note].filter(Boolean).join(' · '),
+    }]);
+  }
+  return '';
+}

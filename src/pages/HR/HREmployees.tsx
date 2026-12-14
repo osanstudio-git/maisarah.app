@@ -114,7 +114,7 @@ export default function HREmployees() {
 
           // Map department
           let rawDept = hrEmp?.dept || p.department || p.department_id || '';
-          let dept = getNormalizedDeptName(rawDept, p.role || hrEmp?.role, hrEmp?.role);
+          let dept = getDepartmentById(p.department_id)?.name || getNormalizedDeptName(rawDept, p.role || hrEmp?.role, hrEmp?.role);
 
           // Map role
           let role = hrEmp?.role;
@@ -612,7 +612,6 @@ export default function HREmployees() {
       const { error: dbErr } = await supabase.from('hr_employees').update({
         full_name: profileEditForm.name,
         role: profileEditForm.role,
-        dept: profileEditForm.dept,
         email: profileEditForm.email,
         phone: profileEditForm.phone,
         company_phone: profileEditForm.companyPhone,
@@ -1508,21 +1507,19 @@ export default function HREmployees() {
                 full_name: formData.name,
                 email: cleanEmpEmail,
                 phone: formData.phone,
-                dept: formData.dept,
                 role: formData.role,
                 basic_salary: Number(formData.basicSalary || 0),
                 joined_date: formData.joinedDate,
                 immediate_supervisor: formData.immediateSupervisor
               }, { onConflict: 'id' }),
               supabase.from('hr_recruits').update({
-                dept: formData.dept,
                 role: formData.role,
                 name: formData.name,
                 placement_status: 'placed'
               }).or(`id.eq.${formData.id},email.eq.${cleanEmpEmail}`),
+              // The department is chosen by the manager, so it is not written here
               supabase.from('profiles').update({
-                full_name: formData.name,
-                department_id: departmentId
+                full_name: formData.name
               }).or(`id.eq.${formData.id},email.eq.${cleanEmpEmail}`)
             ]);
           } catch (e) {

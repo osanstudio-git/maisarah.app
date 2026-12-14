@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../../lib/supabaseClient';
 import { getDepartmentById } from '../../../config/departments';
+import { headDepartments, serviceDepartment } from '../../../utils/assignWork';
 
 /** One person on the Employees page: their login (profiles) joined with their HR record (hr_employees). */
 export interface Person {
@@ -18,6 +19,10 @@ export interface Person {
   extraRoles: string[];
   departmentId: string;
   department: string;
+  /** Departments besides the main one */
+  extraDepartments: string[];
+  /** Departments this person is the head of */
+  headOf: string[];
   jobTitle: string;
   salary: number;
   active: boolean;
@@ -81,6 +86,8 @@ function buildPerson(profile: any | null, records: any[], onLeaveIds: Set<string
     extraRoles: asList(profile?.secondary_roles ?? hr?.secondary_roles).filter(r => r !== role),
     departmentId: getDepartmentById(departmentId)?.id || departmentId,
     department: getDepartmentById(departmentId)?.name || hr?.dept || departmentId,
+    extraDepartments: asList(profile?.extra_departments).map(serviceDepartment).filter(d => d && d !== serviceDepartment(departmentId)),
+    headOf: headDepartments(profile, departmentId),
     jobTitle: hr?.role && !lower(hr.role).includes('pending') ? hr.role : '',
     salary: Number(hr?.basic_salary || 0),
     active: !records.some(h => lower(h.status) === 'inactive'),
@@ -294,6 +301,58 @@ export async function setStatus(p: Person, status: 'active' | 'inactive'): Promi
   const { data, error } = await query;
   if (error) return error.message;
   return data?.length ? '' : 'The database did not allow this change.';
+}
+
+const SETUP = 'Run departments_setup.sql in Supabase first.';
+const explain = (message: string) => (/extra_departments|head_of/.test(message) ? SETUP : message);
+
+/** Saves the "also works in" and "head of" lists on the person's login. Returns '' or the problem. */
+export async function saveDepartments(
+  match: { id?: string; email?: string },
+  values: { extra_departments?: string[]; head_of?: string[] },
+): Promise<string> {
+  const query = supabase.from('profiles').update(values);
+  const { data, error } = await (match.id ? query.eq('id', match.id) : query.eq('email', lower(match.email))).select('id');
+  if (error) return explain(error.message);
+  return data?.length ? '' : 'The database did not allow this change.';
+}
+
+/** Makes one person the only head of a department. With no person, the department has no head. */
+export async function setDepartmentHead(people: Person[], department: string, chosenId: string): Promise<string> {
+  const unique = (list: string[]) => Array.from(new Set(list));
+  const others = people.filter(p => p.id !== chosenId && p.headOf.includes(department));
+  const chosen = people.find(p => p.id === chosenId);
+
+  // The new head first: if it cannot be saved, the current head stays
+  for (const person of [...(chosen ? [chosen] : []), ...others]) {
+    if (!person.profile) return `${person.name} has no login yet.`;
+    const gaining = person.id === chosenId;
+    const headOf = gaining
+      ? unique([...person.headOf, department])
+      : person.headOf.filter(d => d !== department);
+
+    let role = person.role;
+    let extra = person.extraRoles;
+    if (gaining && role !== 'department_head') {
+      if (role === 'employee') role = 'department_head';
+      else extra = unique([...extra, 'department_head']);
+    } else if (!gaining && !headOf.length) {
+      extra = extra.filter(r => r !== 'department_head');
+      if (role === 'department_head') role = 'employee';
+    }
+
+    const values: Record<string, unknown> = { head_of: headOf };
+    const main = serviceDepartment(person.departmentId);
+    if (gaining && department !== main) values.extra_departments = unique([...person.extraDepartments, department]);
+    const accessChanged = role !== person.role || extra.join() !== person.extraRoles.join();
+    if (accessChanged) Object.assign(values, { role, secondary_roles: unique([role, ...extra.filter(r => r !== role)]) });
+
+    const { data, error } = await supabase.from('profiles').update(values).eq('id', person.profile.id).select('id');
+    if (error) return explain(error.message);
+    if (!data?.length) return 'The database did not allow this change.';
+    if (accessChanged && person.hr) await supabase.from('hr_employees').update({ accessrole: role }).eq('id', person.hr.id);
+  }
+  return '';
 }
 
 export async function emailExists(email: string): Promise<boolean> {

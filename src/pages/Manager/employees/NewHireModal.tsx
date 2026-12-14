@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { supabase } from '../../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
 import { logActivity } from '../../../lib/activityLogger';
-import { BOARD, callAccount, emailExists, loginWorks, makePassword, today, type NewHire, type Person } from './data';
-import { AccessPicker, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
+import { BOARD, callAccount, emailExists, loginWorks, makePassword, saveDepartments, today, type NewHire, type Person } from './data';
+import { AccessPicker, AlsoWorksIn, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
 
 const suggestEmail = (hire: NewHire) => {
   if (hire.email.includes('@maisarah')) return hire.email;
@@ -49,6 +49,7 @@ export default function NewHireModal({ hire, people, isAr, onClose, onChanged, o
     supervisor: '',
     role: 'employee',
     extraRoles: [] as string[],
+    extraDepartments: [] as string[],
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -88,6 +89,11 @@ export default function NewHireModal({ hire, people, isAr, onClose, onChanged, o
 
     // From here the account exists, so problems are reported next to the login details
     const problems: string[] = [];
+
+    if (form.extraDepartments.length) {
+      const problem = await saveDepartments({ email }, { extra_departments: form.extraDepartments });
+      if (problem) problems.push(`${L('"Also works in" was not saved', 'لم يحفظ "يعمل أيضاً في"')}: ${problem}`);
+    }
 
     // Copy the details collected during recruitment onto the HR record
     const details = Object.fromEntries(Object.entries({
@@ -177,6 +183,7 @@ export default function NewHireModal({ hire, people, isAr, onClose, onChanged, o
             </select>
           </Field>
         </div>
+        <AlsoWorksIn main={form.departmentId} value={form.extraDepartments} isAr={isAr} onChange={extraDepartments => setForm(f => ({ ...f, extraDepartments }))} />
         <AccessPicker role={form.role} extraRoles={form.extraRoles} isAr={isAr} onChange={(role, extraRoles) => setForm(f => ({ ...f, role, extraRoles }))} />
       </form>
     </Modal>

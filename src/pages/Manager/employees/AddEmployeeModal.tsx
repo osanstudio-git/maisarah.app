@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
 import { logActivity } from '../../../lib/activityLogger';
-import { callAccount, emailExists, loginWorks, makePassword } from './data';
-import { AccessPicker, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
+import { callAccount, emailExists, loginWorks, makePassword, saveDepartments } from './data';
+import { AccessPicker, AlsoWorksIn, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
 
 interface Props {
   isAr: boolean;
@@ -14,7 +14,7 @@ interface Props {
 export default function AddEmployeeModal({ isAr, onClose, onChanged, onLogin }: Props) {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [form, setForm] = useState(() => ({
-    name: '', email: '', phone: '', departmentId: '', jobTitle: '', role: 'employee', extraRoles: [] as string[], password: makePassword(),
+    name: '', email: '', phone: '', departmentId: '', jobTitle: '', role: 'employee', extraRoles: [] as string[], extraDepartments: [] as string[], password: makePassword(),
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -46,7 +46,8 @@ export default function AddEmployeeModal({ isAr, onClose, onChanged, onLogin }: 
     }
 
     void logActivity('', form.name, 'service_updated', `Employee added: ${form.name}`, `تمت إضافة موظف: ${form.name}`);
-    onLogin({ name: form.name.trim(), email, password: form.password, phone: form.phone });
+    const problem = form.extraDepartments.length ? await saveDepartments({ email }, { extra_departments: form.extraDepartments }) : '';
+    onLogin({ name: form.name.trim(), email, password: form.password, phone: form.phone, note: problem ? `${L('"Also works in" was not saved', 'لم يحفظ "يعمل أيضاً في"')}: ${problem}` : undefined });
     onChanged(L('Employee added.', 'تمت إضافة الموظف.'));
   };
 
@@ -90,6 +91,7 @@ export default function AddEmployeeModal({ isAr, onClose, onChanged, onLogin }: 
             <input required minLength={8} dir="ltr" className={input} value={form.password} onChange={e => set('password', e.target.value)} />
           </Field>
         </div>
+        <AlsoWorksIn main={form.departmentId} value={form.extraDepartments} isAr={isAr} onChange={extraDepartments => setForm(f => ({ ...f, extraDepartments }))} />
         <AccessPicker role={form.role} extraRoles={form.extraRoles} isAr={isAr} onChange={(role, extraRoles) => setForm(f => ({ ...f, role, extraRoles }))} />
         <p className="text-xs text-gray-500">{L('Add the salary afterwards from their profile.', 'أضف الراتب لاحقاً من ملف الموظف.')}</p>
       </form>

@@ -7,7 +7,7 @@ import { plainService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/s
 import BillingCycleOptions from '../common/BillingCycleOptions';
 import WorkOverview from './WorkOverview';
 import { cycleLabel, paymentInfo, PAYMENT_STATUSES, type BillingCycle, type PaymentStatus } from '../../utils/billing';
-import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember, type WorkNotice } from '../../utils/assignWork';
+import { departmentOfJob, loadStaff, sendWorkNotices, serviceDepartment, type StaffMember, type WorkNotice } from '../../utils/assignWork';
 
 export interface ComboClient {
   id: string;
@@ -89,7 +89,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   const client = clients.find(c => c.id === clientId);
   const clientName = client?.companyName || client?.name || '';
   const staffName = (id?: string | null) => staff.find(s => s.id === id)?.name || '';
-  const headsOf = (dept: string) => staff.filter(s => s.isHead && s.departments.includes(dept));
+  const headsOf = (dept: string) => staff.filter(s => s.headOf.includes(dept));
 
   useEffect(() => {
     loadStaff()
@@ -104,9 +104,10 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       supabase.from('clients').select('*').eq('id', id).maybeSingle(),
     ]);
     if (svc.error) setMessage({ ok: false, text: `Could not load works: ${svc.error.message}` });
-    setWorks((svc.data || []).filter((w: any) => w.status !== 'cancelled'));
+    // A department head sees only their own department's works
+    setWorks((svc.data || []).filter((w: any) => w.status !== 'cancelled' && (!lock || departmentOfJob(w) === lock)));
     setSupervisorId(row.data?.assigned_employee_id || '');
-  }, []);
+  }, [lock]);
 
   useEffect(() => {
     setRows([emptyRow(lock)]);

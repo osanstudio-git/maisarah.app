@@ -1017,7 +1017,7 @@ const generateUUID = (): string => {
 // ---------------------------------------------------------------------------
 const ClientManager = () => {
   const { t, i18n } = useTranslation();
-  const { user, role, departmentId } = useAuth();
+  const { user, role, departmentId, extraDepartments } = useAuth();
   const isAr = i18n.language === 'ar';
   const ticketRef = useRef<HTMLDivElement>(null);
 
@@ -1417,7 +1417,8 @@ const ClientManager = () => {
       setAllClients(allClients);
 
       if (!isManager && user?.id) {
-        const clientDsrSet = getDepartmentClientIdsFromDSR(user.id, effectiveDeptId);
+        const myDepartments = [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))];
+        const clientDsrSet = new Set(myDepartments.flatMap(d => Array.from(getDepartmentClientIdsFromDSR(user.id, d))));
         const clientServicesMap = new Map<string, Array<{ title: string; employee_id?: string | null; department_id?: string | null }>>();
 
         for (const s of svcList) {
@@ -1429,7 +1430,7 @@ const ClientManager = () => {
         }
 
         const scopedClients = allClients.filter(c =>
-          isClientRelevantToDepartment(c, user.id, effectiveDeptId, clientServicesMap, clientDsrSet)
+          myDepartments.some(d => isClientRelevantToDepartment(c, user.id, d, clientServicesMap, clientDsrSet))
         );
 
         if (scopedClients.length > 0) {
@@ -1447,7 +1448,7 @@ const ClientManager = () => {
     } finally {
       setLoading(false);
     }
-  }, [isManager, user?.id, effectiveDeptId]);
+  }, [isManager, user?.id, effectiveDeptId, extraDepartments]);
 
   useEffect(() => {
     fetchClients();

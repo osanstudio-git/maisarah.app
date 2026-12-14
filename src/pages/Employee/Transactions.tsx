@@ -38,6 +38,8 @@ import {
 } from 'lucide-react';
 import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate, getDSREntries, updateDSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
+import { departmentOfJob, loadStaff, type StaffMember } from '../../utils/assignWork';
+import { completeWork, reviewersOf, sendForReview } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
@@ -123,12 +125,25 @@ const COLUMNS = [
 
 export default function Transactions() {
   const { t, i18n } = useTranslation();
-  const { user, role, departmentId } = useAuth();
+  const { user, role, departmentId, extraDepartments } = useAuth();
   const isAr = i18n.language === 'ar';
 
   const effectiveDeptId = React.useMemo(() => {
     return normalizeDepartmentId(departmentId || user?.user_metadata?.department_id);
   }, [departmentId, user?.user_metadata?.department_id]);
+
+  /** Main department and the ones they also work in */
+  const myDepartments = React.useMemo(
+    () => [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))],
+    [effectiveDeptId, extraDepartments],
+  );
+  /** CRM and department heads see only their own tasks here */
+  const ownOnly = role === 'crm' || role === 'department_head';
+
+  const [team, setTeam] = useState<StaffMember[]>([]);
+  useEffect(() => {
+    loadStaff().then(setTeam).catch(err => console.warn('Could not load staff:', err));
+  }, []);
 
   const [tasks, setTasks] = useState<ServiceTask[]>([]);
   const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string | null }>>([]);
@@ -209,7 +224,8 @@ export default function Transactions() {
               company_name,
               email,
               phone,
-              is_archived
+              is_archived,
+              assigned_employee_id
             )
           `)
           .order('created_at', { ascending: false }),
@@ -250,14 +266,14 @@ export default function Transactions() {
           if (task.status === 'cancelled' || clientObj?.is_archived) return false;
           if (role === 'manager' || role === 'admin') return true;
           if (task.employee_id && user?.id && task.employee_id === user.id) return true;
+          if (ownOnly) return false;
           // Not given to anyone yet: only that department can see it
           if (!task.employee_id) {
-            if (task.department_id) return normalizeDepartmentId(task.department_id) === effectiveDeptId;
-            return isServiceMatchingDepartment(task.title, effectiveDeptId);
+            if (task.department_id) return myDepartments.includes(normalizeDepartmentId(task.department_id));
+            return myDepartments.some(d => isServiceMatchingDepartment(task.title, d));
           }
-          if (task.department_id && normalizeDepartmentId(task.department_id) === effectiveDeptId) return true;
-          if (isServiceMatchingDepartment(task.title, effectiveDeptId)) return true;
-          return false;
+          if (task.department_id && myDepartments.includes(normalizeDepartmentId(task.department_id))) return true;
+          return myDepartments.some(d => isServiceMatchingDepartment(task.title, d));
         })
         .map((task: any) => {
           const budgetMatch = task.description?.match(/Contract Fee: OMR\s*(\d+(\.\d+)?)/i) || task.description?.match(/Fee: OMR\s*(\d+(\.\d+)?)/i);
@@ -280,7 +296,7 @@ export default function Transactions() {
     } finally {
       setLoading(false);
     }
-  }, [user?.id, role, effectiveDeptId]);
+  }, [user?.id, role, effectiveDeptId, myDepartments, ownOnly]);
 
   useEffect(() => {
     fetchTasks();
@@ -431,38 +447,59 @@ export default function Transactions() {
   };
 
   // ── Move Task Stage (e.g. Under Review or Completed) ──────────────────────
-  const handleUpdateStatus = async (taskId: string, newStatus: ServiceTask['status']) => {
-    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, status: newStatus } : t));
+  // ── Finishing a task: review by the department head, when there is one ────
+  const reviewJob = (task: any) => {
+    const client = Array.isArray(task.clients) ? task.clients[0] : task.clients;
+    return { ...task, clients: client };
+  };
 
-    try {
-      const payload: any = { status: newStatus };
-      if (newStatus === 'completed') {
-        payload.completed_at = new Date().toISOString();
+  const runReview = async (action: () => Promise<string>, done: string) => {
+    const error = await action();
+    setNotification(error
+      ? { show: true, title: isAr ? 'خطأ' : 'Error', message: error, type: 'error' }
+      : { show: true, title: isAr ? 'تم الحفظ' : 'Saved', message: done, type: 'success' });
+    fetchTasks();
+  };
+
+  const finishButton = (task: ServiceTask, block = false) => {
+    const reviewers = reviewersOf(task, team);
+    const mine = reviewers.some(r => r.id === user?.id);
+    const shape = `flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black transition-colors cursor-pointer ${block ? 'w-full' : ''}`;
+    const approve = `${shape} bg-emerald-600 hover:bg-emerald-700 text-white`;
+    const complete = () => runReview(() => completeWork(reviewJob(task), team, isAr, user?.id), isAr ? 'تم إنجاز المهمة.' : 'Task completed.');
+
+    if (task.status === 'under_review') {
+      if (reviewers.length && !mine) {
+        return <span className={`${shape} bg-purple-50 text-purple-800 cursor-default`}>{isAr ? `بانتظار ${reviewers[0].name}` : `Waiting for ${reviewers[0].name}`}</span>;
       }
-
-      let { error } = await supabase.from('services').update(payload).eq('id', taskId);
-      if (error && error.message?.includes('completed_at')) {
-        delete payload.completed_at;
-        const retry = await supabase.from('services').update(payload).eq('id', taskId);
-        error = retry.error;
-      }
-      if (error) throw error;
-
-      setNotification({
-        show: true,
-        title: isAr ? 'تم تحديث الحالة' : 'Status Updated',
-        message: isAr ? 'تم حفظ حالة المهمة بنجاح.' : `Task moved to ${newStatus}.`,
-        type: 'success'
-      });
-    } catch (err: any) {
-      setNotification({
-        show: true,
-        title: isAr ? 'خطأ' : 'Error',
-        message: err.message || 'Failed to update status',
-        type: 'error'
-      });
-      fetchTasks();
+      return (
+        <button type="button" onClick={complete} className={approve}>
+          <CheckCircle2 size={13} />
+          <span>{isAr ? 'اعتماد الإنجاز' : 'Complete'}</span>
+        </button>
+      );
     }
+    if (!reviewers.length) {
+      // A head's own work is finished by the head, not by the people under them
+      const headsOwn = team.some(s => s.id === task.employee_id && s.headOf.includes(departmentOfJob(reviewJob(task))));
+      if (headsOwn && task.employee_id !== user?.id && role !== 'manager') return null;
+      return (
+        <button type="button" onClick={complete} className={approve}>
+          <CheckCircle2 size={13} />
+          <span>{isAr ? 'إنجاز' : 'Complete'}</span>
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => runReview(() => sendForReview(reviewJob(task), team, isAr), isAr ? 'أرسلت إلى رئيس القسم.' : 'Sent to the department head.')}
+        className={`${shape} bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200`}
+      >
+        <Send size={13} />
+        <span>{isAr ? 'إرسال للمراجعة' : 'Send for review'}</span>
+      </button>
+    );
   };
 
   // ── Create / Edit / Delete Unified Task & Service ─────────────────────────
@@ -994,6 +1031,11 @@ export default function Transactions() {
                                 })}
                               </div>
                             )}
+                            {(task as any).review_note && task.status !== 'completed' && (
+                              <p className="rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800">
+                                {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
+                              </p>
+                            )}
                             {task.description && (
                               <p className="text-[11px] text-gray-500 font-medium line-clamp-1 max-w-xs">
                                 {task.description}
@@ -1070,25 +1112,11 @@ export default function Transactions() {
                                   <Receipt size={13} />
                                   <span>{isAr ? 'تسجيل دفعة' : 'Payment'}</span>
                                 </button>
-                                <button
-                                  onClick={() => handleUpdateStatus(task.id, 'under_review')}
-                                  className="flex items-center gap-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 px-3 py-1.5 rounded-xl text-xs font-black transition-colors"
-                                >
-                                  <Send size={13} />
-                                  <span>{isAr ? 'للمراجعة' : 'Review'}</span>
-                                </button>
+                                {finishButton(task)}
                               </>
                             )}
 
-                            {task.status === 'under_review' && (
-                              <button
-                                onClick={() => handleUpdateStatus(task.id, 'completed')}
-                                className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition-colors"
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>{isAr ? 'اعتماد الإنجاز' : 'Complete'}</span>
-                              </button>
-                            )}
+                            {task.status === 'under_review' && finishButton(task)}
 
                             {task.status === 'completed' && (
                               <span className="flex items-center gap-1 text-emerald-600 font-black text-xs">
@@ -1187,6 +1215,11 @@ export default function Transactions() {
                             </p>
                           )}
 
+                          {(task as any).review_note && task.status !== 'completed' && (
+                            <p className="rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800">
+                              {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
+                            </p>
+                          )}
                           {/* Budget & Due Date */}
                           <div className="flex items-center justify-between text-[11px] text-gray-400 pt-2 border-t border-gray-50 flex-wrap gap-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1242,26 +1275,12 @@ export default function Transactions() {
                                   <Receipt size={13} />
                                   <span>{isAr ? 'تسجيل دفعة' : 'Log Payment'}</span>
                                 </button>
-                                <button
-                                  onClick={() => handleUpdateStatus(task.id, 'under_review')}
-                                  className="flex-1 flex items-center justify-center gap-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 py-1.5 rounded-xl text-[11px] font-black transition-colors"
-                                >
-                                  <Send size={13} />
-                                  <span>{isAr ? 'للمراجعة' : 'Review'}</span>
-                                </button>
+                                <div className="flex-1">{finishButton(task, true)}</div>
                               </div>
                             )}
 
                             {/* If Under Review -> Option to complete */}
-                            {task.status === 'under_review' && (
-                              <button
-                                onClick={() => handleUpdateStatus(task.id, 'completed')}
-                                className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded-xl text-xs font-black transition-colors"
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>{isAr ? 'اعتماد الإنجاز كـ مكتمل' : 'Mark as Completed'}</span>
-                              </button>
-                            )}
+                            {task.status === 'under_review' && finishButton(task, true)}
                           </div>
                         </div>
                       );

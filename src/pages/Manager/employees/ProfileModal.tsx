@@ -3,8 +3,9 @@ import { supabase } from '../../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
 import { logActivity } from '../../../lib/activityLogger';
 import NumericInput from '../../../components/common/NumericInput';
-import { accountValues, BOARD, PROTECTED_EMAILS, roleName, setNewPassword, setStatus, syncAccount, type Person } from './data';
-import { AccessPicker, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
+import { departmentOfJob, serviceDepartment } from '../../../utils/assignWork';
+import { accountValues, BOARD, PROTECTED_EMAILS, roleName, saveDepartments, setNewPassword, setStatus, syncAccount, type Person } from './data';
+import { AccessPicker, AlsoWorksIn, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
 
 const formOf = (p: Person) => {
   const hr = p.hr || {};
@@ -22,6 +23,7 @@ const formOf = (p: Person) => {
     accommodation_status: hr.accommodation_status || '',
     accommodation_details: hr.accommodation_details || '',
     departmentId: p.departmentId,
+    extraDepartments: p.extraDepartments,
     jobTitle: p.jobTitle,
     immediate_supervisor: hr.immediate_supervisor || '',
     joined_date: hr.joined_date || '',
@@ -94,6 +96,27 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
     const changes = hrChanges(before, form);
     const fail = (message: string) => { setError(`${L('Not saved', 'لم يتم الحفظ')}: ${message}`); setBusy(false); };
 
+    // Say what moving this person leaves behind, before anything is saved
+    const nameOfDepartment = (id: string) => (isAr ? getDepartmentById(id)?.name_ar : getDepartmentById(id)?.name) || id;
+    const newMain = serviceDepartment(form.departmentId);
+    const extra = form.extraDepartments.filter(d => d !== newMain);
+    const after = [newMain, ...extra];
+    const removed = [serviceDepartment(before.departmentId), ...before.extraDepartments].filter(d => d && !after.includes(d));
+    const losesHeadAccess = form.role !== 'department_head' && !form.extraRoles.includes('department_head');
+    const stopsHeading = losesHeadAccess ? person.headOf : person.headOf.filter(d => removed.includes(d));
+    if (removed.length) {
+      const { data: open } = await supabase.from('services').select('title, department_id, status').eq('employee_id', person.id);
+      const count = (open || []).filter((w: any) => w.status !== 'completed' && w.status !== 'cancelled' && removed.includes(departmentOfJob(w))).length;
+      if (count && !window.confirm(L(
+        `${person.name} has ${count} open work(s) in ${removed.map(nameOfDepartment).join(', ')}. They stay assigned to ${person.name}. Reassign them if someone else should finish them.\n\nSave the change?`,
+        `لدى ${person.name} ${count} عمل مفتوح في ${removed.map(nameOfDepartment).join('، ')}. تبقى الأعمال باسمه. أعد تكليفها إن كان غيره سينجزها.\n\nحفظ التغيير؟`,
+      ))) { setBusy(false); return; }
+    }
+    if (stopsHeading.length && !window.confirm(L(
+      `${person.name} is the head of ${stopsHeading.map(nameOfDepartment).join(', ')}. After this change that department may have no head. Choose a new one on the Departments page.\n\nSave the change?`,
+      `${person.name} رئيس قسم ${stopsHeading.map(nameOfDepartment).join('، ')}. بعد التغيير قد يبقى القسم بلا رئيس. اختر رئيساً من صفحة الأقسام.\n\nحفظ التغيير؟`,
+    ))) { setBusy(false); return; }
+
     if (Object.keys(changes).length) {
       const query = person.hr
         ? supabase.from('hr_employees').update(changes).eq('id', person.hr.id).select('id')
@@ -115,6 +138,19 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
       const { data, error: profileError } = await supabase.from('profiles').update(profileChanges).eq('id', person.profile.id).select('id');
       if (profileError) return fail(profileError.message);
       if (!data?.length) return fail(L('the database did not allow the account change.', 'لم يسمح النظام بتغيير الحساب.'));
+    }
+
+    // Other departments, and dropping headship where it no longer applies
+    if (person.profile) {
+      const lists: { extra_departments?: string[]; head_of?: string[] } = {};
+      if (extra.join() !== before.extraDepartments.join()) lists.extra_departments = extra;
+      const saved: string[] = Array.isArray(person.profile.head_of) ? person.profile.head_of : [];
+      const kept = losesHeadAccess ? [] : saved.filter(d => !removed.includes(d));
+      if (kept.join() !== saved.join()) lists.head_of = kept;
+      if (Object.keys(lists).length) {
+        const problem = await saveDepartments({ id: person.profile.id }, lists);
+        if (problem) return fail(problem);
+      }
     }
 
     // Portal access is also stored on the login account itself
@@ -198,6 +234,8 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
     [L('Job', 'الوظيفة'), [
       [L('Job title', 'المسمى الوظيفي'), person.jobTitle],
       [L('Department', 'القسم'), person.department],
+      [L('Also works in', 'يعمل أيضاً في'), person.extraDepartments.map(d => getDepartmentById(d)?.name || d).join(', ')],
+      [L('Head of', 'رئيس قسم'), person.headOf.map(d => getDepartmentById(d)?.name || d).join(', ')],
       [L('Supervisor', 'المشرف'), person.hr?.immediate_supervisor],
       [L('Joined', 'تاريخ الالتحاق'), person.hr?.joined_date],
       [L('Type', 'التصنيف'), person.hr?.employee_type],
@@ -313,6 +351,10 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
             {date('joined_date', L('Joined', 'تاريخ الالتحاق'))}
             {choice('employee_type', L('Type', 'التصنيف'), ['Experienced', 'Trainee', 'Worker'])}
           </div>
+
+          {person.profile && (
+            <AlsoWorksIn main={form.departmentId} value={form.extraDepartments} isAr={isAr} onChange={value => set('extraDepartments', value)} />
+          )}
 
           {!protectedAccount && (
             <AccessPicker role={form.role} extraRoles={form.extraRoles} isAr={isAr} onChange={(role, extraRoles) => setForm(f => ({ ...f, role, extraRoles }))} />

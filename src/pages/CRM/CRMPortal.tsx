@@ -38,7 +38,7 @@ import { createLeadForQuote } from '../../utils/quoteLead';
 import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
 import { addDSREntry } from '../../utils/dsrSync';
-import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { loadStaff, notifyHeadsOfServices, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import ComboWork from '../../components/crm/ComboWork';
 import { debounce } from '../../utils/debounce';
@@ -1201,14 +1201,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         deadline: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
       }]);
 
-      await supabase.from('notifications').insert([{
-        role: 'hod',
-        type: 'new_client',
-        title: 'New Client Job Task — Quote Accepted!',
-        message: `Client "${quotation.clientName}" accepted quote (${serviceName}). Please assign to employee.`,
-        ref_id: newClient ? newClient.id : undefined,
-        ref_table: 'clients',
-      }]);
+      await notifyHeadsOfServices([serviceName], 'New Client Job Task — Quote Accepted!', `Client "${quotation.clientName}" accepted quote (${serviceName}).`);
 
       await supabase.from('notifications').insert([{
         role: 'accountant',
@@ -1429,14 +1422,7 @@ This will add the client (if not already registered), a job task and an unpaid D
       }
 
       // 4. Send notification to HOD
-      if (!(clientForm.createTask && clientForm.services.length > 0)) await supabase.from('notifications').insert([{
-        role: 'hod',
-        type: 'new_client',
-        title: isCorporate ? 'New B2B Client Onboarded' : 'New Direct Client Onboarded',
-        message: `Client "${company}" added. Services: ${clientForm.services.join(', ')}.`,
-        ref_id: newClient ? newClient.id : undefined,
-        ref_table: 'clients',
-      }]);
+      if (!(clientForm.createTask && clientForm.services.length > 0)) await notifyHeadsOfServices(clientForm.services, isCorporate ? 'New B2B Client Onboarded' : 'New Direct Client Onboarded', `Client "${company}" added. Services: ${clientForm.services.join(', ')}.`);
 
       // 5. Open portal access modal if checked and email provided
       if (clientForm.sendPortalAccess && cleanEmail) {
@@ -1570,14 +1556,7 @@ This will add the client (if not already registered), a job task and an unpaid D
       }
 
       // 4. Send notification to HOD
-      await supabase.from('notifications').insert([{
-        role: 'hod',
-        type: 'new_client',
-        title: 'New Client Onboarded',
-        message: `Client "${company}" added. Services: ${directClientForm.services.join(', ')}.`,
-        ref_id: newClient ? newClient.id : undefined,
-        ref_table: 'clients',
-      }]);
+      await notifyHeadsOfServices(directClientForm.services, 'New Client Onboarded', `Client "${company}" added. Services: ${directClientForm.services.join(', ')}.`);
 
       // 5. Open portal access modal if checked and email provided
       if (directClientForm.sendPortalAccess && cleanEmail) {
@@ -1805,14 +1784,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       // C. HOD Notification
       secondaryTasks.push(
-        Promise.resolve(supabase.from('notifications').insert([{
-          role: 'hod',
-          type: 'new_client',
-          title: 'New Client Onboarded via CRM',
-          message: `Client "${clientName}" onboarded. Services: ${onboardForm.servicePackage.join(', ') || 'General'}. Manager: ${onboardForm.overallManager}.`,
-          ref_id: finalClientId,
-          ref_table: 'clients',
-        }]))
+        notifyHeadsOfServices(onboardForm.servicePackage, 'New Client Onboarded via CRM', `Client "${clientName}" onboarded. Services: ${onboardForm.servicePackage.join(', ') || 'General'}.`)
       );
 
       // Execute secondary tasks asynchronously without blocking the UI
@@ -1914,14 +1886,7 @@ This will add the client (if not already registered), a job task and an unpaid D
       }).eq('id', qualifyingLead.id);
 
       // 4. Notify HOD
-      await supabase.from('notifications').insert([{
-        role: 'hod',
-        type: 'new_client',
-        title: 'Lead Converted & Job Task Created',
-        message: `Client "${qualifyingLead.name}" onboarded for ${detailedService}. Manager: ${managerName}. Job Task dispatched to HOD workspace!`,
-        ref_id: newClientRow.id,
-        ref_table: 'clients',
-      }]);
+      await notifyHeadsOfServices([detailedService], 'Lead Converted & Job Task Created', `Client "${qualifyingLead.name}" onboarded for ${detailedService}. Manager: ${managerName}.`);
 
       if (convertForm.sendPortalAccess && qualifyingLead.email) {
         setPortalTarget({

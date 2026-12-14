@@ -11,7 +11,6 @@ import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
 import LanguageSwitcher from './LanguageSwitcher';
 
-import { getHierarchyMode, subscribeHierarchyMode, type HierarchyMode } from '../utils/workflowConfig';
 import { staffName } from '../utils/staffName';
 import { checkNewPassword, passwordErrorText } from '../utils/password';
 
@@ -47,7 +46,6 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
-  const [hierarchyMode, setHierarchyModeState] = useState<HierarchyMode>(getHierarchyMode());
 
   // Change Password State
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
@@ -90,10 +88,6 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     }
   };
 
-  useEffect(() => {
-    return subscribeHierarchyMode((mode) => setHierarchyModeState(mode));
-  }, []);
-
   const displayName = staffName({ full_name: user?.user_metadata?.full_name, email: user?.email });
 
   const portalNames: Record<string, { en: string; ar: string; icon: string }> = {
@@ -115,13 +109,8 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     if (role) list.add(role);
     (secondaryRoles || []).forEach(r => list.add(r));
 
-    // Filter out HOD portal if in Flat / Direct Employee Mode
-    if (hierarchyMode === 'direct_employee') {
-      list.delete('department_head');
-    }
-
     return Array.from(list);
-  }, [role, secondaryRoles, hierarchyMode]);
+  }, [role, secondaryRoles]);
 
   // ── Fetch Notifications ───────────────────────────────────────────────────
   const fetchNotifications = useCallback(async () => {
@@ -200,8 +189,9 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
       return;
     }
     if (n.type !== 'job_assigned') return;
-    if (role === 'department_head') navigate('/hod/work-routing');
-    else if (role === 'employee' && n.ref_table === 'services' && n.ref_id) navigate(`/employee/tasks?task=${n.ref_id}`);
+    // A notice with a work attached was sent to the person doing it
+    if (n.ref_table === 'services' && n.ref_id && ['employee', 'crm', 'department_head'].includes(role || '')) navigate(`/employee/tasks?task=${n.ref_id}`);
+    else if (role === 'department_head') navigate('/hod/works');
   };
 
   // Mark all as read

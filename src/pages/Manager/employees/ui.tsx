@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import { ROLES } from './data';
+import { getDepartmentById } from '../../../config/departments';
+import { serviceDepartment } from '../../../utils/assignWork';
+import { SERVICE_DEPARTMENT_IDS } from '../../../utils/serviceCatalog';
 
 export const input =
   'w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#A11212] disabled:bg-gray-50 disabled:text-gray-500';
@@ -43,6 +46,34 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export const ErrorBox = ({ text }: { text: string }) =>
   text ? <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">{text}</p> : null;
+
+/** Departments a person works in besides the main one */
+export function AlsoWorksIn({ main, value, isAr, onChange }: {
+  main: string;
+  value: string[];
+  isAr: boolean;
+  onChange: (value: string[]) => void;
+}) {
+  const mainId = serviceDepartment(main);
+  return (
+    <div>
+      <span className="mb-1 block text-xs font-medium text-gray-500">{isAr ? 'يعمل أيضاً في' : 'Also works in'}</span>
+      <div className="flex flex-wrap gap-2">
+        {SERVICE_DEPARTMENT_IDS.filter(id => id !== mainId).map(id => (
+          <label key={id} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-700">
+            <input
+              type="checkbox"
+              className="accent-[#A11212]"
+              checked={value.includes(id)}
+              onChange={e => onChange(e.target.checked ? [...value, id] : value.filter(x => x !== id))}
+            />
+            {isAr ? getDepartmentById(id)?.name_ar || id : getDepartmentById(id)?.name || id}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** Main access role plus any extra portals */
 export function AccessPicker({ role, extraRoles, isAr, onChange }: {
