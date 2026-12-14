@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Building2, ChevronLeft, FileText, Lock, MessageCircle, Paperclip, Search, Send, Unlock, Users, X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { CHATS_READ_EVENT } from '../../utils/unreadMessages';
 import { useAuth } from '../../hooks/useAuth';
 import { roleLabel } from '../../utils/staffName';
 import { departmentName } from '../../utils/departmentRecords';
@@ -68,6 +69,7 @@ const Messaging = () => {
 
   const markRead = useCallback(async (key: string) => {
     await supabase.rpc('mark_chat_read', { chat: key });
+    window.dispatchEvent(new Event(CHATS_READ_EVENT));
     setSummary(all => (all[key] ? { ...all, [key]: { ...all[key], unread: 0 } } : all));
   }, []);
 

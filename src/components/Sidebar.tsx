@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
 import { APPROVAL_TABLES, countPendingApprovals } from '../utils/pendingApprovals';
+import { CHATS_READ_EVENT, countUnreadMessages } from '../utils/unreadMessages';
 import { getMenuItems, type MenuItem } from './navigation';
 
 /** Which folded sections the user has opened or closed */
@@ -23,6 +24,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
   const isAr = i18n.language === 'ar';
   const location = useLocation();
   const [waiting, setWaiting] = useState(0);
+  const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState<Record<string, boolean>>(readOpen);
 
   // Number beside Approvals for the manager, kept up to date
@@ -40,9 +42,33 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
     };
   }, [role, location.pathname]);
 
+  // Number beside Messages for the manager: unread chat messages
+  useEffect(() => {
+    if (role !== 'manager') return;
+    let latest = 0;
+    const load = () => {
+      const mine = ++latest;
+      void countUnreadMessages().then(count => { if (mine === latest) setUnread(count); });
+    };
+    load();
+    const channel = supabase
+      .channel('sidebar-messages')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, load)
+      .subscribe();
+    window.addEventListener(CHATS_READ_EVENT, load);
+    return () => {
+      latest = -1;
+      window.removeEventListener(CHATS_READ_EVENT, load);
+      supabase.removeChannel(channel);
+    };
+  }, [role, location.pathname]);
+
+  const items = getMenuItems(role, isAr, t, waiting)
+    .map(item => (item.path === '/manager/messages' ? { ...item, badge: unread } : item));
+
   // Group the items under their section headings
   const groups: { title: string; items: MenuItem[] }[] = [];
-  getMenuItems(role, isAr, t, waiting).forEach(item => {
+  items.forEach(item => {
     if (item.section || groups.length === 0) groups.push({ title: item.section || '', items: [] });
     groups[groups.length - 1].items.push(item);
   });
@@ -50,6 +76,12 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
   // Work and Clients start open; the rest start folded to keep the menu short
   const isGroupOpen = (title: string, index: number, items: MenuItem[]) =>
     !title || (open[title] ?? (index < 3 || items.some(i => i.path === location.pathname)));
+
+  // Reaching a page opens its group, even one that was folded
+  const currentSection = groups.find(g => g.items.some(i => i.path === location.pathname))?.title;
+  useEffect(() => {
+    if (currentSection) setOpen(all => (all[currentSection] === false ? { ...all, [currentSection]: true } : all));
+  }, [location.pathname, currentSection]);
 
   const toggleGroup = (title: string, value: boolean) => {
     const next = { ...open, [title]: value };
@@ -87,20 +119,20 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
             // A closed group still shows how many things are waiting inside it
             const hidden = shown ? 0 : group.items.reduce((sum, i) => sum + (i.badge || 0), 0);
             return (
-              <div key={group.title || 'top'} className={index ? 'mt-4' : ''}>
+              <div key={group.title || 'top'} className={index ? 'mt-2' : ''}>
                 {group.title && (
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.title, !shown)}
                     aria-expanded={shown}
-                    className="flex w-full items-center justify-between px-3 pb-1.5 text-xs font-medium text-white/55 hover:text-white cursor-pointer"
+                    className="mb-0.5 flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-semibold text-white/80 hover:bg-white/10 hover:text-white cursor-pointer"
                   >
                     {group.title}
                     <span className="flex items-center gap-2">
                       {!!hidden && (
                         <span className="rounded-full bg-white px-1.5 text-[11px] font-semibold leading-5 text-[#A11212]">{hidden}</span>
                       )}
-                      <ChevronDown size={13} className={`transition-transform ${shown ? '' : isAr ? 'rotate-90' : '-rotate-90'}`} />
+                      <ChevronDown size={15} className={`transition-transform ${shown ? '' : isAr ? 'rotate-90' : '-rotate-90'}`} />
                     </span>
                   </button>
                 )}
