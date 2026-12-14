@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Award, ArrowDown, ArrowUp, CreditCard, Edit2, FileText, MessageCircle, MoreHorizontal, Phone,
+  Award, ArrowDown, ArrowUp, Edit2, FileText, MessageCircle, MoreHorizontal, Phone,
   ShieldCheck, UserCheck, Users, X,
 } from 'lucide-react';
 import { STAGE_CONFIG } from '../../utils/salesCrmSync';
@@ -104,12 +104,11 @@ interface Props {
   leads: CRMLead[];
   quotationsMap: Record<string, QuotationRecord>;
   isAr: boolean;
-  deptLabel: (id: string) => string;
+  deptLabel: (lead: CRMLead) => string;
   overdueOnly: boolean;
   onClearOverdue: () => void;
   onStage: (leadId: string, stage: string) => void;
   onEdit: (lead: CRMLead) => void;
-  onLedger: (lead: CRMLead) => void;
   onQuote: (lead: CRMLead) => void;
   onConvert: (lead: CRMLead) => void;
   onPortal: (lead: CRMLead) => void;
@@ -204,7 +203,7 @@ export default function LeadsTable(p: Props) {
             {list.length > 2 && <span title={list.slice(2).join(', ')} className="rounded-lg bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-600">+{list.length - 2}</span>}
           </div>
         ) : <span className="text-[11px] font-semibold text-amber-700">{t('Not decided', 'لم يحدد')}</span>}
-        {l.department_id && <p className="mt-1 text-[10px] font-semibold text-gray-400">{deptLabel(l.department_id)}</p>}
+        {deptLabel(l) && <p className="mt-1 text-[10px] font-semibold text-gray-400">{deptLabel(l)}</p>}
       </div>
     );
   };
@@ -240,27 +239,7 @@ export default function LeadsTable(p: Props) {
   const valueCell = (l: CRMLead) => {
     const value = Number(l.estimated_value) || 0;
     if (value <= 0) return <span className="text-[11px] font-semibold text-gray-400">{t('No price', 'بدون سعر')}</span>;
-    return (
-      <div>
-        <p className="font-mono text-xs font-black text-emerald-700">OMR {money(value)}</p>
-        {l.status === 'won' && (
-          <button
-            type="button"
-            onClick={e => { stop(e); p.onLedger(l); }}
-            title={t('Open payment ledger', 'دفتر الدفعات')}
-            className={`mt-1 inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${
-              l.payment_status === 'fully_paid' ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : l.payment_status === 'partially_paid' ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-gray-200 bg-gray-100 text-gray-700'}`}
-          >
-            <CreditCard size={9} />
-            {l.payment_status === 'fully_paid' ? t('Paid', 'مسدد')
-              : l.payment_status === 'partially_paid' ? `${money(l.total_paid || 0)} ${t('paid', 'مسدد')}`
-                : t('Unpaid', 'غير مسدد')}
-          </button>
-        )}
-      </div>
-    );
+    return <p className="font-mono text-xs font-black text-emerald-700">OMR {money(value)}</p>;
   };
 
   const followCell = (l: CRMLead) => {
@@ -278,19 +257,17 @@ export default function LeadsTable(p: Props) {
   /** One main button plus a "..." menu with the rest. */
   const actions = (l: CRMLead) => {
     const converted = !!l.converted_client_id;
-    const value = Number(l.estimated_value) || 0;
     const isAudit = l.department_id === 'audit' || (l.interested_service || '').toLowerCase().includes('audit');
     const quoted = l.status === 'proposal_sent' || l.status === 'won' || !!quotationsMap[l.id];
 
     const all: (MenuItem & { key: string; show: boolean })[] = [
       { key: 'convert', show: !converted, label: t('Convert to client', 'تحويل إلى عميل'), icon: <UserCheck size={13} />, onClick: () => p.onConvert(l) },
       { key: 'assign', show: converted, label: t('Assign work', 'تكليف عمل'), icon: <Users size={13} />, onClick: () => p.onAssign(l) },
-      { key: 'portal', show: true, label: l.portal_access_sent ? t('Portal access', 'بوابة العميل') : t('Invite to portal', 'دعوة للبوابة'), icon: <UserCheck size={13} />, onClick: () => p.onPortal(l) },
-      { key: 'ledger', show: value > 0, label: t('Payments ledger', 'دفتر الدفعات'), icon: <CreditCard size={13} />, onClick: () => p.onLedger(l) },
+      { key: 'portal', show: l.status === 'won', label: l.portal_access_sent ? t('Portal access', 'بوابة العميل') : t('Invite to portal', 'دعوة للبوابة'), icon: <UserCheck size={13} />, onClick: () => p.onPortal(l) },
       { key: 'quote', show: quoted, label: isAudit ? t('Engagement letter', 'خطاب الارتباط') : t('Quotation', 'عرض السعر'), icon: isAudit ? <Award size={13} /> : <FileText size={13} />, onClick: () => p.onQuote(l) },
       { key: 'edit', show: true, label: t('Edit', 'تعديل'), icon: <Edit2 size={13} />, onClick: () => p.onEdit(l) },
     ];
-    const main = !converted ? 'convert' : !l.portal_access_sent ? 'portal' : value > 0 ? 'ledger' : 'edit';
+    const main = !converted ? 'convert' : l.status === 'won' && !l.portal_access_sent ? 'portal' : 'assign';
     const primary = all.find(a => a.key === main)!;
     const rest = all.filter(a => a.show && a.key !== main);
 
@@ -304,7 +281,7 @@ export default function LeadsTable(p: Props) {
               : main === 'portal' ? 'border-red-200 bg-red-50 text-[#A11212] hover:bg-red-100'
                 : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
         >
-          {primary.icon}{main === 'convert' ? t('Convert', 'تحويل') : main === 'portal' ? t('Portal', 'البوابة') : main === 'ledger' ? t('Ledger', 'الدفعات') : t('Edit', 'تعديل')}
+          {primary.icon}{main === 'convert' ? t('Convert', 'تحويل') : main === 'portal' ? t('Portal', 'البوابة') : t('Assign work', 'تكليف عمل')}
         </button>
         <RowMenu items={rest} isAr={isAr} />
       </div>

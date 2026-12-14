@@ -47,6 +47,27 @@ export interface PastedNumber {
   phone: string;
 }
 
+export interface Contact {
+  name: string;
+  phone: string;
+  email: string;
+}
+
+const EMAIL = /[^\s,;<>|]+@[^\s,;<>|]+\.[^\s,;<>|]+/;
+
+export const validEmail = (value: string) => new RegExp(`^${EMAIL.source}$`).test(value.trim());
+
+/** A pasted list (from Excel or a message): one person a line, with a name, number and email in any order. */
+export function parseContacts(text: string): Contact[] {
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+    const email = line.match(EMAIL)?.[0] || '';
+    const rest = email ? line.replace(email, ' ') : line;
+    const found = parseNumbers(rest).numbers[0];
+    if (found) return { name: found.name === found.phone ? '' : found.name, phone: found.phone, email };
+    return { name: rest.replace(/[,;\t|:]+/g, ' ').replace(/\s+/g, ' ').trim(), phone: '', email };
+  });
+}
+
 /** One number a line, with or without a name, in either order. Excel pastes work too. */
 export function parseNumbers(text: string): { numbers: PastedNumber[]; unread: string[] } {
   const numbers: PastedNumber[] = [];

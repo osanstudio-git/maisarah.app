@@ -483,7 +483,7 @@ export default function FieldSalesPortal() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-bold text-gray-900">{l.contact}</p>
-                    <p className="text-gray-600" dir="ltr">{l.phone}</p>
+                    <p className="text-gray-600" dir="ltr">{l.phone || l.email}</p>
                     {l.service && <p className="text-gray-500">{service(l.service)}</p>}
                   </div>
                   <p className={`text-end text-[11px] font-bold ${isDue(l) ? 'text-red-700' : 'text-gray-400'}`}>
@@ -492,10 +492,14 @@ export default function FieldSalesPortal() {
                     {l.followUp && <span className="block font-medium">{l.followUp}</span>}
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <a href={`tel:${l.phone.replace(/\s/g, '')}`} className={PRIMARY}><Phone size={13} />{t('Call', 'اتصال')}</a>
-                  <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
-                </div>
+                {l.phone ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <a href={`tel:${l.phone.replace(/\s/g, '')}`} className={PRIMARY}><Phone size={13} />{t('Call', 'اتصال')}</a>
+                    <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
+                  </div>
+                ) : (
+                  <a href={`mailto:${l.email}`} className={`${PRIMARY} w-full`}>{t('Send email', 'إرسال بريد')}</a>
+                )}
                 <input value={callNotes[l.id] || ''} onChange={e => setCallNotes(n => ({ ...n, [l.id]: e.target.value }))} placeholder={t('Note (optional)', 'ملاحظة (اختياري)')} className={FIELD} />
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <button type="button" className={BUTTON} disabled={busy} onClick={() => recordCall(l, 'no_answer')}>{t('No answer', 'لا رد')}</button>

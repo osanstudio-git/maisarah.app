@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2, PhoneForwarded, Search } from 'lucide-react';
+import { Loader2, PhoneForwarded, Plus, Search, X } from 'lucide-react';
 import { Modal } from '../manager/ClientForm';
 import { ServiceSelect } from '../common/ServicePicker';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { lastDigits, parseNumbers, RESULT_NAMES, type CallInfo } from '../../utils/callList';
+import { lastDigits, parseContacts, tidyPhone, validEmail, type CallInfo, type Contact } from '../../utils/callList';
 import { dayOf, readAll } from '../../utils/officeReport';
 import { encodeLeadNotes, normalizeStage, parseLeadNotes } from '../../utils/salesCrmSync';
 import { departmentOfService } from '../../utils/serviceCatalog';
@@ -16,6 +16,7 @@ interface Row {
   id: string;
   name: string;
   phone: string;
+  email: string;
   service: string;
   personId: string;
   call: CallInfo;
@@ -35,6 +36,8 @@ const OUTCOMES: [Outcome, string, string, string][] = [
   ['not_interested', 'Not interested', 'غير مهتم', 'bg-red-50 text-red-800'],
   ['won', 'Won', 'تم الكسب', 'bg-green-100 text-green-900'],
 ];
+
+const emptyContact = (): Contact => ({ name: '', phone: '', email: '' });
 
 const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
 const BUTTON = 'rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer disabled:opacity-40';
@@ -64,19 +67,23 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState('');
   const [adding, setAdding] = useState(false);
-  const [text, setText] = useState('');
+  const [entries, setEntries] = useState<Contact[]>([emptyContact()]);
   const [service, setService] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     const [leads, clients, people] = await Promise.all([
       readAll('crm_leads'),
-      readAll('clients', 'id, phone'),
+      readAll('clients'),
       loadStaff().catch(() => [] as StaffMember[]),
     ]);
     if (leads.error) setMessage({ ok: false, text: `${t('Could not load:', 'تعذر التحميل:')} ${leads.error}` });
     setStaff(people);
-    setKnown(new Set([...leads.rows, ...clients.rows].map(r => lastDigits(r.phone)).filter(d => d.length === 8)));
+    const all = [...leads.rows, ...clients.rows];
+    setKnown(new Set([
+      ...all.map(r => lastDigits(r.phone)).filter(d => d.length === 8),
+      ...all.map(r => String(r.email || '').trim().toLowerCase()).filter(Boolean),
+    ]));
     setRows(leads.rows.flatMap(r => {
       const { meta } = parseLeadNotes(r.notes);
       if (!meta.call) return [];
@@ -84,6 +91,7 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
         id: r.id,
         name: r.company_name || r.contact_name || '',
         phone: r.phone || '',
+        email: r.email || '',
         service: r.interested_service || '',
         personId: r.assigned_to || '',
         call: meta.call,
@@ -112,15 +120,43 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
   const nameOf = (id: string) => staff.find(s => s.id === id)?.name || t('Not assigned', 'غير مسند');
 
   // ── Sending numbers ──────────────────────────────────────────────────────
-  const { numbers, unread } = parseNumbers(text);
+  const filled = entries.filter(c => c.name.trim() || c.phone.trim() || c.email.trim());
+  const fresh: Contact[] = [];
+  const skipped: string[] = [];
+  const unusable: string[] = [];
   const seen = new Set<string>();
-  const fresh = numbers.filter(n => {
-    const key = lastDigits(n.phone);
-    if (known.has(key) || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  const skipped = numbers.filter(n => !fresh.includes(n));
+  for (const c of filled) {
+    const phone = c.phone.replace(/\D/g, '').length >= 8 ? tidyPhone(c.phone) : '';
+    const email = validEmail(c.email) ? c.email.trim().toLowerCase() : '';
+    // every field is optional, but there must be a way to reach the person
+    if ((!phone && !email) || (c.phone.trim() && !phone) || (c.email.trim() && !email)) {
+      unusable.push([c.name, c.phone, c.email].filter(Boolean).join(' '));
+      continue;
+    }
+    const keys = [phone && lastDigits(phone), email].filter(Boolean);
+    if (keys.some(k => known.has(k) || seen.has(k))) {
+      skipped.push(phone || email);
+      continue;
+    }
+    keys.forEach(k => seen.add(k));
+    fresh.push({ name: c.name.trim() || phone || email, phone, email });
+  }
+
+  const change = (index: number, field: keyof Contact, value: string) =>
+    setEntries(list => list.map((c, i) => (i === index ? { ...c, [field]: value } : c)));
+
+  /** Pasting several lines fills one row for each */
+  const pasteList = (index: number, e: React.ClipboardEvent) => {
+    const text = e.clipboardData.getData('text');
+    if (!text.trim().includes('\n')) return;
+    e.preventDefault();
+    const pasted = parseContacts(text);
+    setEntries(list => {
+      const before = list.slice(0, index).filter(c => c.name || c.phone || c.email);
+      const after = list.slice(index + 1).filter(c => c.name || c.phone || c.email);
+      return [...before, ...pasted, ...after];
+    });
+  };
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,7 +168,8 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
     const list = fresh.map((n, i) => ({ ...n, to: chosen[i % chosen.length] }));
     const { data, error } = await supabase.from('crm_leads').insert(list.map(n => ({
       contact_name: n.name,
-      phone: n.phone,
+      phone: n.phone || null,
+      email: n.email || null,
       source: 'Call list',
       interested_service: service,
       department_id: departmentOfService(service) || null,
@@ -154,8 +191,8 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
         title: t('New numbers to call', 'أرقام جديدة للاتصال'),
         message: `${list.filter(n => n.to === id).length} · ${t('from', 'من')} ${myName}`,
       })));
-      setMessage({ ok: true, text: t(`${list.length} numbers sent.`, `تم إرسال ${list.length} رقم.`) });
-      setText('');
+      setMessage({ ok: true, text: t(`${list.length} contacts sent.`, `تم إرسال ${list.length} جهة اتصال.`) });
+      setEntries([emptyContact()]);
       setService('');
       setChosen([]);
       setAdding(false);
@@ -184,7 +221,7 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
 
   /** Only for a number sent by mistake: nobody has called it */
   const remove = async (row: Row) => {
-    if (!window.confirm(t(`Remove ${row.name} (${row.phone})?`, `حذف ${row.name} (${row.phone})؟`))) return;
+    if (!window.confirm(t(`Remove ${row.name} (${row.phone || row.email})?`, `حذف ${row.name} (${row.phone || row.email})؟`))) return;
     setBusy(true);
     const { data, error } = await supabase.from('crm_leads').delete().eq('id', row.id).select('id');
     setMessage(error || !data?.length
@@ -200,7 +237,7 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
   const q = search.trim().toLowerCase();
   const listed = rows.filter(r => (!person || r.personId === person)
     && (outcome === 'all' || r.outcome === outcome)
-    && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q)));
+    && (!q || `${r.name} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
 
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>;
 
@@ -269,7 +306,7 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-[180px]">
                       <p className="font-bold text-gray-900">{r.name}</p>
-                      <p className="text-gray-500" dir="ltr">{r.phone}</p>
+                      <p className="text-gray-500" dir="ltr">{[r.phone, r.email].filter(Boolean).join(' · ')}</p>
                     </div>
                     <p className="text-gray-500">
                       {r.call.tries ? `${t('Tries', 'المحاولات')} ${r.call.tries} · ${t('last', 'آخرها')} ${dayOf(r.call.at)}` : `${t('Sent', 'أرسل')} ${dayOf(r.call.sentAt)}`}
@@ -304,16 +341,30 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
         <Modal title={t('Assign numbers', 'إسناد أرقام')} isAr={isAr} onClose={() => setAdding(false)}>
           <form onSubmit={send} className="space-y-3">
             {message && !message.ok && <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900">{message.text}</p>}
-            <label className="block text-[11px] font-bold text-gray-500">{t('Numbers: one per line, with a name if you have it', 'الأرقام: رقم في كل سطر، مع الاسم إن وجد')}
-              <textarea rows={7} value={text} onChange={e => setText(e.target.value)} placeholder={'Ahmed, 92000000\n95000000'} className={`${FIELD} mt-1 w-full`} />
-            </label>
-            {numbers.length > 0 && (
+            <div>
+              <p className="text-[11px] font-bold text-gray-500">{t('Contacts: a phone or an email for each. Name is optional.', 'جهات الاتصال: هاتف أو بريد لكل شخص. الاسم اختياري.')}</p>
+              <div className="mt-1 max-h-72 space-y-2 overflow-y-auto">
+                {entries.map((c, i) => (
+                  <div key={i} data-entry={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 max-sm:border-b max-sm:border-gray-200 max-sm:pb-3 sm:grid-cols-[1fr_1fr_1.2fr_auto]">
+                    <input value={c.name} onChange={e => change(i, 'name', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Name', 'الاسم')} placeholder={t('Name', 'الاسم')} className={`${FIELD} col-span-3 min-w-0 sm:col-span-1`} />
+                    <input type="tel" dir="ltr" value={c.phone} onChange={e => change(i, 'phone', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Phone', 'الهاتف')} placeholder={t('Phone', 'الهاتف')} className={`${FIELD} min-w-0`} />
+                    <input type="text" inputMode="email" dir="ltr" value={c.email} onChange={e => change(i, 'email', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Email', 'البريد')} placeholder={t('Email', 'البريد')} className={`${FIELD} min-w-0`} />
+                    <button type="button" className={BUTTON} aria-label={t('Remove row', 'حذف الصف')} disabled={entries.length === 1} onClick={() => setEntries(list => list.filter((_, x) => x !== i))}><X size={13} /></button>
+                  </div>
+                ))}
+              </div>
+              <button type="button" onClick={() => setEntries(list => [...list, emptyContact()])} className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer">
+                <Plus size={13} />{t('Add another', 'إضافة آخر')}
+              </button>
+              <p className="mt-1 text-[11px] font-medium text-gray-400">{t('To add many at once, copy a list from Excel and paste it into any box.', 'لإضافة عدد كبير، انسخ القائمة من إكسل والصقها في أي خانة.')}</p>
+            </div>
+            {filled.length > 0 && (
               <p className="text-xs font-bold text-gray-700">
-                {t(`${fresh.length} new numbers`, `${fresh.length} رقم جديد`)}
-                {skipped.length > 0 && <span className="block font-medium text-amber-800">{t('Skipped, already in the system or repeated:', 'تم تخطيها لأنها موجودة أو مكررة:')} {skipped.map(n => n.phone).join(', ')}</span>}
+                {t(`${fresh.length} ready to send`, `${fresh.length} جاهزة للإرسال`)}
+                {skipped.length > 0 && <span className="block font-medium text-amber-800">{t('Skipped, already in the system or repeated:', 'تم تخطيها لأنها موجودة أو مكررة:')} {skipped.join(', ')}</span>}
+                {unusable.length > 0 && <span className="block font-medium text-amber-800">{t('Needs a full phone number or a correct email:', 'يحتاج رقم هاتف كامل أو بريد صحيح:')} {unusable.join(' | ')}</span>}
               </p>
             )}
-            {unread.length > 0 && <p className="text-xs font-medium text-amber-800">{t('No phone number found in:', 'لا يوجد رقم هاتف في:')} {unread.join(' | ')}</p>}
             <fieldset>
               <legend className="text-[11px] font-bold text-gray-500">{t('Send to (several people share the list equally)', 'إرسال إلى (عند اختيار عدة أشخاص تقسم القائمة بالتساوي)')}</legend>
               {salesPeople.length === 0 && <p className="mt-1 text-xs font-medium text-amber-800">{t('No employee has the Sales portal yet. The manager can add it.', 'لا يوجد موظف لديه بوابة المبيعات بعد. يمكن للمدير إضافتها.')}</p>}
@@ -330,7 +381,7 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
               <div className="mt-1"><ServiceSelect noPeriod isAr={isAr} value={service} onChange={name => setService(name)} /></div>
             </div>
             <button type="submit" className={`${PRIMARY} w-full`} disabled={busy || !fresh.length || !chosen.length}>
-              {fresh.length ? t(`Send ${fresh.length} numbers`, `إرسال ${fresh.length} رقم`) : t('Send numbers', 'إرسال الأرقام')}
+              {fresh.length ? t(`Send ${fresh.length} contacts`, `إرسال ${fresh.length} جهة اتصال`) : t('Send', 'إرسال')}
             </button>
           </form>
         </Modal>

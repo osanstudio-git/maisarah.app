@@ -1,7 +1,7 @@
 import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
-import { departmentOfService } from '../../utils/serviceCatalog';
+import { departmentOfService, SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import SalesCalls from './SalesCalls';
-import { isCallNumber, waitingCall } from '../../utils/callList';
+import { isCallNumber, lastDigits, waitingCall } from '../../utils/callList';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { debounce } from '../../utils/debounce';
 import { supabase } from '../../lib/supabaseClient';
@@ -22,8 +22,11 @@ import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAc
 import EngagementLetterModal from './EngagementLetterModal';
 import LeadsTable from './LeadsTable';
 import ConvertLeadModal, { type ConvertChoice } from './ConvertLeadModal';
-import { sendWorkNotices } from '../../utils/assignWork';
 import NumericInput from '../common/NumericInput';
+import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { DEPARTMENTS as APP_DEPARTMENTS } from '../../config/departments';
+import { readAll } from '../../utils/officeReport';
+import DeliveryPayments from './DeliveryPayments';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import {
@@ -35,10 +38,8 @@ import {
   parseLeadNotes,
   encodeLeadNotes,
   isFollowUpOverdue,
-  calculatePayments,
   advanceRecurringPeriod,
   calculateMRR,
-  type PaymentEntry,
   type RecurringJob,
   type LeadMetadata
 } from '../../utils/salesCrmSync';
@@ -84,11 +85,6 @@ export interface CRMLead {
   expected_completion?: string;
   user_notes?: string;
   activity_log?: Array<{ id: string; timestamp: string; action: string; details?: string; author?: string }>;
-  payments?: PaymentEntry[];
-  total_paid?: number;
-  pending_payment?: number;
-  payment_status?: 'unpaid' | 'partially_paid' | 'fully_paid';
-  payment_due_date?: string;
   recurring_jobs?: RecurringJob[];
 }
 
@@ -117,22 +113,11 @@ const formatOMR = (val: number) =>
   new Intl.NumberFormat('en-OM', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(val || 0);
 
 
-const DEPARTMENTS = [
-  { id: 'audit', en: 'Maisarah Audit Department', ar: 'قسم تدقيق الحسابات — ميسرة' },
-  { id: 'tax', en: 'Maisarah Tax & VAT Department', ar: 'قسم الضرائب وضريبة القيمة المضافة — ميسرة' },
-  { id: 'accounting', en: 'Maisarah Bookkeeping Department', ar: 'قسم مسك الدفاتر — ميسرة' },
-  { id: 'legal', en: 'Maisarah Corporate Legal Department', ar: 'قسم الشؤون القانونية والشركات — ميسرة' },
-  { id: 'advisory', en: 'Maisarah Business Advisory Department', ar: 'قسم الاستشارات المالية — ميسرة' }
-];
+const departmentName = (id: string, isAr: boolean) => (isAr ? APP_DEPARTMENTS[id]?.name_ar : APP_DEPARTMENTS[id]?.name) || id;
 
-const SOURCES = [
-  { id: 'direct', en: 'Direct Contact / Walk-in', ar: 'تواصل مباشر / زيارة' },
-  { id: 'referral', en: 'Client Referral', ar: 'توصية من عميل' },
-  { id: 'website', en: 'Online Website Portal', ar: 'الموقع الإلكتروني' },
-  { id: 'phone', en: 'Phone Inquiry', ar: 'استفسار هاتفي' },
-  { id: 'social', en: 'Social Media & LinkedIn', ar: 'وسائل التواصل و لينكد إن' },
-  { id: 'campaign', en: 'Marketing Campaign', ar: 'حملة تسويقية' }
-];
+/** Older leads carry other department ids, so the service decides first */
+const leadDepartment = (l: { interested_service?: string | null; department_id?: string | null }) =>
+  departmentOfService(l.interested_service || '') || serviceDepartment(l.department_id);
 
 export default function CRMLeadManagement() {
   const { i18n } = useTranslation();
@@ -152,11 +137,6 @@ export default function CRMLeadManagement() {
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('all');
-  const [priorityFilter, setPriorityFilter] = useState('all');
-
-  // Delivery Tab Filters (Step 3)
-  const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'not_started' | 'in_progress' | 'completed'>('all');
-  const [deliveryPaymentFilter, setDeliveryPaymentFilter] = useState<'all' | 'unpaid' | 'partially_paid' | 'fully_paid'>('all');
 
   // Recurring Work Tab States (Step 4)
   const [recurringFrequencyFilter, setRecurringFrequencyFilter] = useState<'all' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly'>('all');
@@ -202,6 +182,9 @@ export default function CRMLeadManagement() {
     };
   }, []);
 
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  useEffect(() => { loadStaff().then(setStaff).catch(() => {}); }, []);
+
   // Add / Edit Lead Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingLead, setEditingLead] = useState<CRMLead | null>(null);
@@ -214,8 +197,9 @@ export default function CRMLeadManagement() {
     phone: '',
     email: '',
     source: 'Direct',
-    services: ['VAT filing'] as string[],
+    services: [] as string[],
     owner: '',
+    owner_id: '',
     b2b_partner: 'None, direct client',
     ref_type: 'client' as 'client' | 'partner' | 'person',
     ref_name: '',
@@ -253,17 +237,6 @@ export default function CRMLeadManagement() {
   const [provisionEmail, setProvisionEmail] = useState('');
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisionResult, setProvisionResult] = useState<ProvisionResult | null>(null);
-
-  // Payment Ledger Modal State (Step 2)
-  const [selectedLeadForPayment, setSelectedLeadForPayment] = useState<CRMLead | null>(null);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [paymentForm, setPaymentForm] = useState({
-    date: new Date().toISOString().split('T')[0],
-    amount: '',
-    note: ''
-  });
-  const [isSavingPayment, setIsSavingPayment] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Notification Toast
   const [toast, setToast] = useState<{ show: boolean; title: string; message: string; type: 'success' | 'error' | 'info' }>({
@@ -326,10 +299,6 @@ export default function CRMLeadManagement() {
             ? meta.services
             : (raw.interested_service ? [raw.interested_service] : []);
 
-          const rawValue = Number(raw.estimated_value) || 0;
-          const paymentsList = meta.payments || [];
-          const paymentCalcs = calculatePayments(rawValue, paymentsList);
-
           return {
             ...raw,
             status: normalized,
@@ -346,11 +315,6 @@ export default function CRMLeadManagement() {
             completed_at: meta.completed_at || null,
             expected_completion: meta.expected_completion || '',
             activity_log: meta.activity_log || [],
-            payments: paymentsList,
-            total_paid: paymentCalcs.totalPaid,
-            pending_payment: paymentCalcs.pendingPayment,
-            payment_status: paymentCalcs.paymentStatus,
-            payment_due_date: meta.payment_due_date || '',
             recurring_jobs: meta.recurring_jobs || []
           };
         });
@@ -732,8 +696,7 @@ export default function CRMLeadManagement() {
       }
 
       // 4. Realtime Routing & Notification (Hierarchy Aware)
-      const deptConfig = DEPARTMENTS.find(d => d.id === finalDept);
-      const deptLabel = isAr ? (deptConfig?.ar || finalDept) : (deptConfig?.en || finalDept);
+      const deptLabel = departmentName(serviceDepartment(finalDept) || finalDept, isAr);
 
       if (overrides?.employee_id) {
         await sendWorkNotices([{
@@ -932,7 +895,7 @@ export default function CRMLeadManagement() {
     const logEntry = {
       id: `log-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      action: `Stage moved from "${STAGE_CONFIG[targetLead.status]?.labelEn || targetLead.status}" to "${STAGE_CONFIG[newStatus]?.labelEn || newStatus}" (${newProbability}% probability)`,
+      action: `Stage moved from "${STAGE_CONFIG[targetLead.status]?.labelEn || targetLead.status}" to "${STAGE_CONFIG[newStatus]?.labelEn || newStatus}"`,
       author: user?.user_metadata?.full_name || 'Staff'
     };
     const updatedLog = [logEntry, ...(targetLead.activity_log || [])];
@@ -1126,8 +1089,9 @@ export default function CRMLeadManagement() {
       phone: '',
       email: '',
       source: 'Direct',
-      services: ['VAT filing'],
+      services: [],
       owner: user?.user_metadata?.full_name || 'Staff Member',
+      owner_id: user?.id || '',
       b2b_partner: 'None, direct client',
       ref_type: 'client',
       ref_name: '',
@@ -1149,7 +1113,7 @@ export default function CRMLeadManagement() {
     setFormError(null);
     const servs = lead.services && lead.services.length > 0
       ? lead.services
-      : (lead.interested_service ? [lead.interested_service] : ['VAT filing']);
+      : (lead.interested_service ? [lead.interested_service] : []);
 
     setLeadForm({
       contact_name: lead.contact_name || '',
@@ -1159,6 +1123,7 @@ export default function CRMLeadManagement() {
       source: lead.source || 'Direct',
       services: servs,
       owner: lead.owner || user?.user_metadata?.full_name || 'Staff Member',
+      owner_id: lead.assigned_to || '',
       b2b_partner: lead.b2b_partner || 'None, direct client',
       ref_type: lead.referred_by?.type || 'client',
       ref_name: lead.referred_by?.name || '',
@@ -1184,7 +1149,13 @@ export default function CRMLeadManagement() {
       setFormError(isAr ? 'يرجى إدخال اسم جهة الاتصال' : 'Contact name is required');
       return;
     }
-    if (!leadForm.phone.trim() && !leadForm.email.trim()) {
+    // a country code on its own is not a phone number
+    const phone = leadForm.phone.replace(/\D/g, '').length >= 8 ? leadForm.phone.trim() : '';
+    if (leadForm.phone.trim() && !phone) {
+      setFormError(isAr ? 'رقم الهاتف غير مكتمل' : 'The phone number is not complete');
+      return;
+    }
+    if (!phone && !leadForm.email.trim()) {
       setFormError(isAr ? 'يرجى إدخال رقم الهاتف أو البريد الإلكتروني' : 'Provide at least phone or email');
       return;
     }
@@ -1206,6 +1177,23 @@ export default function CRMLeadManagement() {
 
     setIsSubmitting(true);
     try {
+      // the same phone or email may already be a lead or a client
+      if (!editingLead) {
+        const [leadRows, clientRows] = await Promise.all([
+          readAll('crm_leads', 'id, contact_name, company_name, phone, email'),
+          readAll('clients'),
+        ]);
+        const digits = lastDigits(phone);
+        const email = leadForm.email.trim().toLowerCase();
+        const same = (r: any) => (digits.length === 8 && lastDigits(r.phone) === digits) || (!!email && String(r.email || '').trim().toLowerCase() === email);
+        const lead = leadRows.rows.find(same);
+        const client = clientRows.rows.find(same);
+        const found = client ? `${isAr ? 'عميل' : 'client'} "${client.company_name}"` : lead ? `${isAr ? 'فرصة' : 'lead'} "${lead.company_name || lead.contact_name}"` : '';
+        if (found && !window.confirm(isAr
+          ? `هذا الهاتف أو البريد موجود بالفعل: ${found}. هل تضيفه مرة أخرى؟`
+          : `This phone or email is already saved: ${found}.\n\nAdd it again?`)) return;
+      }
+
       const isClosing = leadForm.stage === 'won' || leadForm.stage === 'lost';
       const closedAt = isClosing ? (editingLead?.closed_at || new Date().toISOString()) : null;
 
@@ -1215,14 +1203,14 @@ export default function CRMLeadManagement() {
         currentLog = [{
           id: `log-${Date.now()}`,
           timestamp: new Date().toISOString(),
-          action: `Lead created in stage "${STAGE_CONFIG[leadForm.stage]?.labelEn || leadForm.stage}" (${leadForm.probability}% prob)`,
+          action: 'Lead created',
           author: user?.user_metadata?.full_name || 'Staff'
         }];
       } else if (editingLead.status !== leadForm.stage) {
         currentLog = [{
           id: `log-${Date.now()}`,
           timestamp: new Date().toISOString(),
-          action: `Stage changed from "${STAGE_CONFIG[editingLead.status]?.labelEn || editingLead.status}" to "${STAGE_CONFIG[leadForm.stage]?.labelEn || leadForm.stage}" (${leadForm.probability}% prob)`,
+          action: `Stage changed from "${STAGE_CONFIG[editingLead.status]?.labelEn || editingLead.status}" to "${STAGE_CONFIG[leadForm.stage]?.labelEn || leadForm.stage}"`,
           author: user?.user_metadata?.full_name || 'Staff'
         }, ...currentLog];
       }
@@ -1250,20 +1238,25 @@ export default function CRMLeadManagement() {
         activity_log: currentLog
       };
 
-      const primaryService = selectedServices[0] || 'Auditing';
-      // This page uses its own short department ids
-      const matchedDept = ({ tax_vat: 'tax', income_tax: 'tax', bookkeeping: 'accounting', audit: 'audit', consultancy: 'advisory', liquidation: 'legal' } as Record<string, string>)[departmentOfService(primaryService)] || 'audit';
+      const primaryService = selectedServices[0] || '';
+      const matchedDept = departmentOfService(primaryService) || serviceDepartment(editingLead?.department_id) || null;
+
+      // the owner is a real person, so the lead reaches their portal
+      const ownerName = staff.find(x => x.id === leadForm.owner_id)?.name;
+      if (ownerName) meta.owner = ownerName;
+      const newOwner = !!leadForm.owner_id && leadForm.owner_id !== (editingLead?.assigned_to || '');
 
       const encodedNotes = encodeLeadNotes(leadForm.notes.trim(), meta);
       const dbStatus = leadForm.stage === 'won' ? 'accepted' : leadForm.stage === 'lost' ? 'rejected' : leadForm.stage;
 
       if (editingLead) {
-        const { error } = await supabase
+        const { data: updated, error } = await supabase
           .from('crm_leads')
           .update({
+            ...(newOwner ? { assigned_to: leadForm.owner_id } : {}),
             contact_name: leadForm.contact_name.trim(),
             company_name: leadForm.company_name.trim() || null,
-            phone: leadForm.phone.trim() || null,
+            phone: phone || null,
             email: leadForm.email.trim() || null,
             source: leadForm.source,
             interested_service: primaryService,
@@ -1274,9 +1267,11 @@ export default function CRMLeadManagement() {
             notes: encodedNotes,
             updated_at: new Date().toISOString()
           })
-          .eq('id', editingLead.id);
+          .eq('id', editingLead.id)
+          .select('id');
 
         if (error) throw error;
+        if (!updated?.length) throw new Error(isAr ? 'لم يتم الحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.');
 
         if (leadForm.stage === 'won' && editingLead.status !== 'won') {
           let quote = quotationsMap[editingLead.id];
@@ -1291,12 +1286,12 @@ export default function CRMLeadManagement() {
           type: 'success'
         });
       } else {
-        const { error } = await supabase
+        const { data: inserted, error } = await supabase
           .from('crm_leads')
           .insert([{
             contact_name: leadForm.contact_name.trim(),
             company_name: leadForm.company_name.trim() || null,
-            phone: leadForm.phone.trim() || null,
+            phone: phone || null,
             email: leadForm.email.trim() || null,
             source: leadForm.source,
             interested_service: primaryService,
@@ -1304,11 +1299,13 @@ export default function CRMLeadManagement() {
             estimated_value: numericValue,
             priority: leadForm.priority,
             status: dbStatus,
-            assigned_to: user?.id || null,
+            assigned_to: leadForm.owner_id || user?.id || null,
             notes: encodedNotes
-          }]);
+          }])
+          .select('id');
 
         if (error) throw error;
+        if (!inserted?.length) throw new Error(isAr ? 'لم يتم الحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.');
 
         setToast({
           show: true,
@@ -1316,6 +1313,14 @@ export default function CRMLeadManagement() {
           message: isAr ? 'تم تسجيل الفرصة بنجاح في خط الأنابيب.' : 'Lead has been added to the sales pipeline.',
           type: 'success'
         });
+      }
+
+      if (newOwner && leadForm.owner_id !== user?.id) {
+        await sendWorkNotices([{
+          recipientId: leadForm.owner_id,
+          title: isAr ? 'فرصة جديدة لك' : 'A lead was given to you',
+          message: leadForm.company_name.trim() || leadForm.contact_name.trim(),
+        }]);
       }
 
       setIsAddModalOpen(false);
@@ -1356,292 +1361,6 @@ export default function CRMLeadManagement() {
   };
 
   // ── Step 2: Payment Ledger Helpers ─────────────────────────────────────────
-  const handleOpenPaymentModal = (lead: CRMLead) => {
-    setSelectedLeadForPayment(lead);
-    setPaymentError(null);
-    setPaymentForm({
-      date: new Date().toISOString().split('T')[0],
-      amount: '',
-      note: ''
-    });
-    setIsPaymentModalOpen(true);
-  };
-
-  const handleFillRemainingBalance = () => {
-    if (!selectedLeadForPayment) return;
-    const remaining = selectedLeadForPayment.pending_payment ?? selectedLeadForPayment.estimated_value ?? 0;
-    setPaymentForm(prev => ({
-      ...prev,
-      amount: remaining > 0 ? remaining.toFixed(3) : '0.000'
-    }));
-  };
-
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedLeadForPayment) return;
-    setPaymentError(null);
-
-    const amountNum = parseFloat(paymentForm.amount);
-    if (!amountNum || amountNum <= 0) {
-      setPaymentError(isAr ? 'يرجى إدخال مبلغ صالح للدفعة' : 'Enter a valid payment amount greater than 0');
-      return;
-    }
-
-    setIsSavingPayment(true);
-    try {
-      const { data: latestLead, error: fetchErr } = await supabase
-        .from('crm_leads')
-        .select('*')
-        .eq('id', selectedLeadForPayment.id)
-        .single();
-
-      if (fetchErr) throw fetchErr;
-
-      const { userNotes, meta } = parseLeadNotes(latestLead.notes);
-      const existingPayments: PaymentEntry[] = meta.payments || [];
-
-      const newPayment: PaymentEntry = {
-        id: `pay-${Date.now()}`,
-        date: paymentForm.date || new Date().toISOString().split('T')[0],
-        amount: Number(amountNum.toFixed(3))
-      };
-
-      const updatedPayments = [newPayment, ...existingPayments];
-      const calcs = calculatePayments(latestLead.estimated_value || 0, updatedPayments);
-
-      const logEntry = {
-        id: `log-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        action: `Recorded installment payment of OMR ${newPayment.amount.toFixed(3)} (${paymentForm.note.trim() || 'Direct Payment'})`,
-        author: user?.user_metadata?.full_name || 'Accounts Staff'
-      };
-
-      const updatedMeta: LeadMetadata = {
-        ...meta,
-        payments: updatedPayments,
-        total_paid: calcs.totalPaid,
-        pending_payment: calcs.pendingPayment,
-        payment_status: calcs.paymentStatus,
-        activity_log: [logEntry, ...(meta.activity_log || [])]
-      };
-
-      const encoded = encodeLeadNotes(userNotes, updatedMeta);
-
-      const { error: updateErr } = await supabase
-        .from('crm_leads')
-        .update({
-          notes: encoded,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', selectedLeadForPayment.id);
-
-      if (updateErr) throw updateErr;
-
-      setToast({
-        show: true,
-        title: isAr ? 'تم تسجيل الدفعة بنجاح' : 'Payment Recorded Successfully',
-        message: isAr
-          ? `تم قيد دفعة بقيمة OMR ${newPayment.amount.toFixed(3)}. المتبقي: OMR ${calcs.pendingPayment.toFixed(3)}.`
-          : `Recorded OMR ${newPayment.amount.toFixed(3)}. Remaining balance: OMR ${calcs.pendingPayment.toFixed(3)}.`,
-        type: 'success'
-      });
-
-      setPaymentForm({
-        date: new Date().toISOString().split('T')[0],
-        amount: '',
-        note: ''
-      });
-
-      setSelectedLeadForPayment(prev => prev ? {
-        ...prev,
-        payments: updatedPayments,
-        total_paid: calcs.totalPaid,
-        pending_payment: calcs.pendingPayment,
-        payment_status: calcs.paymentStatus
-      } : null);
-
-      fetchLeads(true);
-    } catch (err: any) {
-      setPaymentError(err.message || 'Failed to record payment');
-    } finally {
-      setIsSavingPayment(false);
-    }
-  };
-
-  const handleDeletePayment = async (paymentId: string) => {
-    if (!selectedLeadForPayment) return;
-    if (!window.confirm(isAr ? 'هل أنت متأكد من حذف هذه الدفعة من السجل؟' : 'Are you sure you want to delete this payment installment?')) {
-      return;
-    }
-
-    try {
-      const { data: latestLead, error: fetchErr } = await supabase
-        .from('crm_leads')
-        .select('*')
-        .eq('id', selectedLeadForPayment.id)
-        .single();
-
-      if (fetchErr) throw fetchErr;
-
-      const { userNotes, meta } = parseLeadNotes(latestLead.notes);
-      const existingPayments: PaymentEntry[] = meta.payments || [];
-      const paymentToDelete = existingPayments.find(p => p.id === paymentId);
-      const updatedPayments = existingPayments.filter(p => p.id !== paymentId);
-      const calcs = calculatePayments(latestLead.estimated_value || 0, updatedPayments);
-
-      const logEntry = {
-        id: `log-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        action: `Removed payment installment of OMR ${paymentToDelete?.amount?.toFixed(3) || 0}`,
-        author: user?.user_metadata?.full_name || 'Accounts Staff'
-      };
-
-      const updatedMeta: LeadMetadata = {
-        ...meta,
-        payments: updatedPayments,
-        total_paid: calcs.totalPaid,
-        pending_payment: calcs.pendingPayment,
-        payment_status: calcs.paymentStatus,
-        activity_log: [logEntry, ...(meta.activity_log || [])]
-      };
-
-      const encoded = encodeLeadNotes(userNotes, updatedMeta);
-
-      const { error: updateErr } = await supabase
-        .from('crm_leads')
-        .update({
-          notes: encoded,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', selectedLeadForPayment.id);
-
-      if (updateErr) throw updateErr;
-
-      setToast({
-        show: true,
-        title: isAr ? 'تم حذف الدفعة' : 'Payment Removed',
-        message: isAr ? 'تم تحديث الرصيد والمدفوعات بنجاح.' : 'Balance and ledger updated.',
-        type: 'success'
-      });
-
-      setSelectedLeadForPayment(prev => prev ? {
-        ...prev,
-        payments: updatedPayments,
-        total_paid: calcs.totalPaid,
-        pending_payment: calcs.pendingPayment,
-        payment_status: calcs.paymentStatus
-      } : null);
-
-      fetchLeads(true);
-    } catch (err: any) {
-      alert(err.message || 'Could not delete payment');
-    }
-  };
-
-  // ── Step 3: Delivery Fulfillment Handlers ──────────────────────────────────
-  const handleUpdateDeliveryStatus = async (
-    leadId: string,
-    newStatus: 'not_started' | 'in_progress' | 'completed'
-  ) => {
-    try {
-      const { data: latestLead, error: fetchErr } = await supabase
-        .from('crm_leads')
-        .select('*')
-        .eq('id', leadId)
-        .single();
-
-      if (fetchErr) throw fetchErr;
-
-      const { userNotes, meta } = parseLeadNotes(latestLead.notes);
-
-      // Strict User Rule: Completed date set automatically when delivery status is marked Completed; cleared if changed back.
-      const isCompleted = newStatus === 'completed';
-      const completedAt = isCompleted ? (meta.completed_at || new Date().toISOString()) : null;
-
-      const logEntry = {
-        id: `log-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        action: `Delivery fulfillment changed to "${newStatus}"${isCompleted ? ' (Completed)' : ''}`,
-        author: user?.user_metadata?.full_name || 'Operations Staff'
-      };
-
-      const updatedMeta: LeadMetadata = {
-        ...meta,
-        delivery_status: newStatus,
-        completed_at: completedAt,
-        activity_log: [logEntry, ...(meta.activity_log || [])]
-      };
-
-      const encoded = encodeLeadNotes(userNotes, updatedMeta);
-
-      const { error: updateErr } = await supabase
-        .from('crm_leads')
-        .update({
-          notes: encoded,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', leadId);
-
-      if (updateErr) throw updateErr;
-
-      setToast({
-        show: true,
-        title: isAr ? 'تم تحديث حالة التنفيذ' : 'Delivery Status Updated',
-        message: isAr
-          ? `تم تحديث حالة التسليم إلى: ${newStatus === 'completed' ? 'مكتمل' : newStatus === 'in_progress' ? 'قيد التنفيذ' : 'لم يبدأ'}`
-          : `Fulfillment status changed to ${newStatus.replace('_', ' ')}`,
-        type: 'success'
-      });
-
-      fetchLeads(true);
-    } catch (err: any) {
-      setToast({
-        show: true,
-        title: isAr ? 'خطأ' : 'Error',
-        message: err.message || 'Could not update delivery status',
-        type: 'error'
-      });
-    }
-  };
-
-  const handleUpdateFulfillmentDate = async (
-    leadId: string,
-    field: 'expected_completion' | 'payment_due_date',
-    value: string
-  ) => {
-    try {
-      const { data: latestLead, error: fetchErr } = await supabase
-        .from('crm_leads')
-        .select('*')
-        .eq('id', leadId)
-        .single();
-
-      if (fetchErr) throw fetchErr;
-
-      const { userNotes, meta } = parseLeadNotes(latestLead.notes);
-      const updatedMeta: LeadMetadata = {
-        ...meta,
-        [field]: value
-      };
-
-      const encoded = encodeLeadNotes(userNotes, updatedMeta);
-
-      const { error: updateErr } = await supabase
-        .from('crm_leads')
-        .update({
-          notes: encoded,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', leadId);
-
-      if (updateErr) throw updateErr;
-
-      fetchLeads(true);
-    } catch (err: any) {
-      console.error('Error updating fulfillment date:', err);
-    }
-  };
-
   // ── Step 4: Recurring Retainers Handlers ──────────────────────────────────
   const handleOpenAddRecurringModal = (lead?: CRMLead) => {
     setEditingRecurringJob(null);
@@ -1655,7 +1374,7 @@ export default function CRMLeadManagement() {
       lead_id: targetLeadId,
       service: lead?.interested_service || 'Bookkeeping & Monthly Accounts',
       frequency: 'monthly',
-      fee: lead?.estimated_value ? String(lead.estimated_value) : '150',
+      fee: lead?.estimated_value ? String(lead.estimated_value) : '',
       next_due: nextDueDate,
       period: periodStr,
       notes: ''
@@ -2011,16 +1730,6 @@ export default function CRMLeadManagement() {
     }
   };
 
-  // ── Unique Owners for Autocomplete Suggestions ─────────────────────────────
-  const existingOwners = useMemo(() => {
-    const set = new Set<string>();
-    if (user?.user_metadata?.full_name) set.add(user.user_metadata.full_name);
-    leads.forEach(l => {
-      if (l.owner) set.add(l.owner);
-    });
-    return Array.from(set);
-  }, [leads, user]);
-
   // ── Filtered Leads ─────────────────────────────────────────────────────────
   const filteredLeads = useMemo(() => {
     return leads.filter(l => {
@@ -2036,13 +1745,12 @@ export default function CRMLeadManagement() {
         (l.services && l.services.some(s => s.toLowerCase().includes(q))) ||
         (l.user_notes && l.user_notes.toLowerCase().includes(q));
 
-      const matchesDept = departmentFilter === 'all' || l.department_id === departmentFilter;
-      const matchesPriority = priorityFilter === 'all' || l.priority === priorityFilter;
+      const matchesDept = departmentFilter === 'all' || leadDepartment(l) === departmentFilter;
       const matchesPartner = partnerFilter === 'all' || (l.b2b_partner || 'None, direct client') === partnerFilter;
 
-      return matchesQuery && matchesDept && matchesPriority && matchesPartner;
+      return matchesQuery && matchesDept && matchesPartner;
     });
-  }, [leads, searchQuery, departmentFilter, priorityFilter, partnerFilter]);
+  }, [leads, searchQuery, departmentFilter, partnerFilter]);
 
   // ── Stats Summary with Weighted Forecast & Win Rate ───────────────────────
   const stats = useMemo(() => {
@@ -2053,11 +1761,6 @@ export default function CRMLeadManagement() {
     const openLeads = leads.filter(l => l.status !== 'won' && l.status !== 'lost');
 
     const totalOpenPipeline = openLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-    const weightedForecast = openLeads.reduce((acc, l) => {
-      const val = Number(l.estimated_value) || 0;
-      const prob = typeof l.probability === 'number' ? l.probability : (STAGE_CONFIG[l.status]?.probability ?? 10);
-      return acc + (val * prob) / 100;
-    }, 0);
     const wonTotalValue = leads.filter(l => l.status === 'won').reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
 
     const closedCount = wonCount + lostCount;
@@ -2072,7 +1775,6 @@ export default function CRMLeadManagement() {
       wonCount,
       lostCount,
       totalOpenPipeline,
-      weightedForecast,
       wonTotalValue,
       winRate,
       overdueFollowups,
@@ -2080,49 +1782,7 @@ export default function CRMLeadManagement() {
     };
   }, [leads]);
 
-  // ── Step 3: Delivery & Payments Tab Filtered Leads (Won Deals Only) ────────
-  const wonLeads = useMemo(() => {
-    return leads.filter(l => {
-      if (l.status !== 'won') return false;
-      const q = searchQuery.toLowerCase();
-      const matchesQuery = !searchQuery ||
-        l.contact_name.toLowerCase().includes(q) ||
-        (l.company_name && l.company_name.toLowerCase().includes(q)) ||
-        (l.email && l.email.toLowerCase().includes(q)) ||
-        (l.phone && l.phone.includes(q)) ||
-        l.interested_service.toLowerCase().includes(q) ||
-        (l.services && l.services.some(s => s.toLowerCase().includes(q)));
-
-      const matchesDelivery = deliveryFilter === 'all' || (l.delivery_status || 'not_started') === deliveryFilter;
-      const matchesPayment = deliveryPaymentFilter === 'all' || (l.payment_status || 'unpaid') === deliveryPaymentFilter;
-
-      return matchesQuery && matchesDelivery && matchesPayment;
-    });
-  }, [leads, searchQuery, deliveryFilter, deliveryPaymentFilter]);
-
-  // ── Delivery Fulfillment & Financial KPI Stats ─────────────────────────────
-  const deliveryStats = useMemo(() => {
-    const allWon = leads.filter(l => l.status === 'won');
-    const totalWonCount = allWon.length;
-    const notStarted = allWon.filter(l => !l.delivery_status || l.delivery_status === 'not_started').length;
-    const inProgress = allWon.filter(l => l.delivery_status === 'in_progress').length;
-    const completed = allWon.filter(l => l.delivery_status === 'completed').length;
-    const totalWonValue = allWon.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-    const totalPaid = allWon.reduce((acc, l) => acc + (Number(l.total_paid) || 0), 0);
-    const totalPending = Math.max(0, totalWonValue - totalPaid);
-    const fullyPaidCount = allWon.filter(l => l.payment_status === 'fully_paid').length;
-
-    return {
-      totalWonCount,
-      notStarted,
-      inProgress,
-      completed,
-      totalWonValue,
-      totalPaid,
-      totalPending,
-      fullyPaidCount
-    };
-  }, [leads]);
+  const wonLeads = useMemo(() => leads.filter(l => l.status === 'won'), [leads]);
 
   // ── Step 4: Recurring Work Retainers Memos ─────────────────────────────────
   const allRecurringJobs = useMemo(() => {
@@ -2194,72 +1854,26 @@ export default function CRMLeadManagement() {
   }, [registeredPartners, leads]);
 
   const handleExportCSV = (targetLeads = leads, filenamePrefix = 'maisarah-crm-deals') => {
-    const headers = [
-      'ID',
-      'Contact Name',
-      'Company Name',
-      'Phone',
-      'Email',
-      'Source',
-      'Services',
-      'Department',
-      'Deal Value (OMR)',
-      'Stage',
-      'Win Probability %',
-      'Weighted Value (OMR)',
-      'Deal Owner',
-      'B2B Partner',
-      'Expected Close Date',
-      'Next Follow-up Date',
-      'Delivery Status',
-      'Expected Completion',
-      'Completed At',
-      'Total Paid (OMR)',
-      'Pending Balance (OMR)',
-      'Payment Status',
-      'Next Payment Due',
-      'Payments Count',
-      'Created At',
-      'Notes'
-    ];
+    const headers = ['ID', 'Contact Name', 'Company Name', 'Phone', 'Email', 'Source', 'Services', 'Department',
+      'Deal Value (OMR)', 'Stage', 'Owner', 'B2B Partner', 'Next Follow-up Date', 'Created At', 'Notes'];
 
-    const rows = targetLeads.map(l => {
-      const dealVal = Number(l.estimated_value) || 0;
-      const prob = typeof l.probability === 'number' ? l.probability : (STAGE_CONFIG[l.status]?.probability ?? 10);
-      const weightedVal = (dealVal * prob) / 100;
-      const servicesStr = (l.services && l.services.length > 0 ? l.services : [l.interested_service || '']).join('; ');
-      const totalPaid = Number(l.total_paid) || 0;
-      const pendingBal = Math.max(0, dealVal - totalPaid);
-
-      return [
-        l.id,
-        l.contact_name,
-        l.company_name || '',
-        l.phone || '',
-        l.email || '',
-        l.source || '',
-        servicesStr,
-        l.department_id || '',
-        dealVal.toFixed(3),
-        STAGE_CONFIG[l.status]?.labelEn || l.status,
-        `${prob}%`,
-        weightedVal.toFixed(3),
-        l.owner || '',
-        l.b2b_partner || '',
-        l.expected_close || '',
-        l.next_followup || '',
-        l.delivery_status || 'not_started',
-        l.expected_completion || '',
-        l.completed_at ? new Date(l.completed_at).toISOString().split('T')[0] : '',
-        totalPaid.toFixed(3),
-        pendingBal.toFixed(3),
-        l.payment_status || 'unpaid',
-        l.payment_due_date || '',
-        l.payments?.length || 0,
-        l.created_at ? new Date(l.created_at).toISOString().split('T')[0] : '',
-        (l.user_notes || '').replace(/[\r\n]+/g, ' ')
-      ];
-    });
+    const rows = targetLeads.map(l => [
+      l.id,
+      l.contact_name,
+      l.company_name || '',
+      l.phone || '',
+      l.email || '',
+      l.source || '',
+      (l.services?.length ? l.services : [l.interested_service || '']).join('; '),
+      leadDepartment(l) ? departmentName(leadDepartment(l), false) : '',
+      (Number(l.estimated_value) || 0).toFixed(3),
+      STAGE_CONFIG[l.status]?.labelEn || l.status,
+      l.owner || '',
+      l.b2b_partner || '',
+      l.next_followup || '',
+      l.created_at ? new Date(l.created_at).toISOString().split('T')[0] : '',
+      (l.user_notes || '').replace(/[\r\n]+/g, ' '),
+    ]);
 
     const csvContent = [
       headers.map(h => `"${h.replace(/"/g, '""')}"`).join(','),
@@ -2347,7 +1961,7 @@ export default function CRMLeadManagement() {
       </div>
 
       {/* ── Tabs ────────────────────────────────────────────────────────── */}
-      <div className="flex gap-1 overflow-x-auto border-b border-gray-200">
+      <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
         {([
           { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: leads.length },
           { id: 'calls', label: isAr ? 'مكالمات المبيعات' : 'Sales calls', count: waitingCalls },
@@ -2375,14 +1989,13 @@ export default function CRMLeadManagement() {
 
       {/* ── Pipeline figures (the other tabs have their own) ───────────── */}
       {(activeTab === 'pipeline' || activeTab === 'table') && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
           {[
             {
               label: isAr ? 'الصفقات المفتوحة' : 'Open pipeline',
               value: `OMR ${formatOMR(stats.totalOpenPipeline)}`,
               note: stats.tbdCount > 0 ? (isAr ? `${stats.tbdCount} قيد التسعير` : `${stats.tbdCount} without a price`) : ''
             },
-            { label: isAr ? 'التوقع الموزون' : 'Weighted forecast', value: `OMR ${formatOMR(stats.weightedForecast)}`, note: isAr ? 'القيمة × الاحتمالية' : 'Value × win chance' },
             { label: isAr ? 'الإيراد المكسوب' : 'Won', value: `OMR ${formatOMR(stats.wonTotalValue)}`, note: `${stats.wonCount} ${isAr ? 'صفقة' : 'deals'}` },
             { label: isAr ? 'معدل النجاح' : 'Win rate', value: `${stats.winRate}%`, note: `${stats.wonCount}/${stats.wonCount + stats.lostCount} ${isAr ? 'مغلقة' : 'closed'}` },
             { label: isAr ? 'متابعات متأخرة' : 'Overdue follow-ups', value: String(stats.overdueFollowups), note: stats.overdueFollowups > 0 ? (isAr ? 'اضغط للعرض' : 'Click to view') : '', alert: stats.overdueFollowups > 0, open: stats.overdueFollowups > 0 },
@@ -2424,25 +2037,13 @@ export default function CRMLeadManagement() {
             <select
               value={departmentFilter}
               onChange={e => setDepartmentFilter(e.target.value)}
+              aria-label={isAr ? 'القسم' : 'Department'}
               className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#A11212]"
             >
               <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
-              {DEPARTMENTS.map(d => (
-                <option key={d.id} value={d.id}>{isAr ? d.ar : d.en}</option>
+              {SERVICE_DEPARTMENT_IDS.map(id => (
+                <option key={id} value={id}>{departmentName(id, isAr)}</option>
               ))}
-            </select>
-
-            {/* Priority Filter */}
-            <select
-              value={priorityFilter}
-              onChange={e => setPriorityFilter(e.target.value)}
-              className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#A11212]"
-            >
-              <option value="all">{isAr ? 'جميع الأولويات' : 'All Priorities'}</option>
-              <option value="urgent">{isAr ? 'عاجل جداً' : 'Urgent'}</option>
-              <option value="high">{isAr ? 'عالية' : 'High'}</option>
-              <option value="medium">{isAr ? 'متوسطة' : 'Medium'}</option>
-              <option value="low">{isAr ? 'منخفضة' : 'Low'}</option>
             </select>
 
             {/* Partner Filter (Step 6) */}
@@ -2486,12 +2087,6 @@ export default function CRMLeadManagement() {
           {PIPELINE_COLUMNS.map(col => {
             const colLeads = filteredLeads.filter(l => l.status === col.id);
             const colTotalValue = colLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-            const colWeightedValue = colLeads.reduce((acc, l) => {
-              const val = Number(l.estimated_value) || 0;
-              const prob = typeof l.probability === 'number' ? l.probability : col.probability;
-              return acc + (val * prob) / 100;
-            }, 0);
-
             return (
               <div
                 key={col.id}
@@ -2509,9 +2104,6 @@ export default function CRMLeadManagement() {
                       <h3 className={`font-black text-xs uppercase tracking-wider ${col.color}`}>
                         {isAr ? col.labelAr : col.labelEn}
                       </h3>
-                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-white/80 border border-gray-200 text-gray-600">
-                        {col.probability}%
-                      </span>
                     </div>
                     <span className="px-2 py-0.5 rounded-full bg-white text-gray-800 text-[10px] font-black border border-gray-200 shadow-2xs">
                       {colLeads.length}
@@ -2522,9 +2114,6 @@ export default function CRMLeadManagement() {
                   <div className="flex items-baseline justify-between text-[10px] pt-1 text-gray-500">
                     <span className="font-mono font-bold">
                       OMR {formatOMR(colTotalValue)}
-                    </span>
-                    <span className="text-purple-700 font-bold" title={isAr ? 'التقدير المالي الموزون' : 'Weighted Forecast'}>
-                      ~OMR {formatOMR(colWeightedValue)}
                     </span>
                   </div>
                 </div>
@@ -2541,7 +2130,6 @@ export default function CRMLeadManagement() {
                       const isQuotedOrAccepted = lead.status === 'proposal_sent' || lead.status === 'won' || !!linkedQuote;
                       const isConverted = !!lead.converted_client_id || lead.status === 'won';
                       const isOverdue = isFollowUpOverdue(lead.next_followup);
-                      const weightedVal = ((Number(lead.estimated_value) || 0) * (lead.probability || 0)) / 100;
                       const servs = lead.services && lead.services.length > 0 ? lead.services : (lead.interested_service ? [lead.interested_service] : []);
 
                       return (
@@ -2572,12 +2160,11 @@ export default function CRMLeadManagement() {
                               >
                                 <Edit2 size={12} />
                               </button>
-                              <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${lead.priority === 'urgent' ? 'bg-red-100 text-red-700 animate-pulse' :
-                                  lead.priority === 'high' ? 'bg-amber-100 text-amber-700' :
-                                    lead.priority === 'medium' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'
-                                }`}>
-                                {lead.priority}
-                              </span>
+                              {(lead.priority === 'urgent' || lead.priority === 'high') && (
+                                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${lead.priority === 'urgent' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
+                                  {lead.priority}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -2610,46 +2197,7 @@ export default function CRMLeadManagement() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-end">
-                              <span className="text-[10px] font-black text-purple-700 bg-purple-100/80 px-1.5 py-0.5 rounded-md">
-                                {lead.probability}% win
-                              </span>
-                              {Number(lead.estimated_value) > 0 && (
-                                <div className="text-[9px] font-mono text-gray-400 mt-0.5">
-                                  ~OMR {formatOMR(weightedVal)}
-                                </div>
-                              )}
-                            </div>
                           </div>
-
-                          {/* Payments Tracker Pill */}
-                          {Number(lead.estimated_value) > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPaymentModal(lead)}
-                              className={`w-full flex items-center justify-between p-1.5 rounded-xl border text-[10px] font-bold transition-all cursor-pointer ${lead.payment_status === 'fully_paid'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                  : lead.payment_status === 'partially_paid'
-                                    ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
-                                }`}
-                            >
-                              <div className="flex items-center gap-1">
-                                <CreditCard size={11} className="shrink-0" />
-                                <span>{isAr ? 'المدفوعات:' : 'Payments:'}</span>
-                                <span className="font-black">
-                                  {lead.payment_status === 'fully_paid'
-                                    ? (isAr ? 'مسدد بالكامل' : 'Paid')
-                                    : lead.payment_status === 'partially_paid'
-                                      ? (isAr ? 'جزئي' : 'Partial')
-                                      : (isAr ? 'غير مسدد' : 'Unpaid')}
-                                </span>
-                              </div>
-                              <span className="font-mono font-black">
-                                {formatOMR(lead.total_paid || 0)} / {formatOMR(lead.estimated_value)}
-                              </span>
-                            </button>
-                          )}
 
                           {/* Owner & B2B Partner Row */}
                           <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500 font-semibold">
@@ -2743,8 +2291,8 @@ export default function CRMLeadManagement() {
                             );
                           })()}
 
-                          {/* Portal Access Button */}
-                          {lead.portal_access_sent ? (
+                          {/* Portal Access Button: clients only */}
+                          {lead.status !== 'won' ? null : lead.portal_access_sent ? (
                             <div className="w-full flex items-center justify-between gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-1 rounded-xl text-[10px] font-black">
                               <span className="flex items-center gap-1 truncate">
                                 <CheckCircle2 size={12} className="text-emerald-600" />
@@ -2765,7 +2313,7 @@ export default function CRMLeadManagement() {
                               className="w-full flex items-center justify-center gap-1 bg-gray-50 hover:bg-red-50 text-[#A11212] border border-red-200/60 px-2 py-1 rounded-xl text-[10px] font-black transition-all cursor-pointer"
                             >
                               <UserCheck size={12} />
-                              <span>{lead.status === 'won' ? (isAr ? 'تفعيل البوابة' : 'Provision Portal') : (isAr ? 'دعوة النادي' : 'Club Invite')}</span>
+                              <span>{isAr ? 'تفعيل البوابة' : 'Provision Portal'}</span>
                             </button>
                           )}
 
@@ -2779,13 +2327,13 @@ export default function CRMLeadManagement() {
                               onChange={e => handleUpdateStatus(lead.id, e.target.value)}
                               className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-[10px] font-black text-gray-700 focus:outline-none focus:border-[#A11212] cursor-pointer"
                             >
-                              <option value="new">{isAr ? 'جديدة (10%)' : 'New (10%)'}</option>
-                              <option value="contacted">{isAr ? 'تم التواصل (25%)' : 'Contacted (25%)'}</option>
-                              <option value="consultation">{isAr ? 'استشارة (35%)' : 'Consultation (35%)'}</option>
-                              <option value="proposal_sent">{isAr ? 'عرض سعر (50%)' : 'Proposal Sent (50%)'}</option>
-                              <option value="negotiation">{isAr ? 'تفاوض (75%)' : 'Negotiation (75%)'}</option>
-                              <option value="won">{isAr ? 'صفقة ناجحة (100%)' : 'Won (100%)'}</option>
-                              <option value="lost">{isAr ? 'ملغاة (0%)' : 'Lost (0%)'}</option>
+                              <option value="new">{isAr ? 'جديدة' : 'New'}</option>
+                              <option value="contacted">{isAr ? 'تم التواصل' : 'Contacted'}</option>
+                              <option value="consultation">{isAr ? 'استشارة' : 'Consultation'}</option>
+                              <option value="proposal_sent">{isAr ? 'عرض سعر' : 'Proposal Sent'}</option>
+                              <option value="negotiation">{isAr ? 'تفاوض' : 'Negotiation'}</option>
+                              <option value="won">{isAr ? 'صفقة ناجحة' : 'Won'}</option>
+                              <option value="lost">{isAr ? 'ملغاة' : 'Lost'}</option>
                             </select>
                           </div>
                         </div>
@@ -2805,16 +2353,11 @@ export default function CRMLeadManagement() {
           leads={filteredLeads}
           quotationsMap={quotationsMap}
           isAr={isAr}
-          deptLabel={id => {
-            const d = DEPARTMENTS.find(x => x.id === id);
-            if (!d) return id;
-            return isAr ? d.ar.replace(/^قسم /, '').replace(/ — ميسرة$/, '') : d.en.replace(/^Maisarah /, '').replace(/ Department$/, '');
-          }}
+          deptLabel={lead => { const id = leadDepartment(lead); return id ? departmentName(id, isAr) : ''; }}
           overdueOnly={overdueOnly}
           onClearOverdue={() => setOverdueOnly(false)}
           onStage={handleUpdateStatus}
           onEdit={handleOpenEditModal}
-          onLedger={handleOpenPaymentModal}
           onQuote={handleOpenQuotationModal}
           onConvert={handleDirectConvertLead}
           onPortal={handleOpenProvisionModal}
@@ -2832,395 +2375,13 @@ export default function CRMLeadManagement() {
         />
       )}
 
-      {/* ── STEP 3: DELIVERY & PAYMENTS FULFILLMENT TAB (WON DEALS ONLY) ── */}
       {activeTab === 'delivery' && (
-        <div className="space-y-6">
-          {/* Summary Strip (4 KPI Cards) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                  {isAr ? 'الإنجاز والتسليم' : 'Delivery Fulfillment'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <CheckSquare size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <div className="flex items-baseline justify-between">
-                  <p className="text-2xl font-black text-gray-900">
-                    {deliveryStats.completed} <span className="text-sm font-bold text-gray-400">/ {deliveryStats.totalWonCount}</span>
-                  </p>
-                  <span className="text-xs font-black text-emerald-600">
-                    {deliveryStats.totalWonCount > 0 ? Math.round((deliveryStats.completed / deliveryStats.totalWonCount) * 100) : 0}%
-                  </span>
-                </div>
-                <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden mt-2">
-                  <div
-                    className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${deliveryStats.totalWonCount > 0 ? (deliveryStats.completed / deliveryStats.totalWonCount) * 100 : 0}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[10px] font-semibold text-gray-500 mt-2">
-                  <span>{deliveryStats.inProgress} {isAr ? 'قيد التنفيذ' : 'in progress'}</span>
-                  <span>{deliveryStats.notStarted} {isAr ? 'لم يبدأ' : 'not started'}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">
-                  {isAr ? 'إجمالي قيمة الصفقات (Won)' : 'Total Won Revenue'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-gray-50 text-gray-600 flex items-center justify-center">
-                  <Award size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className="text-2xl font-black text-gray-900">OMR {formatOMR(deliveryStats.totalWonValue)}</p>
-                <p className="text-[10px] font-semibold text-gray-400 mt-1">
-                  {deliveryStats.totalWonCount} {isAr ? 'صفقة معتمدة وناجحة' : 'confirmed won contracts'}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-xs flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-blue-700">
-                  {isAr ? 'إجمالي المقبوضات' : 'Collected Revenue'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <CreditCard size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <div className="flex items-baseline justify-between">
-                  <p className="text-2xl font-black text-blue-900">OMR {formatOMR(deliveryStats.totalPaid)}</p>
-                  <span className="text-xs font-black text-blue-700">
-                    {deliveryStats.totalWonValue > 0 ? Math.round((deliveryStats.totalPaid / deliveryStats.totalWonValue) * 100) : 0}%
-                  </span>
-                </div>
-                <div className="w-full bg-blue-100/60 h-1.5 rounded-full overflow-hidden mt-2">
-                  <div
-                    className="bg-blue-600 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${deliveryStats.totalWonValue > 0 ? Math.min(100, (deliveryStats.totalPaid / deliveryStats.totalWonValue) * 100) : 0}%` }}
-                  />
-                </div>
-                <p className="text-[10px] font-semibold text-blue-600 mt-2">
-                  {isAr ? 'تم تحصيلها وإيداعها في السجل' : 'Collected and ledger recorded'}
-                </p>
-              </div>
-            </div>
-
-            <div className={`p-5 rounded-3xl border shadow-xs flex flex-col justify-between ${deliveryStats.totalPending > 0 ? 'bg-amber-50/40 border-amber-200' : 'bg-white border-gray-100'
-              }`}>
-              <div className="flex items-center justify-between">
-                <span className={`text-[10px] font-black uppercase tracking-widest ${deliveryStats.totalPending > 0 ? 'text-amber-800' : 'text-gray-500'
-                  }`}>
-                  {isAr ? 'الذمم والمتبقي' : 'Outstanding Receivables'}
-                </span>
-                <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${deliveryStats.totalPending > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-50 text-gray-600'
-                  }`}>
-                  <Receipt size={16} />
-                </span>
-              </div>
-              <div className="mt-3">
-                <p className={`text-2xl font-black ${deliveryStats.totalPending > 0 ? 'text-amber-900' : 'text-gray-900'
-                  }`}>
-                  OMR {formatOMR(deliveryStats.totalPending)}
-                </p>
-                <div className="flex items-center justify-between text-[10px] font-semibold mt-1">
-                  <span className="text-emerald-700">{deliveryStats.fullyPaidCount} {isAr ? 'مسددة بالكامل' : 'fully paid'}</span>
-                  <span className="text-amber-700">{deliveryStats.totalWonCount - deliveryStats.fullyPaidCount} {isAr ? 'بذمتهم مبالغ' : 'with balance'}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Delivery & Payments Filter Controls */}
-          <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-gray-400 ms-1 me-2">{isAr ? 'حالة التنفيذ:' : 'Delivery:'}</span>
-              {(['all', 'not_started', 'in_progress', 'completed'] as const).map(statusKey => {
-                const isActive = deliveryFilter === statusKey;
-                const labels = {
-                  all: isAr ? 'الكل' : 'All',
-                  not_started: isAr ? 'لم يبدأ' : 'Not Started',
-                  in_progress: isAr ? 'قيد التنفيذ' : 'In Progress',
-                  completed: isAr ? 'مكتمل' : 'Completed'
-                };
-                return (
-                  <button
-                    key={statusKey}
-                    type="button"
-                    onClick={() => setDeliveryFilter(statusKey)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
-                        ? 'bg-[#A11212] text-white shadow-xs'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }`}
-                  >
-                    {labels[statusKey]}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-gray-400 ms-1 me-2">{isAr ? 'حالة السداد:' : 'Payment:'}</span>
-              {(['all', 'unpaid', 'partially_paid', 'fully_paid'] as const).map(pKey => {
-                const isActive = deliveryPaymentFilter === pKey;
-                const pLabels = {
-                  all: isAr ? 'الكل' : 'All',
-                  unpaid: isAr ? 'غير مدفوع' : 'Unpaid',
-                  partially_paid: isAr ? 'مدفوع جزئياً' : 'Partially Paid',
-                  fully_paid: isAr ? 'مسدد بالكامل' : 'Fully Paid'
-                };
-                return (
-                  <button
-                    key={pKey}
-                    type="button"
-                    onClick={() => setDeliveryPaymentFilter(pKey)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
-                        ? 'bg-gray-900 text-white shadow-xs'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }`}
-                  >
-                    {pLabels[pKey]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Delivery & Payments Won Deals Table */}
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-start">
-                <thead className="bg-gray-50/80 text-gray-400 font-black uppercase tracking-wider border-b border-gray-100">
-                  <tr>
-                    <th className="py-4 px-4 text-start">{isAr ? 'العميل والصفقة' : 'Client & Deal'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'الخدمات المسندة' : 'Services'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'المالية وسجل الدفعات' : 'Finances & Ledger'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'حالة التسليم' : 'Delivery Status'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'المواعيد والإنجاز' : 'Timeline'}</th>
-                    <th className="py-4 px-4 text-start">{isAr ? 'استحقاق الدفعة القادمة' : 'Next Payment Due'}</th>
-                    <th className="py-4 px-4 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 font-semibold text-gray-800">
-                  {wonLeads.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-16 text-center text-gray-400">
-                        <CheckSquare size={36} className="mx-auto mb-2 opacity-30 text-emerald-600" />
-                        <p className="font-bold text-gray-700 text-sm">
-                          {isAr ? 'لا توجد صفقات ناجحة (Won) تطابق الفلتر الحالي' : 'No won deals match your current filters'}
-                        </p>
-                        <p className="text-xs text-gray-400 mt-1">
-                          {isAr ? 'عند إغلاق صفقات كـ Won في خط الأنابيب، ستظهر هنا تلقائياً لمتابعة التسليم والتحصيل.' : 'Deals marked as Won in the pipeline appear here for fulfillment and collection.'}
-                        </p>
-                      </td>
-                    </tr>
-                  ) : (
-                    wonLeads.map(lead => {
-                      const totalPaid = Number(lead.total_paid) || 0;
-                      const dealValue = Number(lead.estimated_value) || 0;
-                      const balance = Math.max(0, dealValue - totalPaid);
-                      const isFullyPaid = lead.payment_status === 'fully_paid' || (dealValue > 0 && totalPaid >= dealValue);
-                      const isPartiallyPaid = !isFullyPaid && totalPaid > 0;
-                      const currentDelivery = lead.delivery_status || 'not_started';
-
-                      const isDueDateOverdue = !isFullyPaid && lead.payment_due_date && new Date(lead.payment_due_date) < new Date(new Date().setHours(0, 0, 0, 0));
-
-                      return (
-                        <tr key={lead.id} className="hover:bg-gray-50/60 transition-colors">
-                          {/* 1. Client & Deal */}
-                          <td className="py-3.5 px-4">
-                            <div>
-                              <p className="font-black text-gray-900 text-sm">{lead.contact_name}</p>
-                              {lead.company_name && (
-                                <p className="text-[11px] text-gray-500 font-bold flex items-center gap-1 mt-0.5">
-                                  <Building2 size={12} className="text-gray-400" />
-                                  {lead.company_name}
-                                </p>
-                              )}
-                              <div className="flex items-center gap-3 text-[11px] text-gray-400 mt-1">
-                                {lead.phone && (
-                                  <a href={`tel:${lead.phone}`} className="hover:text-emerald-600 flex items-center gap-1">
-                                    <Phone size={10} />
-                                    <span>{lead.phone}</span>
-                                  </a>
-                                )}
-                                {lead.owner && (
-                                  <span className="text-[10px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-md">
-                                    {lead.owner}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* 2. Services */}
-                          <td className="py-3.5 px-4 max-w-[200px]">
-                            <div className="flex flex-wrap gap-1">
-                              {lead.services && lead.services.length > 0 ? (
-                                lead.services.map((srv, idx) => (
-                                  <span key={idx} className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-md text-[10px] font-bold">
-                                    {srv}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-md text-[10px] font-bold">
-                                  {lead.interested_service}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* 3. Deal Value & Ledger Button */}
-                          <td className="py-3.5 px-4">
-                            <div>
-                              <div className="flex items-baseline gap-1.5">
-                                <span className="font-black text-gray-900">OMR {formatOMR(dealValue)}</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 mt-1">
-                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${isFullyPaid
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : isPartiallyPaid
-                                      ? 'bg-blue-100 text-blue-800'
-                                      : 'bg-amber-100 text-amber-800'
-                                  }`}>
-                                  {isFullyPaid
-                                    ? (isAr ? 'مسدد بالكامل' : 'Fully Paid')
-                                    : isPartiallyPaid
-                                      ? (isAr ? `مدفوع: OMR ${formatOMR(totalPaid)}` : `Paid: OMR ${formatOMR(totalPaid)}`)
-                                      : (isAr ? 'غير مدفوع' : 'Unpaid')}
-                                </span>
-                              </div>
-                              {!isFullyPaid && balance > 0 && (
-                                <p className="text-[10px] font-bold text-rose-600 mt-0.5">
-                                  {isAr ? 'المتبقي:' : 'Bal:'} OMR {formatOMR(balance)}
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPaymentModal(lead)}
-                                className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-black text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
-                              >
-                                <Receipt size={11} />
-                                <span>{isAr ? 'سجل الدفعات' : 'Payments Ledger'} ({lead.payments?.length || 0})</span>
-                              </button>
-                            </div>
-                          </td>
-
-                          {/* 4. Delivery Status Selector */}
-                          <td className="py-3.5 px-4">
-                            <select
-                              value={currentDelivery}
-                              onChange={e => handleUpdateDeliveryStatus(lead.id, e.target.value as any)}
-                              className={`text-xs font-black rounded-xl px-2.5 py-1.5 border transition-all cursor-pointer focus:outline-none ${currentDelivery === 'completed'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                  : currentDelivery === 'in_progress'
-                                    ? 'bg-blue-50 text-blue-800 border-blue-300'
-                                    : 'bg-gray-50 text-gray-700 border-gray-200'
-                                }`}
-                            >
-                              <option value="not_started">{isAr ? 'لم يبدأ' : 'Not Started'}</option>
-                              <option value="in_progress">{isAr ? 'قيد التنفيذ' : 'In Progress'}</option>
-                              <option value="completed">{isAr ? 'مكتمل' : 'Completed'}</option>
-                            </select>
-                          </td>
-
-                          {/* 5. Timeline & Completion Dates */}
-                          <td className="py-3.5 px-4">
-                            <div className="space-y-1.5">
-                              <div>
-                                <label className="block text-[10px] font-bold text-gray-400">
-                                  {isAr ? 'الموعد المتوقع للتسليم:' : 'Expected completion:'}
-                                </label>
-                                <input
-                                  type="date"
-                                  value={lead.expected_completion || ''}
-                                  onChange={e => handleUpdateFulfillmentDate(lead.id, 'expected_completion', e.target.value)}
-                                  className="text-[11px] font-semibold text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:border-[#A11212]"
-                                />
-                              </div>
-
-                              {lead.completed_at && (
-                                <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 w-fit">
-                                  <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                                  <span>{isAr ? 'أُنجز في:' : 'Done:'} {new Date(lead.completed_at).toLocaleDateString()}</span>
-                                </div>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* 6. Next Payment Due Date */}
-                          <td className="py-3.5 px-4">
-                            {isFullyPaid ? (
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black">
-                                <CheckCircle2 size={13} className="text-emerald-600" />
-                                <span>{isAr ? 'تم سداد كامل المبلغ' : 'Paid in full'}</span>
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <input
-                                  type="date"
-                                  value={lead.payment_due_date || ''}
-                                  onChange={e => handleUpdateFulfillmentDate(lead.id, 'payment_due_date', e.target.value)}
-                                  className={`text-[11px] font-semibold rounded-lg px-2 py-1 border focus:outline-none ${isDueDateOverdue
-                                      ? 'bg-rose-50 border-rose-300 text-rose-800'
-                                      : 'bg-gray-50 border-gray-200 text-gray-700 focus:border-[#A11212]'
-                                    }`}
-                                />
-                                {isDueDateOverdue && (
-                                  <p className="text-[10px] font-black text-rose-600 flex items-center gap-1">
-                                    <AlertTriangle size={10} />
-                                    <span>{isAr ? 'مستحق السداد الآن!' : 'Past Due!'}</span>
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </td>
-
-                          {/* 7. Actions */}
-                          <td className="py-3.5 px-4 text-end">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPaymentModal(lead)}
-                                className="p-1.5 hover:bg-blue-50 text-blue-600 rounded-xl transition-colors cursor-pointer"
-                                title={isAr ? 'قيد دفعة جديدة' : 'Record Payment'}
-                              >
-                                <DollarSign size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenProvisionModal(lead)}
-                                className="p-1.5 hover:bg-emerald-50 text-emerald-600 rounded-xl transition-colors cursor-pointer"
-                                title={isAr ? 'تفعيل بوابة العميل' : 'Client Portal'}
-                              >
-                                <UserCheck size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(lead)}
-                                className="p-1.5 hover:bg-gray-100 text-gray-500 rounded-xl transition-colors cursor-pointer"
-                                title={isAr ? 'تعديل الصفقة' : 'Edit Deal'}
-                              >
-                                <Edit2 size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <DeliveryPayments
+          leads={wonLeads}
+          isAr={isAr}
+          onConvert={handleDirectConvertLead}
+          onAssign={clientId => navigate(`/crm/combo/${clientId}`)}
+        />
       )}
 
       {/* ── STEP 4: RECURRING WORK RETAINERS TAB ───────────────────────── */}
@@ -4200,7 +3361,7 @@ export default function CRMLeadManagement() {
 
                   <div>
                     <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      {isAr ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp *'}
+                      {isAr ? 'رقم الهاتف / واتساب (أو البريد)' : 'Phone / WhatsApp (or email)'}
                     </label>
                     <PhoneInputWithCode
                       value={leadForm.phone}
@@ -4257,6 +3418,7 @@ export default function CRMLeadManagement() {
                       onChange={e => setLeadForm({ ...leadForm, source: e.target.value })}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
                     >
+                      {!SPEC_SOURCES.some(s => s.id === leadForm.source) && <option value={leadForm.source}>{leadForm.source}</option>}
                       {SPEC_SOURCES.map(s => (
                         <option key={s.id} value={s.id}>{isAr ? s.ar : s.en}</option>
                       ))}
@@ -4267,19 +3429,17 @@ export default function CRMLeadManagement() {
                     <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
                       {isAr ? 'مسؤول المبيعات (Owner)' : 'Owner (Salesperson)'}
                     </label>
-                    <input
-                      type="text"
-                      list="sales-crm-owners-list"
-                      value={leadForm.owner}
-                      onChange={e => setLeadForm({ ...leadForm, owner: e.target.value })}
-                      placeholder={user?.user_metadata?.full_name || 'Staff Member'}
+                    <select
+                      value={leadForm.owner_id}
+                      onChange={e => setLeadForm({ ...leadForm, owner_id: e.target.value })}
+                      aria-label={isAr ? 'مسؤول المبيعات' : 'Owner'}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                    />
-                    <datalist id="sales-crm-owners-list">
-                      {existingOwners.map((own, idx) => (
-                        <option key={idx} value={own} />
-                      ))}
-                    </datalist>
+                    >
+                      {!staff.some(x => x.id === leadForm.owner_id) && <option value={leadForm.owner_id}>{leadForm.owner || (isAr ? 'غير محدد' : 'Not set')}</option>}
+                      {staff
+                        .filter(x => x.id === leadForm.owner_id || x.id === user?.id || x.roles.includes('sales') || x.roles.includes('crm'))
+                        .map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
                   </div>
 
                   <div>
@@ -4381,9 +3541,9 @@ export default function CRMLeadManagement() {
                 <div className="space-y-3 pt-2 border-t border-gray-100">
                   <div className="text-[11px] font-black uppercase text-gray-400 tracking-wider flex items-center gap-1.5">
                     <TrendingUp size={13} className="text-gray-500" />
-                    <span>{isAr ? 'المرحلة، القيمة، ونسبة الفوز' : 'Stage, Value & Win Probability'}</span>
+                    <span>{isAr ? 'المرحلة والقيمة' : 'Stage & value'}</span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
                         {isAr ? 'مرحلة خط الأنابيب *' : 'Pipeline Stage *'}
@@ -4401,13 +3561,13 @@ export default function CRMLeadManagement() {
                         }}
                         className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
                       >
-                        <option value="new">{isAr ? 'جديدة (New - 10%)' : 'New (10%)'}</option>
-                        <option value="contacted">{isAr ? 'تم التواصل (Contacted - 25%)' : 'Contacted (25%)'}</option>
-                        <option value="consultation">{isAr ? 'استشارة (Consultation - 35%)' : 'Consultation (35%)'}</option>
-                        <option value="proposal_sent">{isAr ? 'عرض سعر (Proposal Sent - 50%)' : 'Proposal Sent (50%)'}</option>
-                        <option value="negotiation">{isAr ? 'تفاوض (Negotiation - 75%)' : 'Negotiation (75%)'}</option>
-                        <option value="won">{isAr ? 'صفقة ناجحة (Won - 100%)' : 'Won (100%)'}</option>
-                        <option value="lost">{isAr ? 'ملغاة / مفقودة (Lost - 0%)' : 'Lost (0%)'}</option>
+                        <option value="new">{isAr ? 'جديدة' : 'New'}</option>
+                        <option value="contacted">{isAr ? 'تم التواصل' : 'Contacted'}</option>
+                        <option value="consultation">{isAr ? 'استشارة' : 'Consultation'}</option>
+                        <option value="proposal_sent">{isAr ? 'عرض سعر' : 'Proposal Sent'}</option>
+                        <option value="negotiation">{isAr ? 'تفاوض' : 'Negotiation'}</option>
+                        <option value="won">{isAr ? 'صفقة ناجحة' : 'Won'}</option>
+                        <option value="lost">{isAr ? 'ملغاة' : 'Lost'}</option>
                       </select>
                     </div>
 
@@ -4429,21 +3589,6 @@ export default function CRMLeadManagement() {
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                        {isAr ? 'احتمال الفوز (%)' : 'Win Probability (%)'}
-                      </label>
-                      <NumericInput
-                        min="0"
-                        max="100"
-                        value={leadForm.probability}
-                        onValueChange={val => setLeadForm({ ...leadForm, probability: val })}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
-                      />
-                      <div className="text-[10px] text-gray-400 mt-1">
-                        {isAr ? 'يتم تعيينه تلقائياً حسب المرحلة' : 'Auto-filled based on stage'}
-                      </div>
-                    </div>
                   </div>
 
                   {/* Validation Reminder Note */}
@@ -4465,20 +3610,6 @@ export default function CRMLeadManagement() {
                   <span>{isAr ? 'المواعيد' : 'Dates'}</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                  {editingLead && (
-                    <div>
-                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                        {isAr ? 'تاريخ الإغلاق المتوقع' : 'Expected Close Date'}
-                      </label>
-                      <input
-                        type="date"
-                        value={leadForm.expected_close}
-                        onChange={e => setLeadForm({ ...leadForm, expected_close: e.target.value })}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                      />
-                    </div>
-                  )}
-
                   <div>
                     <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
                       {isAr ? 'تاريخ المتابعة القادمة' : 'Next Follow-up Date'}
@@ -4571,245 +3702,6 @@ export default function CRMLeadManagement() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL: DEAL INSTALLMENT PAYMENTS LEDGER (STEP 2) ─────────────── */}
-      {isPaymentModalOpen && selectedLeadForPayment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl w-full max-w-xl shadow-2xl border border-gray-100 overflow-hidden my-8 max-h-[92vh] flex flex-col" dir={isAr ? 'rtl' : 'ltr'}>
-            {/* Modal Header */}
-            <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-blue-50/60 to-gray-50/60 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center font-black shrink-0">
-                  <CreditCard size={20} />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-gray-900">
-                    {isAr ? 'دفتر أقساط ودفعات الصفقة' : 'Deal Installment Payments Ledger'}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium truncate max-w-sm">
-                    {selectedLeadForPayment.company_name || selectedLeadForPayment.contact_name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPaymentModalOpen(false);
-                  setSelectedLeadForPayment(null);
-                }}
-                className="p-2 hover:bg-gray-200 rounded-full transition-colors text-gray-400 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Modal Body - Scrollable */}
-            <div className="p-6 space-y-5 overflow-y-auto flex-1">
-              {/* Financial Summary Cards */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <div className="bg-gray-50 border border-gray-100 p-3 rounded-2xl">
-                  <span className="text-[10px] font-black uppercase text-gray-400 block mb-1">
-                    {isAr ? 'إجمالي الصفقة' : 'Deal Value'}
-                  </span>
-                  <div className="font-mono font-black text-gray-900 text-sm sm:text-base">
-                    OMR {formatOMR(selectedLeadForPayment.estimated_value)}
-                  </div>
-                </div>
-
-                <div className="bg-emerald-50 border border-emerald-100 p-3 rounded-2xl">
-                  <span className="text-[10px] font-black uppercase text-emerald-700 block mb-1">
-                    {isAr ? 'المسدد فعلياً' : 'Total Paid'}
-                  </span>
-                  <div className="font-mono font-black text-emerald-800 text-sm sm:text-base">
-                    OMR {formatOMR(selectedLeadForPayment.total_paid || 0)}
-                  </div>
-                </div>
-
-                <div className={`p-3 rounded-2xl border ${(selectedLeadForPayment.pending_payment ?? selectedLeadForPayment.estimated_value) <= 0
-                    ? 'bg-gray-50 border-gray-100 text-gray-400'
-                    : 'bg-amber-50 border-amber-200 text-amber-900'
-                  }`}>
-                  <span className="text-[10px] font-black uppercase block mb-1">
-                    {isAr ? 'المتبقي المستحق' : 'Balance Due'}
-                  </span>
-                  <div className="font-mono font-black text-sm sm:text-base">
-                    OMR {formatOMR(selectedLeadForPayment.pending_payment ?? selectedLeadForPayment.estimated_value ?? 0)}
-                  </div>
-                </div>
-              </div>
-
-              {/* Status Badge Strip */}
-              <div className="flex items-center justify-between p-2.5 bg-gray-50/80 rounded-xl border border-gray-100 text-xs font-bold">
-                <span className="text-gray-500">{isAr ? 'حالة السداد العامة:' : 'Payment Status:'}</span>
-                <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase ${selectedLeadForPayment.payment_status === 'fully_paid'
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                    : selectedLeadForPayment.payment_status === 'partially_paid'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-gray-200 text-gray-700 border border-gray-300'
-                  }`}>
-                  {selectedLeadForPayment.payment_status === 'fully_paid'
-                    ? (isAr ? 'مسدد بالكامل (Fully Paid)' : 'Fully Paid')
-                    : selectedLeadForPayment.payment_status === 'partially_paid'
-                      ? (isAr ? 'مسدد جزئياً (Partially Paid)' : 'Partially Paid')
-                      : (isAr ? 'غير مسدد (Unpaid)' : 'Unpaid')}
-                </span>
-              </div>
-
-              {/* Add Payment Form */}
-              <form onSubmit={handleRecordPayment} className="bg-gray-50/70 p-4 rounded-2xl border border-gray-200/80 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="text-[11px] font-black uppercase text-gray-700 flex items-center gap-1.5">
-                    <Plus size={13} className="text-[#A11212]" />
-                    <span>{isAr ? 'تسجيل دفعة جديدة' : 'Add Installment Payment'}</span>
-                  </div>
-
-                  {/* 1-Click "Add remaining balance" shortcut button */}
-                  {(selectedLeadForPayment.pending_payment ?? selectedLeadForPayment.estimated_value) > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleFillRemainingBalance}
-                      className="inline-flex items-center gap-1 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 px-2 py-1 rounded-xl text-[10px] font-black transition-all cursor-pointer shadow-2xs"
-                    >
-                      <Sparkles size={11} className="text-amber-700" />
-                      <span>{isAr ? 'سداد كامل المبلغ المتبقي' : 'Add remaining balance'}</span>
-                    </button>
-                  )}
-                </div>
-
-                {paymentError && (
-                  <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-bold flex items-center gap-2">
-                    <AlertCircle size={14} />
-                    <span>{paymentError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
-                      {isAr ? 'تاريخ استلام الدفعة *' : 'Payment Date *'}
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={paymentForm.date}
-                      onChange={e => setPaymentForm({ ...paymentForm, date: e.target.value })}
-                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
-                      {isAr ? 'المبلغ المستلم (OMR) *' : 'Amount in OMR *'}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.001"
-                      min="0.001"
-                      required
-                      value={paymentForm.amount}
-                      onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })}
-                      placeholder="0.000"
-                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-900 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'البيان / رقم التحويل أو الشيك (اختياري)' : 'Reference / Receipt Note (Optional)'}
-                  </label>
-                  <input
-                    type="text"
-                    value={paymentForm.note}
-                    onChange={e => setPaymentForm({ ...paymentForm, note: e.target.value })}
-                    placeholder={isAr ? 'مثال: تحويل بنك مسقط / شيك رقم 4022' : 'e.g. Bank Transfer Ref #9482 / Cheque #102'}
-                    className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div className="pt-1 flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={isSavingPayment}
-                    className="w-full sm:w-auto bg-[#A11212] hover:bg-[#850e0e] text-white px-5 py-2.5 rounded-xl font-black text-xs uppercase transition-all shadow-md shadow-[#A11212]/20 disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSavingPayment ? (isAr ? 'جاري القيد...' : 'Recording...') : (isAr ? 'قيد الدفعة في الدفتر' : 'Record Payment')}
-                  </button>
-                </div>
-              </form>
-
-              {/* Installments Ledger History */}
-              <div className="space-y-2">
-                <div className="text-[11px] font-black uppercase text-gray-400 tracking-wider flex items-center gap-1.5">
-                  <Receipt size={13} className="text-gray-500" />
-                  <span>{isAr ? 'سجل الأقساط المسددة' : 'Installments Payment Ledger'}</span>
-                </div>
-
-                {(!selectedLeadForPayment.payments || selectedLeadForPayment.payments.length === 0) ? (
-                  <div className="p-8 text-center text-gray-400 bg-gray-50 rounded-2xl border border-gray-100">
-                    <Receipt size={28} className="mx-auto mb-2 opacity-30 text-gray-400" />
-                    <p className="text-xs font-bold">
-                      {isAr ? 'لا توجد دفعات مقيدة بعد. كامل المبلغ مستحق.' : 'No installment payments recorded yet. Full balance is outstanding.'}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="border border-gray-100 rounded-2xl overflow-hidden shadow-2xs">
-                    <table className="w-full text-xs text-start">
-                      <thead className="bg-gray-50 text-gray-400 font-black uppercase tracking-wider border-b border-gray-100">
-                        <tr>
-                          <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                          <th className="py-2.5 px-3 text-start">{isAr ? 'المبلغ' : 'Amount'}</th>
-                          <th className="py-2.5 px-3 text-start">{isAr ? 'البيان / الإيصال' : 'Reference'}</th>
-                          <th className="py-2.5 px-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 font-semibold text-gray-800">
-                        {selectedLeadForPayment.payments.map((p: any, idx: number) => (
-                          <tr key={p.id || idx} className="hover:bg-gray-50/60 transition-colors">
-                            <td className="py-2.5 px-3 font-mono text-[11px] text-gray-700">
-                              {p.date}
-                            </td>
-                            <td className="py-2.5 px-3 font-mono font-black text-emerald-800 text-[11px]">
-                              OMR {formatOMR(p.amount)}
-                            </td>
-                            <td className="py-2.5 px-3 text-[11px] text-gray-600 truncate max-w-[140px]">
-                              {p.notes || p.note || '—'}
-                            </td>
-                            <td className="py-2.5 px-3 text-end">
-                              <button
-                                type="button"
-                                onClick={() => handleDeletePayment(p.id)}
-                                className="p-1 hover:bg-red-50 text-gray-400 hover:text-red-600 rounded-lg transition-colors cursor-pointer"
-                                title={isAr ? 'حذف هذه الدفعة' : 'Delete payment'}
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-gray-100 bg-gray-50/60 flex justify-end shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPaymentModalOpen(false);
-                  setSelectedLeadForPayment(null);
-                }}
-                className="bg-gray-200 hover:bg-gray-300 text-gray-800 px-6 py-2.5 rounded-xl font-black text-xs uppercase cursor-pointer"
-              >
-                {isAr ? 'إغلاق' : 'Close'}
-              </button>
-            </div>
           </div>
         </div>
       )}
