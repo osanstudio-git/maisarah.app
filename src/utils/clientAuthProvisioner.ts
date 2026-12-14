@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { edgeError } from './edgeError';
 
 export interface ProvisionClientParams {
   email: string;
@@ -195,21 +196,10 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
       }
     });
 
-    if (edgeErr) {
-      console.warn('manage-auth invoke notice:', edgeErr.message);
-    }
-
-    if (authRes?.userId || authRes?.user?.id) {
-      userId = authRes.userId || authRes.user.id;
-    } else {
-      // Fallback: lookup profile id by email
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('email', cleanEmail)
-        .maybeSingle();
-      if (prof?.id) userId = prof.id;
-    }
+    // Stop here if it failed: otherwise we would email a password that was never set
+    const refused = await edgeError(authRes, edgeErr);
+    if (refused) throw new Error(refused);
+    userId = authRes?.userId || authRes?.user?.id || null;
 
     if (!userId) {
       throw new Error('Failed to resolve or create Auth account for client/member');

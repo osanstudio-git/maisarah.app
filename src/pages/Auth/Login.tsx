@@ -1,10 +1,20 @@
 import React, { useState, useEffect } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import LanguageSwitcher from '../../components/LanguageSwitcher';
-import { Lock, Mail, AlertTriangle, Eye, EyeOff, KeyRound, CheckCircle2, X } from 'lucide-react';
+import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
+import { Lock, Mail, AlertTriangle, CheckCircle2, X } from 'lucide-react';
+
+// The emailed reset link must work on any phone or computer. The app's normal ("pkce") links only
+// work in the browser that asked for them, so the request is sent through a client of its own.
+const sendResetLink = (email: string) =>
+  createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
+    auth: { flowType: 'implicit', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'maisarah-reset-request' },
+  }).auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+
+type LoginError = '' | 'credentials' | 'tooMany' | 'offline' | 'noRole';
 
 const Login = () => {
   const { t, i18n } = useTranslation();
@@ -14,12 +24,12 @@ const Login = () => {
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<LoginError>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Forgot Password Modal State
-  const [showForgotModal, setShowForgotModal] = useState(false);
+  // Forgot Password Modal State (opened directly when coming from an expired reset link)
+  const location = useLocation();
+  const [showForgotModal, setShowForgotModal] = useState(!!(location.state as any)?.forgot);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotSuccess, setForgotSuccess] = useState(false);
@@ -33,17 +43,16 @@ const Login = () => {
     setForgotLoading(true);
     setForgotError(null);
     try {
-      const redirectUrl = `${window.location.origin}/reset-password`;
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(clean, {
-        redirectTo: redirectUrl
-      });
+      const { error: resetErr } = await sendResetLink(clean);
       if (resetErr) {
         throw resetErr;
       }
       setForgotSuccess(true);
     } catch (err: any) {
       console.error('Password reset request error:', err);
-      setForgotError(err?.message || (isAr ? 'تعذر إرسال رابط الاستعادة. يرجى التحقق من صحة البريد.' : 'Failed to send recovery link. Please verify your email.'));
+      setForgotError(err?.status === 429
+        ? (isAr ? 'طلبت روابط كثيرة. انتظر قليلاً ثم حاول مرة أخرى.' : 'Too many requests. Wait a few minutes, then try again.')
+        : (isAr ? 'تعذر إرسال الرابط. تحقق من اتصالك وحاول مرة أخرى.' : 'The link could not be sent. Check your connection and try again.'));
     } finally {
       setForgotLoading(false);
     }
@@ -62,7 +71,7 @@ const Login = () => {
       else if (role === 'sales') navigate('/sales');
       else navigate('/dashboard');
     } else if (!loading && sessionReady && session && !role) {
-      setError('No role assigned to this account. Please contact admin.');
+      setError('noRole');
     }
   }, [session, role, loading, sessionReady, navigate]);
 
@@ -77,7 +86,7 @@ const Login = () => {
     });
 
     if (signInError) {
-      setError(t('auth.invalidCredentials'));
+      setError(signInError.status === 429 ? 'tooMany' : signInError.status === 400 ? 'credentials' : 'offline');
       setIsSubmitting(false);
     }
     // If successful, onAuthStateChange will fetch the role and redirect
@@ -89,220 +98,101 @@ const Login = () => {
     return (
       <div className="min-h-screen flex flex-col justify-center items-center bg-gray-50 gap-4">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-dark"></div>
-        <p className="text-gray-500 text-sm font-medium animate-pulse">Authenticating...</p>
+        <p className="text-gray-500 text-sm font-medium animate-pulse">{isAr ? 'جارٍ التحقق...' : 'Authenticating...'}</p>
       </div>
     );
   }
 
+  const errorText: Record<Exclude<LoginError, ''>, string> = {
+    credentials: t('auth.invalidCredentials'),
+    tooMany: isAr ? 'محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.' : 'Too many attempts. Wait a few minutes, then try again.',
+    offline: isAr ? 'تعذر الوصول إلى الخادم. تحقق من اتصالك بالإنترنت.' : 'Could not reach the server. Check your internet connection.',
+    noRole: isAr ? 'لا توجد صلاحية لهذا الحساب. تواصل مع المسؤول.' : 'No role assigned to this account. Please contact admin.',
+  };
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4 relative overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Background Decor */}
-      <div className="absolute -top-24 -start-24 w-64 h-64 bg-red-900/5 rounded-full blur-3xl" />
-      <div className="absolute -bottom-24 -end-24 w-96 h-96 bg-red-900/10 rounded-full blur-3xl" />
+    <AuthLayout isAr={isAr}>
+      <h1 className="mt-2 text-center text-2xl font-black text-gray-900">{t('auth.signIn')}</h1>
+      <p className="mb-7 mt-1 text-center text-sm text-gray-500">{t('auth.loginSubtitle')}</p>
 
-      <div className={`absolute top-6 ${isAr ? 'left-6' : 'right-6'} bg-white/80 backdrop-blur-md rounded-2xl shadow-sm border border-gray-100 z-50`}>
-        <LanguageSwitcher />
-      </div>
-
-      <div className="max-w-md w-full bg-white rounded-[2.5rem] shadow-2xl border border-gray-100 overflow-hidden relative z-10">
-        
-        {/* Header */}
-        <div className="bg-brand-dark px-10 py-10 text-center relative overflow-hidden flex flex-col items-center gap-3">
-          <div className="absolute inset-0 opacity-10 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-white via-transparent to-transparent" />
-          <div className="bg-white p-3.5 rounded-2xl shadow-md max-w-[240px] flex items-center justify-center relative z-10 border border-white/10">
-            <img src="/logo.png" alt="Maisarah Logo" className="h-10 object-contain" />
-          </div>
-          <p className="text-red-100/70 text-xs font-semibold tracking-wider relative z-10 uppercase">{t('auth.loginSubtitle')}</p>
+      {error && (
+        <div role="alert" className="mb-5 flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+          <AlertTriangle size={18} className="shrink-0" /> <span>{errorText[error]}</span>
         </div>
+      )}
 
-        <div className="p-10">
-          <h2 className={`text-3xl font-black text-gray-900 mb-8 ${isAr ? 'text-right' : 'text-left'} tracking-tight uppercase`}>
-            {t('auth.signIn')}
-          </h2>
-
-          {error && (
-            <div className={`bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl mb-8 flex items-center gap-3 text-sm font-bold shadow-sm ${isAr ? 'text-right' : 'text-left'}`}>
-              <AlertTriangle size={20} /> {error}
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-6">
-            <div className={isAr ? 'text-right' : 'text-left'}>
-              <label className="block text-[10px] font-black text-gray-400 mb-2 uppercase tracking-widest px-1">{t('auth.email')}</label>
-              <div className="relative group">
-                <input 
-                  type="email" 
-                  required
-                  autoComplete="username"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={`w-full ${isAr ? 'pr-12 pl-5' : 'pl-12 pr-5'} py-4 bg-gray-50 border border-gray-200 rounded-2xl outline-none focus:border-brand-dark focus:bg-white focus:ring-4 focus:ring-red-900/5 transition-all shadow-inner font-medium`}
-                  placeholder="ali@maisarah.com"
-                />
-                <Mail className={`absolute top-1/2 -translate-y-1/2 ${isAr ? 'right-4' : 'left-4'} text-gray-300 group-focus-within:text-brand-dark transition-colors`} size={20} />
-              </div>
-            </div>
-
-            <div className={isAr ? 'text-right' : 'text-left'}>
-              <div className="flex items-center justify-between mb-2 px-1">
-                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">{t('auth.password')}</label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForgotEmail(email || '');
-                    setForgotSuccess(false);
-                    setForgotError(null);
-                    setShowForgotModal(true);
-                  }}
-                  className="text-[11px] font-bold text-[#A11212] hover:text-red-900 transition-colors cursor-pointer hover:underline"
-                >
-                  {isAr ? 'نسيت كلمة المرور؟' : 'Forgot password?'}
-                </button>
-              </div>
-              <div className="relative group">
-                <input 
-                  type={showPassword ? 'text' : 'password'} 
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={`w-full ${isAr ? 'pr-12 pl-12' : 'pl-12 pr-12'} py-4 bg-gray-50 border border-gray-200 rounded-2xl outline-none focus:border-brand-dark focus:bg-white focus:ring-4 focus:ring-red-900/5 transition-all shadow-inner font-medium`}
-                  placeholder="••••••••"
-                />
-                <Lock className={`absolute top-1/2 -translate-y-1/2 ${isAr ? 'right-4' : 'left-4'} text-gray-300 group-focus-within:text-brand-dark transition-colors`} size={20} />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className={`absolute top-1/2 -translate-y-1/2 ${isAr ? 'left-4' : 'right-4'} text-gray-400 hover:text-brand-dark transition-colors p-1 rounded-lg hover:bg-white`}
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            <button 
-              type="submit" 
-              disabled={isSubmitting}
-              className="w-full bg-brand-dark hover:bg-red-800 text-white font-black uppercase tracking-[0.1em] py-5 rounded-2xl transition-all shadow-xl shadow-red-900/20 flex justify-center items-center mt-8 active:scale-95 disabled:opacity-50"
+      <form onSubmit={handleLogin} className="space-y-4">
+        <AuthField
+          id="login-email" label={t('auth.email')} icon={Mail} type="email" required autoComplete="username"
+          value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com"
+        />
+        <AuthField
+          id="login-password" label={t('auth.password')} icon={Lock} type="password" required autoComplete="current-password"
+          value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••"
+          aside={
+            <button
+              type="button"
+              onClick={() => {
+                setForgotEmail(email || '');
+                setForgotSuccess(false);
+                setForgotError(null);
+                setShowForgotModal(true);
+              }}
+              className="text-sm font-bold text-brand-dark hover:underline cursor-pointer"
             >
-              {isSubmitting ? (
-                <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-              ) : (
-                <span className="flex items-center gap-2">
-                  {t('auth.signInButton')}
-                </span>
-              )}
+              {isAr ? 'نسيت كلمة المرور؟' : 'Forgot password?'}
             </button>
-          </form>
+          }
+        />
+        <button type="submit" disabled={isSubmitting} className={`${authButton} !mt-6`}>
+          {isSubmitting ? <Spinner /> : t('auth.signInButton')}
+        </button>
+      </form>
 
-          <p className="mt-5 text-center text-sm text-gray-600">
-            {isAr ? 'نادي ميسرة للأعمال:' : 'Maisarah Business Club:'}{' '}
-            <a href="/business-club" className="font-bold text-brand-dark hover:underline">
-              {isAr ? 'انضم مجاناً أو ادخل كعضو' : 'Join free or sign in as a member'}
-            </a>
-          </p>
+      <p className="mt-6 border-t border-gray-100 pt-5 text-center text-sm text-gray-600">
+        {isAr ? 'نادي ميسرة للأعمال:' : 'Maisarah Business Club:'}{' '}
+        <Link to="/business-club" className="font-bold text-brand-dark hover:underline">
+          {isAr ? 'انضم مجاناً أو ادخل كعضو' : 'Join free or sign in as a member'}
+        </Link>
+      </p>
 
-          {/* Forgot Password Modal */}
-          {showForgotModal && (
-            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-              <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-gray-100 relative animate-scale-up" dir={isAr ? 'rtl' : 'ltr'}>
-                <button
-                  type="button"
-                  onClick={() => setShowForgotModal(false)}
-                  className={`absolute top-5 ${isAr ? 'left-5' : 'right-5'} p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors`}
-                >
-                  <X size={18} />
+      {showForgotModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div role="dialog" aria-modal="true" className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <button type="button" onClick={() => setShowForgotModal(false)} aria-label="Close" className="absolute end-3 top-3 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+              <X size={18} />
+            </button>
+            <h2 className="pe-8 text-lg font-black text-gray-900">{isAr ? 'استعادة كلمة المرور' : 'Reset your password'}</h2>
+
+            {forgotSuccess ? (
+              <div className="pt-4 text-center">
+                <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
+                <p className="mt-3 text-sm text-gray-600">
+                  {isAr
+                    ? <>إذا كان لهذا البريد حساب، فقد أرسلنا إليه رابطاً. تحقق من بريدك <bdi className="font-bold">{forgotEmail}</bdi> ومن مجلد الرسائل غير المرغوبة.</>
+                    : <>If this email has an account, we sent it a link. Check <bdi className="font-bold">{forgotEmail}</bdi>, including the spam folder.</>}
+                </p>
+                <button type="button" onClick={() => setShowForgotModal(false)} className={`${authButton} mt-5`}>
+                  {isAr ? 'حسناً' : 'OK'}
                 </button>
-
-                <div className="text-center mb-6">
-                  <div className="inline-flex p-3 bg-red-50 text-[#A11212] rounded-2xl mb-3">
-                    <KeyRound size={26} />
-                  </div>
-                  <h3 className="text-xl font-black text-gray-900">
-                    {isAr ? 'استعادة كلمة المرور' : 'Reset Your Password'}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium mt-1">
-                    {isAr 
-                      ? 'أدخل بريدك الإلكتروني المؤسسي وسنرسل لك رابط استعادة آمن فوراً' 
-                      : 'Enter your corporate email and we will send you an instant recovery link'}
-                  </p>
-                </div>
-
-                {forgotSuccess ? (
-                  <div className="space-y-4 py-2 text-center">
-                    <div className="w-14 h-14 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                      <CheckCircle2 size={32} />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-black text-gray-900">
-                        {isAr ? 'تم إرسال رابط الاستعادة!' : 'Recovery Link Sent!'}
-                      </p>
-                      <p className="text-xs text-gray-500 font-medium">
-                        {isAr
-                          ? `يرجى مراجعة بريدك الإلكتروني (${forgotEmail}) والنقر على الرابط لاختيار كلمة مرور جديدة.`
-                          : `Please check your inbox at (${forgotEmail}) and click the link to choose a new password.`}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowForgotModal(false)}
-                      className="w-full bg-brand-dark text-white font-bold text-xs py-3.5 rounded-xl uppercase tracking-wider hover:bg-red-800 transition shadow-sm mt-3"
-                    >
-                      {isAr ? 'حسناً، فهمت' : 'Got It'}
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleForgotPassword} className="space-y-4">
-                    {forgotError && (
-                      <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl text-xs font-bold flex items-center gap-2">
-                        <AlertTriangle size={16} className="shrink-0" />
-                        <span>{forgotError}</span>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-[10px] font-black text-gray-400 mb-1.5 uppercase tracking-widest px-1">
-                        {isAr ? 'البريد الإلكتروني' : 'Corporate Email'}
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="email"
-                          required
-                          value={forgotEmail}
-                          onChange={(e) => setForgotEmail(e.target.value)}
-                          placeholder="employee@maisarah.om"
-                          className={`w-full ${isAr ? 'pr-11 pl-4' : 'pl-11 pr-4'} py-3.5 bg-gray-50 border border-gray-200 rounded-2xl outline-none focus:border-brand-dark focus:bg-white text-sm font-medium`}
-                        />
-                        <Mail className={`absolute top-1/2 -translate-y-1/2 ${isAr ? 'right-3.5' : 'left-3.5'} text-gray-400`} size={18} />
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={forgotLoading}
-                      className="w-full bg-brand-dark hover:bg-red-800 text-white font-black uppercase tracking-wider py-4 rounded-2xl transition shadow-lg shadow-red-900/20 flex items-center justify-center gap-2 text-xs active:scale-95 disabled:opacity-50 cursor-pointer mt-2"
-                    >
-                      {forgotLoading ? (
-                        <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      ) : (
-                        <span>{isAr ? 'إرسال رابط الاستعادة' : 'Send Recovery Link'}</span>
-                      )}
-                    </button>
-                  </form>
-                )}
               </div>
-            </div>
-          )}
-
-          {/* Footer Decoration */}
-          <div className="mt-10 flex items-center justify-center gap-2">
-            <div className="h-px w-8 bg-gray-100" />
-            <span className="text-[10px] font-black text-gray-300 uppercase tracking-widest">Premium Accounting Suite</span>
-            <div className="h-px w-8 bg-gray-100" />
+            ) : (
+              <form onSubmit={handleForgotPassword} className="space-y-4 pt-2">
+                <p className="text-sm text-gray-500">{isAr ? 'أدخل بريدك وسنرسل لك رابطاً لاختيار كلمة مرور جديدة.' : 'Enter your email and we will send you a link to choose a new password.'}</p>
+                {forgotError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-bold text-red-700">{forgotError}</p>}
+                <AuthField
+                  id="forgot-email" label={t('auth.email')} icon={Mail} type="email" required autoFocus
+                  value={forgotEmail} onChange={e => setForgotEmail(e.target.value)} placeholder="name@example.com"
+                />
+                <button type="submit" disabled={forgotLoading} className={authButton}>
+                  {forgotLoading ? <Spinner /> : (isAr ? 'إرسال الرابط' : 'Send link')}
+                </button>
+              </form>
+            )}
           </div>
         </div>
-      </div>
-    </div>
+      )}
+    </AuthLayout>
   );
 };
 

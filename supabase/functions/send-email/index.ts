@@ -1,9 +1,35 @@
 /// <reference path="../deno.d.ts" />
 
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+// Every role that belongs to someone who works here (everything except 'client')
+const staffRoles = ['employee', 'manager', 'hr', 'accountant', 'department_head', 'crm', 'sales', 'b2b_coordinator']
+
+// null when the request comes from a signed-in, active staff member, otherwise why it is refused
+async function refusalFor(req: Request): Promise<{ status: number; error: string } | null> {
+  const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
+    auth: { autoRefreshToken: false, persistSession: false }
+  })
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
+  const { data: session } = await db.auth.getUser(token)
+  const caller = session?.user
+  if (!caller) return { status: 401, error: 'Please sign in again.' }
+
+  const { data: profile, error } = await db.from('profiles').select('role, secondary_roles').eq('id', caller.id).maybeSingle()
+  if (error) throw error
+  const roles: string[] = [profile?.role, ...(profile?.secondary_roles || [])]
+  if (!roles.some((r) => staffRoles.includes(r))) return { status: 403, error: 'Only staff can send email.' }
+
+  const { data: records, error: hrError } = await db.from('hr_employees').select('status').or(`id.eq.${caller.id},email.eq."${(caller.email || '').toLowerCase()}"`)
+  if (hrError) throw hrError
+  if (records?.some((r: any) => r.status === 'inactive')) return { status: 403, error: 'This account is deactivated.' }
+  return null
 }
 
 Deno.serve(async (req: Request) => {
@@ -13,6 +39,15 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    // Only staff may send: without this anyone on the internet could send email in the company's name
+    const refusal = await refusalFor(req)
+    if (refusal) {
+      return new Response(
+        JSON.stringify({ success: false, error: refusal.error }),
+        { status: refusal.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
     // 1. Fetch the secret API Key securely in Deno runtime
     const apiKey = Deno.env.get('RESEND_API_KEY')
     if (!apiKey) {
@@ -38,7 +73,7 @@ Deno.serve(async (req: Request) => {
       )
     }
 
-    const { to, subject, html, from } = body || {}
+    const { to, subject, html } = body || {}
 
     if (!to || !subject || !html) {
       return new Response(
@@ -61,7 +96,7 @@ Deno.serve(async (req: Request) => {
 
     // 4. Send email request securely via Resend API
     // If no custom domain is verified in Resend yet, 'onboarding@resend.dev' works automatically for testing
-    const defaultSender = from || Deno.env.get('RESEND_FROM_EMAIL') || 'Maisarah <onboarding@resend.dev>'
+    const defaultSender = Deno.env.get('RESEND_FROM_EMAIL') || 'Maisarah <onboarding@resend.dev>'
     
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',

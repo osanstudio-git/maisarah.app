@@ -13,6 +13,7 @@ import LanguageSwitcher from './LanguageSwitcher';
 
 import { getHierarchyMode, subscribeHierarchyMode, type HierarchyMode } from '../utils/workflowConfig';
 import { staffName } from '../utils/staffName';
+import { checkNewPassword, passwordErrorText } from '../utils/password';
 
 export interface AppNotification {
   id: string;
@@ -61,13 +62,9 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     e.preventDefault();
     setPasswordError(null);
 
-    if (passwordForm.password.length < 6) {
-      setPasswordError(isAr ? 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل' : 'Password must be at least 6 characters');
-      return;
-    }
-
-    if (passwordForm.password !== passwordForm.confirm) {
-      setPasswordError(isAr ? 'كلمتا المرور غير متطابقتين' : 'Passwords do not match');
+    const problem = checkNewPassword(passwordForm.password, passwordForm.confirm, isAr);
+    if (problem) {
+      setPasswordError(problem);
       return;
     }
 
@@ -87,7 +84,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
       }, 2000);
     } catch (err: any) {
       console.error('Password update notice:', err);
-      setPasswordError(err?.message || (isAr ? 'تعذر تحديث كلمة المرور' : 'Failed to update password'));
+      setPasswordError(passwordErrorText(err, isAr));
     } finally {
       setPasswordLoading(false);
     }
@@ -569,7 +566,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
                 </div>
 
                 <p className="text-[11px] text-gray-400 px-1">
-                  {isAr ? '• يجب ألا تقل عن 6 خانات' : '• Must be at least 6 characters'}
+                  {isAr ? '• ٨ أحرف على الأقل' : '• Must be at least 8 characters'}
                 </p>
 
                 <div className="flex gap-3 pt-2">

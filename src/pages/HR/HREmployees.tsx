@@ -14,6 +14,7 @@ import {
 import { getLocalRecruits, upsertLocalRecruit, deleteLocalRecruit, upsertRecruitToDatabase, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
+import { edgeError } from '../../utils/edgeError';
 
 interface Employee {
   id: string;
@@ -1066,44 +1067,22 @@ export default function HREmployees() {
     setShowDeleteConfirm(false);
     setPendingDeleteId(null);
 
-    // 1. Update local state immediately
-    const remaining = employees.filter(e => e.id !== id);
-    setEmployees(remaining);
-    if (remaining.length > 0) {
-      setSelectedEmpId(remaining[0].id);
-    } else {
-      setSelectedEmpId(null);
-    }
+    const removeFromList = () => {
+      const remaining = employees.filter(e => e.id !== id);
+      setEmployees(remaining);
+      setSelectedEmpId(remaining.length > 0 ? remaining[0].id : null);
+    };
 
-    // 2. Cascade delete from Supabase
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     if (isUuid) {
       try {
-        // 1. Unassign foreign keys safely
-        try { await supabase.from('services').update({ employee_id: null }).eq('employee_id', id); } catch { }
-        try { await supabase.from('clients').update({ assigned_employee_id: null }).eq('assigned_employee_id', id); } catch { }
-
-        // 2. Clean up child tables safely
-        try { await supabase.from('hr_leave_requests').delete().eq('employee_id', id); } catch { }
-        try { await supabase.from('hr_leave_balances').delete().eq('employee_id', id); } catch { }
-        try { await supabase.from('hr_attendance').delete().eq('employee_id', id); } catch { }
-
-        // 3. Delete from hr_employees & profiles
-        try { await supabase.from('hr_employees').delete().eq('id', id); } catch (e) { console.warn('hr_employees delete notice:', e); }
-        try { await supabase.from('profiles').delete().eq('id', id); } catch (e) { console.warn('profiles delete notice:', e); }
-
-        // 4. Delete from Supabase Auth via manage-auth edge function
-        try {
-          await supabase.functions.invoke('manage-auth', {
-            body: {
-              action: 'delete',
-              user_id: id,
-              email: emp?.email
-            }
-          });
-        } catch (aErr) {
-          console.warn('manage-auth delete notice:', aErr);
-        }
+        // The server removes the login and the records together, and refuses callers who may not do it
+        const { data, error } = await supabase.functions.invoke('manage-auth', {
+          body: { action: 'delete', user_id: id, email: emp?.email }
+        });
+        const refused = await edgeError(data, error);
+        if (refused) throw new Error(refused);
+        removeFromList();
 
         setNotification({
           show: true,
@@ -1117,11 +1096,13 @@ export default function HREmployees() {
         setNotification({
           show: true,
           title: isAr ? 'خطأ في الحذف' : 'Deletion Error',
-          message: `Failed to sync deletion: ${err.message}`,
+          message: isAr ? `لم يتم حذف الموظف: ${err.message}` : `The employee was not deleted: ${err.message}`,
           type: 'error'
         });
+        return;
       }
     } else {
+      removeFromList();
       setNotification({
         show: true,
         title: isAr ? 'تم الحذف بنجاح' : 'Dossier Deleted',
@@ -1246,7 +1227,7 @@ export default function HREmployees() {
     // Safety net: force-reset isSubmitting after 5s so button never stays stuck
     const safetyTimer = setTimeout(() => {
       setIsSubmitting(false);
-    }, 5000);
+    }, 25000);
 
     try {
       // 1. All new candidate registrations -> Saved to hr_recruits (non-blocking) and queued for Manager Placement:
@@ -1386,53 +1367,31 @@ export default function HREmployees() {
       }
 
       if (!isEditMode) {
-        // Call manage-auth edge function with a strict 8s timeout to create the auth user
-        try {
-          const authPromise = supabase.functions.invoke('manage-auth', {
-            body: {
-              email: formData.email.trim().toLowerCase(),
-              password: tempPassword,
-              full_name: formData.name.trim(),
-              role: accessRole,
-              department_id: departmentId,
-              phone: formData.phone,
-              job_title: formData.role,
-              dept: formData.dept,
-              basic_salary: Number(formData.basicSalary || 0),
-              joined_date: formData.joinedDate || new Date().toISOString().split('T')[0],
-              immediate_supervisor: formData.immediateSupervisor || 'To Be Assigned by Executive Manager',
-              employee_type: formData.type || 'Experienced'
-            }
-          });
-          const timeoutPromise = new Promise<{ data: null; error: any }>((_, reject) =>
-            setTimeout(() => reject(new Error('Auth timeout')), 8000)
-          );
-          const { data: authResult } = await Promise.race([authPromise, timeoutPromise]) as any;
-          if (authResult?.userId || authResult?.user?.id) {
-            targetId = authResult.userId || authResult.user.id;
+        // Create the login first. Without one there is no employee account to save, so any failure stops here.
+        const authPromise = supabase.functions.invoke('manage-auth', {
+          body: {
+            email: formData.email.trim().toLowerCase(),
+            password: tempPassword,
+            full_name: formData.name.trim(),
+            role: accessRole,
+            department_id: departmentId,
+            phone: formData.phone,
+            job_title: formData.role,
+            dept: formData.dept,
+            basic_salary: Number(formData.basicSalary || 0),
+            joined_date: formData.joinedDate || new Date().toISOString().split('T')[0],
+            immediate_supervisor: formData.immediateSupervisor || 'To Be Assigned by Executive Manager',
+            employee_type: formData.type || 'Experienced'
           }
-        } catch (authErr) {
-          console.warn('manage-auth invoke notice:', authErr);
-        }
-
-        // Fallback: Check if user already exists in profiles
-        if (!targetId || targetId.startsWith('EMP-')) {
-          try {
-            const { data: existingProfile } = await supabase
-              .from('profiles')
-              .select('id')
-              .eq('email', formData.email.trim().toLowerCase())
-              .maybeSingle();
-
-            if (existingProfile?.id) {
-              targetId = existingProfile.id;
-            } else {
-              targetId = crypto.randomUUID();
-            }
-          } catch {
-            targetId = crypto.randomUUID();
-          }
-        }
+        });
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(isAr ? 'لم يرد الخادم. تحقق من الاتصال ثم حاول مرة أخرى.' : 'The server did not answer. Check the connection and try again.')), 20000)
+        );
+        const { data: authResult, error: authError } = await Promise.race([authPromise, timeoutPromise]);
+        const refused = await edgeError(authResult, authError);
+        if (refused) throw new Error(refused);
+        targetId = authResult?.userId || authResult?.user?.id;
+        if (!targetId) throw new Error(isAr ? 'لم يتم إنشاء حساب الدخول.' : 'The login account was not created.');
       }
 
       // Build new employee record for immediate local state
