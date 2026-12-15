@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Award, ArrowRight, CalendarPlus, Edit2, FileText, KeyRound, MoreHorizontal, UserCheck, Users,
+  Award, ArrowRight, CalendarPlus, Edit2, FileText, KeyRound, MoreHorizontal, Send, UserCheck, Users,
 } from 'lucide-react';
 import { LEAD_STAGES, STAGE_CONFIG } from '../../utils/salesCrmSync';
 import type { CRMLead, QuotationRecord } from './CRMLeadManagement';
@@ -15,6 +15,7 @@ export interface LeadHandlers {
   onConvert: (lead: CRMLead) => void;
   onPortal: (lead: CRMLead) => void;
   onAssign: (lead: CRMLead) => void;
+  onHandOver: (lead: CRMLead) => void;
 }
 
 export interface MenuItem { key: string; label: string; icon: ReactNode; onClick: () => void }
@@ -114,6 +115,7 @@ export function leadActions(l: CRMLead, p: LeadHandlers, quotations: Record<stri
     converted && { key: 'assign', label: t('Assign work', 'تكليف عمل'), icon: <Users size={13} />, onClick: () => p.onAssign(l) },
     l.status === 'won' && { key: 'portal', label: l.portal_access_sent ? t('Portal access', 'بوابة العميل') : t('Invite to portal', 'دعوة للبوابة'), icon: <KeyRound size={13} />, onClick: () => p.onPortal(l) },
     quoted && { key: 'quote', label: isAudit ? t('Engagement letter', 'خطاب الارتباط') : t('Quotation', 'عرض السعر'), icon: isAudit ? <Award size={13} /> : <FileText size={13} />, onClick: () => p.onQuote(l) },
+    !converted && isOpenLead(l) && { key: 'handover', label: t('Hand over to sales', 'تسليم لموظف مبيعات'), icon: <Send size={13} />, onClick: () => p.onHandOver(l) },
     { key: 'edit', label: t('Edit', 'تعديل'), icon: <Edit2 size={13} />, onClick: () => p.onEdit(l) },
   ];
   return items.filter(Boolean) as MenuItem[];

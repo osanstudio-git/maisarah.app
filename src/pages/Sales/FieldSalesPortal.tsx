@@ -64,6 +64,8 @@ interface Lead {
   mine: boolean;
   owner: string;
   call?: CallInfo;
+  handedBy?: string;
+  handoverNote?: string;
   clientId: string;
   followUp: string;
   closed: string;
@@ -127,6 +129,8 @@ export default function FieldSalesPortal() {
         // the same field "My leads" goes by, so the name always agrees with the tab
         owner: staff.find(s => s.id === r.assigned_to)?.name || meta.owner || '',
         call: meta.call,
+        handedBy: meta.handed_by?.name,
+        handoverNote: meta.handover_note,
         clientId: r.converted_client_id || '',
         followUp: dayOf(meta.next_followup || r.follow_up_date),
         closed: dayOf(meta.closed_at || r.converted_at || r.updated_at || r.created_at),
@@ -562,6 +566,7 @@ export default function FieldSalesPortal() {
                         <p className="font-bold text-gray-900">{l.contact}</p>
                         <p className="text-gray-500">{[l.company, service(l.service)].filter(Boolean).join(' · ')}</p>
                         {team && <p className="text-[11px] font-bold text-[#A11212]">{l.owner || t('Not assigned', 'غير مسند')}</p>}
+                        {l.handedBy && <p className="text-[11px] font-semibold text-blue-700">{t('Handed over by', 'سلّمها')} {l.handedBy}{l.handoverNote ? ` — ${l.handoverNote}` : ''}</p>}
                       </div>
                       <select value={l.stage} disabled={busy || (!!l.clientId && l.stage === 'won')} aria-label={t('Stage', 'المرحلة')} onChange={e => changeStage(l, e.target.value as SalesStage)} className={FIELD}>
                         {STAGES.map(s => <option key={s} value={s}>{t(STAGE_CONFIG[s].labelEn, STAGE_CONFIG[s].labelAr)}</option>)}

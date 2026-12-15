@@ -74,6 +74,8 @@ export interface CRMLead {
   owner: string;
   b2b_partner: string;
   referred_by?: LeadMetadata['referred_by'];
+  handed_by?: LeadMetadata['handed_by'];
+  handover_note?: string;
   expected_close?: string;
   next_followup?: string;
   closed_at?: string | null;
@@ -304,6 +306,8 @@ export default function CRMLeadManagement() {
             owner: meta.owner || raw.assigned_profile?.full_name || 'Direct Sales',
             b2b_partner: meta.b2b_partner || 'None, direct client',
             referred_by: meta.referred_by,
+            handed_by: meta.handed_by,
+            handover_note: meta.handover_note,
             expected_close: meta.expected_close || '',
             next_followup: meta.next_followup || '',
             closed_at: meta.closed_at || null,
@@ -905,6 +909,57 @@ export default function CRMLeadManagement() {
         : `Lead moved to ${STAGE_CONFIG[newStatus]?.labelEn || newStatus}`,
       type: 'success'
     });
+  };
+
+  // ── Hand a lead to a sales person (the CRM person already spoke to them) ──
+  const [handOver, setHandOver] = useState<CRMLead | null>(null);
+  const [handOverTo, setHandOverTo] = useState('');
+  const [handOverNote, setHandOverNote] = useState('');
+  const [handOverBusy, setHandOverBusy] = useState(false);
+  const salesPeople = staff.filter(s => s.roles.includes('sales') && s.id !== user?.id);
+
+  const confirmHandOver = async () => {
+    const lead = handOver;
+    const person = staff.find(s => s.id === handOverTo);
+    if (!lead || !person) return;
+    setHandOverBusy(true);
+    try {
+      const me = staff.find(s => s.id === user?.id)?.name || user?.user_metadata?.full_name || user?.email || 'CRM';
+      // read the latest first, so nothing another person saved is lost
+      const { data: saved, error: readError } = await supabase.from('crm_leads').select('notes, status').eq('id', lead.id).maybeSingle();
+      if (readError) throw readError;
+      const { userNotes, meta } = parseLeadNotes(saved ? saved.notes : lead.notes);
+      const now = new Date().toISOString();
+      const note = handOverNote.trim();
+      const newMeta = {
+        ...meta,
+        owner: person.name,
+        handed_by: { id: user?.id || '', name: me },
+        handover_note: note,
+        handed_at: now,
+        activity_log: [{ id: `log-${Date.now()}`, timestamp: now, action: `Handed over to ${person.name}`, details: note || undefined, author: me }, ...(meta.activity_log || [])],
+      };
+      const update: Record<string, any> = { assigned_to: person.id, notes: encodeLeadNotes(userNotes, newMeta), updated_at: now };
+      // a lead the CRM person has already spoken to is no longer "new"
+      if ((saved?.status || lead.status) === 'new') update.status = 'contacted';
+      const { data, error } = await supabase.from('crm_leads').update(update).eq('id', lead.id).select('id');
+      if (error || !data?.length) throw new Error(error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.'));
+      await sendWorkNotices([{
+        recipientId: person.id,
+        leadId: lead.id,
+        title: isAr ? `${me} سلّمك فرصة` : `${me} handed you a lead`,
+        message: [lead.company_name || lead.contact_name, note].filter(Boolean).join(' — '),
+      }]);
+      setToast({ show: true, title: isAr ? 'تم التسليم' : 'Handed over', message: isAr ? `تم تسليم الفرصة إلى ${person.name}.` : `The lead was handed to ${person.name}.`, type: 'success' });
+      setHandOver(null);
+      setHandOverTo('');
+      setHandOverNote('');
+      fetchLeads(true);
+    } catch (err: any) {
+      failed(err.message || 'Could not hand over');
+    } finally {
+      setHandOverBusy(false);
+    }
   };
 
   const handleSetFollowUp = async (lead: CRMLead, date: string) => {
@@ -1532,6 +1587,7 @@ export default function CRMLeadManagement() {
           onConvert: handleDirectConvertLead,
           onPortal: handleOpenProvisionModal,
           onAssign: (lead: CRMLead) => navigate(`/crm/combo/${lead.converted_client_id}`),
+          onHandOver: (lead: CRMLead) => { setHandOver(lead); setHandOverTo(''); setHandOverNote(''); },
         };
         const isAudit = isAuditLead;
         const field = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]';
@@ -1617,6 +1673,36 @@ export default function CRMLeadManagement() {
       )}
 
       {/* ── MODAL: PROVISION PORTAL ACCESS & CLUB INVITE (PHASE 4 STEP 2) ─── */}
+      {handOver && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4" onMouseDown={e => { if (e.target === e.currentTarget && !handOverBusy) setHandOver(null); }}>
+          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-2xl" dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true">
+            <div>
+              <h3 className="text-base font-bold text-gray-900">{isAr ? 'تسليم لموظف مبيعات' : 'Hand over to sales'}</h3>
+              <p className="text-xs text-gray-500">{handOver.company_name || handOver.contact_name}</p>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'موظف المبيعات' : 'Sales person'}</label>
+              <select value={handOverTo} onChange={e => setHandOverTo(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]">
+                <option value="">{isAr ? 'اختر...' : 'Choose…'}</option>
+                {salesPeople.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              {salesPeople.length === 0 && <p className="mt-1 text-xs text-amber-700">{isAr ? 'لا يوجد موظفو مبيعات.' : 'There are no sales people yet.'}</p>}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'ملاحظة للموظف (اختياري)' : 'Note for them (optional)'}</label>
+              <textarea value={handOverNote} onChange={e => setHandOverNote(e.target.value)} rows={3} placeholder={isAr ? 'مثال: العميل يريد تقديم الضريبة، اتصل به غداً' : 'e.g. Wants VAT filing, call him tomorrow'} className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
+            </div>
+            <p className="text-xs text-gray-500">{isAr ? 'ستبقى الفرصة ضمن "خاصتي" لديك مع علامة التسليم.' : 'The lead stays in your "Mine" view, marked as handed over.'}</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={handOverBusy} onClick={() => setHandOver(null)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 cursor-pointer">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" disabled={handOverBusy || !handOverTo} onClick={confirmHandOver} className="rounded-lg bg-[#A11212] px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer">
+                {handOverBusy ? (isAr ? 'جارٍ التسليم…' : 'Handing over…') : (isAr ? 'تسليم' : 'Hand over')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isProvisionModalOpen && selectedLeadForProvision && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 overflow-hidden my-8" dir={isAr ? 'rtl' : 'ltr'}>

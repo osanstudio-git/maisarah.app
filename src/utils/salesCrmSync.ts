@@ -44,6 +44,10 @@ export interface LeadMetadata {
   probability?: number;
   services?: string[];
   owner?: string;
+  /** CRM person who already spoke to this lead and handed it to a sales person */
+  handed_by?: { id: string; name: string };
+  handover_note?: string;
+  handed_at?: string;
   b2b_partner?: string;
   /** Who referred this lead (only when the source is Referral). */
   referred_by?: { type: 'client' | 'partner' | 'person'; name: string; client_id?: string; phone?: string };

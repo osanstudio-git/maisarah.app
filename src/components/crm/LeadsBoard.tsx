@@ -42,6 +42,7 @@ export default function LeadsBoard(p: Props) {
         <p className="truncate text-[11px] text-gray-600" title={services.join(', ')}>
           {services[0] || t('Service not decided', 'الخدمة لم تحدد')}{services.length > 1 ? ` +${services.length - 1}` : ''}
         </p>
+        {l.handed_by && <p className="truncate text-[10px] font-semibold text-blue-700" title={l.handover_note || undefined}>{t('From', 'من')} {l.handed_by.name} → {l.owner}</p>}
         <p className={`text-xs font-bold ${value > 0 ? 'text-gray-900' : 'text-gray-400'}`}>{value > 0 ? `OMR ${money(value)}` : t('No price', 'بدون سعر')}</p>
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">

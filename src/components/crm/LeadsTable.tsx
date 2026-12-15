@@ -115,6 +115,7 @@ export default function LeadsTable(p: Props) {
   const ownerCell = (l: CRMLead) => (
     <div>
       <p className="text-xs text-gray-800">{l.owner || <span className="text-gray-400">{t('Unassigned', 'غير محدد')}</span>}</p>
+      {l.handed_by && <p className="max-w-[9rem] truncate text-[11px] text-blue-700" title={l.handover_note || undefined}>{t('From', 'من')} {l.handed_by.name}</p>}
       {l.b2b_partner && l.b2b_partner !== 'None, direct client' && (
         <p className="max-w-[9rem] truncate text-[11px] text-purple-700">{l.b2b_partner}</p>
       )}

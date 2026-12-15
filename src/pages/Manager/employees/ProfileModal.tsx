@@ -4,6 +4,7 @@ import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } fro
 import NumericInput from '../../../components/common/NumericInput';
 import { departmentOfJob, serviceDepartment } from '../../../utils/assignWork';
 import { accountValues, BOARD, PROTECTED_EMAILS, roleName, saveDepartments, setNewPassword, setStatus, syncAccount, type Person } from './data';
+import TransferLeads from './TransferLeads';
 import { AccessPicker, AlsoWorksIn, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
 
 const formOf = (p: Person) => {
@@ -85,6 +86,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'password' | 'deactivate' | 'reactivate' | null>(null);
   const [openWorks, setOpenWorks] = useState(0);
+  const [openLeads, setOpenLeads] = useState(0);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm(f => ({ ...f, [key]: value }));
   const protectedAccount = isSelf || person.role === 'manager' || PROTECTED_EMAILS.includes(person.email);
@@ -188,6 +190,8 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
       .eq('employee_id', person.id)
       .not('status', 'in', '(completed,cancelled)');
     setOpenWorks(count || 0);
+    const { data: leadRows } = await supabase.from('crm_leads').select('status').eq('assigned_to', person.id);
+    setOpenLeads((leadRows || []).filter(l => !['accepted', 'rejected', 'won', 'lost'].includes(String(l.status))).length);
     setConfirm('deactivate');
   };
 
@@ -293,7 +297,8 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
     deactivate: L(
       `Deactivate ${person.name}? Their password is changed, they can no longer use the portal, and their records are kept.`,
       `إيقاف ${person.name}؟ ستتغير كلمة المرور ولن يتمكن من استخدام البوابة، وتبقى سجلاته.`,
-    ) + (openWorks ? L(` They still have ${openWorks} open work(s): give these to someone else in Work Tracker.`, ` لديه ${openWorks} أعمال مفتوحة: أسندها لغيره من متابعة العمل.`) : ''),
+    ) + (openWorks ? L(` They still have ${openWorks} open work(s): give these to someone else in Work Tracker.`, ` لديه ${openWorks} أعمال مفتوحة: أسندها لغيره من متابعة العمل.`) : '')
+      + (openLeads ? L(` They also have ${openLeads} open lead(s): close this window and use "Transfer all leads" first.`, ` لديه أيضاً ${openLeads} فرصة مفتوحة: أغلق النافذة واستخدم "نقل كل الفرص" أولاً.`) : ''),
     reactivate: L(`Reactivate ${person.name} and set a new password?`, `إعادة تفعيل ${person.name} وتعيين كلمة مرور جديدة؟`),
   };
 
@@ -398,6 +403,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
               </dl>
             </section>
           ))}
+          <TransferLeads person={person} people={people} isAr={isAr} onDone={onChanged} />
         </div>
       )}
     </Modal>
