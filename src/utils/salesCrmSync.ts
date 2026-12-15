@@ -50,6 +50,8 @@ export interface LeadMetadata {
   cr_number?: string;
   handed_by?: { id: string; name: string };
   handover_note?: string;
+  /** Who the number belongs to: a company, a Sanad office or a B2B partner */
+  contact_type?: 'company' | 'sanad' | 'b2b';
   handed_at?: string;
   b2b_partner?: string;
   /** Who referred this lead (only when the source is Referral). */

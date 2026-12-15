@@ -4,7 +4,7 @@ import { Modal } from '../manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { lastDigits, parseContacts, parseSheet, tidyPhone, validEmail, type CallInfo, type Contact } from '../../utils/callList';
+import { lastDigits, parseContacts, parseSheet, tidyPhone, validEmail, type CallInfo, type Contact, type ContactKind } from '../../utils/callList';
 import { dayOf, readAll } from '../../utils/officeReport';
 import { encodeLeadNotes, normalizeStage, parseLeadNotes } from '../../utils/salesCrmSync';
 import { departmentOfService } from '../../utils/serviceCatalog';
@@ -17,6 +17,7 @@ interface Row {
   owner: string;
   country: string;
   cr: string;
+  kind: ContactKind;
   phone: string;
   email: string;
   service: string;
@@ -39,7 +40,8 @@ const OUTCOMES: [Outcome, string, string, string][] = [
   ['won', 'Won', 'تم الكسب', 'bg-green-100 text-green-900'],
 ];
 
-const emptyContact = (): Contact => ({ name: '', phone: '', email: '', company: '', country: '', cr: '' });
+const emptyContact = (): Contact => ({ name: '', phone: '', email: '', company: '', country: '', cr: '', kind: 'company' });
+const KINDS: [ContactKind, string, string][] = [['company', 'Company', 'شركة'], ['sanad', 'Sanad', 'سند'], ['b2b', 'B2B', 'شريك B2B']];
 const hasData = (c: Contact) => !!(c.name || c.phone || c.email || c.company || c.country || c.cr);
 
 const FIELD = 'min-h-10 sm:min-h-0 rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
@@ -67,6 +69,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [person, setPerson] = useState('');
   const [outcome, setOutcome] = useState<'all' | Outcome>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | ContactKind>('all');
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [openId, setOpenId] = useState('');
@@ -97,6 +100,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
         owner: r.company_name ? (r.contact_name || '') : '',
         country: meta.country || '',
         cr: meta.cr_number || '',
+        kind: meta.contact_type || 'company',
         phone: r.phone || '',
         email: r.email || '',
         service: r.interested_service || '',
@@ -148,7 +152,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     keys.forEach(k => seen.add(k));
     fresh.push({
       name: c.name.trim() || (c.company || '').trim() || phone || email, phone, email,
-      company: (c.company || '').trim(), country: (c.country || '').trim(), cr: (c.cr || '').replace(/\D/g, ''),
+      company: (c.company || '').trim(), country: (c.country || '').trim(), cr: (c.cr || '').replace(/\D/g, ''), kind: c.kind || 'company',
     });
   }
 
@@ -192,6 +196,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
         owner: nameOf(n.to),
         ...(n.country ? { country: n.country } : {}),
         ...(n.cr ? { cr_number: n.cr } : {}),
+        contact_type: n.kind || 'company',
         services: service ? [service] : [],
         call: { result: '', tries: 0, at: '', by: user?.id || '', sentAt: now },
         activity_log: [{ id: `act-${Date.now()}`, timestamp: now, action: 'Number sent to call', details: nameOf(n.to), author: myName }],
@@ -252,7 +257,8 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const listed = rows.filter(r => (!mineOnly || r.personId === user?.id || r.call.by === user?.id)
     && (!person || r.personId === person)
     && (outcome === 'all' || r.outcome === outcome)
-    && (!q || `${r.name} ${r.owner} ${r.country} ${r.cr} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
+    && (kindFilter === 'all' || r.kind === kindFilter)
+    && (!q || `${r.name} ${r.owner} ${r.country} ${r.cr} ${r.kind} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
 
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>;
 
@@ -307,6 +313,10 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                 <option value="">{t('All sales people', 'كل المندوبين')}</option>
                 {people.filter(Boolean).map(id => <option key={id} value={id}>{nameOf(id)}</option>)}
               </select>
+              <select value={kindFilter} onChange={e => setKindFilter(e.target.value as any)} aria-label={t('Type', 'النوع')} className={FIELD}>
+                <option value="all">{t('All types', 'كل الأنواع')}</option>
+                {KINDS.map(([id, en, ar]) => <option key={id} value={id}>{t(en, ar)}</option>)}
+              </select>
               <select value={outcome} onChange={e => setOutcome(e.target.value as any)} aria-label={t('Result', 'النتيجة')} className={FIELD}>
                 <option value="all">{t('All results', 'كل النتائج')}</option>
                 {OUTCOMES.map(([id, en, ar]) => <option key={id} value={id}>{t(en, ar)} ({count(rows, id)})</option>)}
@@ -320,7 +330,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                 <div key={r.id} data-number={r.id} className="border-b border-gray-100 px-3 py-2.5 text-xs last:border-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-[180px]">
-                      <p className="font-bold text-gray-900">{r.name}</p>
+                      <p className="font-bold text-gray-900">{r.name}{r.kind !== 'company' && <span className="ms-2 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">{t(KINDS.find(k => k[0] === r.kind)![1], KINDS.find(k => k[0] === r.kind)![2])}</span>}</p>
                       {(r.owner || r.country || r.cr) && <p className="text-gray-600">{[r.owner, r.country, r.cr && `CR ${r.cr}`].filter(Boolean).join(' · ')}</p>}
                       <p className="text-gray-500" dir="ltr">{[r.phone, r.email].filter(Boolean).join(' · ')}</p>
                     </div>
@@ -362,6 +372,11 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
               <div className="mt-1 max-h-[50vh] space-y-2 overflow-y-auto">
                 {entries.map((c, i) => (
                   <div key={i} data-entry={i} className="relative rounded-lg border border-gray-200 bg-gray-50/50 p-2.5 pe-10">
+                    <div role="radiogroup" aria-label={t('Type', 'النوع')} className="mb-2 inline-flex overflow-hidden rounded-md border border-gray-300 bg-white text-[11px] font-bold">
+                      {KINDS.map(([id, en, ar]) => (
+                        <button key={id} type="button" role="radio" aria-checked={(c.kind || 'company') === id} onClick={() => change(i, 'kind', id)} className={`min-h-9 px-3 cursor-pointer sm:min-h-0 sm:py-1.5 ${(c.kind || 'company') === id ? 'bg-[#A11212] text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{t(en, ar)}</button>
+                      ))}
+                    </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                       <input value={c.company || ''} onChange={e => change(i, 'company', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Company name', 'اسم الشركة')} placeholder={t('Company name', 'اسم الشركة')} className={`${FIELD} min-w-0`} />
                       <input value={c.name || ''} onChange={e => change(i, 'name', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Owner name', 'اسم المالك')} placeholder={t('Owner name', 'اسم المالك')} className={`${FIELD} min-w-0`} />

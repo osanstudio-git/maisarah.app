@@ -47,7 +47,11 @@ export interface PastedNumber {
   phone: string;
 }
 
+export type ContactKind = 'company' | 'sanad' | 'b2b';
+
 export interface Contact {
+  /** Company (default), Sanad office or B2B partner */
+  kind?: ContactKind;
   /** Owner / contact person */
   name: string;
   phone: string;
@@ -60,6 +64,9 @@ export interface Contact {
 const EMAIL = /[^\s,;<>|]+@[^\s,;<>|]+\.[^\s,;<>|]+/;
 
 export const validEmail = (value: string) => new RegExp(`^${EMAIL.source}$`).test(value.trim());
+
+/** Reads Company / Sanad / B2B from a typed word; anything else is a company */
+export const kindOf = (word: string): ContactKind => /sanad|سند/i.test(word) ? 'sanad' : /b2b|partner|شريك/i.test(word) ? 'b2b' : 'company';
 
 /**
  * A list copied from Excel WITH its header row. The columns are found by their headings
@@ -77,6 +84,7 @@ export function parseSheet(text: string): Contact[] | null {
   const email = find(/e-?mail/);
   const country = find(/country|nationality/);
   const cr = find(/^cr\b|^cr$|commercial|registration/);
+  const type = find(/^type$|category|kind/);
   const known = [company, owner, phone, email, country, cr].filter(i => i >= 0).length;
   if (known < 2) return null;
   const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] || '').trim() : '');
@@ -89,6 +97,7 @@ export function parseSheet(text: string): Contact[] | null {
       email: cell(cells, email),
       country: cell(cells, country),
       cr: cell(cells, cr).replace(/\D/g, ''),
+      kind: kindOf(cell(cells, type)),
     };
   }).filter(c => c.company || c.name || c.phone || c.email);
 }
