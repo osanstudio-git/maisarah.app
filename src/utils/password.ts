@@ -7,6 +7,9 @@ export function checkNewPassword(password: string, confirm: string, isAr: boolea
       ? `يجب أن تتكون كلمة المرور من ${MIN_PASSWORD_LENGTH} أحرف على الأقل.`
       : `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
   }
+  if (!/[A-Za-z\u0600-\u06FF]/.test(password) || !/\d/.test(password)) {
+    return isAr ? 'يجب أن تحتوي كلمة المرور على حروف وأرقام.' : 'Password must contain letters and numbers.';
+  }
   if (password !== confirm) return isAr ? 'كلمتا المرور غير متطابقتين.' : 'The two passwords do not match.';
   return '';
 }
@@ -20,4 +23,28 @@ export function passwordErrorText(error: any, isAr: boolean): string {
     return isAr ? 'كلمة المرور ضعيفة. استخدم كلمة أطول من حروف وأرقام.' : 'This password is too weak. Use a longer one with letters and numbers.';
   }
   return isAr ? 'تعذر حفظ كلمة المرور. اطلب رابطاً جديداً أو حاول مرة أخرى.' : 'The password could not be saved. Ask for a new link or try again.';
+}
+
+/** The rules a new password must follow, each with whether it is met */
+export function passwordRules(password: string, isAr: boolean): { ok: boolean; text: string }[] {
+  return [
+    { ok: password.length >= MIN_PASSWORD_LENGTH, text: isAr ? `${MIN_PASSWORD_LENGTH} أحرف على الأقل` : `At least ${MIN_PASSWORD_LENGTH} characters` },
+    { ok: /[A-Za-z\u0600-\u06FF]/.test(password), text: isAr ? 'تحتوي على حروف' : 'Contains letters' },
+    { ok: /\d/.test(password), text: isAr ? 'تحتوي على أرقام' : 'Contains numbers' },
+  ];
+}
+
+/**
+ * Checks the current password without touching the open session:
+ * a separate client signs in once and is thrown away.
+ */
+export async function currentPasswordIsRight(email: string, password: string): Promise<boolean | 'unknown'> {
+  const { createClient } = await import('@supabase/supabase-js');
+  const checker = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'maisarah-password-check' },
+  });
+  const { error } = await checker.auth.signInWithPassword({ email, password });
+  if (!error) return true;
+  if (error.code === 'invalid_credentials' || /invalid login/i.test(error.message)) return false;
+  return 'unknown';
 }
