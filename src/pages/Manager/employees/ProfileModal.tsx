@@ -81,10 +81,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
   const [editing, setEditing] = useState(false);
   // "Change access" opens the form already scrolled to the access section
   const [jumpToAccess, setJumpToAccess] = useState(false);
-  const startEdit = (toAccess = false) => { console.log('[emp-debug] Edit pressed, toAccess =', toAccess); setJumpToAccess(toAccess); setEditing(true); };
-  // TEMPORARY debug logging
-  useEffect(() => { console.log('[emp-debug] window opened for', person.name); return () => console.log('[emp-debug] window CLOSED/unmounted'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { console.log('[emp-debug] editing =', editing); }, [editing]);
+  const startEdit = (toAccess = false) => { setJumpToAccess(toAccess); setEditing(true); };
   useEffect(() => {
     if (editing && jumpToAccess) document.getElementById('profile-access')?.scrollIntoView({ block: 'start' });
   }, [editing, jumpToAccess]);
@@ -328,7 +325,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
           <>
             {busy && step && <span role="status" className="me-auto text-xs text-gray-500">{step}</span>}
             <button type="button" className={plainButton} disabled={busy} onClick={() => { setForm(formOf(person)); setError(''); setEditing(false); }}>{L('Cancel', 'إلغاء')}</button>
-            <button type="submit" form="profile-form" className={primaryButton} disabled={busy}>{busy ? L('Saving…', 'جارٍ الحفظ…') : L('Save changes', 'حفظ التغييرات')}</button>
+            <button key="save" type="submit" form="profile-form" className={primaryButton} disabled={busy}>{busy ? L('Saving…', 'جارٍ الحفظ…') : L('Save changes', 'حفظ التغييرات')}</button>
           </>
         ) : confirm ? (
           <>
@@ -340,7 +337,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
           <>
             {!protectedAccount && <button type="button" className={`${plainButton} me-auto text-red-700`} onClick={askDeactivate}>{L('Deactivate', 'إيقاف')}</button>}
             {!isSelf && person.email && <button type="button" className={plainButton} onClick={() => setConfirm('password')}>{person.profile ? L('Reset password', 'تغيير كلمة المرور') : L('Create login', 'إنشاء حساب دخول')}</button>}
-            <button type="button" className={primaryButton} onClick={() => startEdit()}>{L('Edit', 'تعديل')}</button>
+            <button key="edit" type="button" className={primaryButton} onClick={e => { e.preventDefault(); startEdit(); }}>{L('Edit', 'تعديل')}</button>
           </>
         ) : (
           <button type="button" className={primaryButton} onClick={() => setConfirm('reactivate')}>{L('Reactivate', 'إعادة التفعيل')}</button>
