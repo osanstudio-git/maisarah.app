@@ -260,13 +260,7 @@ export async function syncAccount(p: Person, v: AccountValues, password?: string
   });
   if (error) return error;
 
-  if (p.profile) {
-    await supabase.from('profiles').update({
-      role: v.role,
-      secondary_roles: Array.from(new Set([v.role, ...v.extraRoles])),
-      department_id: v.departmentId || null,
-    }).eq('id', p.profile.id);
-  }
+  // The manage-auth function has already saved the role, extra portals and department on the login record
   // The function may have just made a second HR record under the login id: remove that copy
   if (p.hrIds.length && userId && !p.hrIds.includes(userId)) {
     await supabase.from('hr_employees').delete().eq('id', userId);
