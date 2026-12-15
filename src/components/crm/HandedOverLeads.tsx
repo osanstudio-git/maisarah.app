@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useDeferredValue } from 'react';
 import { Search } from 'lucide-react';
 import { LEAD_STAGES, STAGE_CONFIG } from '../../utils/salesCrmSync';
 import type { CRMLead, QuotationRecord } from './CRMLeadManagement';
@@ -16,7 +16,7 @@ interface Props {
   onOpenLead: (lead: CRMLead) => void;
 }
 
-const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]';
+const FIELD = 'min-h-10 sm:min-h-0 rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]';
 const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide text-gray-500';
 
 const day = (iso?: string) => {
@@ -28,15 +28,16 @@ const day = (iso?: string) => {
 export default function HandedOverLeads({ leads, quotationsMap, isAr, onOpenClient, onOpenLead }: Props) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [stage, setStage] = useState('all');
 
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return leads
       .filter(l => stage === 'all' || l.status === stage)
       .filter(l => !q || `${l.company_name || ''} ${l.contact_name} ${l.owner} ${l.phone || ''} ${l.handed_by?.name || ''}`.toLowerCase().includes(q))
       .sort((a, b) => String(b.handed_at || '').localeCompare(String(a.handed_at || '')));
-  }, [leads, search, stage]);
+  }, [leads, deferredSearch, stage]);
 
   const quoteName = (s?: string) => {
     if (s === 'accepted') return t('Accepted', 'مقبول');
@@ -69,7 +70,7 @@ export default function HandedOverLeads({ leads, quotationsMap, isAr, onOpenClie
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full text-xs">
+          <table className="w-full min-w-[640px] text-xs">
             <thead className="bg-gray-50">
               <tr>
                 <th className={TH}>{t('Lead', 'الفرصة')}</th>

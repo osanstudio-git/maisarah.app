@@ -38,3 +38,9 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(161, 18, 18, 0.45);
 }
+
+/* Arabic: no letter-spacing or forced capitals (they break joined letters) */
+[dir='rtl'] .tracking-wide,
+[dir='rtl'] .tracking-wider,
+[dir='rtl'] .tracking-widest { letter-spacing: 0; }
+[dir='rtl'] .uppercase { text-transform: none; }

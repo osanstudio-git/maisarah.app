@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useDeferredValue } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { paymentInfo } from '../../utils/billing';
@@ -50,6 +50,7 @@ export default function DeliveryPayments({ leads, isAr, onConvert, onAssign }: P
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [filter, setFilter] = useState<Filter>('all');
 
   const clientIds = Array.from(new Set(leads.map(l => l.converted_client_id).filter(Boolean))) as string[];
@@ -94,7 +95,7 @@ export default function DeliveryPayments({ leads, isAr, onConvert, onAssign }: P
   }
 
   const total = rows.flatMap(r => r.works);
-  const q = search.trim().toLowerCase();
+  const q = deferredSearch.trim().toLowerCase();
   const shown = rows.filter(r =>
     (!q || `${r.name} ${r.lead.contact_name} ${r.lead.phone || ''} ${r.works.map(w => w.title).join(' ')}`.toLowerCase().includes(q))
     && (filter === 'all'
@@ -142,7 +143,7 @@ export default function DeliveryPayments({ leads, isAr, onConvert, onAssign }: P
           <p className="px-4 py-10 text-center text-xs font-medium text-gray-400">{t('Nothing to show.', 'لا يوجد ما يعرض.')}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full min-w-[640px] text-xs">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50">
                   <th className={TH}>{t('Client', 'العميل')}</th>

@@ -159,7 +159,7 @@ export default function LeadsTable(p: Props) {
     const main = all.find(a => a.key === (l.converted_client_id ? 'assign' : 'convert'))!;
     return (
       <div className="flex items-center justify-end gap-1.5" onClick={stop}>
-        <button type="button" onClick={main.onClick} className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-gray-300 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212]">
+        <button type="button" onClick={main.onClick} className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-gray-300 bg-white px-3 py-1.5 text-[11px] max-md:min-h-9 font-bold text-gray-700 hover:border-[#A11212]">
           {main.key === 'convert' ? <UserCheck size={13} /> : <Users size={13} />}
           {main.key === 'convert' ? t('Convert', 'تحويل') : t('Assign work', 'تكليف عمل')}
         </button>
@@ -227,7 +227,7 @@ export default function LeadsTable(p: Props) {
         <>
           {/* Table, from tablet width up */}
           <div className="hidden max-h-[72vh] overflow-auto rounded-2xl border border-gray-100 bg-white shadow-xs md:block">
-            <table className="w-full text-xs text-start">
+            <table className="w-full min-w-[720px] text-xs text-start">
               <thead className="sticky top-0 z-10 border-b border-gray-100 bg-gray-50 text-[10px] text-gray-400">
                 <tr>
                   {sortHead('lead', t('Lead', 'الفرصة'))}

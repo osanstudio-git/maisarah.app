@@ -97,23 +97,25 @@ export default function ClientDetailView({
     setLoading(true);
     (async () => {
       const notes: string[] = [];
-      const [rawRes, worksRes, invRes, rcptRes, quoteRes] = await Promise.all([
+      const [rawRes, worksRes, invRes, rcptRes, quoteRes, looseQuoteRes] = await Promise.all([
         supabase.from('clients').select('*').eq('id', client.id).maybeSingle(),
         supabase.from('services').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
         supabase.from('invoices').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
         supabase.from('receipts').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
-        supabase.from('quotations').select('*').order('created_at', { ascending: false }).limit(1000),
+        supabase.from('quotations').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
+        // older quotes saved without a client link are matched by name below
+        supabase.from('quotations').select('*').is('client_id', null).order('created_at', { ascending: false }).limit(1000),
       ]);
       if (cancelled) return;
       if (worksRes.error) notes.push(`Works: ${worksRes.error.message}`);
       if (invRes.error) notes.push(`Invoices: ${invRes.error.message}`);
       if (rcptRes.error) notes.push(`Receipts: ${rcptRes.error.message}`);
-      if (quoteRes.error) notes.push(`Quotations: ${quoteRes.error.message}`);
+      if (quoteRes.error || looseQuoteRes.error) notes.push(`Quotations: ${(quoteRes.error || looseQuoteRes.error)!.message}`);
       setRaw(rawRes.data || null);
       setWorks(worksRes.data || []);
       setInvoices(invRes.data || []);
       setReceipts(rcptRes.data || []);
-      setQuotes((quoteRes.data || []).filter((q: any) => quoteBelongsToClient(q, { id: client.id, company_name: client.companyName || client.name || '' })));
+      setQuotes([...(quoteRes.data || []), ...(looseQuoteRes.data || [])].filter((q: any) => quoteBelongsToClient(q, { id: client.id, company_name: client.companyName || client.name || '' })));
       setLoadNotes(notes);
       setLoading(false);
     })();
@@ -449,7 +451,7 @@ function Empty({ text }: { text: string }) {
 function Table({ head, rows, endCols = [] }: { head: string[]; rows: React.ReactNode[][]; endCols?: number[] }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-gray-200">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-gray-50 text-xs text-gray-500">
           <tr>
             {head.map((h, i) => (

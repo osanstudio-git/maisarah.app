@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useDeferredValue } from 'react';
 import { Loader2, PhoneForwarded, Plus, Search, X } from 'lucide-react';
 import { Modal } from '../manager/ClientForm';
 import { ServiceSelect } from '../common/ServicePicker';
@@ -43,9 +43,9 @@ const OUTCOMES: [Outcome, string, string, string][] = [
 const emptyContact = (): Contact => ({ name: '', phone: '', email: '', company: '', country: '', cr: '' });
 const hasData = (c: Contact) => !!(c.name || c.phone || c.email || c.company || c.country || c.cr);
 
-const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
+const FIELD = 'min-h-10 sm:min-h-0 rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
 const BUTTON = 'rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer disabled:opacity-40';
-const PRIMARY = 'inline-flex items-center justify-center gap-1.5 rounded-md bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#860e0e] cursor-pointer disabled:opacity-40';
+const PRIMARY = 'min-h-10 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#860e0e] cursor-pointer disabled:opacity-40';
 const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide text-gray-500';
 const TD = 'px-3 py-2.5 align-top';
 
@@ -69,6 +69,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const [person, setPerson] = useState('');
   const [outcome, setOutcome] = useState<'all' | Outcome>('all');
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [openId, setOpenId] = useState('');
   const [adding, setAdding] = useState(false);
   const [entries, setEntries] = useState<Contact[]>([emptyContact()]);
@@ -248,7 +249,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   // ── Watching them ────────────────────────────────────────────────────────
   const count = (list: Row[], id: Outcome) => list.filter(r => r.outcome === id).length;
   const people = Array.from(new Set(rows.map(r => r.personId)));
-  const q = search.trim().toLowerCase();
+  const q = deferredSearch.trim().toLowerCase();
   const listed = rows.filter(r => (!mineOnly || r.personId === user?.id || r.call.by === user?.id)
     && (!person || r.personId === person)
     && (outcome === 'all' || r.outcome === outcome)
@@ -272,7 +273,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
       ) : (
         <>
           <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-            <table className="w-full text-xs">
+            <table className="w-full min-w-[640px] text-xs">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50">
                   <th className={TH}>{t('Sales person', 'مندوب المبيعات')}</th>

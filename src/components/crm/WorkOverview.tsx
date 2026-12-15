@@ -193,7 +193,7 @@ export default function WorkOverview({ isAr, staff, clients, onOpenClient, onCha
           {employeeRows.length === 0 ? (
             <p className="text-xs text-gray-500">{t('No employees or works in this department yet.', 'لا يوجد موظفون أو أعمال في هذا القسم بعد.')}</p>
           ) : (
-            <table className="w-full text-xs">
+            <table className="w-full min-w-[640px] text-xs">
               <thead className="text-[11px] text-gray-500">
                 <tr className="border-b border-gray-100">
                   <th className="py-2 text-start font-medium">{t('Employee', 'الموظف')}</th>

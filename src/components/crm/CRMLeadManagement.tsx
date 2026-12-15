@@ -2,7 +2,7 @@ import { ServiceMultiSelect, ServiceSelect } from '../../components/common/Servi
 import { departmentOfService, SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import SalesCalls from './SalesCalls';
 import { isCallNumber, lastDigits, waitingCall } from '../../utils/callList';
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, useDeferredValue } from 'react';
 import { debounce } from '../../utils/debounce';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
@@ -145,6 +145,7 @@ export default function CRMLeadManagement() {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredQuery = useDeferredValue(searchQuery);
   const [departmentFilter, setDepartmentFilter] = useState('all');
 
   // B2B partner filter
@@ -1359,8 +1360,8 @@ export default function CRMLeadManagement() {
 
   const filteredLeads = useMemo(() => {
     return scopedLeads.filter(l => {
-      const q = searchQuery.toLowerCase();
-      const matchesQuery = !searchQuery ||
+      const q = deferredQuery.toLowerCase();
+      const matchesQuery = !deferredQuery ||
         l.contact_name.toLowerCase().includes(q) ||
         (l.company_name && l.company_name.toLowerCase().includes(q)) ||
         (l.email && l.email.toLowerCase().includes(q)) ||
@@ -1376,7 +1377,7 @@ export default function CRMLeadManagement() {
 
       return matchesQuery && matchesDept && matchesPartner;
     });
-  }, [scopedLeads, searchQuery, departmentFilter, partnerFilter]);
+  }, [scopedLeads, deferredQuery, departmentFilter, partnerFilter]);
 
   // ── Stats Summary with Weighted Forecast & Win Rate ───────────────────────
   const stats = useMemo(() => {

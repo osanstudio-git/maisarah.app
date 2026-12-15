@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useDeferredValue } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { cycleLabel, paymentInfo } from '../../utils/billing';
@@ -36,7 +36,7 @@ const WORK_STATUS: Record<string, [string, string]> = {
 
 const omr = (n: number) => n.toFixed(3);
 const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide text-gray-500';
-const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium outline-none focus:border-[#A11212]';
+const FIELD = 'min-h-10 sm:min-h-0 rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium outline-none focus:border-[#A11212]';
 
 export default function RepeatingWorks({ staff, isAr, onAssign, onCount, isMine }: Props) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
@@ -46,6 +46,7 @@ export default function RepeatingWorks({ staff, isAr, onAssign, onCount, isMine 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [cycle, setCycle] = useState('');
   const [owingOnly, setOwingOnly] = useState(false);
 
@@ -89,7 +90,7 @@ export default function RepeatingWorks({ staff, isAr, onAssign, onCount, isMine 
     };
   }).sort((a, b) => a.client.localeCompare(b.client) || a.title.localeCompare(b.title));
 
-  const q = search.trim().toLowerCase();
+  const q = deferredSearch.trim().toLowerCase();
   const shown = rows.filter(r =>
     (!q || `${r.client} ${r.title} ${r.person}`.toLowerCase().includes(q))
     && (!cycle || r.cycle === cycle)
@@ -139,7 +140,7 @@ export default function RepeatingWorks({ staff, isAr, onAssign, onCount, isMine 
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full min-w-[640px] text-xs">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50">
                   <th className={TH}>{t('Client', 'العميل')}</th>

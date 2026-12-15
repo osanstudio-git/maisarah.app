@@ -177,7 +177,7 @@ export function RowMenu({ items, isAr }: { items: MenuItem[]; isAr: boolean }) {
         aria-haspopup="menu"
         aria-expanded={!!pos}
         onClick={toggle}
-        className="cursor-pointer rounded-md border border-gray-200 bg-white p-1 text-gray-500 hover:bg-gray-50"
+        className="cursor-pointer rounded-md border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50 sm:p-1"
       >
         <MoreHorizontal size={15} />
       </button>

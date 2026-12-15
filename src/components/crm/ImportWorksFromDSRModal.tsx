@@ -124,7 +124,7 @@ export default function ImportWorksFromDSRModal({ isAr, clients, onClose, onCrea
             </div>
 
             <div className="flex-1 min-h-0 overflow-auto border-t border-gray-100">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[640px] text-sm">
                 <thead className="sticky top-0 bg-gray-50 text-xs text-gray-500">
                   <tr>
                     <th className="w-10 px-4 py-2"><input type="checkbox" checked={allShownSelected} onChange={toggleShown} className="accent-[#A11212]" /></th>

@@ -129,7 +129,7 @@ export default function PaymentReceiptModal({ isOpen, onClose, clientData }: Pay
         }
       `}</style>
 
-      <div className="bg-slate-100 rounded-xl w-full max-w-6xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-300">
+      <div className="bg-slate-100 rounded-xl w-full max-w-6xl h-[94dvh] shadow-2xl flex flex-col overflow-hidden border border-slate-300">
 
         {/* Top bar */}
         <div className="no-print px-5 py-3 bg-white border-b border-slate-300 flex justify-between items-center shrink-0">
@@ -157,7 +157,7 @@ export default function PaymentReceiptModal({ isOpen, onClose, clientData }: Pay
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
 
           {/* Form */}
-          <div className="no-print w-full md:w-[340px] shrink-0 p-4 overflow-y-auto bg-white border-r border-slate-300 space-y-5 text-xs">
+          <div className="no-print w-full md:w-[340px] shrink-0 p-4 overflow-y-auto bg-white border-b md:border-b-0 md:border-e border-slate-300 space-y-5 text-xs">
 
             <section className="space-y-2.5">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">1. Voucher</h4>

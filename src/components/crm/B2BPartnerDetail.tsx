@@ -99,7 +99,7 @@ export function B2BPartnerDetail({
   const empty = (text: string) => <p className="py-10 text-center text-sm text-gray-500">{text}</p>;
   const table = (head: React.ReactNode, body: React.ReactNode) => (
     <div className="overflow-x-auto rounded-lg border border-gray-200">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-gray-50 text-xs text-gray-500"><tr>{head}</tr></thead>
         <tbody className="divide-y divide-gray-100">{body}</tbody>
       </table>

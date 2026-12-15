@@ -440,7 +440,7 @@ export default function EngagementLetterModal({
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
 
           {/* ── LEFT PANEL: Section Accordion & Granular Controls ── */}
-          <div className="no-print w-full max-h-[50%] md:max-h-none md:w-[380px] xl:w-[420px] bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 min-h-0 text-xs">
+          <div className="no-print w-full max-h-[50%] md:max-h-none md:w-[380px] xl:w-[420px] bg-slate-900 border-b md:border-b-0 md:border-e border-slate-800 flex flex-col shrink-0 min-h-0 text-xs">
 
             {/* Sub-Tabs for Controls */}
             <div className="grid grid-cols-4 bg-slate-950 border-b border-slate-800 p-1.5 gap-1 shrink-0">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useDeferredValue } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as XLSX from 'xlsx';
 import { Download, Edit3, Eye, EyeOff, Loader2, MessageCircle, Plus, QrCode, Search, Trash2, Users } from 'lucide-react';
@@ -27,6 +27,7 @@ export const BusinessClubAdmin = () => {
   const [scanned, setScanned] = useState(() => new URLSearchParams(window.location.search).get('member') || '');
   const [tab, setTab] = useState<Tab>(scanned ? 'members' : 'overview');
   const [search, setSearch] = useState(scanned);
+  const deferredSearch = useDeferredValue(search);
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [eventFilter, setEventFilter] = useState<'upcoming' | 'past'>('upcoming');
 
@@ -106,7 +107,7 @@ export const BusinessClubAdmin = () => {
   const past = events.filter(e => e.status === 'cancelled' || isPastEvent(e)).reverse();
   const newMembers = members.filter(isNewMember);
 
-  const query = search.trim().toLowerCase();
+  const query = deferredSearch.trim().toLowerCase();
   const shownMembers = members.filter(m => {
     if (memberFilter === 'client' && !m.client_id) return false;
     if (memberFilter === 'not_client' && m.client_id) return false;
@@ -306,7 +307,7 @@ export const BusinessClubAdmin = () => {
               <Empty text={members.length === 0 ? L('No members yet.', 'لا يوجد أعضاء بعد.') : L('No member matches your search.', 'لا توجد نتائج.')} />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[640px] text-sm">
                   <thead className="bg-gray-50 text-xs text-gray-500">
                     <tr>
                       <th className="px-4 py-2.5 text-start font-medium">{L('Member', 'العضو')}</th>

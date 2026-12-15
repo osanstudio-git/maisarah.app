@@ -2,7 +2,7 @@ import QuotationStudioModal from '../../components/crm/QuotationStudioModal';
 import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
 import { departmentOfService } from '../../utils/serviceCatalog';
 import { getAllDepartments } from '../../config/departments';
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -171,6 +171,9 @@ export default function CRMPortal() {
   // ── Unified Clients & B2B Hub View States ──
   const [clientHubView, setClientHubView] = useState<'all_clients' | 'b2b_partners' | 'b2b_clients' | 'direct_clients'>('all_clients');
   const [clientSearchTerm, setClientSearchTerm] = useState('');
+  const deferredClientSearch = useDeferredValue(clientSearchTerm);
+  const [clientLimit, setClientLimit] = useState(50);
+  const [quoteLimit, setQuoteLimit] = useState(50);
   const [selectedB2BFilter, setSelectedB2BFilter] = useState('all');
   const [clientManagerFilter, setClientManagerFilter] = useState('all');
   const [showDsrWorksImport, setShowDsrWorksImport] = useState(false);
@@ -2128,8 +2131,8 @@ This will add the client (if not already registered), a job task and an unpaid D
       }
 
       // 4. Search query
-      if (clientSearchTerm.trim()) {
-        const q = clientSearchTerm.toLowerCase();
+      if (deferredClientSearch.trim()) {
+        const q = deferredClientSearch.toLowerCase();
         const matchName = (c.name || '').toLowerCase().includes(q);
         const matchComp = (c.companyName || '').toLowerCase().includes(q);
         const matchCR = (c.registrationNumber || '').toLowerCase().includes(q);
@@ -2143,7 +2146,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       return true;
     });
-  }, [clients, clientHubView, selectedB2BFilter, clientManagerFilter, clientSearchTerm]);
+  }, [clients, clientHubView, selectedB2BFilter, clientManagerFilter, deferredClientSearch]);
 
   // Client opened from the list (route: /crm/clients/:clientId)
   const selectedClientDetail = routeClientId ? clients.find(c => c.id === routeClientId) || null : null;
@@ -2178,7 +2181,7 @@ This will add the client (if not already registered), a job task and an unpaid D
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="mx-auto w-full max-w-[1600px] space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
 
       {/* --- Tab Content Areas --- */}
 
@@ -2378,7 +2381,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {filteredClients.map((client: Client) => (
+                      {filteredClients.slice(0, clientLimit).map((client: Client) => (
                         <tr
                           key={client.id}
                           tabIndex={0}
@@ -2484,10 +2487,13 @@ This will add the client (if not already registered), a job task and an unpaid D
                 </div>
 
                 {filteredClients.length > 0 && (
-                  <div className="border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500">
-                    {isAr
-                      ? `عرض ${filteredClients.length} من ${clients.length} عميل`
-                      : `Showing ${filteredClients.length} of ${clients.length} clients`}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500">
+                    <span>{isAr
+                      ? `عرض ${Math.min(clientLimit, filteredClients.length)} من ${filteredClients.length} عميل (الإجمالي ${clients.length})`
+                      : `Showing ${Math.min(clientLimit, filteredClients.length)} of ${filteredClients.length} clients (${clients.length} in total)`}</span>
+                    {filteredClients.length > clientLimit && (
+                      <button type="button" onClick={() => setClientLimit(n => n + 50)} className="min-h-9 rounded-lg border border-gray-200 px-3 font-bold text-gray-700 hover:bg-gray-50">{isAr ? 'عرض المزيد' : 'Show more'}</button>
+                    )}
                   </div>
                 )}
               </div>
@@ -2748,7 +2754,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
               {/* Rows */}
               <div className="divide-y divide-gray-100">
-                {visibleQuotes.map(q => {
+                {visibleQuotes.slice(0, quoteLimit).map(q => {
                   const sm = statusMeta(q.status);
                   const pending = isPending(q.status);
                   const rejected = q.status === 'declined' || (q.status as string) === 'rejected';
@@ -2876,6 +2882,12 @@ This will add the client (if not already registered), a job task and an unpaid D
                   );
                 })}
               </div>
+
+              {visibleQuotes.length > quoteLimit && (
+                <div className="flex justify-center border-t border-gray-100 py-3">
+                  <button type="button" onClick={() => setQuoteLimit(n => n + 50)} className="min-h-9 rounded-lg border border-gray-200 px-4 text-xs font-bold text-gray-700 hover:bg-gray-50">{isAr ? `عرض المزيد (${visibleQuotes.length - quoteLimit})` : `Show more (${visibleQuotes.length - quoteLimit} left)`}</button>
+                </div>
+              )}
 
               {/* Empty states */}
               {visibleQuotes.length === 0 && (
@@ -3803,7 +3815,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                 </p>
               )}
             </div>
-            <div className="space-y-2 max-h-[30vh] overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-[30vh] overflow-y-auto pe-1">
               {selectedClientForHistory.activityHistory.map((log, index) => (
                 <div key={index} className="flex gap-3 items-start p-3 bg-white border border-gray-100 rounded-xl shadow-xs">
                   <Activity size={14} className="text-gray-400 mt-0.5" />
@@ -3889,7 +3901,7 @@ This will add the client (if not already registered), a job task and an unpaid D
             {/* Lead Log Timeline */}
             <div>
               <label className="block text-[10px] font-black text-gray-450 uppercase tracking-widest mb-1.5 font-bold">Interaction History Logs</label>
-              <div className="space-y-2 max-h-[22vh] overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-[22vh] overflow-y-auto pe-1">
                 {(selectedLeadForHistory.activityHistory || []).map((log, index) => (
                   <div key={index} className="flex gap-3 items-start p-3 bg-white border border-gray-100 rounded-xl shadow-xs">
                     <Activity size={14} className="text-gray-400 mt-0.5" />
@@ -4575,7 +4587,7 @@ This will add the client (if not already registered), a job task and an unpaid D
       )}
 
       {clientNotice && (
-        <div role="status" className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-lg">
+        <div role="status" className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100vw-2rem)] text-center rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-lg">
           {clientNotice}
         </div>
       )}

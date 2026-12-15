@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Building2, Search, ChevronRight, Loader2 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
@@ -53,6 +53,7 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, onRefreshC
   });
 
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredQuery = useDeferredValue(searchQuery);
   const [selectedType, setSelectedType] = useState<string>('all');
   const [partnersLoaded, setPartnersLoaded] = useState(false);
   const [entries, setEntries] = useState<DSREntry[]>(() => getDSREntries());
@@ -137,16 +138,16 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, onRefreshC
   // Filtered Partners
   const filteredPartners = useMemo(() => {
     return partners.filter(p => {
-      const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.contact_person || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.location || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.cr_number && p.cr_number.toLowerCase().includes(searchQuery.toLowerCase()));
+      const matchesSearch = p.name.toLowerCase().includes(deferredQuery.toLowerCase()) ||
+        (p.contact_person || '').toLowerCase().includes(deferredQuery.toLowerCase()) ||
+        (p.location || '').toLowerCase().includes(deferredQuery.toLowerCase()) ||
+        (p.cr_number && p.cr_number.toLowerCase().includes(deferredQuery.toLowerCase()));
 
       const matchesType = selectedType === 'all' || p.partner_type === selectedType;
 
       return matchesSearch && matchesType;
     });
-  }, [partners, searchQuery, selectedType]);
+  }, [partners, deferredQuery, selectedType]);
 
   const detailPartner = routePartnerId ? partners.find(p => p.id === routePartnerId) || null : null;
   const partnerBadge = (type: string) => {
@@ -243,7 +244,7 @@ export default function CRMB2BPartners({ clients, onOpenOnboardModal, onRefreshC
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[640px] text-sm">
                   <thead className="bg-gray-50 text-xs text-gray-500">
                     <tr>
                       <th className="px-4 py-2.5 font-medium text-start">{isAr ? 'الشريك' : 'Partner'}</th>

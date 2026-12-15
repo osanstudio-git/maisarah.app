@@ -179,7 +179,7 @@ export default function QuotationStudioModal(props: Props) {
         }
         `}</style>
 
-        <div className="bg-slate-100 rounded-xl w-full max-w-7xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-300 text-slate-900">
+        <div className="bg-slate-100 rounded-xl w-full max-w-7xl h-[94dvh] shadow-2xl flex flex-col overflow-hidden border border-slate-300 text-slate-900">
 
           {/* Studio Header Bar */}
           <div className="no-print px-5 py-3 bg-white border-b border-slate-300 flex flex-wrap justify-between items-center gap-4 flex-shrink-0">
@@ -276,7 +276,7 @@ export default function QuotationStudioModal(props: Props) {
           <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
 
             {/* LEFT PANEL: Interactive Control Panel (50% Width) */}
-            <div className="no-print w-full md:w-1/2 p-5 overflow-y-auto space-y-4 bg-white border-r border-slate-300 text-xs">
+            <div className="no-print w-full md:w-1/2 p-5 overflow-y-auto space-y-4 bg-white border-b md:border-b-0 md:border-e border-slate-300 text-xs">
 
               {/* 1. Recipient Selection */}
               <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">

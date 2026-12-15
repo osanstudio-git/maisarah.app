@@ -386,8 +386,9 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
       </div>
 
       {data.missing.length > 0 && (
-        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-900">
-          {t('Could not load:', 'تعذر تحميل:')} {data.missing.join(', ')}
+        <p role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-900">
+          <span>{t('Could not load:', 'تعذر تحميل:')} {data.missing.join(', ')}</span>
+          <button type="button" onClick={() => { void refresh(); }} className="min-h-9 rounded-md border border-amber-400 bg-white px-3 font-bold hover:bg-amber-100">{t('Retry', 'إعادة المحاولة')}</button>
         </p>
       )}
       {data.sales.length === 0 && (
@@ -450,7 +451,7 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
             </div>
             {clientRows.length === 0 ? empty(t('No works match.', 'لا توجد أعمال مطابقة.')) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+                <table className="w-full min-w-[640px] text-xs">
                   <thead>
                     <tr className={HEAD_ROW}>
                       <th className={TH}>{t('Client', 'العميل')}</th>
@@ -521,7 +522,7 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
             {paymentRows.length === 0 ? empty(t('Nothing here.', 'لا يوجد شيء.')) : (
               <>
                 <div className="max-h-[28rem] overflow-auto">
-                  <table className="w-full text-xs">
+                  <table className="w-full min-w-[640px] text-xs">
                     <thead>
                       <tr className={HEAD_ROW}>
                         <th className={TH}>{t('Client', 'العميل')}</th>
@@ -562,7 +563,7 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
             </div>
             {teamRows.length === 0 ? empty(t('No works yet.', 'لا توجد أعمال بعد.')) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs">
+                <table className="w-full min-w-[640px] text-xs">
                   <thead>
                     <tr className={HEAD_ROW}>
                       <th className={TH}>{group === 'department' ? t('Department', 'القسم') : t('Employee', 'الموظف')}</th>
