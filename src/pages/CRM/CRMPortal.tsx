@@ -645,7 +645,6 @@ export default function CRMPortal() {
     activity: 'Corporate Business Advisory',
     services: ['Tax & VAT'] as string[],
     baseAmount: '350',
-    includeVat: true,
     notes: '',
   });
 
@@ -977,7 +976,6 @@ export default function CRMPortal() {
         activity: lead.companyName ? 'Corporate Business Advisory' : 'Individual Financial Services',
         services: ['Tax & VAT'],
         baseAmount: '350',
-        includeVat: true,
         notes: lead.notes || '',
       });
       setQuoteLineItems([
@@ -996,7 +994,6 @@ export default function CRMPortal() {
         activity: 'Corporate Business Advisory',
         services: ['Tax & VAT'],
         baseAmount: '350',
-        includeVat: true,
         notes: '',
       });
       setQuoteLineItems([
@@ -1009,7 +1006,6 @@ export default function CRMPortal() {
   const openEditQuotationModal = (quote: Quotation) => {
     setEditingQuoteId(quote.id);
     const subtotal = quote.subtotal || quote.budget || 350;
-    const hasVat = (quote.vatAmount || 0) > 0;
     setQuoteForm({
       leadId: quote.leadId || null,
       clientName: quote.clientName,
@@ -1022,7 +1018,6 @@ export default function CRMPortal() {
       activity: quote.type === 'B2B' ? 'Corporate Business Advisory' : 'Individual Financial Services',
       services: quote.servicesPackage || ['Tax & VAT'],
       baseAmount: subtotal.toString(),
-      includeVat: hasVat,
       notes: '',
     });
     setQuoteLineItems([
@@ -1039,8 +1034,8 @@ export default function CRMPortal() {
     try {
       const lineSubtotal = quoteLineItems.reduce((acc, item) => acc + (item.qty * item.rate), 0);
       const baseAmt = Math.max(0, lineSubtotal - quoteDiscount);
-      const vatAmt = quoteForm.includeVat ? +(baseAmt * 0.05).toFixed(3) : 0;
-      const totalAmt = +(baseAmt + vatAmt).toFixed(3);
+      const vatAmt = 0;
+      const totalAmt = +baseAmt.toFixed(3);
       const serviceNamesList = quoteLineItems.map(i => i.description);
       const serviceDetailsStr = serviceNamesList.join(', ');
 
@@ -2461,6 +2456,7 @@ This will add the client (if not already registered), a job task and an unpaid D
       {/* 4. COMBO WORK TAB */}
       {activeTab === 'combo_work' && (
         <ComboWork
+          mineSwitch
           clients={clients}
           clientId={selectedClientForCombo}
           onClientChange={id => { setSelectedClientForCombo(id); navigate(id ? `/crm/combo/${id}` : '/crm/combo', { replace: true }); }}

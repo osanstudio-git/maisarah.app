@@ -134,7 +134,6 @@ export default function InvoiceCreator() {
       clientType: (d.client_type as any) === 'B2C' ? 'B2C' : 'B2B',
       services: d.services && d.services.length ? d.services : DEFAULT_QUOTE_FORM.services,
       baseAmount: String(subtotal),
-      includeVat: Number(d.vat_amount || 0) > 0,
     });
     setLineItems([{ id: '1', description: (d.services && d.services[0]) || d.service_details || 'Services', qty: 1, rate: subtotal }]);
     setDiscount(0);
@@ -147,8 +146,8 @@ export default function InvoiceCreator() {
     try {
       const lineSubtotal = lineItems.reduce((acc, i) => acc + i.qty * i.rate, 0);
       const base = Math.max(0, lineSubtotal - discount);
-      const vat = quoteForm.includeVat ? +(base * 0.05).toFixed(3) : 0;
-      const total = +(base + vat).toFixed(3);
+      const vat = 0;
+      const total = +base.toFixed(3);
       const names = lineItems.map(i => i.description);
       const clientName = quoteForm.companyName
         ? (quoteForm.clientName && quoteForm.clientName !== quoteForm.companyName ? `${quoteForm.companyName} (${quoteForm.clientName})` : quoteForm.companyName)

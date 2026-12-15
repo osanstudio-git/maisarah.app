@@ -102,6 +102,10 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
     .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
   const totalOutstanding = Math.max(0, totalInvoiced - totalPaid);
 
+  // invoices are saved under either pair of column names
+  const vatOf = (inv: any) => Number(inv?.tax_amount ?? inv?.vat_amount) || 0;
+  const feeOf = (inv: any) => Number(inv?.amount ?? inv?.subtotal) || (Number(inv?.total_amount) || 0) - vatOf(inv);
+
   const getInvoiceBadge = (status: string) => {
     switch (status?.toLowerCase()) {
       case 'paid':
@@ -233,9 +237,9 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
                   {/* Financial Breakdown */}
                   <div className="bg-gray-50 rounded-2xl p-3 flex justify-between items-center text-xs">
                     <div>
-                      <span className="text-[10px] text-gray-400 block">{isAr ? 'قبل الضريبة + ضريبة 5%' : 'Subtotal + 5% VAT'}</span>
+                      <span className="text-[10px] text-gray-400 block">{vatOf(inv) > 0 ? (isAr ? 'المبلغ + الضريبة' : 'Amount + VAT') : (isAr ? 'المبلغ' : 'Amount')}</span>
                       <span className="font-medium text-gray-600">
-                        {(Number(inv.subtotal) || 0).toFixed(2)} + {(Number(inv.vat_amount) || 0).toFixed(2)} OMR
+                        {feeOf(inv).toFixed(2)}{vatOf(inv) > 0 ? ` + ${vatOf(inv).toFixed(2)}` : ''} OMR
                       </span>
                     </div>
 
@@ -358,14 +362,16 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
 
             <div className="space-y-3 text-xs">
               <div className="flex justify-between py-1.5 border-b border-gray-100">
-                <span className="text-gray-500">{isAr ? 'المبلغ الخاضع للضريبة:' : 'Taxable Subtotal:'}</span>
-                <span className="font-bold text-gray-800">{(Number(selectedInvoice.subtotal) || 0).toFixed(2)} OMR</span>
+                <span className="text-gray-500">{isAr ? 'المبلغ:' : 'Amount:'}</span>
+                <span className="font-bold text-gray-800">{feeOf(selectedInvoice).toFixed(2)} OMR</span>
               </div>
 
+              {vatOf(selectedInvoice) > 0 && (
               <div className="flex justify-between py-1.5 border-b border-gray-100">
-                <span className="text-gray-500">{isAr ? 'ضريبة القيمة المضافة (5%):' : 'VAT Amount (5%):'}</span>
-                <span className="font-bold text-gray-800">{(Number(selectedInvoice.vat_amount) || 0).toFixed(2)} OMR</span>
+                <span className="text-gray-500">{isAr ? 'ضريبة القيمة المضافة:' : 'VAT:'}</span>
+                <span className="font-bold text-gray-800">{vatOf(selectedInvoice).toFixed(2)} OMR</span>
               </div>
+              )}
 
               <div className="flex justify-between py-2 border-b border-gray-200 text-sm font-black text-gray-900 bg-gray-50 p-2 rounded-xl">
                 <span>{isAr ? 'الإجمالي الشامل:' : 'Net Total:'}</span>

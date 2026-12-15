@@ -9,18 +9,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import {
-  Users, Plus, Search, Filter, Phone, Mail, Building2, Tag,
-  Clock, CheckCircle2, XCircle, AlertCircle, TrendingUp, RefreshCw,
-  Layers, ChevronDown, Edit2, Trash2, DollarSign, Calendar, ArrowRight,
-  ShieldCheck, AlertTriangle, Sparkles, UserPlus, FileText, Send, Check, X,
-  Briefcase, CheckSquare, UserCheck, Key, Copy, Award, User, ExternalLink,
-  CreditCard, Receipt, Download
+  Plus, Search, Building2, Tag, Clock, CheckCircle2, AlertCircle, TrendingUp, RefreshCw, Edit2, Trash2, DollarSign, Calendar, AlertTriangle, Sparkles, UserPlus, FileText, Send, Check, Briefcase, Award, Download
 } from 'lucide-react';
 import { provisionClientOrMemberAuth, type ProvisionResult } from '../../utils/clientAuthProvisioner';
 import { isDirectEmployeeMode } from '../../utils/workflowConfig';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from './PortalAccessCredentialModal';
 import EngagementLetterModal from './EngagementLetterModal';
 import LeadsTable from './LeadsTable';
+import LeadsBoard from './LeadsBoard';
 import ConvertLeadModal, { type ConvertChoice } from './ConvertLeadModal';
 import NumericInput from '../common/NumericInput';
 import { loadStaff, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
@@ -31,9 +27,11 @@ import RepeatingWorks from './RepeatingWorks';
 import { REPEATING_CYCLES } from '../../utils/workPayment';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
+import ScopeSwitch from '../common/ScopeSwitch';
+import { useMyScope } from '../../utils/myScope';
 import {
   type SalesStage,
-  PIPELINE_COLUMNS,
+  LEAD_STAGES,
   STAGE_CONFIG,
   SPEC_SOURCES,
   normalizeStage,
@@ -117,6 +115,12 @@ const departmentName = (id: string, isAr: boolean) => (isAr ? APP_DEPARTMENTS[id
 const leadDepartment = (l: { interested_service?: string | null; department_id?: string | null }) =>
   departmentOfService(l.interested_service || '') || serviceDepartment(l.department_id);
 
+/** Audit work gets an engagement letter; everything else a quotation */
+const isAuditLead = (l: { interested_service?: string | null; department_id?: string | null }) => {
+  const department = leadDepartment(l);
+  return department ? department === 'audit' : (l.interested_service || '').toLowerCase().includes('audit');
+};
+
 export default function CRMLeadManagement() {
   const { i18n } = useTranslation();
   const { user } = useAuth();
@@ -130,13 +134,10 @@ export default function CRMLeadManagement() {
   // 'pipeline' and 'table' are the two views of the Leads tab
   const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'calls' | 'delivery' | 'recurring'>('pipeline');
   // numbers sent to sales people that nobody has called yet or finished with
-  const [waitingCalls, setWaitingCalls] = useState(0);
+  // who sent / holds each number nobody has finished with (for the badge)
+  const [waitingList, setWaitingList] = useState<{ by?: string; to?: string | null }[]>([]);
   // works in Assign Work that repeat, for the tab badge
   const [repeatingCount, setRepeatingCount] = useState(0);
-  useEffect(() => {
-    supabase.from('services').select('status').in('duration_type', REPEATING_CYCLES)
-      .then(({ data }) => { if (data) setRepeatingCount(data.filter((w: any) => w.status !== 'cancelled').length); });
-  }, []);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -171,6 +172,16 @@ export default function CRMLeadManagement() {
 
   const [staff, setStaff] = useState<StaffMember[]>([]);
   useEffect(() => { loadStaff().then(setStaff).catch(() => {}); }, []);
+
+  // All / Mine (same rule as the CRM dashboard)
+  const myName = staff.find(s => s.id === user?.id)?.name;
+  const { scope, setScope, mine, isMyWork, isMyLead } = useMyScope(user?.id, myName);
+  useEffect(() => {
+    supabase.from('services').select('status, assigned_by, client_id').in('duration_type', REPEATING_CYCLES)
+      .then(({ data }) => {
+        if (data) setRepeatingCount(data.filter((w: any) => w.status !== 'cancelled' && (!mine || isMyWork(w))).length);
+      });
+  }, [mine, isMyWork]);
 
   // Add / Edit Lead Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -210,8 +221,6 @@ export default function CRMLeadManagement() {
     title: '',
     service_details: '',
     subtotal: 0,
-    vat_rate: 5,
-    vat_amount: 0,
     total_amount: 0,
     valid_until: '',
     terms_conditions: '',
@@ -306,7 +315,7 @@ export default function CRMLeadManagement() {
         });
         // numbers being called have their own tab until the person shows interest
         const calls = parsed.map(l => ({ lead: l, call: parseLeadNotes(l.notes).meta.call }));
-        setWaitingCalls(calls.filter(c => waitingCall(c.call, c.lead.status)).length);
+        setWaitingList(calls.filter(c => waitingCall(c.call, c.lead.status)).map(c => ({ by: c.call?.by, to: c.lead.assigned_to })));
         setLeads(calls.filter(c => !isCallNumber(c.call, c.lead.status)).map(c => c.lead));
       }
 
@@ -359,7 +368,7 @@ export default function CRMLeadManagement() {
   const getDocumentSpecForDepartment = (deptId: string, interestedService?: string) => {
     const cleanDept = (deptId || '').toLowerCase().trim();
     const svc = (interestedService || '').toLowerCase();
-    const isAudit = cleanDept === 'audit' || svc.includes('audit');
+    const isAudit = cleanDept === 'audit' || (!cleanDept && svc.includes('audit'));
     const isTax = cleanDept === 'tax' || cleanDept === 'tax_vat' || svc.includes('vat') || svc.includes('tax');
     const isAccounting = cleanDept === 'accounting' || cleanDept === 'bookkeeping' || svc.includes('book') || svc.includes('account');
     const isAdvisory = cleanDept === 'advisory' || cleanDept === 'business_advisory' || cleanDept === 'consultancy' || svc.includes('feasib') || svc.includes('advis');
@@ -390,8 +399,8 @@ export default function CRMLeadManagement() {
         titleAr: 'عرض خدمات إقرارات الضرائب والقيمة المضافة',
         defaultDetails: 'Corporate Income Tax annual return filing, quarterly VAT returns submission, and Oman Tax Authority representation.',
         defaultTerms: isAr
-          ? '1. الأسعار المذكورة بالريال العماني وخاضعة لضريبة القيمة المضافة 5%.\n2. الدفع: 50% مقدماً عند بدء الإجراءات و 50% عند اعتماد الإقرار الضريبي.\n3. هذا العرض صالح لمدة 30 يوماً من تاريخ صدوره.'
-          : '1. All prices in OMR and subject to 5% Oman VAT.\n2. Payment terms: 50% upon engagement, 50% upon filing completion.\n3. Valid for 30 calendar days from issue date.'
+          ? '1. الأسعار المذكورة بالريال العماني.\n2. الدفع: 50% مقدماً عند بدء الإجراءات و 50% عند اعتماد الإقرار الضريبي.\n3. هذا العرض صالح لمدة 30 يوماً من تاريخ صدوره.'
+          : '1. All prices in OMR.\n2. Payment terms: 50% upon engagement, 50% upon filing completion.\n3. Valid for 30 calendar days from issue date.'
       };
     }
 
@@ -449,8 +458,8 @@ export default function CRMLeadManagement() {
       titleAr: 'عرض خدمات مهنية متخصصة',
       defaultDetails: `Engagement for ${interestedService || 'professional services'} as requested by corporate client.`,
       defaultTerms: isAr
-        ? '1. الأسعار المذكورة بالريال العماني وخاضعة لضريبة القيمة المضافة 5%.\n2. الدفع: 50% دفعة مقدمة عند بدء العمل و 50% عند الإنجاز والتسليم.\n3. هذا العرض صالح لمدة 30 يوماً من تاريخ إصداره.'
-        : '1. All prices are in OMR and subject to 5% VAT.\n2. Payment terms: 50% upon engagement, 50% upon deliverable completion.\n3. Quotation valid for 30 calendar days from issue date.'
+        ? '1. الأسعار المذكورة بالريال العماني.\n2. الدفع: 50% دفعة مقدمة عند بدء العمل و 50% عند الإنجاز والتسليم.\n3. هذا العرض صالح لمدة 30 يوماً من تاريخ إصداره.'
+        : '1. All prices are in OMR.\n2. Payment terms: 50% upon engagement, 50% upon deliverable completion.\n3. Quotation valid for 30 calendar days from issue date.'
     };
   };
 
@@ -470,11 +479,8 @@ export default function CRMLeadManagement() {
         return existingQuote as QuotationRecord;
       }
 
-      const spec = getDocumentSpecForDepartment(lead.department_id, lead.interested_service);
+      const spec = getDocumentSpecForDepartment(leadDepartment(lead), lead.interested_service);
       const subtotal = Number(lead.estimated_value) || 0;
-      const vatRate = 5;
-      const vatAmount = Number(((subtotal * vatRate) / 100).toFixed(3));
-      const totalAmount = Number((subtotal + vatAmount).toFixed(3));
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       const quotationNumber = `${spec.prefix}-${new Date().getFullYear()}-${randomSuffix}`;
       const validUntil = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
@@ -492,9 +498,9 @@ export default function CRMLeadManagement() {
           service_details: spec.defaultDetails,
           department_id: lead.department_id || 'audit',
           subtotal: subtotal,
-          vat_rate: vatRate,
-          vat_amount: vatAmount,
-          total_amount: totalAmount,
+          vat_rate: 0,
+          vat_amount: 0,
+          total_amount: subtotal,
           currency: 'OMR',
           status: 'draft',
           valid_until: validUntil,
@@ -530,7 +536,6 @@ export default function CRMLeadManagement() {
       department_id?: string;
       valid_until?: string;
       employee_id?: string;
-      create_invoice?: boolean;
       request_date?: string;
       existing_client_id?: string | 'new';
     }
@@ -647,40 +652,6 @@ export default function CRMLeadManagement() {
         createdServiceId = newService?.id || null;
       }
 
-      // 3b. Generate Official Tax Invoice against the Service & Client
-      try {
-        const invoiceNum = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-        const subtotalNum = quote.subtotal || Number(finalBudget) || 0;
-        const vatAmountNum = quote.vat_amount || +(subtotalNum * 0.05).toFixed(3);
-        const totalAmountNum = quote.total_amount || +(subtotalNum + vatAmountNum).toFixed(3);
-
-        const { data: existingInv } = await supabase
-          .from('invoices')
-          .select('id')
-          .eq('client_id', clientId)
-          .eq('service_id', createdServiceId)
-          .maybeSingle();
-
-        if (!existingInv && overrides?.create_invoice !== false) {
-          await supabase.from('invoices').insert([{
-            invoice_number: invoiceNum,
-            client_id: clientId,
-            service_id: createdServiceId,
-            created_by: user?.id || null,
-            amount: subtotalNum,
-            tax_amount: vatAmountNum,
-            total_amount: totalAmountNum,
-            status: 'unpaid',
-            issued_date: new Date().toISOString().split('T')[0],
-            due_date: finalDueDate,
-            invoice_type: 'tax_invoice',
-            notes: `${finalTitle} (${lead.interested_service || 'Client Service'})`
-          }]);
-        }
-      } catch (invErr) {
-        console.warn('Initial invoice generation notice:', invErr);
-      }
-
       // 4. Realtime Routing & Notification (Hierarchy Aware)
       const deptLabel = departmentName(serviceDepartment(finalDept) || finalDept, isAr);
 
@@ -781,15 +752,29 @@ export default function CRMLeadManagement() {
       let quote = await ensureDraftQuotationForLead(lead);
       quote = { ...quote, subtotal: choice.fee, vat_amount: 0, total_amount: choice.fee } as QuotationRecord;
       await supabase.from('quotations').update({ subtotal: quote.subtotal, vat_amount: quote.vat_amount, total_amount: quote.total_amount }).eq('id', quote.id);
-      return await executeConversionToClientAndTask(lead, quote, {
+      const clientId = await executeConversionToClientAndTask(lead, quote, {
         title: choice.title,
         total_amount: choice.fee,
         department_id: choice.department_id,
         employee_id: choice.employee_id,
-        create_invoice: false,
         request_date: choice.request_date,
         existing_client_id: choice.existing_client_id,
       });
+      if (clientId) {
+        const { data: saved } = await supabase.from('crm_leads').select('notes').eq('id', lead.id).maybeSingle();
+        const { userNotes, meta } = parseLeadNotes(saved?.notes);
+        const now = new Date().toISOString();
+        await supabase.from('crm_leads').update({
+          ...(choice.fee > 0 ? { estimated_value: choice.fee } : {}),
+          notes: encodeLeadNotes(userNotes, {
+            ...meta,
+            closed_at: meta.closed_at || now,
+            activity_log: [{ id: `log-${Date.now()}`, timestamp: now, action: 'Converted to client', author: user?.user_metadata?.full_name || 'Staff' }, ...(meta.activity_log || [])],
+          }),
+        }).eq('id', lead.id);
+        fetchLeads(true);
+      }
+      return clientId;
     } catch (err: any) {
       setToast({ show: true, title: isAr ? 'خطأ في عملية التحويل' : 'Conversion Error', message: err.message || 'Direct conversion failed', type: 'error' });
       return null;
@@ -845,87 +830,57 @@ export default function CRMLeadManagement() {
     }
   };
 
-  // ── Update Lead Status with Strict Sales Rules ───────────────────────────
+  // ── Stage and follow-up changes from the board and the list ──────────────
+  const failed = (message: string) => setToast({ show: true, title: isAr ? 'لم يتم الحفظ' : 'Not saved', message, type: 'error' });
+
   const handleUpdateStatus = async (leadId: string, newStageRaw: SalesStage | string) => {
     const targetLead = leads.find(l => l.id === leadId);
     if (!targetLead) return;
-
     const newStatus = normalizeStage(newStageRaw);
+    if (newStatus === targetLead.status) return;
 
-    // RULE 1: A lead can't be saved as Won without a price and at least one service
-    const dealValue = Number(targetLead.estimated_value) || 0;
-    const hasServices = (targetLead.services && targetLead.services.length > 0) || Boolean(targetLead.interested_service);
-
-    if (newStatus === 'won') {
-      if (dealValue <= 0 || !hasServices) {
-        setToast({
-          show: true,
-          title: isAr ? 'لا يمكن حفظ الصفقة كناجحة (Won)' : 'Cannot Mark as Won',
-          message: isAr
-            ? 'قواعد العمل: لا يمكن نقل الفرصة إلى (Won) دون تحديد سعر للصفقة واختيار خدمة واحدة على الأقل.'
-            : 'Business Rule: A lead cannot be saved as Won without an agreed price and at least one service selected.',
-          type: 'error'
-        });
-        return;
-      }
+    // A converted client stays Won
+    if (targetLead.converted_client_id && targetLead.status === 'won') return;
+    // Won means a client and a work, so it goes through the Convert window
+    if (newStatus === 'won' && !targetLead.converted_client_id) {
+      setConvertLead(targetLead);
+      return;
     }
 
-    // RULE 2: Moving to Won or Lost fills closed date; moving out clears it
-    const isClosing = newStatus === 'won' || newStatus === 'lost';
-    const updatedClosedAt = isClosing ? (targetLead.closed_at || new Date().toISOString()) : null;
-
-    // Default probability by stage
-    const newProbability = STAGE_CONFIG[newStatus]?.probability ?? targetLead.probability;
-
-    // RULE 3: Stage changes written to activity log automatically
-    const logEntry = {
+    const now = new Date().toISOString();
+    // keep everything else stored with the lead, such as its call history
+    const { userNotes, meta } = parseLeadNotes(targetLead.notes);
+    const activityLog = [{
       id: `log-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
       action: `Stage moved from "${STAGE_CONFIG[targetLead.status]?.labelEn || targetLead.status}" to "${STAGE_CONFIG[newStatus]?.labelEn || newStatus}"`,
       author: user?.user_metadata?.full_name || 'Staff'
-    };
-    const updatedLog = [logEntry, ...(targetLead.activity_log || [])];
+    }, ...(meta.activity_log || [])];
+    const closedAt = newStatus === 'won' || newStatus === 'lost' ? meta.closed_at || now : null;
+    const notes = encodeLeadNotes(userNotes, {
+      ...meta,
+      probability: STAGE_CONFIG[newStatus]?.probability ?? meta.probability,
+      closed_at: closedAt,
+      activity_log: activityLog,
+    });
 
-    const updatedMeta: LeadMetadata = {
-      probability: newProbability,
-      services: targetLead.services,
-      owner: targetLead.owner,
-      b2b_partner: targetLead.b2b_partner,
-      referred_by: targetLead.referred_by,
-      expected_close: targetLead.expected_close,
-      next_followup: targetLead.next_followup,
-      closed_at: updatedClosedAt,
-      delivery_status: targetLead.delivery_status,
-      completed_at: targetLead.completed_at,
-      activity_log: updatedLog
-    };
+    // show it at once
+    setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: newStatus, closed_at: closedAt, notes, activity_log: activityLog, updated_at: now } : l));
 
-    const encodedNotes = encodeLeadNotes(targetLead.user_notes || '', updatedMeta);
+    const { data, error } = await supabase
+      .from('crm_leads')
+      .update({ status: newStatus === 'won' ? 'accepted' : newStatus === 'lost' ? 'rejected' : newStatus, notes, updated_at: now })
+      .eq('id', leadId)
+      .select('id');
 
-    // Optimistic UI update
-    setLeads(prev => prev.map(l => l.id === leadId ? {
-      ...l,
-      status: newStatus,
-      probability: newProbability,
-      closed_at: updatedClosedAt,
-      notes: encodedNotes,
-      activity_log: updatedLog,
-      updated_at: new Date().toISOString()
-    } : l));
+    if (error || !data?.length) {
+      fetchLeads(true);
+      failed(error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.'));
+      return;
+    }
 
-    try {
-      const { error } = await supabase
-        .from('crm_leads')
-        .update({
-          status: newStatus === 'won' ? 'accepted' : newStatus === 'lost' ? 'rejected' : newStatus,
-          notes: encodedNotes,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', leadId);
-
-      if (error) throw error;
-
-      if (newStatus === 'proposal_sent') {
+    if (newStatus === 'proposal_sent') {
+      try {
         const quote = await ensureDraftQuotationForLead(targetLead);
         setToast({
           show: true,
@@ -936,34 +891,34 @@ export default function CRMLeadManagement() {
           type: 'success'
         });
         return;
-      }
-
-      if (newStatus === 'won') {
-        let quote = quotationsMap[targetLead.id];
-        if (!quote) {
-          quote = await ensureDraftQuotationForLead(targetLead);
-        }
-        await executeConversionToClientAndTask(targetLead, quote);
+      } catch (err: any) {
+        failed(err.message);
         return;
       }
-
-      setToast({
-        show: true,
-        title: isAr ? 'تم تحديث المرحلة' : 'Stage Updated',
-        message: isAr
-          ? `تم نقل الفرصة إلى مرحلة ${STAGE_CONFIG[newStatus]?.labelAr || newStatus} (${newProbability}%)`
-          : `Lead moved to ${STAGE_CONFIG[newStatus]?.labelEn || newStatus} (${newProbability}%)`,
-        type: 'success'
-      });
-    } catch (err: any) {
-      fetchLeads(true);
-      setToast({
-        show: true,
-        title: isAr ? 'خطأ' : 'Error',
-        message: err.message || 'Could not update lead status',
-        type: 'error'
-      });
     }
+
+    setToast({
+      show: true,
+      title: isAr ? 'تم تحديث المرحلة' : 'Stage Updated',
+      message: isAr
+        ? `تم نقل الفرصة إلى مرحلة ${STAGE_CONFIG[newStatus]?.labelAr || newStatus}`
+        : `Lead moved to ${STAGE_CONFIG[newStatus]?.labelEn || newStatus}`,
+      type: 'success'
+    });
+  };
+
+  const handleSetFollowUp = async (lead: CRMLead, date: string) => {
+    // read the latest first, so nothing another person saved is lost
+    const { data: saved, error: readError } = await supabase.from('crm_leads').select('notes').eq('id', lead.id).maybeSingle();
+    if (readError) return failed(readError.message);
+    const { userNotes, meta } = parseLeadNotes(saved ? saved.notes : lead.notes);
+    const { data, error } = await supabase
+      .from('crm_leads')
+      .update({ notes: encodeLeadNotes(userNotes, { ...meta, next_followup: date }), updated_at: new Date().toISOString() })
+      .eq('id', lead.id)
+      .select('id');
+    if (error || !data?.length) return failed(error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.'));
+    fetchLeads(true);
   };
 
   // ── Open View/Edit Quotation Modal ─────────────────────────────────────────
@@ -983,9 +938,7 @@ export default function CRMLeadManagement() {
         title: quote.title,
         service_details: quote.service_details || '',
         subtotal: quote.subtotal,
-        vat_rate: quote.vat_rate || 5,
-        vat_amount: quote.vat_amount || 0,
-        total_amount: quote.total_amount || 0,
+        total_amount: quote.subtotal || 0,
         valid_until: quote.valid_until || '',
         terms_conditions: quote.terms_conditions || '',
         status: quote.status
@@ -1003,9 +956,6 @@ export default function CRMLeadManagement() {
     setIsSavingQuote(true);
     try {
       const subtotalNum = Number(quoteForm.subtotal) || 0;
-      const vatRateNum = Number(quoteForm.vat_rate) || 5;
-      const vatAmountNum = Number(((subtotalNum * vatRateNum) / 100).toFixed(3));
-      const totalAmountNum = Number((subtotalNum + vatAmountNum).toFixed(3));
 
       const { error: quoteErr } = await supabase
         .from('quotations')
@@ -1013,9 +963,9 @@ export default function CRMLeadManagement() {
           notes: quoteForm.title,
           service_details: quoteForm.service_details,
           subtotal: subtotalNum,
-          vat_rate: vatRateNum,
-          vat_amount: vatAmountNum,
-          total_amount: totalAmountNum,
+          vat_rate: 0,
+          vat_amount: 0,
+          total_amount: subtotalNum,
           valid_until: quoteForm.valid_until || null,
           terms_conditions: quoteForm.terms_conditions,
           status: quoteForm.status,
@@ -1032,24 +982,14 @@ export default function CRMLeadManagement() {
           .eq('id', selectedLeadForQuote.id);
       }
 
-      if (quoteForm.status === 'accepted') {
-        await executeConversionToClientAndTask(selectedLeadForQuote, activeQuotation, {
-          title: quoteForm.title,
-          service_details: quoteForm.service_details,
-          total_amount: totalAmountNum,
-          department_id: selectedLeadForQuote.department_id,
-          valid_until: quoteForm.valid_until
-        });
-      } else {
-        setToast({
-          show: true,
-          title: isAr ? 'تم حفظ عرض السعر' : 'Quotation Updated',
-          message: isAr
-            ? `تم تحديث عرض السعر (${activeQuotation.quotation_number}) بنجاح.`
-            : `Quotation (${activeQuotation.quotation_number}) details saved successfully.`,
-          type: 'success'
-        });
-      }
+      setToast({
+        show: true,
+        title: isAr ? 'تم حفظ عرض السعر' : 'Quotation Updated',
+        message: isAr
+          ? `تم تحديث عرض السعر (${activeQuotation.quotation_number}) بنجاح.`
+          : `Quotation (${activeQuotation.quotation_number}) details saved successfully.`,
+        type: 'success'
+      });
 
       setIsQuoteModalOpen(false);
       fetchLeads(true);
@@ -1149,17 +1089,10 @@ export default function CRMLeadManagement() {
     const numericValue = parseFloat(leadForm.estimated_value) || 0;
     const selectedServices = leadForm.services || [];
 
-    // STRICT RULE: A lead cannot be saved as Won without a price and at least one service
-    if (leadForm.stage === 'won') {
-      if (numericValue <= 0 || selectedServices.length === 0) {
-        setFormError(
-          isAr
-            ? 'قواعد العمل: لا يمكن حفظ الفرصة كناجحة (Won) دون تحديد سعر للصفقة واختيار خدمة واحدة على الأقل.'
-            : 'Business Rule: A lead cannot be saved as Won without an agreed price and at least one service selected.'
-        );
-        return;
-      }
-    }
+    // A converted client stays Won. Others become Won in the Convert window, after saving.
+    const locked = !!editingLead?.converted_client_id && editingLead.status === 'won';
+    const convertAfter = !!editingLead && !editingLead.converted_client_id && leadForm.stage === 'won' && editingLead.status !== 'won';
+    const stage: SalesStage = locked ? 'won' : convertAfter ? normalizeStage(editingLead!.status) : leadForm.stage;
 
     setIsSubmitting(true);
     try {
@@ -1180,7 +1113,7 @@ export default function CRMLeadManagement() {
           : `This phone or email is already saved: ${found}.\n\nAdd it again?`)) return;
       }
 
-      const isClosing = leadForm.stage === 'won' || leadForm.stage === 'lost';
+      const isClosing = stage === 'won' || stage === 'lost';
       const closedAt = isClosing ? (editingLead?.closed_at || new Date().toISOString()) : null;
 
       // Activity log entry
@@ -1192,11 +1125,11 @@ export default function CRMLeadManagement() {
           action: 'Lead created',
           author: user?.user_metadata?.full_name || 'Staff'
         }];
-      } else if (editingLead.status !== leadForm.stage) {
+      } else if (editingLead.status !== stage) {
         currentLog = [{
           id: `log-${Date.now()}`,
           timestamp: new Date().toISOString(),
-          action: `Stage changed from "${STAGE_CONFIG[editingLead.status]?.labelEn || editingLead.status}" to "${STAGE_CONFIG[leadForm.stage]?.labelEn || leadForm.stage}"`,
+          action: `Stage changed from "${STAGE_CONFIG[editingLead.status]?.labelEn || editingLead.status}" to "${STAGE_CONFIG[stage]?.labelEn || stage}"`,
           author: user?.user_metadata?.full_name || 'Staff'
         }, ...currentLog];
       }
@@ -1204,7 +1137,7 @@ export default function CRMLeadManagement() {
       const meta: LeadMetadata = {
         // keep what this form does not show: payments, recurring jobs and so on
         ...(editingLead ? parseLeadNotes(editingLead.notes).meta : {}),
-        probability: Number(leadForm.probability) || (STAGE_CONFIG[leadForm.stage]?.probability ?? 10),
+        probability: Number(leadForm.probability) || (STAGE_CONFIG[stage]?.probability ?? 10),
         services: selectedServices,
         owner: leadForm.owner || user?.user_metadata?.full_name || 'Direct Sales',
         b2b_partner: leadForm.b2b_partner || 'None, direct client',
@@ -1233,7 +1166,7 @@ export default function CRMLeadManagement() {
       const newOwner = !!leadForm.owner_id && leadForm.owner_id !== (editingLead?.assigned_to || '');
 
       const encodedNotes = encodeLeadNotes(leadForm.notes.trim(), meta);
-      const dbStatus = leadForm.stage === 'won' ? 'accepted' : leadForm.stage === 'lost' ? 'rejected' : leadForm.stage;
+      const dbStatus = stage === 'won' ? 'accepted' : stage === 'lost' ? 'rejected' : stage;
 
       if (editingLead) {
         const { data: updated, error } = await supabase
@@ -1259,10 +1192,19 @@ export default function CRMLeadManagement() {
         if (error) throw error;
         if (!updated?.length) throw new Error(isAr ? 'لم يتم الحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.');
 
-        if (leadForm.stage === 'won' && editingLead.status !== 'won') {
-          let quote = quotationsMap[editingLead.id];
-          if (!quote) quote = await ensureDraftQuotationForLead(editingLead);
-          await executeConversionToClientAndTask(editingLead, quote);
+        if (convertAfter) {
+          setConvertLead({
+            ...editingLead,
+            contact_name: leadForm.contact_name.trim(),
+            company_name: leadForm.company_name.trim() || null,
+            phone: phone || null,
+            email: leadForm.email.trim() || null,
+            interested_service: primaryService,
+            services: selectedServices,
+            department_id: matchedDept || '',
+            estimated_value: numericValue,
+            assigned_to: leadForm.owner_id || editingLead.assigned_to,
+          });
         }
 
         setToast({
@@ -1348,8 +1290,12 @@ export default function CRMLeadManagement() {
 
   // ── Step 2: Payment Ledger Helpers ─────────────────────────────────────────
   // ── Filtered Leads ─────────────────────────────────────────────────────────
+  // Leads in view: everyone's, or only mine
+  const scopedLeads = useMemo(() => (mine ? leads.filter(isMyLead) : leads), [leads, mine, isMyLead]);
+  const waitingCalls = mine ? waitingList.filter(w => w.by === user?.id || w.to === user?.id).length : waitingList.length;
+
   const filteredLeads = useMemo(() => {
-    return leads.filter(l => {
+    return scopedLeads.filter(l => {
       const q = searchQuery.toLowerCase();
       const matchesQuery = !searchQuery ||
         l.contact_name.toLowerCase().includes(q) ||
@@ -1367,18 +1313,18 @@ export default function CRMLeadManagement() {
 
       return matchesQuery && matchesDept && matchesPartner;
     });
-  }, [leads, searchQuery, departmentFilter, partnerFilter]);
+  }, [scopedLeads, searchQuery, departmentFilter, partnerFilter]);
 
   // ── Stats Summary with Weighted Forecast & Win Rate ───────────────────────
   const stats = useMemo(() => {
-    const total = leads.length;
-    const newCount = leads.filter(l => l.status === 'new').length;
-    const wonCount = leads.filter(l => l.status === 'won').length;
-    const lostCount = leads.filter(l => l.status === 'lost').length;
-    const openLeads = leads.filter(l => l.status !== 'won' && l.status !== 'lost');
+    const total = scopedLeads.length;
+    const newCount = scopedLeads.filter(l => l.status === 'new').length;
+    const wonCount = scopedLeads.filter(l => l.status === 'won').length;
+    const lostCount = scopedLeads.filter(l => l.status === 'lost').length;
+    const openLeads = scopedLeads.filter(l => l.status !== 'won' && l.status !== 'lost');
 
     const totalOpenPipeline = openLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-    const wonTotalValue = leads.filter(l => l.status === 'won').reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
+    const wonTotalValue = scopedLeads.filter(l => l.status === 'won').reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
 
     const closedCount = wonCount + lostCount;
     const winRate = closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : (total > 0 ? Math.round((wonCount / total) * 100) : 0);
@@ -1397,9 +1343,9 @@ export default function CRMLeadManagement() {
       overdueFollowups,
       tbdCount
     };
-  }, [leads]);
+  }, [scopedLeads]);
 
-  const wonLeads = useMemo(() => leads.filter(l => l.status === 'won'), [leads]);
+  const wonLeads = useMemo(() => scopedLeads.filter(l => l.status === 'won'), [scopedLeads]);
 
   // Registered B2B partners, plus any name already saved on a lead
   const allAvailablePartners = useMemo(() => {
@@ -1490,6 +1436,7 @@ export default function CRMLeadManagement() {
           <p className="text-sm text-gray-500">{isAr ? 'من أول تواصل حتى التنفيذ والتحصيل' : 'From first contact to delivery and payment'}</p>
         </div>
         <div className="flex items-center gap-2">
+          <ScopeSwitch scope={scope} onChange={setScope} isAr={isAr} />
           <button
             type="button"
             onClick={() => fetchLeads()}
@@ -1520,7 +1467,7 @@ export default function CRMLeadManagement() {
       {/* ── Tabs ────────────────────────────────────────────────────────── */}
       <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
         {([
-          { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: leads.length },
+          { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: scopedLeads.length },
           { id: 'calls', label: isAr ? 'مكالمات المبيعات' : 'Sales calls', count: waitingCalls },
           { id: 'delivery', label: isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments', count: stats.wonCount },
           { id: 'recurring', label: isAr ? 'الأعمال الدورية' : 'Repeating works', count: repeatingCount },
@@ -1542,7 +1489,7 @@ export default function CRMLeadManagement() {
         })}
       </div>
 
-      {activeTab === 'calls' && <SalesCalls isAr={isAr} />}
+      {activeTab === 'calls' && <SalesCalls isAr={isAr} mineOnly={mine} />}
 
       {/* ── Pipeline figures (the other tabs have their own) ───────────── */}
       {(activeTab === 'pipeline' || activeTab === 'table') && (
@@ -1575,352 +1522,70 @@ export default function CRMLeadManagement() {
         </div>
       )}
 
-      {/* ── Search & Filter Controls (Pipeline & Table views) ──────────── */}
-      {(activeTab === 'pipeline' || activeTab === 'table') && (
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-          <div className="relative w-full md:w-80">
-            <Search size={16} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بالاسم أو الشركة أو الخدمة...' : 'Search lead, company, service...'}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl ps-10 pe-4 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-            {/* Department Filter */}
-            <select
-              value={departmentFilter}
-              onChange={e => setDepartmentFilter(e.target.value)}
-              aria-label={isAr ? 'القسم' : 'Department'}
-              className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#A11212]"
-            >
+      {/* ── Board and list ───────────────────────────────────────────────── */}
+      {(activeTab === 'pipeline' || activeTab === 'table') && (() => {
+        const handlers = {
+          onStage: handleUpdateStatus,
+          onFollowUp: handleSetFollowUp,
+          onEdit: handleOpenEditModal,
+          onQuote: handleOpenQuotationModal,
+          onConvert: handleDirectConvertLead,
+          onPortal: handleOpenProvisionModal,
+          onAssign: (lead: CRMLead) => navigate(`/crm/combo/${lead.converted_client_id}`),
+        };
+        const isAudit = isAuditLead;
+        const field = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]';
+        const toolbar = (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
+              <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث بالاسم أو الشركة أو الخدمة...' : 'Search lead, company, service...'}
+                className={`${field} w-full ps-8`}
+              />
+            </div>
+            <select value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value)} aria-label={isAr ? 'القسم' : 'Department'} className={field}>
               <option value="all">{isAr ? 'جميع الأقسام' : 'All Departments'}</option>
-              {SERVICE_DEPARTMENT_IDS.map(id => (
-                <option key={id} value={id}>{departmentName(id, isAr)}</option>
-              ))}
+              {SERVICE_DEPARTMENT_IDS.map(id => <option key={id} value={id}>{departmentName(id, isAr)}</option>)}
             </select>
-
-            {/* Partner Filter (Step 6) */}
-            <select
-              value={partnerFilter}
-              onChange={e => setPartnerFilter(e.target.value)}
-              className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#A11212]"
-            >
-              <option value="all">{isAr ? 'جميع الشركاء' : 'All Partners'}</option>
-              {allAvailablePartners.map(p => (
-                <option key={p} value={p}>{p}</option>
+            {leads.some(l => l.b2b_partner && l.b2b_partner !== 'None, direct client') && (
+              <select value={partnerFilter} onChange={e => setPartnerFilter(e.target.value)} aria-label={isAr ? 'الشريك' : 'Partner'} className={field}>
+                <option value="all">{isAr ? 'جميع الشركاء' : 'All Partners'}</option>
+                {allAvailablePartners.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+            )}
+            <div className="flex rounded-md bg-gray-100 p-0.5">
+              {([['pipeline', isAr ? 'اللوحة' : 'Board'], ['table', isAr ? 'القائمة' : 'List']] as const).map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setActiveTab(id)}
+                  className={`cursor-pointer rounded px-3 py-1.5 text-xs font-bold ${activeTab === id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}>
+                  {label}
+                </button>
               ))}
-            </select>
-
-            {/* View Mode Toggle */}
-            <div className="flex bg-gray-100 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setActiveTab('pipeline')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${activeTab === 'pipeline' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'
-                  }`}
-              >
-                {isAr ? 'لوحة كانبان' : 'Kanban'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('table')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${activeTab === 'table' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'
-                  }`}
-              >
-                {isAr ? 'جدول البيانات' : 'Table'}
-              </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* ── KANBAN BOARD VIEW (7 STAGES) ─────────────────────────────────── */}
-      {activeTab === 'pipeline' && (
-        <div className="flex gap-4 overflow-x-auto pb-6 pt-1 min-h-[600px] scrollbar-thin">
-          {PIPELINE_COLUMNS.map(col => {
-            const colLeads = filteredLeads.filter(l => l.status === col.id);
-            const colTotalValue = colLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-            return (
-              <div
-                key={col.id}
-                className={`w-80 shrink-0 rounded-3xl border ${col.border} ${col.bg} p-3.5 flex flex-col`}
-              >
-                {/* Column Header */}
-                <div className="pb-3 border-b border-gray-200/60 mb-3 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2.5 h-2.5 rounded-full ${col.id === 'won' ? 'bg-emerald-500' :
-                          col.id === 'lost' ? 'bg-rose-500' :
-                            col.id === 'proposal_sent' ? 'bg-amber-500' :
-                              col.id === 'negotiation' ? 'bg-purple-500' : 'bg-blue-500'
-                        }`}></span>
-                      <h3 className={`font-black text-xs uppercase tracking-wider ${col.color}`}>
-                        {isAr ? col.labelAr : col.labelEn}
-                      </h3>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-white text-gray-800 text-[10px] font-black border border-gray-200 shadow-2xs">
-                      {colLeads.length}
-                    </span>
-                  </div>
-
-                  {/* Column Values (Total & Weighted) */}
-                  <div className="flex items-baseline justify-between text-[10px] pt-1 text-gray-500">
-                    <span className="font-mono font-bold">
-                      OMR {formatOMR(colTotalValue)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Column Lead Cards */}
-                <div className="space-y-3 flex-1 overflow-y-auto max-h-[680px] pr-0.5">
-                  {colLeads.length === 0 ? (
-                    <div className="h-32 flex items-center justify-center border-2 border-dashed border-gray-200/80 rounded-2xl bg-white/40">
-                      <p className="text-[11px] font-bold text-gray-400">{isAr ? 'لا توجد صفقات هنا' : 'No deals in stage'}</p>
-                    </div>
-                  ) : (
-                    colLeads.map(lead => {
-                      const linkedQuote = quotationsMap[lead.id];
-                      const isQuotedOrAccepted = lead.status === 'proposal_sent' || lead.status === 'won' || !!linkedQuote;
-                      const isConverted = !!lead.converted_client_id || lead.status === 'won';
-                      const isOverdue = isFollowUpOverdue(lead.next_followup);
-                      const servs = lead.services && lead.services.length > 0 ? lead.services : (lead.interested_service ? [lead.interested_service] : []);
-
-                      return (
-                        <div
-                          key={lead.id}
-                          className="bg-white p-3.5 rounded-2xl border border-gray-200/80 shadow-xs hover:shadow-md hover:border-gray-300 transition-all space-y-2.5 group"
-                        >
-                          {/* Header: Title, Edit, Priority */}
-                          <div className="flex items-start justify-between gap-1.5">
-                            <div className="min-w-0 flex-1">
-                              <h4 className="font-black text-xs text-gray-900 group-hover:text-[#A11212] transition-colors truncate">
-                                {lead.contact_name}
-                              </h4>
-                              {lead.company_name && (
-                                <p className="text-[11px] font-bold text-gray-500 flex items-center gap-1 mt-0.5 truncate">
-                                  <Building2 size={11} className="text-gray-400 shrink-0" />
-                                  <span className="truncate">{lead.company_name}</span>
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(lead)}
-                                className="p-1 rounded-lg text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
-                                title={isAr ? 'تعديل بيانات الصفقة' : 'Edit Deal'}
-                              >
-                                <Edit2 size={12} />
-                              </button>
-                              {(lead.priority === 'urgent' || lead.priority === 'high') && (
-                                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${lead.priority === 'urgent' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
-                                  {lead.priority}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Services Tags */}
-                          {servs.length > 0 && (
-                            <div className="flex flex-wrap gap-1">
-                              {servs.slice(0, 3).map((s, idx) => (
-                                <span key={idx} className="bg-gray-50 border border-gray-200 text-gray-700 text-[9px] font-bold px-1.5 py-0.5 rounded-md">
-                                  {s}
-                                </span>
-                              ))}
-                              {servs.length > 3 && (
-                                <span className="bg-gray-100 text-gray-500 text-[9px] font-bold px-1 py-0.5 rounded-md">
-                                  +{servs.length - 3}
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Deal Value & Win Probability */}
-                          <div className="bg-gray-50/90 p-2 rounded-xl border border-gray-100 flex items-center justify-between">
-                            <div>
-                              {Number(lead.estimated_value) > 0 ? (
-                                <div className="font-mono font-black text-emerald-800 text-xs">
-                                  OMR {formatOMR(lead.estimated_value)}
-                                </div>
-                              ) : (
-                                <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300">
-                                  {isAr ? 'السعر قيد التحديد' : 'Price TBD'}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Owner & B2B Partner Row */}
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500 font-semibold">
-                            {lead.owner && (
-                              <span className="bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded flex items-center gap-1">
-                                <User size={10} className="text-gray-400" />
-                                <span className="truncate max-w-[100px]">{lead.owner}</span>
-                              </span>
-                            )}
-                            {lead.referred_by?.name && (
-                              <span className="bg-amber-50 text-amber-700 border border-amber-200/60 px-1.5 py-0.5 rounded truncate max-w-[130px]" title={isAr ? 'أحيل بواسطة' : 'Referred by'}>
-                                ↗ {lead.referred_by.name}
-                              </span>
-                            )}
-                            {lead.b2b_partner && lead.b2b_partner !== 'None, direct client' && (
-                              <span className="bg-indigo-50 text-indigo-700 border border-indigo-200/60 px-1.5 py-0.5 rounded truncate max-w-[120px]">
-                                🏢 {lead.b2b_partner}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Follow-up Date Alert */}
-                          {lead.next_followup && (
-                            <div className={`text-[10px] font-bold p-1.5 rounded-lg flex items-center gap-1.5 ${isOverdue
-                                ? 'bg-rose-100 text-rose-800 border border-rose-300/80 font-black'
-                                : 'bg-gray-50 text-gray-600'
-                              }`}>
-                              {isOverdue ? <AlertTriangle size={12} className="text-rose-600 shrink-0" /> : <Clock size={11} className="text-gray-400 shrink-0" />}
-                              <span>{isOverdue ? (isAr ? `متأخر: ${lead.next_followup}` : `Overdue: ${lead.next_followup}`) : (isAr ? `متابعة: ${lead.next_followup}` : `Follow-up: ${lead.next_followup}`)}</span>
-                            </div>
-                          )}
-
-                          {/* Contact Info */}
-                          <div className="space-y-0.5 text-[10px] text-gray-500 font-medium">
-                            {lead.phone && (
-                              <a href={`tel:${lead.phone}`} className="flex items-center gap-1 hover:text-[#A11212] truncate">
-                                <Phone size={10} className="text-gray-400 shrink-0" />
-                                <span>{lead.phone}</span>
-                              </a>
-                            )}
-                          </div>
-
-                          {/* Converted Badge */}
-                          {isConverted && (
-                            <div className="bg-emerald-50 text-emerald-800 p-1.5 rounded-xl border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
-                              <ShieldCheck size={12} className="text-emerald-600 shrink-0" />
-                              <span className="truncate">{isAr ? 'تم التحويل لعميل وتوجيه المهمة' : 'Converted & Routed to HOD'}</span>
-                            </div>
-                          )}
-
-                          {/* Quotation / Engagement Letter Button */}
-                          {(() => {
-                            const isAuditLead = lead.department_id === 'audit' || (lead.interested_service || '').toLowerCase().includes('audit');
-                            return (
-                              <>
-                                {isQuotedOrAccepted && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenQuotationModal(lead)}
-                                    className={`w-full flex items-center justify-between gap-1 border px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all shadow-2xs cursor-pointer ${
-                                      isAuditLead
-                                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-200/90'
-                                        : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200/80'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-1 truncate">
-                                      {isAuditLead ? <Award size={12} className="text-amber-700 shrink-0" /> : <FileText size={12} className="text-purple-700 shrink-0" />}
-                                      <span className="truncate">{isAuditLead ? (isAr ? 'خطاب الارتباط (EL)' : 'Engagement Letter') : (isAr ? 'عرض السعر (QT)' : 'Quotation')}</span>
-                                    </div>
-                                    {linkedQuote && (
-                                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${linkedQuote.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : isAuditLead ? 'bg-amber-200 text-amber-900' : 'bg-purple-200 text-purple-900'
-                                        }`}>
-                                        {linkedQuote.status}
-                                      </span>
-                                    )}
-                                  </button>
-                                )}
-
-                                {!isConverted && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDirectConvertLead(lead)}
-                                    className="w-full flex items-center justify-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 px-2.5 py-1 rounded-xl text-[10px] font-black transition-all cursor-pointer"
-                                    title={isAr ? 'تحويل فوري إلى عميل ومهمة عمل للقسم' : 'Direct Convert to Client & Task'}
-                                  >
-                                    <UserCheck size={11} className="text-emerald-700 shrink-0" />
-                                    <span>{isAr ? 'تحويل فوري لعميل ومهمة' : 'Direct Convert to Client'}</span>
-                                  </button>
-                                )}
-                              </>
-                            );
-                          })()}
-
-                          {/* Portal Access Button: clients only */}
-                          {lead.status !== 'won' ? null : lead.portal_access_sent ? (
-                            <div className="w-full flex items-center justify-between gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-1 rounded-xl text-[10px] font-black">
-                              <span className="flex items-center gap-1 truncate">
-                                <CheckCircle2 size={12} className="text-emerald-600" />
-                                <span>{isAr ? 'بيانات البوابة مرسلة' : 'Portal Sent'}</span>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenProvisionModal(lead)}
-                                className="text-[9px] underline text-emerald-800 hover:text-emerald-950 cursor-pointer"
-                              >
-                                {isAr ? 'إعادة' : 'Resend'}
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenProvisionModal(lead)}
-                              className="w-full flex items-center justify-center gap-1 bg-gray-50 hover:bg-red-50 text-[#A11212] border border-red-200/60 px-2 py-1 rounded-xl text-[10px] font-black transition-all cursor-pointer"
-                            >
-                              <UserCheck size={12} />
-                              <span>{isAr ? 'تفعيل البوابة' : 'Provision Portal'}</span>
-                            </button>
-                          )}
-
-                          {/* Stage Shift Selector */}
-                          <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-1">
-                            <span className="text-[9px] font-black uppercase text-gray-400">
-                              {isAr ? 'المرحلة:' : 'Stage:'}
-                            </span>
-                            <select
-                              value={lead.status}
-                              onChange={e => handleUpdateStatus(lead.id, e.target.value)}
-                              className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-[10px] font-black text-gray-700 focus:outline-none focus:border-[#A11212] cursor-pointer"
-                            >
-                              <option value="new">{isAr ? 'جديدة' : 'New'}</option>
-                              <option value="contacted">{isAr ? 'تم التواصل' : 'Contacted'}</option>
-                              <option value="consultation">{isAr ? 'استشارة' : 'Consultation'}</option>
-                              <option value="proposal_sent">{isAr ? 'عرض سعر' : 'Proposal Sent'}</option>
-                              <option value="negotiation">{isAr ? 'تفاوض' : 'Negotiation'}</option>
-                              <option value="won">{isAr ? 'صفقة ناجحة' : 'Won'}</option>
-                              <option value="lost">{isAr ? 'ملغاة' : 'Lost'}</option>
-                            </select>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── TABLE VIEW ───────────────────────────────────────────────────── */}
-      {activeTab === 'table' && (
-        <LeadsTable
-          leads={filteredLeads}
-          quotationsMap={quotationsMap}
-          isAr={isAr}
-          deptLabel={lead => { const id = leadDepartment(lead); return id ? departmentName(id, isAr) : ''; }}
-          overdueOnly={overdueOnly}
-          onClearOverdue={() => setOverdueOnly(false)}
-          onStage={handleUpdateStatus}
-          onEdit={handleOpenEditModal}
-          onQuote={handleOpenQuotationModal}
-          onConvert={handleDirectConvertLead}
-          onPortal={handleOpenProvisionModal}
-          onAssign={lead => navigate(`/crm/combo/${lead.converted_client_id}`)}
-        />
-      )}
+        );
+        return activeTab === 'pipeline' ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-gray-200 bg-white p-3">{toolbar}</div>
+            <LeadsBoard {...handlers} leads={filteredLeads} quotationsMap={quotationsMap} isAr={isAr} isAudit={isAudit} />
+          </div>
+        ) : (
+          <LeadsTable
+            {...handlers}
+            leads={filteredLeads}
+            quotationsMap={quotationsMap}
+            isAr={isAr}
+            isAudit={isAudit}
+            toolbar={toolbar}
+            deptLabel={lead => { const id = leadDepartment(lead); return id ? departmentName(id, isAr) : ''; }}
+            overdueOnly={overdueOnly}
+            onClearOverdue={() => setOverdueOnly(false)}
+          />
+        );
+      })()}
 
       {convertLead && (
         <ConvertLeadModal
@@ -1945,6 +1610,7 @@ export default function CRMLeadManagement() {
         <RepeatingWorks
           staff={staff}
           isAr={isAr}
+          isMine={mine ? isMyWork : undefined}
           onCount={setRepeatingCount}
           onAssign={clientId => navigate(`/crm/combo/${clientId}`)}
         />
@@ -2048,7 +1714,7 @@ export default function CRMLeadManagement() {
 
       {/* ── MODAL: VIEW / EDIT QUOTATION OR ENGAGEMENT LETTER (STEPS 3 & 4) ── */}
       {isQuoteModalOpen && activeQuotation && selectedLeadForQuote && (() => {
-        const isAuditDoc = selectedLeadForQuote.department_id === 'audit' || activeQuotation.quotation_number.startsWith('EL-') || activeQuotation.title.toLowerCase().includes('audit');
+        const isAuditDoc = isAuditLead(selectedLeadForQuote);
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4 overflow-y-auto">
@@ -2062,8 +1728,8 @@ export default function CRMLeadManagement() {
                     <div className="flex items-center gap-2">
                       <h3 className="text-base font-black text-gray-900">
                         {isAuditDoc
-                          ? (isAr ? 'خطاب ارتباط تدقيق الحسابات والتحويل' : 'Audit Engagement Letter (EL) & Client Conversion')
-                          : (isAr ? 'عرض وتعديل عرض السعر والتحويل' : 'Quotation Proposal & Client Conversion')}
+                          ? (isAr ? 'خطاب ارتباط تدقيق الحسابات' : 'Audit Engagement Letter (EL)')
+                          : (isAr ? 'عرض وتعديل عرض السعر' : 'Quotation Proposal')}
                       </h3>
                       <span className={`font-mono text-xs font-black px-2.5 py-0.5 rounded-full ${isAuditDoc ? 'bg-amber-200 text-amber-950 border border-amber-300' : 'bg-purple-200/80 text-purple-900'}`}>
                         {activeQuotation.quotation_number}
@@ -2123,63 +1789,17 @@ export default function CRMLeadManagement() {
                   />
                 </div>
 
-                <div className="bg-red-50/40 p-4 rounded-2xl border border-red-100 space-y-3">
-                  <h4 className="text-[11px] font-black uppercase text-[#A11212] flex items-center gap-1.5">
-                    <DollarSign size={14} />
-                    <span>{isAr ? 'الأتعاب المهنية وضريبة القيمة المضافة (5%)' : 'Professional Fees & 5% Oman VAT'}</span>
-                  </h4>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
-                        {isAr ? 'المبلغ الأساسي (OMR)' : 'Subtotal Fee (OMR)'}
-                      </label>
-                      <NumericInput
-                        step="0.001"
-                        min="0"
-                        required
-                        placeholder="0.000"
-                        value={quoteForm.subtotal}
-                        onValueChange={sub => {
-                          const vat = Number(((sub * quoteForm.vat_rate) / 100).toFixed(3));
-                          const tot = Number((sub + vat).toFixed(3));
-                          setQuoteForm({
-                            ...quoteForm,
-                            subtotal: sub,
-                            vat_amount: vat,
-                            total_amount: tot
-                          });
-                        }}
-                        className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
-                        {isAr ? 'ضريبة القيمة المضافة (5%)' : 'VAT 5% (OMR)'}
-                      </label>
-                      <input
-                        type="number"
-                        step="0.001"
-                        readOnly
-                        value={quoteForm.vat_amount}
-                        className="w-full bg-gray-100 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-600 cursor-not-allowed"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-black text-gray-600 uppercase mb-1">
-                        {isAr ? 'المبلغ الإجمالي الشامل (OMR)' : 'Total Amount (OMR)'}
-                      </label>
-                      <input
-                        type="number"
-                        step="0.001"
-                        readOnly
-                        value={quoteForm.total_amount}
-                        className="w-full bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 text-xs font-mono font-black text-emerald-800 cursor-not-allowed"
-                      />
-                    </div>
-                  </div>
+                <div>
+                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">{isAr ? 'الأتعاب (OMR)' : 'Fee (OMR)'}</label>
+                  <NumericInput
+                    step="0.001"
+                    min="0"
+                    required
+                    placeholder="0.000"
+                    value={quoteForm.subtotal}
+                    onValueChange={fee => setQuoteForm({ ...quoteForm, subtotal: fee, total_amount: fee })}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                  />
                 </div>
 
                 <div>
@@ -2211,11 +1831,7 @@ export default function CRMLeadManagement() {
                     >
                       <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
                       <option value="sent">{isAr ? 'تم الإرسال للعميل (Sent)' : 'Sent to Client'}</option>
-                      <option value="accepted">
-                        {isAuditDoc
-                          ? (isAr ? 'معتمد وموقع (قبول وتوليد عميل ومهمة تدقيق)' : 'Signed & Accepted (Convert to Client & Audit Task)')
-                          : (isAr ? 'مقبول (قبول وتحويل لعميل ومهمة HOD)' : 'Accepted (Convert & Route to HOD)')}
-                      </option>
+                      {quoteForm.status === 'accepted' && <option value="accepted">{isAr ? 'مقبول' : 'Accepted'}</option>}
                       <option value="rejected">{isAr ? 'مرفوض (Rejected)' : 'Rejected'}</option>
                       <option value="expired">{isAr ? 'منتهي الصلاحية (Expired)' : 'Expired'}</option>
                     </select>
@@ -2233,20 +1849,6 @@ export default function CRMLeadManagement() {
                     />
                   </div>
                 </div>
-
-                {quoteForm.status === 'accepted' && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs space-y-1 text-emerald-900">
-                    <div className="flex items-center gap-1.5 font-black">
-                      <Sparkles size={14} className="text-emerald-600 shrink-0" />
-                      <span>{isAr ? 'إجراء التحويل التلقائي عند الحفظ:' : 'Automated Conversion on Save:'}</span>
-                    </div>
-                    <p className="text-[11px] font-medium leading-relaxed">
-                      {isAr
-                        ? `سيتم تحويل الفرصة "${selectedLeadForQuote.contact_name}" إلى عميل نشط في النظام، وتوليد الفاتورة الضريبية، وإنشاء مهمة جديدة بقيمة OMR ${formatOMR(quoteForm.total_amount)} وتوجيه إشعار فوري لرئيس قسم (${selectedLeadForQuote.department_id}) لتكليف الموظف المختص.`
-                        : `Will register "${selectedLeadForQuote.contact_name}" as an Active Client, issue pending tax invoice, generate deliverable task for OMR ${formatOMR(quoteForm.total_amount)}, and dispatch a Realtime alert to the ${selectedLeadForQuote.department_id.toUpperCase()} HOD for staff delegation.`}
-                    </p>
-                  </div>
-                )}
 
                 <div>
                   <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
@@ -2273,19 +1875,9 @@ export default function CRMLeadManagement() {
                   <button
                     type="submit"
                     disabled={isSavingQuote}
-                    className={`flex-1 text-white py-3 rounded-xl font-black text-xs uppercase transition-all shadow-md disabled:opacity-50 cursor-pointer ${quoteForm.status === 'accepted'
-                        ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
-                        : 'bg-[#A11212] hover:bg-[#800e0e] shadow-[#A11212]/20'
-                      }`}
+                    className="flex-1 text-white py-3 rounded-xl font-black text-xs uppercase transition-all shadow-md disabled:opacity-50 cursor-pointer bg-[#A11212] hover:bg-[#800e0e] shadow-[#A11212]/20"
                   >
-                    {isSavingQuote
-                      ? (isAr ? 'جاري التنفيذ والتحويل...' : 'Processing...')
-                      : quoteForm.status === 'accepted'
-                        ? (isAuditDoc
-                            ? (isAr ? 'اعتماد خطاب الارتباط والتحويل لعميل ومهمة' : 'Sign & Accept Engagement Letter')
-                            : (isAr ? 'قبول العرض والتحويل لعميل ومهمة' : 'Accept & Convert to Client'))
-                        : (isAr ? 'حفظ التغييرات' : 'Save Document')
-                    }
+                    {isSavingQuote ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ التغييرات' : 'Save Document')}
                   </button>
                 </div>
               </form>
@@ -2564,6 +2156,7 @@ export default function CRMLeadManagement() {
                       </label>
                       <select
                         value={leadForm.stage}
+                        disabled={!!editingLead.converted_client_id && editingLead.status === 'won'}
                         onChange={e => {
                           const newStage = e.target.value as SalesStage;
                           const defaultProb = STAGE_CONFIG[newStage]?.probability ?? 10;
@@ -2575,13 +2168,7 @@ export default function CRMLeadManagement() {
                         }}
                         className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-black text-gray-900 focus:outline-none focus:border-[#A11212]"
                       >
-                        <option value="new">{isAr ? 'جديدة' : 'New'}</option>
-                        <option value="contacted">{isAr ? 'تم التواصل' : 'Contacted'}</option>
-                        <option value="consultation">{isAr ? 'استشارة' : 'Consultation'}</option>
-                        <option value="proposal_sent">{isAr ? 'عرض سعر' : 'Proposal Sent'}</option>
-                        <option value="negotiation">{isAr ? 'تفاوض' : 'Negotiation'}</option>
-                        <option value="won">{isAr ? 'صفقة ناجحة' : 'Won'}</option>
-                        <option value="lost">{isAr ? 'ملغاة' : 'Lost'}</option>
+                        {LEAD_STAGES.map(st => <option key={st} value={st}>{isAr ? STAGE_CONFIG[st].labelAr : STAGE_CONFIG[st].labelEn}</option>)}
                       </select>
                     </div>
 

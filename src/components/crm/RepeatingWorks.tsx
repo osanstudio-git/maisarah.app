@@ -16,6 +16,8 @@ interface Props {
   isAr: boolean;
   onAssign: (clientId: string) => void;
   onCount: (n: number) => void;
+  /** when set, only works that pass are shown (the "Mine" switch) */
+  isMine?: (work: any) => boolean;
 }
 
 /** Months covered by one fee */
@@ -36,7 +38,7 @@ const omr = (n: number) => n.toFixed(3);
 const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide text-gray-500';
 const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium outline-none focus:border-[#A11212]';
 
-export default function RepeatingWorks({ staff, isAr, onAssign, onCount }: Props) {
+export default function RepeatingWorks({ staff, isAr, onAssign, onCount, isMine }: Props) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const [works, setWorks] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
@@ -50,7 +52,7 @@ export default function RepeatingWorks({ staff, isAr, onAssign, onCount }: Props
   const load = useCallback(async () => {
     const svc = await supabase.from('services').select('*').in('duration_type', REPEATING_CYCLES);
     // filtered here: a database without the "cancelled" status rejects it in a query
-    const list = (svc.data || []).filter((w: any) => w.status !== 'cancelled');
+    const list = (svc.data || []).filter((w: any) => w.status !== 'cancelled' && (!isMine || isMine(w)));
     const ids = list.map((w: any) => w.id);
     const clientIds = Array.from(new Set(list.map((w: any) => w.client_id).filter(Boolean))) as string[];
     const [who, register] = await Promise.all([
@@ -63,7 +65,7 @@ export default function RepeatingWorks({ staff, isAr, onAssign, onCount }: Props
     setLines(register?.data || []);
     setLoading(false);
     if (!svc.error) onCount(list.length);
-  }, [onCount]);
+  }, [onCount, isMine]);
 
   useEffect(() => { load(); }, [load]);
 

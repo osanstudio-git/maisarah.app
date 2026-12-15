@@ -23,7 +23,6 @@ export interface QuoteFormState {
   activity: string;
   services: string[];
   baseAmount: string;
-  includeVat: boolean;
   notes: string;
 }
 export interface QuoteLineItem { id: string; description: string; qty: number; rate: number }
@@ -32,7 +31,7 @@ export interface PaymentSchedule { preset: '50_50' | 'full_advance' | 'completio
 export const DEFAULT_QUOTE_FORM: QuoteFormState = {
   leadId: null, clientName: '', representativeName: '', companyName: '', email: '', phone: '',
   clientType: 'B2B', preparedBy: 'Maisarah Corporate Team', activity: 'Corporate Business Advisory',
-  services: ['Tax & VAT'], baseAmount: '350', includeVat: true, notes: '',
+  services: ['Tax & VAT'], baseAmount: '350', notes: '',
 };
 export const DEFAULT_LINE_ITEMS: QuoteLineItem[] = [{ id: '1', description: 'Tax & VAT Advisory & Compliance Services', qty: 1, rate: 350 }];
 export const DEFAULT_DOCS_REQUIRED = [
@@ -466,7 +465,7 @@ export default function QuotationStudioModal(props: Props) {
                 </div>
 
                 {/* Financial Adjustments: Discount & VAT */}
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                <div className="pt-2 border-t border-slate-200">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">Discount (OMR)</label>
                     <NumericInput
@@ -476,17 +475,6 @@ export default function QuotationStudioModal(props: Props) {
                       onValueChange={val => setQuoteDiscount(val)}
                       className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-3 py-1.5 text-xs font-bold outline-none"
                     />
-                  </div>
-                  <div className="flex items-center pt-4">
-                    <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
-                      <input
-                        type="checkbox"
-                        checked={quoteForm.includeVat}
-                        onChange={e => setQuoteForm(p => ({ ...p, includeVat: e.target.checked }))}
-                        className="rounded accent-[#A11212] w-4 h-4"
-                      />
-                      <span>Add 5% Oman VAT</span>
-                    </label>
                   </div>
                 </div>
               </div>
@@ -761,17 +749,13 @@ export default function QuotationStudioModal(props: Props) {
                     {(() => {
                       const lineSub = quoteLineItems.reduce((acc, i) => acc + (i.qty * i.rate), 0);
                       const baseAmt = Math.max(0, lineSub - quoteDiscount);
-                      const vatAmt = quoteForm.includeVat ? +(baseAmt * 0.05).toFixed(3) : 0;
-                      const totalBudget = +(baseAmt + vatAmt).toFixed(3);
+                      const totalBudget = +baseAmt.toFixed(3);
                       return (
                         <div className="bg-slate-50 border border-slate-200 p-3 space-y-1 text-end">
                           {quoteDiscount > 0 && (
                             <p className="text-[10px] text-slate-500 font-medium">
                               Subtotal: OMR {lineSub.toFixed(3)} &bull; Discount: -OMR {quoteDiscount.toFixed(3)}
                             </p>
-                          )}
-                          {quoteForm.includeVat && (
-                            <p className="text-[10px] text-slate-500 font-medium">5% Oman VAT: OMR {vatAmt.toFixed(3)}</p>
                           )}
                           <div className="flex justify-between items-center pt-1 border-t border-slate-200">
                             <div className="text-start">

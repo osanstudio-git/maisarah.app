@@ -12,7 +12,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { dayOf, readAll, thisMonth } from '../../utils/officeReport';
-import { encodeLeadNotes, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
+import { encodeLeadNotes, LEAD_STAGES, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
 import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT_IDS, useServiceList } from '../../utils/serviceCatalog';
 
 /**
@@ -22,7 +22,7 @@ import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT
 
 type Tab = 'calls' | 'mine' | 'team' | 'add' | 'visits';
 
-const STAGES: SalesStage[] = ['new', 'contacted', 'consultation', 'proposal_sent', 'negotiation', 'won', 'lost'];
+const STAGES: SalesStage[] = LEAD_STAGES;
 /** How a stage is saved in the database */
 const SAVED_AS: Partial<Record<SalesStage, string>> = { won: 'accepted', lost: 'rejected' };
 
@@ -237,7 +237,7 @@ export default function FieldSalesPortal() {
   /** What happened on a call to a number CRM sent */
   const recordCall = async (l: Lead, result: Exclude<CallResult, ''>, date = '') => {
     if (!l.call) return;
-    const stages: Record<typeof result, SalesStage | undefined> = { no_answer: undefined, callback: 'contacted', interested: 'consultation', not_interested: 'lost' };
+    const stages: Record<typeof result, SalesStage | undefined> = { no_answer: undefined, callback: 'contacted', interested: 'contacted', not_interested: 'lost' };
     const written = (callNotes[l.id] || '').trim();
     setTab('calls');
     const ok = await run(
@@ -322,7 +322,7 @@ export default function FieldSalesPortal() {
   };
 
   const askQuotation = (l: Lead) => run(async () => {
-    const stage: SalesStage = l.stage === 'new' || l.stage === 'contacted' ? 'consultation' : l.stage;
+    const stage: SalesStage = l.stage === 'new' ? 'contacted' : l.stage;
     const error = await saveLead(l, { stage, log: ['Quotation requested', service(l.service)] });
     if (error) return error;
     const crm = (await loadStaff()).filter(s => s.roles.includes('crm') && s.id !== user?.id);
@@ -563,7 +563,7 @@ export default function FieldSalesPortal() {
                         <p className="text-gray-500">{[l.company, service(l.service)].filter(Boolean).join(' · ')}</p>
                         {team && <p className="text-[11px] font-bold text-[#A11212]">{l.owner || t('Not assigned', 'غير مسند')}</p>}
                       </div>
-                      <select value={l.stage} disabled={busy} aria-label={t('Stage', 'المرحلة')} onChange={e => changeStage(l, e.target.value as SalesStage)} className={FIELD}>
+                      <select value={l.stage} disabled={busy || (!!l.clientId && l.stage === 'won')} aria-label={t('Stage', 'المرحلة')} onChange={e => changeStage(l, e.target.value as SalesStage)} className={FIELD}>
                         {STAGES.map(s => <option key={s} value={s}>{t(STAGE_CONFIG[s].labelEn, STAGE_CONFIG[s].labelAr)}</option>)}
                       </select>
                       <input type="date" value={l.followUp} disabled={busy || !isOpen(l)} aria-label={t('Next follow-up', 'المتابعة القادمة')} className={`${FIELD} ${isDue(l) ? '!text-red-700' : ''}`}

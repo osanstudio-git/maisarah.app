@@ -11,7 +11,7 @@ import { departmentName } from '../../utils/departmentRecords';
 import { departmentOfSale } from '../../utils/dsrDepartment';
 import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
 import { dayOf, lastDay, owedOn, readAll, receivedIn, thisMonth } from '../../utils/officeReport';
-import { normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
+import { LEAD_STAGES, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import { daysSince, isOpenOld } from '../../utils/workAge';
 
@@ -41,7 +41,7 @@ const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide t
 const TD = 'px-3 py-2.5 align-top';
 const HEAD_ROW = 'border-b border-gray-200 bg-gray-50';
 
-const STAGES: SalesStage[] = ['new', 'contacted', 'consultation', 'proposal_sent', 'negotiation', 'won', 'lost'];
+const STAGES: SalesStage[] = LEAD_STAGES;
 
 const STATUS: Record<string, [string, string, string]> = {
   pending: ['Not started', 'لم يبدأ', 'bg-gray-100 text-gray-700'],
@@ -119,7 +119,8 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
   const [data, setData] = useState<Data>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(thisMonth());
-  const [scope, setScope] = useState<'all' | 'mine'>('all');
+  const [scope, setScope] = useState<'all' | 'mine'>(() => { try { return localStorage.getItem('maisarah_crm_scope') === 'mine' ? 'mine' : 'all'; } catch { return 'all'; } });
+  const changeScope = (s: 'all' | 'mine') => { setScope(s); try { localStorage.setItem('maisarah_crm_scope', s); } catch { /* ignore */ } };
   const [dept, setDept] = useState('');
   const [employee, setEmployee] = useState('');
   const [tab, setTab] = useState<Tab>('clients');
@@ -363,7 +364,7 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
       <div className={`${PANEL} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
         <h2 className="text-base font-black text-gray-900">{t('CRM dashboard', 'لوحة قيادة CRM')}</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={scope} onChange={e => setScope(e.target.value as 'all' | 'mine')} aria-label={t('Whose', 'لمن')} className={FIELD}>
+          <select value={scope} onChange={e => changeScope(e.target.value as 'all' | 'mine')} aria-label={t('Whose', 'لمن')} className={FIELD}>
             <option value="all">{t('All clients', 'كل العملاء')}</option>
             <option value="mine">{t('My clients and works', 'عملائي وأعمالي')}</option>
           </select>

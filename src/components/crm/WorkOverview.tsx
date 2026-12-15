@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../hooks/useAuth';
+import ScopeSwitch from '../common/ScopeSwitch';
+import { useMyScope } from '../../utils/myScope';
 import { ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { DEPARTMENTS } from '../../config/departments';
@@ -15,6 +18,8 @@ interface Props {
   onChanged: () => void;
   /** A department head only sees their own department */
   lockDepartment?: string;
+  /** Show the All / Mine switch (CRM only) */
+  mineSwitch?: boolean;
 }
 
 type Group = 'pending' | 'progress' | 'completed';
@@ -29,7 +34,10 @@ const groupOf = (status: string): Group =>
 const count = (list: any[], g: Group) => list.filter(w => groupOf(w.status) === g).length;
 
 /** All works by department, then by employee, then the works of one employee. */
-export default function WorkOverview({ isAr, staff, clients, onOpenClient, onChanged, lockDepartment }: Props) {
+export default function WorkOverview({ isAr, staff, clients, onOpenClient, onChanged, lockDepartment, mineSwitch }: Props) {
+  const { user } = useAuth();
+  const { scope, setScope, mine: mineOn, isMyWork } = useMyScope(user?.id, staff.find(s => s.id === user?.id)?.name);
+  const mine = !!mineSwitch && mineOn;
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const [works, setWorks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,7 +78,7 @@ export default function WorkOverview({ isAr, staff, clients, onOpenClient, onCha
   };
 
   const byDept = new Map<string, any[]>();
-  for (const w of works) {
+  for (const w of mine ? works.filter(isMyWork) : works) {
     const d = departmentOfJob(w);
     byDept.set(d, [...(byDept.get(d) || []), w]);
   }
@@ -81,7 +89,7 @@ export default function WorkOverview({ isAr, staff, clients, onOpenClient, onCha
   const deptWorks = byDept.get(dept) || [];
   const byEmployee = new Map<string, any[]>();
   // team members with no work yet are listed too
-  staff.filter(s => s.departments.includes(dept)).forEach(s => byEmployee.set(s.id, []));
+  if (!mine) staff.filter(s => s.departments.includes(dept)).forEach(s => byEmployee.set(s.id, []));
   for (const w of deptWorks) {
     const k = employeeKey(w);
     byEmployee.set(k, [...(byEmployee.get(k) || []), w]);
@@ -147,6 +155,7 @@ export default function WorkOverview({ isAr, staff, clients, onOpenClient, onCha
       {/* Departments */}
       <div className={CARD}>
         <div className="mb-3 flex items-center justify-between gap-3">
+          {mineSwitch && <ScopeSwitch scope={scope} onChange={setScope} isAr={isAr} />}
           <div>
             <h4 className="text-xs font-black uppercase tracking-wide text-gray-800">{t('Assigned works by department', 'الأعمال حسب القسم')}</h4>
             <p className="mt-0.5 text-[11px] text-gray-500">{t('Click a department to see its employees.', 'اضغط على قسم لعرض موظفيه.')}</p>

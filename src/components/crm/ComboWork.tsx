@@ -30,6 +30,8 @@ interface Props {
   embedded?: boolean;
   /** A department head can only give work to their own department */
   lockDepartment?: string;
+  /** Show the All / Mine switch in the monitoring section (CRM only) */
+  mineSwitch?: boolean;
 }
 
 interface Row {
@@ -91,7 +93,7 @@ const STATUS: Record<string, [string, string, string]> = {
 
 const isOpen = (status: string) => status !== 'completed' && status !== 'cancelled';
 
-export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment }: Props) {
+export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment, mineSwitch }: Props) {
   const lock = lockDepartment && SERVICE_DEPARTMENT_IDS.includes(lockDepartment) ? lockDepartment : '';
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
@@ -497,7 +499,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
             {t('Choose a client to see their works and add new ones.', 'اختر عميلاً لعرض أعماله وإضافة أعمال جديدة.')}
           </p>
           {!embedded && (
-            <WorkOverview isAr={isAr} staff={staff} clients={clients} onOpenClient={onClientChange} onChanged={onChanged} lockDepartment={lock} />
+            <WorkOverview isAr={isAr} staff={staff} clients={clients} onOpenClient={onClientChange} onChanged={onChanged} lockDepartment={lock} mineSwitch={mineSwitch} />
           )}
         </>
       ) : (

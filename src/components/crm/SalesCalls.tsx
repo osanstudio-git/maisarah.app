@@ -53,7 +53,7 @@ const outcomeOf = (call: CallInfo, stage: string): Outcome => {
   return call.result || 'not_called';
 };
 
-export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
+export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: boolean; mineOnly?: boolean }) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const { user } = useAuth();
   const [rows, setRows] = useState<Row[]>([]);
@@ -235,7 +235,8 @@ export default function SalesCalls({ isAr = false }: { isAr?: boolean }) {
   const count = (list: Row[], id: Outcome) => list.filter(r => r.outcome === id).length;
   const people = Array.from(new Set(rows.map(r => r.personId)));
   const q = search.trim().toLowerCase();
-  const listed = rows.filter(r => (!person || r.personId === person)
+  const listed = rows.filter(r => (!mineOnly || r.personId === user?.id || r.call.by === user?.id)
+    && (!person || r.personId === person)
     && (outcome === 'all' || r.outcome === outcome)
     && (!q || `${r.name} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
 

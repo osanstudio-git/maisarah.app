@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { ServiceSelect } from '../common/ServicePicker';
 import PeriodGrid from '../common/PeriodGrid';
 import { DEPARTMENTS } from '../../config/departments';
-import { SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
+import { departmentOfService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { taxServiceKind } from '../../utils/taxPeriod';
 import { needsPeriod, periodText, quarterKey } from '../../utils/workPeriod';
@@ -50,7 +50,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
   // A quarter already written on the lead ("VAT filing (Q2 2026)") starts ticked
   const asked = splitPeriod(firstService);
   const [service, setService] = useState(asked.base);
-  const [department, setDepartment] = useState(serviceDepartment(lead.department_id) || '');
+  const [department, setDepartment] = useState(serviceDepartment(lead.department_id) || departmentOfService(asked.base) || '');
   const [employeeId, setEmployeeId] = useState(lead.assigned_to || '');
   const [fee, setFee] = useState(lead.estimated_value ? String(lead.estimated_value) : '');
   const today = new Date().toISOString().split('T')[0];
@@ -90,6 +90,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
     if (!service.trim()) return setError(t('Please choose a service.', 'يرجى اختيار الخدمة.'));
     if (!department) return setError(t('Please choose a department.', 'يرجى اختيار القسم.'));
     if (!employeeId) return setError(t('Please choose the employee who will do the work.', 'يرجى اختيار الموظف المنفذ.'));
+    if (feeNum <= 0) return setError(t('Please enter the agreed fee.', 'يرجى إدخال الأتعاب المتفق عليها.'));
     if (needsPeriod(service) && period.length === 0) return setError(t('Please choose the period (years or quarters).', 'يرجى اختيار الفترة (السنوات أو الأرباع).'));
     setBusy(true);
     try {
@@ -183,7 +184,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
                 </select>
               </div>
               <div>
-                <label className={LABEL}>{t('Fee (OMR)', 'الأتعاب (ر.ع)')}</label>
+                <label className={LABEL}>{t('Fee (OMR) *', 'الأتعاب (ر.ع) *')}</label>
                 <input type="number" min="0" step="0.001" inputMode="decimal" value={fee} placeholder="0.000" onChange={e => setFee(e.target.value)} onWheel={e => e.currentTarget.blur()} className={FIELD} />
               </div>
               <div>

@@ -5,9 +5,7 @@
 export type SalesStage =
   | 'new'
   | 'contacted'
-  | 'consultation'
   | 'proposal_sent'
-  | 'negotiation'
   | 'won'
   | 'lost';
 
@@ -94,16 +92,6 @@ export const STAGE_CONFIG: Record<string, {
     bg: 'bg-sky-50/50',
     badgeBg: 'bg-sky-100 text-sky-800'
   },
-  consultation: {
-    id: 'consultation',
-    labelEn: 'Consultation',
-    labelAr: 'استشارة',
-    probability: 35,
-    color: 'text-indigo-700',
-    border: 'border-indigo-200',
-    bg: 'bg-indigo-50/50',
-    badgeBg: 'bg-indigo-100 text-indigo-800'
-  },
   proposal_sent: {
     id: 'proposal_sent',
     labelEn: 'Proposal Sent',
@@ -123,16 +111,6 @@ export const STAGE_CONFIG: Record<string, {
     border: 'border-amber-200',
     bg: 'bg-amber-50/50',
     badgeBg: 'bg-amber-100 text-amber-800'
-  },
-  negotiation: {
-    id: 'negotiation',
-    labelEn: 'Negotiation',
-    labelAr: 'تفاوض',
-    probability: 75,
-    color: 'text-purple-700',
-    border: 'border-purple-200',
-    bg: 'bg-purple-50/50',
-    badgeBg: 'bg-purple-100 text-purple-800'
   },
   won: {
     id: 'won',
@@ -176,6 +154,12 @@ export const STAGE_CONFIG: Record<string, {
   }
 };
 
+// older saved values, shown under the stage that replaced them
+STAGE_CONFIG.consultation = STAGE_CONFIG.contacted;
+STAGE_CONFIG.negotiation = STAGE_CONFIG.proposal_sent;
+
+export const LEAD_STAGES: SalesStage[] = ['new', 'contacted', 'proposal_sent', 'won', 'lost'];
+
 export const PIPELINE_COLUMNS: Array<{
   id: SalesStage;
   labelEn: string;
@@ -188,9 +172,7 @@ export const PIPELINE_COLUMNS: Array<{
 }> = [
   STAGE_CONFIG.new,
   STAGE_CONFIG.contacted,
-  STAGE_CONFIG.consultation,
   STAGE_CONFIG.proposal_sent,
-  STAGE_CONFIG.negotiation,
   STAGE_CONFIG.won,
   STAGE_CONFIG.lost
 ];
@@ -237,9 +219,8 @@ export const normalizeStage = (stage?: string): SalesStage => {
   if (lower === 'quoted' || lower === 'proposal_sent') return 'proposal_sent';
   if (lower === 'accepted' || lower === 'won') return 'won';
   if (lower === 'rejected' || lower === 'lost') return 'lost';
-  if (lower === 'contacted') return 'contacted';
-  if (lower === 'consultation') return 'consultation';
-  if (lower === 'negotiation') return 'negotiation';
+  if (lower === 'contacted' || lower === 'consultation') return 'contacted';
+  if (lower === 'negotiation') return 'proposal_sent';
   return 'new';
 };
 

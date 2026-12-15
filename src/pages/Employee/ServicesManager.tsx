@@ -448,12 +448,11 @@ const ServicesManager = () => {
         // 3. Auto-draft Invoice in Supabase with REAL task charge amount (No dummy fallback!)
         const autoInvNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
         const realCharge = Number(svc.charge_amount) || Number(svc.budget) || 0;
-        const realVat = realCharge > 0 ? Math.round(realCharge * 0.05 * 1000) / 1000 : 0;
         await supabase.from('invoices').insert([{
           invoice_number: autoInvNum,
           client_id: svc.client_id || null,
           amount: realCharge,
-          vat_amount: realVat,
+          vat_amount: 0, // no VAT
           status: 'draft',
           notes: `Auto-draft for completed service: ${svc.title}`,
           due_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],

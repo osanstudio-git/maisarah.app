@@ -365,8 +365,6 @@ export default function Transactions() {
         const generatedInvNumber = `INV-${Date.now().toString().slice(-6)}`;
         invoiceNumber = generatedInvNumber;
         const invoiceBudget = Number(task.charge_amount) || Number(task.budget) || 0;
-        const realVat = invoiceBudget > 0 ? Math.round(invoiceBudget * 0.05 * 1000) / 1000 : 0;
-        const totalInvoice = invoiceBudget + realVat;
 
         const { error: invErr } = await supabase
           .from('invoices')
@@ -376,8 +374,8 @@ export default function Transactions() {
             client_id: task.client_id,
             created_by: user?.id || null,
             amount: invoiceBudget,
-            tax_amount: realVat,
-            total_amount: totalInvoice,
+            tax_amount: 0, // no VAT
+            total_amount: invoiceBudget,
             // invoice_status only allows paid, unpaid or overdue
             status: task.payment_status === 'paid' ? 'paid' : 'unpaid',
             due_date: task.due_date || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
