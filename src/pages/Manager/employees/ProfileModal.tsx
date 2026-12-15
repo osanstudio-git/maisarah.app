@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
-import { logActivity } from '../../../lib/activityLogger';
 import NumericInput from '../../../components/common/NumericInput';
 import { departmentOfJob, serviceDepartment } from '../../../utils/assignWork';
 import { accountValues, BOARD, PROTECTED_EMAILS, roleName, saveDepartments, setNewPassword, setStatus, syncAccount, type Person } from './data';
@@ -81,6 +80,8 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Form>(() => formOf(person));
   const [busy, setBusy] = useState(false);
+  // what the save is doing now, so a slow step is not mistaken for a freeze
+  const [step, setStep] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'password' | 'deactivate' | 'reactivate' | null>(null);
   const [openWorks, setOpenWorks] = useState(0);
@@ -94,7 +95,8 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
     setError('');
     const before = formOf(person);
     const changes = hrChanges(before, form);
-    const fail = (message: string) => { setError(`${L('Not saved', 'لم يتم الحفظ')}: ${message}`); setBusy(false); };
+    const fail = (message: string) => { setError(`${L('Not saved', 'لم يتم الحفظ')}: ${message}`); setBusy(false); setStep(''); };
+    setStep(L('Saving details…', 'جارٍ حفظ البيانات…'));
 
     // Say what moving this person leaves behind, before anything is saved
     const nameOfDepartment = (id: string) => (isAr ? getDepartmentById(id)?.name_ar : getDepartmentById(id)?.name) || id;
@@ -141,6 +143,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
     }
 
     // Other departments, and dropping headship where it no longer applies
+    setStep(L('Saving departments…', 'جارٍ حفظ الأقسام…'));
     if (person.profile) {
       const lists: { extra_departments?: string[]; head_of?: string[] } = {};
       if (extra.join() !== before.extraDepartments.join()) lists.extra_departments = extra;
@@ -155,6 +158,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
 
     // Portal access is also stored on the login account itself
     if (person.profile && accessChanged) {
+      setStep(L('Updating portal access (this can take a few seconds)…', 'جارٍ تحديث صلاحيات البوابات (قد يستغرق بضع ثوانٍ)…'));
       const values = accountValues(person);
       const accountError = await syncAccount(
         { ...person, hr: person.hr || null, hrIds: person.hr ? person.hrIds : [person.id] },
@@ -172,7 +176,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
       if (accountError) return fail(accountError);
     }
 
-    void logActivity(person.id, form.name, 'service_updated', `Employee details updated: ${form.name}`, `تم تحديث بيانات الموظف: ${form.name}`);
+    setStep('');
     onChanged(L('Changes saved.', 'تم حفظ التغييرات.'));
   };
 
@@ -201,7 +205,6 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
       if (statusError) {
         return stop(`${L('The password was changed, but the person was not marked as deactivated', 'تم تغيير كلمة المرور لكن لم يتم الإيقاف')}: ${statusError}`);
       }
-      void logActivity(person.id, person.name, 'service_updated', `Employee deactivated: ${person.name}`, `تم إيقاف الموظف: ${person.name}`);
       return onChanged(L(`${person.name} was deactivated.`, `تم إيقاف ${person.name}.`));
     }
 
@@ -308,6 +311,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
       footer={
         editing ? (
           <>
+            {busy && step && <span role="status" className="me-auto text-xs text-gray-500">{step}</span>}
             <button type="button" className={plainButton} disabled={busy} onClick={() => { setForm(formOf(person)); setError(''); setEditing(false); }}>{L('Cancel', 'إلغاء')}</button>
             <button type="submit" form="profile-form" className={primaryButton} disabled={busy}>{busy ? L('Saving…', 'جارٍ الحفظ…') : L('Save changes', 'حفظ التغييرات')}</button>
           </>

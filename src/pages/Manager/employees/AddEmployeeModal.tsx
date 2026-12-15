@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
-import { logActivity } from '../../../lib/activityLogger';
 import { callAccount, emailExists, loginWorks, makePassword, saveDepartments } from './data';
 import { AccessPicker, AlsoWorksIn, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
 
@@ -45,7 +44,6 @@ export default function AddEmployeeModal({ isAr, onClose, onChanged, onLogin }: 
       return fail(L('The login could not be confirmed. Check the employee list before trying again.', 'تعذر تأكيد الدخول. تحقق من قائمة الموظفين قبل المحاولة مجدداً.'));
     }
 
-    void logActivity('', form.name, 'service_updated', `Employee added: ${form.name}`, `تمت إضافة موظف: ${form.name}`);
     const problem = form.extraDepartments.length ? await saveDepartments({ email }, { extra_departments: form.extraDepartments }) : '';
     onLogin({ name: form.name.trim(), email, password: form.password, phone: form.phone, note: problem ? `${L('"Also works in" was not saved', 'لم يحفظ "يعمل أيضاً في"')}: ${problem}` : undefined });
     onChanged(L('Employee added.', 'تمت إضافة الموظف.'));

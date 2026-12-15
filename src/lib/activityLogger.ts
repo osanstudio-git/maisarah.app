@@ -1,5 +1,3 @@
-import { supabase } from './supabaseClient';
-
 export type ActivityType = 
   | 'client_created' 
   | 'client_archived' 
@@ -14,26 +12,15 @@ export type ActivityType =
   | 'delay_action_logged'
   | 'task_dispatched';
 
+/**
+ * The Activity Log is written by the database itself (triggers from activity_log_setup.sql).
+ * The browser is not allowed to write to that table, so this does nothing. It stays so
+ * the pages that still call it keep working.
+ */
 export const logActivity = async (
-  userId: string,
-  userName: string,
-  type: ActivityType,
-  detailsEn: string,
-  detailsAr: string
-) => {
-  try {
-    const { error } = await supabase.from('activity_log').insert([
-      {
-        user_name: userName || 'System User',
-        description_en: detailsEn,
-        description_ar: detailsAr,
-      },
-    ]);
-
-    if (error) {
-      console.warn('Activity log notice:', error.message);
-    }
-  } catch (err) {
-    console.error('Activity Logger Error:', err);
-  }
-};
+  _userId: string,
+  _userName: string,
+  _type: ActivityType,
+  _detailsEn: string,
+  _detailsAr: string
+): Promise<void> => undefined;

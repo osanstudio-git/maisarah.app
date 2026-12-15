@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
-import { logActivity } from '../../../lib/activityLogger';
 import { BOARD, callAccount, emailExists, loginWorks, makePassword, saveDepartments, today, type NewHire, type Person } from './data';
 import { AccessPicker, AlsoWorksIn, ErrorBox, Field, input, Modal, plainButton, primaryButton, type Login } from './ui';
 
@@ -137,7 +136,6 @@ export default function NewHireModal({ hire, people, isAr, onClose, onChanged, o
     });
     if (emailError || sent?.error) problems.push(L('The welcome email was not sent. Send these details yourself.', 'لم يرسل بريد الترحيب. أرسل البيانات بنفسك.'));
 
-    void logActivity('', hire.name, 'service_updated', `New hire activated: ${hire.name}`, `تم تفعيل موظف جديد: ${hire.name}`);
     onLogin({ name: hire.name, email, password, phone: hire.phone, note: problems.join(' ') || undefined });
     onChanged(L(`${hire.name} is now an employee.`, `أصبح ${hire.name} موظفاً.`));
   };
