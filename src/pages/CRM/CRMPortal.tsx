@@ -36,6 +36,7 @@ import { taxServiceKind } from '../../utils/taxPeriod';
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
 import { createLeadForQuote } from '../../utils/quoteLead';
 import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
+import { draftNumber, isEngagementNotes, savedStudio, sendDraft, studioNotes } from '../../utils/draftDocs';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
 import { addDSREntry } from '../../utils/dsrSync';
 import { loadStaff, notifyHeadsOfServices, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
@@ -680,7 +681,7 @@ export default function CRMPortal() {
   const [quotePresentationMode, setQuotePresentationMode] = useState<'detailed' | 'simple'>('detailed');
   const [quotationSearchQuery, setQuotationSearchQuery] = useState('');
   const [openQuoteMenuId, setOpenQuoteMenuId] = useState<string | null>(null);
-  const [quotationStatusFilter, setQuotationStatusFilter] = useState<'all' | 'pending' | 'approved' | 'invoiced'>('all');
+  const [quotationStatusFilter, setQuotationStatusFilter] = useState<'all' | 'pending' | 'draft' | 'approved' | 'invoiced'>('all');
   const [quoteTypeFilter, setQuoteTypeFilter] = useState<'all' | 'quote' | 'letter'>('all');
   const [editingLetterId, setEditingLetterId] = useState<string | null>(null);
 
@@ -1005,6 +1006,20 @@ export default function CRMPortal() {
 
   const openEditQuotationModal = (quote: Quotation) => {
     setEditingQuoteId(quote.id);
+    // saved with everything typed: open it exactly as it was
+    const saved = savedStudio(quote.notes);
+    if (saved) {
+      setQuoteForm(saved.form);
+      setQuoteLineItems(saved.items);
+      setQuoteDiscount(saved.discount || 0);
+      setQuoteDocsRequired(saved.docs);
+      setQuotePaymentSchedule(saved.schedule);
+      setQuoteImportantNotes(saved.notes);
+      setQuoteShowQty(saved.showQty);
+      setQuotePresentationMode(saved.mode);
+      setShowQuotationModal(true);
+      return;
+    }
     const subtotal = quote.subtotal || quote.budget || 350;
     setQuoteForm({
       leadId: quote.leadId || null,
@@ -1026,8 +1041,7 @@ export default function CRMPortal() {
     setShowQuotationModal(true);
   };
 
-  const handleSaveQuotationSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSaveQuotationSubmit = async (asDraft = false) => {
     if (isSubmittingQuotation) return;
     setIsSubmittingQuotation(true);
 
@@ -1045,10 +1059,31 @@ export default function CRMPortal() {
           : quoteForm.companyName)
         : (quoteForm.clientName || 'Valued Client');
 
+      const studio = {
+        form: quoteForm, items: quoteLineItems, discount: quoteDiscount, docs: quoteDocsRequired,
+        schedule: quotePaymentSchedule, notes: quoteImportantNotes, showQty: quoteShowQty, mode: quotePresentationMode,
+      };
+
+      // Tells the lead it was quoted (only when a quotation is really sent)
+      const markLeadQuoted = async (leadId: string, quoteNum: string) => {
+        await Promise.allSettled([
+          supabase.from('crm_leads').update({ status: 'quoted', estimated_value: totalAmt }).eq('id', leadId),
+          supabase.from('leads').update({
+            status: 'quoted',
+            pipeline_step: 'update',
+            activity_history: [
+              ...(leads.find(l => l.id === leadId)?.activityHistory || []),
+              `${new Date().toISOString().split('T')[0]} - Quotation #${quoteNum} generated for OMR ${totalAmt}.`,
+            ],
+          }).eq('id', leadId),
+        ]);
+      };
+
       if (editingQuoteId) {
         const { error } = await supabase.from('quotations').update({
           client_name: finalClientName,
-          notes: quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Proposal',
+          notes: studioNotes(quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Proposal', studio),
+          ...(asDraft ? { status: 'draft' } : {}),
           client_type: quoteForm.clientType,
           services: serviceNamesList.length > 0 ? serviceNamesList : quoteForm.services,
           service_details: serviceDetailsStr,
@@ -1059,15 +1094,36 @@ export default function CRMPortal() {
 
         if (error) throw error;
 
-        alert(isAr ? 'تم تحديث عرض السعر بنجاح!' : 'Quotation updated successfully!');
+        if (asDraft) {
+          alert(isAr ? 'تم حفظ المسودة.' : 'Draft saved.');
+        } else {
+          // a draft becomes a real quotation now
+          const num = `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+          if (await sendDraft(editingQuoteId, 'sent', num)) {
+            const cid = clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
+            let leadId: string | null = quoteForm.leadId || null;
+            if (!leadId && !cid) {
+              const { data: auth } = await supabase.auth.getUser();
+              leadId = await createLeadForQuote({
+                contactName: quoteForm.clientName, companyName: quoteForm.companyName, phone: quoteForm.phone, email: quoteForm.email,
+                services: serviceNamesList, value: totalAmt, owner: auth.user?.user_metadata?.full_name, userId: auth.user?.id,
+              });
+              if (leadId) await supabase.from('quotations').update({ lead_id: leadId }).eq('id', editingQuoteId);
+            }
+            if (leadId && quoteForm.leadId) await markLeadQuoted(leadId, num);
+            alert(isAr ? `تم إنشاء عرض السعر برقم ${num}.` : `Quotation #${num} created from your draft.`);
+          } else {
+            alert(isAr ? 'تم تحديث عرض السعر بنجاح!' : 'Quotation updated successfully!');
+          }
+        }
       } else {
-        const quoteNum = `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+        const quoteNum = asDraft ? draftNumber('QT') : `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
         const quoteClientId = clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
         // Not from a lead and not a registered client: add it to the lead pipeline
         let quoteLeadId: string | null = quoteForm.leadId || null;
         const { data: auth } = await supabase.auth.getUser();
-        if (!quoteLeadId && !quoteClientId) {
+        if (!asDraft && !quoteLeadId && !quoteClientId) {
           quoteLeadId = await createLeadForQuote({
             contactName: quoteForm.clientName,
             companyName: quoteForm.companyName,
@@ -1086,37 +1142,24 @@ export default function CRMPortal() {
           client_id: quoteClientId,
           lead_id: quoteLeadId,
           client_name: finalClientName,
-          notes: quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Service Proposal',
+          notes: studioNotes(quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Service Proposal', studio),
           client_type: quoteForm.clientType,
           services: serviceNamesList.length > 0 ? serviceNamesList : quoteForm.services,
           service_details: serviceDetailsStr,
           subtotal: baseAmt,
           vat_amount: vatAmt,
           total_amount: totalAmt,
-          status: 'sent',
+          status: asDraft ? 'draft' : 'sent',
           valid_until: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
         }]);
 
         if (error) throw error;
 
-        if (quoteForm.leadId) {
-          await Promise.allSettled([
-            supabase.from('crm_leads').update({
-              status: 'quoted',
-              estimated_value: totalAmt,
-            }).eq('id', quoteForm.leadId),
-            supabase.from('leads').update({
-              status: 'quoted',
-              pipeline_step: 'update',
-              activity_history: [
-                ...(leads.find(l => l.id === quoteForm.leadId)?.activityHistory || []),
-                `${new Date().toISOString().split('T')[0]} - Quotation #${quoteNum} generated for OMR ${totalAmt}.`,
-              ],
-            }).eq('id', quoteForm.leadId)
-          ]);
-        }
+        if (!asDraft && quoteForm.leadId) await markLeadQuoted(quoteForm.leadId, quoteNum);
 
-        alert(isAr ? `تم إنشاء عرض السعر برقم ${quoteNum} بنجاح!` : `Quotation #${quoteNum} created successfully!`);
+        alert(asDraft
+          ? (isAr ? 'تم حفظ المسودة.' : 'Draft saved.')
+          : (isAr ? `تم إنشاء عرض السعر برقم ${quoteNum} بنجاح!` : `Quotation #${quoteNum} created successfully!`));
       }
 
       setShowQuotationModal(false);
@@ -2467,12 +2510,13 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       {/* 4.5. QUOTATIONS STUDIO TAB */}
       {activeTab === 'quotations' && (() => {
-        const PENDING = ['pending', 'sent', 'draft'];
+        const PENDING = ['pending', 'sent'];
         const isPending = (s: string) => PENDING.includes(s);
         const filterMatch = (q: Quotation, f: typeof quotationStatusFilter) =>
           f === 'all' || q.status === f || (f === 'pending' && isPending(q.status));
+        const isDraftQ = (q: Quotation) => q.status === 'draft';
         const searchTerm = quotationSearchQuery.trim().toLowerCase();
-        const isLetter = (q: Quotation) => /engagement letter/i.test(q.notes || '');
+        const isLetter = (q: Quotation) => isEngagementNotes(q.notes);
         const ofType = quotations.filter(q => quoteTypeFilter === 'all' || isLetter(q) === (quoteTypeFilter === 'letter'));
         const creatorName = (id?: string) => staffList.find(s => s.id === id)?.name || '';
         const openSavedLetter = (q: Quotation) => {
@@ -2492,7 +2536,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
         const pendingCount = quotations.filter(q => isPending(q.status)).length;
         const approvedCount = quotations.filter(q => q.status === 'approved' || q.status === 'invoiced').length;
-        const pipelineValue = quotations.reduce((sum, q) => sum + (q.budget || 0), 0);
+        const pipelineValue = quotations.filter(q => !isDraftQ(q)).reduce((sum, q) => sum + (q.budget || 0), 0);
         const fmt = (n?: number) => (n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
 
         const statusMeta = (s: string) => {
@@ -2508,6 +2552,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         const tabs: { id: typeof quotationStatusFilter; en: string; ar: string; count: number }[] = [
           { id: 'all', en: 'All', ar: 'الكل', count: ofType.length },
           { id: 'pending', en: 'Pending', ar: 'قيد الانتظار', count: ofType.filter(q => filterMatch(q, 'pending')).length },
+          { id: 'draft', en: 'Drafts', ar: 'المسودات', count: ofType.filter(q => isDraftQ(q)).length },
           { id: 'approved', en: 'Approved', ar: 'معتمد', count: ofType.filter(q => filterMatch(q, 'approved')).length },
           { id: 'invoiced', en: 'Invoiced', ar: 'مفوتر', count: ofType.filter(q => filterMatch(q, 'invoiced')).length },
         ];
@@ -2550,7 +2595,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         };
 
         const kpis = [
-          { en: 'Total quotations', ar: 'إجمالي عروض الأسعار', value: String(quotations.length), tone: 'text-gray-900' },
+          { en: 'Total quotations', ar: 'إجمالي عروض الأسعار', value: String(quotations.filter(q => !isDraftQ(q)).length), tone: 'text-gray-900' },
           { en: 'Pending', ar: 'بانتظار الموافقة', value: String(pendingCount), tone: 'text-amber-600' },
           { en: 'Approved / invoiced', ar: 'معتمدة / مفوترة', value: String(approvedCount), tone: 'text-green-600' },
           { en: 'Pipeline value', ar: 'قيمة العروض', value: `OMR ${fmt(pipelineValue)}`, tone: 'text-[#A11212]' },
@@ -4123,7 +4168,8 @@ This will add the client (if not already registered), a job task and an unpaid D
         quoteShowQty={quoteShowQty} setQuoteShowQty={setQuoteShowQty}
         quotePresentationMode={quotePresentationMode} setQuotePresentationMode={setQuotePresentationMode}
         handleOpenCreateEngagementLetter={handleOpenCreateEngagementLetter}
-        handleSaveQuotationSubmit={() => handleSaveQuotationSubmit()}
+        handleSaveQuotationSubmit={asDraft => handleSaveQuotationSubmit(!!asDraft)}
+        canSaveDraft={!editingQuoteId || quotations.find(q => q.id === editingQuoteId)?.status === 'draft'}
       />
 
       {/* ── UNIFIED CLIENT ONBOARDING MODAL (Normal & Corporate / B2B) ───── */}
@@ -4546,7 +4592,8 @@ This will add the client (if not already registered), a job task and an unpaid D
           }
         }}
         clientData={activeDocumentClient}
-        onSave={async (letterData) => {
+        canSaveDraft={!editingLetterId || quotations.find(q => q.id === editingLetterId)?.status === 'draft'}
+        onSave={async (letterData, asDraft) => {
           try {
             const fee = Number(letterData.totalFeeOMR) || 0;
             const row = {
@@ -4564,12 +4611,14 @@ This will add the client (if not already registered), a job task and an unpaid D
               const { data, error } = await supabase.from('quotations').update(row).eq('id', editingLetterId).select('id');
               if (error) throw error;
               if (!data?.length) throw new Error('You do not have permission to change this letter.');
+              if (asDraft) await supabase.from('quotations').update({ status: 'draft' }).eq('id', editingLetterId);
+              else await sendDraft(editingLetterId, 'pending', `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
             } else {
               const { data: auth } = await supabase.auth.getUser();
               const { error } = await supabase.from('quotations').insert({
                 ...row,
-                quote_number: activeDocumentClient?.quoteNumber || `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
-                status: 'pending',
+                quote_number: asDraft ? draftNumber('EL') : (activeDocumentClient?.quoteNumber || `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`),
+                status: asDraft ? 'draft' : 'pending',
                 created_by: auth.user?.id || null,
               });
               if (error) throw error;

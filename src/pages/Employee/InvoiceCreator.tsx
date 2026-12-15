@@ -1,6 +1,7 @@
 import { clientIdForQuoteName } from '../../utils/clientMatch';
 import { createLeadForQuote } from '../../utils/quoteLead';
 import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
+import { draftNumber, isEngagementNotes, savedStudio, sendDraft, studioNotes } from '../../utils/draftDocs';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FileSignature, Plus, Search, Pencil, RefreshCw, X, Loader2 } from 'lucide-react';
@@ -32,7 +33,7 @@ interface DocRow {
   created_at: string;
 }
 
-type Filter = 'all' | 'pending' | 'approved';
+type Filter = 'all' | 'pending' | 'draft' | 'approved';
 
 const money = (n?: number | null) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
@@ -43,7 +44,7 @@ const statusMeta = (s?: string | null) => {
   return { cls: 'bg-amber-50 text-amber-700 border-amber-200', en: 'Pending', ar: 'بانتظار الموافقة' };
 };
 
-const isEngagement = (d: DocRow) => /engagement letter/i.test(d.notes || '');
+const isEngagement = (d: DocRow) => isEngagementNotes(d.notes);
 
 export default function InvoiceCreator() {
   const { i18n } = useTranslation();
@@ -128,6 +129,20 @@ export default function InvoiceCreator() {
   const openEditQuote = (d: DocRow) => {
     const subtotal = Number(d.subtotal || 0);
     setEditingId(d.id);
+    // saved with everything typed: open it exactly as it was
+    const saved = savedStudio(d.notes);
+    if (saved) {
+      setQuoteForm(saved.form);
+      setLineItems(saved.items);
+      setDiscount(saved.discount || 0);
+      setDocsRequired(saved.docs);
+      setSchedule(saved.schedule);
+      setImportantNotes(saved.notes);
+      setShowQty(saved.showQty);
+      setMode(saved.mode);
+      setStudioOpen(true);
+      return;
+    }
     setQuoteForm({
       ...DEFAULT_QUOTE_FORM,
       clientName: d.client_name || '',
@@ -140,7 +155,7 @@ export default function InvoiceCreator() {
     setStudioOpen(true);
   };
 
-  const saveQuote = async () => {
+  const saveQuote = async (asDraft = false) => {
     if (saving) return;
     setSaving(true);
     try {
@@ -155,7 +170,9 @@ export default function InvoiceCreator() {
       const row = {
         client_id: clientIdForQuoteName(clientName, clients),
         client_name: clientName,
-        notes: `Proposal for ${quoteForm.companyName || quoteForm.clientName || 'Client'}`,
+        notes: studioNotes(`Proposal for ${quoteForm.companyName || quoteForm.clientName || 'Client'}`, {
+          form: quoteForm, items: lineItems, discount, docs: docsRequired, schedule, notes: importantNotes, showQty, mode,
+        }),
         client_type: quoteForm.clientType,
         services: names.length ? names : quoteForm.services,
         service_details: names.join(', '),
@@ -164,13 +181,30 @@ export default function InvoiceCreator() {
         total_amount: total,
       };
       if (editingId) {
-        const { error } = await supabase.from('quotations').update(row).eq('id', editingId);
+        const { error } = await supabase.from('quotations').update(asDraft ? { ...row, status: 'draft' } : row).eq('id', editingId);
         if (error) throw error;
-        setMsg({ ok: true, text: t('Quotation updated.', 'تم تحديث عرض السعر.') });
+        if (asDraft) {
+          setMsg({ ok: true, text: t('Draft saved.', 'تم حفظ المسودة.') });
+        } else {
+          const num = `QT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+          if (await sendDraft(editingId, 'sent', num)) {
+            // a draft becomes a real quotation now
+            if (!row.client_id) {
+              const leadId = await createLeadForQuote({
+                contactName: quoteForm.clientName, companyName: quoteForm.companyName, phone: quoteForm.phone, email: quoteForm.email,
+                services: names, value: total, owner: user?.user_metadata?.full_name, userId: user?.id,
+              });
+              if (leadId) await supabase.from('quotations').update({ lead_id: leadId }).eq('id', editingId);
+            }
+            setMsg({ ok: true, text: t(`Quotation ${num} created from your draft.`, `تم إنشاء عرض السعر ${num} من مسودتك.`) });
+          } else {
+            setMsg({ ok: true, text: t('Quotation updated.', 'تم تحديث عرض السعر.') });
+          }
+        }
       } else {
-        const num = `QT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-        // Not a registered client: add it to the lead pipeline
-        const leadId = row.client_id ? null : await createLeadForQuote({
+        const num = asDraft ? draftNumber('QT') : `QT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        // Not a registered client: add it to the lead pipeline (only when really sent)
+        const leadId = row.client_id || asDraft ? null : await createLeadForQuote({
           contactName: quoteForm.clientName,
           companyName: quoteForm.companyName,
           phone: quoteForm.phone,
@@ -184,13 +218,13 @@ export default function InvoiceCreator() {
           ...row,
           ...(leadId ? { lead_id: leadId } : {}),
           quote_number: num,
-          status: 'sent',
+          status: asDraft ? 'draft' : 'sent',
           valid_until: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
           created_by: user?.id || null,
           department_id: effectiveDeptId,
         }]);
         if (error) throw error;
-        setMsg({ ok: true, text: t(`Quotation ${num} created.`, `تم إنشاء عرض السعر ${num}.`) });
+        setMsg({ ok: true, text: asDraft ? t('Draft saved.', 'تم حفظ المسودة.') : t(`Quotation ${num} created.`, `تم إنشاء عرض السعر ${num}.`) });
       }
       setStudioOpen(false);
       setEditingId(null);
@@ -228,7 +262,7 @@ export default function InvoiceCreator() {
     setLetterOpen(true);
   };
 
-  const saveLetter = async (letter: any) => {
+  const saveLetter = async (letter: any, asDraft?: boolean) => {
     try {
       const fee = Number(letter.totalFeeOMR) || 0;
       const row = {
@@ -246,17 +280,19 @@ export default function InvoiceCreator() {
         const { data, error } = await supabase.from('quotations').update(row).eq('id', editingLetterId).select('id');
         if (error) throw error;
         if (!data?.length) throw new Error(t('You do not have permission to change this letter.', 'لا توجد صلاحية لتعديل هذا الخطاب.'));
+        if (asDraft) await supabase.from('quotations').update({ status: 'draft' }).eq('id', editingLetterId);
+        else await sendDraft(editingLetterId, 'pending', `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
       } else {
         const { error } = await supabase.from('quotations').insert({
           ...row,
-          quote_number: letterClient?.quoteNumber || null,
-          status: 'pending',
+          quote_number: asDraft ? draftNumber('EL') : (letterClient?.quoteNumber || null),
+          status: asDraft ? 'draft' : 'pending',
           created_by: user?.id || null,
           department_id: effectiveDeptId,
         });
         if (error) throw error;
       }
-      setMsg({ ok: true, text: t('Engagement letter saved.', 'تم حفظ خطاب الارتباط.') });
+      setMsg({ ok: true, text: asDraft ? t('Draft saved.', 'تم حفظ المسودة.') : t('Engagement letter saved.', 'تم حفظ خطاب الارتباط.') });
       setLetterOpen(false);
       await load();
     } catch (err: any) {
@@ -266,18 +302,20 @@ export default function InvoiceCreator() {
 
   const visible = docs.filter(d => {
     const s = d.status || 'pending';
-    const okFilter = filter === 'all' || (filter === 'approved' ? s === 'approved' || s === 'invoiced' : !['approved', 'invoiced', 'declined', 'rejected'].includes(s));
+    const okFilter = filter === 'all' || (filter === 'draft' ? s === 'draft' : filter === 'approved' ? s === 'approved' || s === 'invoiced' : !['approved', 'invoiced', 'declined', 'rejected', 'draft'].includes(s));
     const q = search.trim().toLowerCase();
     const okSearch = !q || (d.client_name || '').toLowerCase().includes(q) || (d.quote_number || '').toLowerCase().includes(q) || (d.service_details || '').toLowerCase().includes(q);
     return okFilter && okSearch;
   });
 
-  const pendingCount = docs.filter(d => !['approved', 'invoiced', 'declined', 'rejected'].includes(d.status || 'pending')).length;
+  const pendingCount = docs.filter(d => !['approved', 'invoiced', 'declined', 'rejected', 'draft'].includes(d.status || 'pending')).length;
+  const draftCount = docs.filter(d => d.status === 'draft').length;
   const approvedCount = docs.filter(d => d.status === 'approved' || d.status === 'invoiced').length;
 
   const tabs: { id: Filter; en: string; ar: string; n: number }[] = [
     { id: 'all', en: 'All', ar: 'الكل', n: docs.length },
     { id: 'pending', en: 'Pending', ar: 'قيد الانتظار', n: pendingCount },
+    { id: 'draft', en: 'Drafts', ar: 'المسودات', n: draftCount },
     { id: 'approved', en: 'Approved', ar: 'معتمدة', n: approvedCount },
   ];
 
@@ -444,7 +482,8 @@ export default function InvoiceCreator() {
         quoteShowQty={showQty} setQuoteShowQty={setShowQty}
         quotePresentationMode={mode} setQuotePresentationMode={setMode}
         handleOpenCreateEngagementLetter={(init: any) => { setStudioOpen(false); setPickName(init?.companyName || init?.clientName || ''); setPickOpen(true); }}
-        handleSaveQuotationSubmit={saveQuote}
+        handleSaveQuotationSubmit={asDraft => saveQuote(!!asDraft)}
+        canSaveDraft={!editingId || docs.find(d => d.id === editingId)?.status === 'draft'}
       />
 
       <EngagementLetterModal
@@ -452,6 +491,7 @@ export default function InvoiceCreator() {
         onClose={() => setLetterOpen(false)}
         clientData={letterClient}
         onSave={saveLetter}
+        canSaveDraft={!editingLetterId || docs.find(d => d.id === editingLetterId)?.status === 'draft'}
       />
     </div>
   );

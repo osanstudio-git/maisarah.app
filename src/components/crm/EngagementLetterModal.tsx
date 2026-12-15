@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer, FileText, Plus, Trash2, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import NumericInput from '../common/NumericInput';
@@ -28,14 +28,17 @@ interface EngagementLetterModalProps {
   isOpen: boolean;
   onClose: () => void;
   clientData?: EngagementLetterClientData;
-  onSave?: (letterData: any) => void;
+  onSave?: (letterData: any, asDraft?: boolean) => void;
+  /** Show "Save draft" (a new letter or one that is still a draft) */
+  canSaveDraft?: boolean;
 }
 
 export default function EngagementLetterModal({
   isOpen,
   onClose,
   clientData,
-  onSave
+  onSave,
+  canSaveDraft
 }: EngagementLetterModalProps) {
   if (!isOpen) return null;
 
@@ -275,6 +278,49 @@ export default function EngagementLetterModal({
   const actionButton = 'h-10 inline-flex items-center justify-center gap-2 rounded-lg px-4 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer';
 
   // Rendered on <body> so the app header and sidebar cannot cover it
+  // Everything typed, as it is saved
+  const collect = () => ({
+    docTitle,
+    docSubtitle,
+    letterDate,
+    auditorName,
+    auditorCr,
+    clientName,
+    clientCr,
+    yearsCovered,
+    sec1Intro,
+    sec2ScopeP1,
+    sec2ScopeP2,
+    managementBullets,
+    sec4AuditorP1,
+    sec4AuditorP2,
+    sec5ReportingP1,
+    reportingBullets,
+    totalFeeOMR,
+    feeHeadingCustom,
+    feeInWords,
+    paymentTerms,
+    sec7Confidentiality,
+    sec8AcceptanceP1,
+    sec8AcceptanceP2,
+    auditorSignName,
+    auditorSignDesignation,
+    clientSignName,
+    clientSignDesignation,
+    signDate,
+  });
+  // what the letter looked like when it opened, to know if anything was changed
+  const opened = useRef<string | null>(null);
+  if (opened.current === null) opened.current = JSON.stringify(collect());
+  const requestClose = () => {
+    if (!onSave || JSON.stringify(collect()) === opened.current) return onClose();
+    if (canSaveDraft && window.confirm('Save this letter as a draft before closing?\n\nOK = Save draft\nCancel = Do not save')) {
+      onSave(collect(), true);
+      return onClose();
+    }
+    if (window.confirm('Close without saving? Your changes will be lost.')) onClose();
+  };
+
   return createPortal(
     <div dir="ltr" className="el-print-portal fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-0 sm:p-3 overflow-hidden">
       {/* ── Strict A4 Print Styles (Exact 2-page printout matching attached PDF) ── */}
@@ -354,40 +400,24 @@ export default function EngagementLetterModal({
               <Printer size={15} /> Print / PDF
             </button>
 
+            {onSave && canSaveDraft && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSave(collect(), true);
+                  onClose();
+                }}
+                className={`${actionButton} border border-amber-500/60 text-amber-300 hover:bg-amber-500/10`}
+              >
+                <FileText size={15} /> Save draft
+              </button>
+            )}
+
             {onSave && (
               <button
                 type="button"
                 onClick={() => {
-                  onSave({
-                    docTitle,
-                    docSubtitle,
-                    letterDate,
-                    auditorName,
-                    auditorCr,
-                    clientName,
-                    clientCr,
-                    yearsCovered,
-                    sec1Intro,
-                    sec2ScopeP1,
-                    sec2ScopeP2,
-                    managementBullets,
-                    sec4AuditorP1,
-                    sec4AuditorP2,
-                    sec5ReportingP1,
-                    reportingBullets,
-                    totalFeeOMR,
-                    feeHeadingCustom,
-                    feeInWords,
-                    paymentTerms,
-                    sec7Confidentiality,
-                    sec8AcceptanceP1,
-                    sec8AcceptanceP2,
-                    auditorSignName,
-                    auditorSignDesignation,
-                    clientSignName,
-                    clientSignDesignation,
-                    signDate,
-                  });
+                  onSave(collect(), false);
                   onClose();
                 }}
                 className={`${actionButton} bg-emerald-700 hover:bg-emerald-800 text-white`}
@@ -398,7 +428,7 @@ export default function EngagementLetterModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className={`${actionButton} border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white`}
             >
               <X size={15} /> Close

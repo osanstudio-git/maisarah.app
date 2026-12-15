@@ -103,7 +103,9 @@ interface Props {
   quotePresentationMode: 'detailed' | 'simple';
   setQuotePresentationMode: (v: 'detailed' | 'simple') => void;
   handleOpenCreateEngagementLetter: (initial?: any) => void;
-  handleSaveQuotationSubmit: () => void;
+  handleSaveQuotationSubmit: (asDraft?: boolean) => void;
+  /** Show "Save draft" (a new quote or one that is still a draft) */
+  canSaveDraft?: boolean;
 }
 
 /** The Quotation Studio (live A4 builder). Used by the CRM and by the staff Documents page. */
@@ -113,9 +115,22 @@ export default function QuotationStudioModal(props: Props) {
     quoteForm, setQuoteForm, quoteLineItems, setQuoteLineItems, quoteDiscount, setQuoteDiscount,
     quoteDocsRequired, setQuoteDocsRequired, customDocInput, setCustomDocInput, quotePaymentSchedule, setQuotePaymentSchedule,
     quoteImportantNotes, setQuoteImportantNotes, quoteShowQty, setQuoteShowQty, quotePresentationMode, setQuotePresentationMode,
-    handleOpenCreateEngagementLetter, handleSaveQuotationSubmit,
+    handleOpenCreateEngagementLetter, handleSaveQuotationSubmit, canSaveDraft,
   } = props;
   const [newNote, setNewNote] = React.useState('');
+
+  // what the studio looked like when it opened, to know if anything was changed
+  const stateText = JSON.stringify([quoteForm, quoteLineItems, quoteDiscount, quoteDocsRequired, quotePaymentSchedule, quoteImportantNotes, quoteShowQty, quotePresentationMode]);
+  const opened = React.useRef('');
+  React.useEffect(() => { if (showQuotationModal) opened.current = stateText; }, [showQuotationModal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requestClose = () => {
+    if (stateText === opened.current) return setShowQuotationModal(false);
+    if (canSaveDraft && window.confirm('Save this quotation as a draft before closing?\n\nOK = Save draft\nCancel = Do not save')) {
+      return handleSaveQuotationSubmit(true);
+    }
+    if (window.confirm('Close without saving? Your changes will be lost.')) setShowQuotationModal(false);
+  };
+
   if (!showQuotationModal) return null;
   return createPortal(
       <div dir="ltr" className="el-print-portal fixed inset-0 z-[100] bg-slate-900/70 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
@@ -223,9 +238,20 @@ export default function QuotationStudioModal(props: Props) {
                 <Printer size={15} /> Print / PDF
               </button>
 
+              {canSaveDraft && (
+                <button
+                  type="button"
+                  onClick={() => handleSaveQuotationSubmit(true)}
+                  disabled={isSubmittingQuotation}
+                  className="bg-white hover:bg-amber-50 border border-amber-400 text-amber-800 text-xs font-semibold px-3.5 py-2 rounded-md transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                >
+                  Save draft
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => handleSaveQuotationSubmit()}
+                onClick={() => handleSaveQuotationSubmit(false)}
                 disabled={isSubmittingQuotation}
                 className="bg-slate-900 hover:bg-black text-white text-xs font-semibold px-4 py-2 rounded-md transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
               >
@@ -234,11 +260,11 @@ export default function QuotationStudioModal(props: Props) {
                 ) : (
                   <CheckCircle2 size={15} />
                 )}
-                <span>{editingQuoteId ? 'Update Quote' : 'Create Quote'}</span>
+                <span>{editingQuoteId && !canSaveDraft ? 'Update Quote' : 'Create Quote'}</span>
               </button>
 
               <button
-                onClick={() => setShowQuotationModal(false)}
+                onClick={requestClose}
                 className="p-2 hover:bg-slate-100 text-slate-500 hover:text-slate-900 rounded-md transition-colors cursor-pointer"
               >
                 <X size={20} />
