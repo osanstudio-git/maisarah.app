@@ -1,0 +1,43 @@
+/**
+ * Where a notice should take the person who clicks it.
+ * Returns null when the notice has nothing to open.
+ */
+interface Target { chat_key?: string | null; ref_table?: string | null; ref_id?: string | null; type?: string }
+
+const PORTAL: Record<string, string> = {
+  manager: '/manager', employee: '/employee', accountant: '/accountant', crm: '/crm',
+  sales: '/crm', hr: '/hr', department_head: '/hod', client: '/client',
+};
+
+export function notificationTarget(n: Target, role?: string | null): string | null {
+  const base = PORTAL[role || ''];
+  if (!base) return null;
+
+  if (n.chat_key) return `${base}/messages${role === 'client' ? '' : `?chat=${encodeURIComponent(n.chat_key)}`}`;
+
+  switch (n.ref_table) {
+    case 'services':
+      if (!n.ref_id) return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : null;
+      return ['employee', 'crm', 'sales', 'department_head'].includes(role || '') ? `/employee/tasks?task=${n.ref_id}` : null;
+    case 'clients':
+      if (role === 'crm' || role === 'sales') return n.ref_id ? `/crm/clients/${n.ref_id}` : '/crm/clients';
+      if (role === 'employee') return '/employee/clients';
+      if (role === 'department_head') return '/hod/clients';
+      if (role === 'manager') return '/manager/clients';
+      return null;
+    case 'quotations':
+      return role === 'crm' || role === 'sales' ? '/crm/quotations' : role === 'accountant' ? '/accountant/invoices' : null;
+    case 'hr_leave_requests':
+      if (role === 'manager') return '/manager/approvals';
+      if (role === 'hr') return '/hr/leave';
+      return '/employee/hr?tab=overview';
+    case 'hr_requests':
+      if (role === 'manager') return '/manager/approvals';
+      if (role === 'hr') return '/hr/requests';
+      return '/employee/hr?tab=overview';
+    default:
+      // older work notices had no table
+      if (n.type === 'job_assigned') return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : null;
+      return null;
+  }
+}

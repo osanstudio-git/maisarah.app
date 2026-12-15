@@ -189,6 +189,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         recipientId: id,
         title: t('You are now a client supervisor', 'تم تعيينك مشرفاً على عميل'),
         message: `${t('Client', 'العميل')}: ${clientName}`,
+        clientId,
       }]);
     }
     setMessage({ ok: true, text: t('Supervisor saved.', 'تم حفظ المشرف.') });

@@ -7,12 +7,10 @@ import {
   Clock, Calendar, Download, AlertCircle, CheckCircle2, User, FileText, Send, Loader2, Info,
   Timer, TrendingUp, Check, RotateCcw, Filter, Coffee, Eye, X, CreditCard, ShieldCheck, RefreshCw
 } from 'lucide-react';
-import { jsPDF } from 'jspdf';
 import EmployeeTimesheet from '../../components/employee/EmployeeTimesheet';
 import {
   fetchHolidaysFromDB, fetchWorkSchedulesFromDB, getDayScheduleForEmployee, resolveEmployeeCategory
 } from '../../utils/workScheduleConfig';
-import MyRequests from '../../components/employee/MyRequests';
 import { LEAVE_TYPES, datesOverlap, leaveTypeName, pickBalance, type BalanceRow } from '../../utils/leave';
 import NumericInput from '../../components/common/NumericInput';
 
@@ -70,8 +68,9 @@ export default function EmployeeHR() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Active Tab: Timesheet (default) | Overview & Leave | Payslips
-  const initialTab = (searchParams.get('tab') as 'timesheet' | 'overview' | 'requests' | 'payslips') || 'timesheet';
-  const [activeTab, setActiveTab] = useState<'timesheet' | 'overview' | 'requests' | 'payslips'>(initialTab);
+  // 'overview' = Leave (first), 'timesheet' = Attendance
+  const initialTab = searchParams.get('tab') === 'timesheet' ? 'timesheet' : 'overview';
+  const [activeTab, setActiveTab] = useState<'timesheet' | 'overview'>(initialTab);
 
   // --- Dynamic Employee Profile ---
   const [employeeProfile, setEmployeeProfile] = useState<{
@@ -768,178 +767,6 @@ function formatDisplayTime(rawTime?: string | null): string {
     }
   };
 
-  // --- Actions: Download PDF Payslip ---
-  const handleDownloadPayslip = (payslip: Payslip) => {
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
-    });
-
-    const brandRed = [161, 18, 18];
-    const charcoal = [26, 26, 26];
-    const grayText = [110, 110, 110];
-    const bgLight = [249, 249, 249];
-
-    // Corporate Top Accent Bar
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.rect(0, 0, 210, 8, 'F');
-
-    // Title / Corporate Brand
-    doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(22);
-    doc.text('MAISARAH GROUP', 14, 24);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text('Employee Self Service Payslip | Muscat, Sultanate of Oman', 14, 29);
-
-    // Document Type
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text('OFFICIAL PAYSLIP', 135, 24);
-
-    doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.setFontSize(10);
-    doc.text(`Period: ${payslip.month}`, 135, 29);
-
-    // Separator Line
-    doc.setDrawColor(220, 220, 220);
-    doc.setLineWidth(0.5);
-    doc.line(14, 34, 196, 34);
-
-    // Employee Details Card
-    doc.setFillColor(bgLight[0], bgLight[1], bgLight[2]);
-    doc.rect(14, 38, 182, 34, 'F');
-    doc.setDrawColor(235, 235, 235);
-    doc.rect(14, 38, 182, 34, 'D');
-
-    doc.setFontSize(9);
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Employee Name:', 18, 44);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(employeeName, 52, 44);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Designated Role:', 18, 51);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(employeeRole, 52, 51);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Department:', 18, 58);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(employeeProfile.dept, 52, 58);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Statement ID:', 120, 44);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(payslip.id, 150, 44);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Status:', 120, 51);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(payslip.status, 150, 51);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Paid on:', 120, 58);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(payslip.disbursedDate || 'Not paid yet', 150, 58);
-
-    // Earnings & Deductions Tables
-    doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text('EARNINGS BREAKDOWN', 14, 82);
-    doc.text('DEDUCTIONS', 110, 82);
-
-    doc.setDrawColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.setLineWidth(0.8);
-    doc.line(14, 85, 98, 85);
-    doc.line(110, 85, 196, 85);
-
-    doc.setFontSize(9);
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Basic Salary', 16, 92);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`+${payslip.basicSalary.toLocaleString()} OMR`, 72, 92);
-    doc.setDrawColor(240, 240, 240);
-    doc.setLineWidth(0.2);
-    doc.line(14, 94, 98, 94);
-
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Housing Allowance', 16, 100);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`+${payslip.housingAllowance.toLocaleString()} OMR`, 72, 100);
-    doc.line(14, 102, 98, 102);
-
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Transport Allowance', 16, 108);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`+${payslip.transportAllowance.toLocaleString()} OMR`, 72, 108);
-    doc.line(14, 110, 98, 110);
-
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Other Special Allowances', 16, 116);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`+${(payslip.otherAllowance || 0).toLocaleString()} OMR`, 72, 116);
-    doc.line(14, 118, 98, 118);
-
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Overtime + Bonus', 16, 121);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`+${payslip.extras.toLocaleString()} OMR`, 72, 121);
-
-    const grossSalary = payslip.basicSalary + payslip.allowances + payslip.extras;
-    doc.setFont('Helvetica', 'bold');
-    doc.text('Total Gross Earnings', 16, 128);
-    doc.text(`+${grossSalary.toLocaleString()} OMR`, 72, 128);
-
-    // Deductions
-    doc.setFont('Helvetica', 'normal');
-    doc.text('Deductions', 112, 92);
-    doc.setFont('Helvetica', 'bold');
-    doc.text(`-${payslip.deductions.toLocaleString()} OMR`, 170, 92);
-    doc.line(110, 94, 196, 94);
-
-    doc.setFont('Helvetica', 'bold');
-    doc.text('Total Deductions', 112, 128);
-    doc.text(`-${payslip.deductions.toLocaleString()} OMR`, 170, 128);
-
-    // Net Salary Box
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.rect(14, 138, 182, 18, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text('NET SALARY:', 20, 149);
-    doc.setFontSize(15);
-    doc.text(`${payslip.netSalary.toLocaleString()} OMR`, 142, 150);
-
-    // Legal / Electronic Transfer Footer
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text('This payslip is generated from the Maisarah payroll records.', 14, 168);
-
-    doc.save(`Payslip_${employeeName.replace(/\s+/g, '_')}_${payslip.month.replace(/\s+/g, '_')}.pdf`);
-  };
-
   return (
     <div className="space-y-6 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Real-time Notification Banner for Attendance / Clock Operations */}
@@ -967,25 +794,14 @@ function formatDisplayTime(rawTime?: string | null): string {
       )}
 
       {/* Welcome & Live Attendance Bar */}
-      <div className="bg-white border border-gray-100 rounded-3xl p-6 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
+      {/* The page title is already in the top bar; this card is only needed for the live clock */}
+      <div className={`bg-white border border-gray-100 rounded-3xl p-6 shadow-sm flex-col lg:flex-row justify-between items-start lg:items-center gap-6 ${ATTENDANCE_LIVE ? 'flex' : 'hidden'}`}>
         <div>
           <h2 className="text-2xl font-black text-gray-900 flex items-center gap-2">
             <Clock className="text-[#A11212]" size={24} />
-            {isAr ? 'الحضور والإجازات' : 'Attendance & Leave'}
+            {isAr ? 'الإجازات والحضور' : 'Leave & Attendance'}
           </h2>
-          <p className="text-xs text-gray-500 font-bold mt-1">
-            {isAr
-              ? 'سجل الحضور اليومي، ساعات العمل، وطلبات الإجازات'
-              : 'Daily attendance records, working hours, and leave management'}
-          </p>
         </div>
-
-        {!ATTENDANCE_LIVE && (
-          <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1.5 text-xs font-black text-amber-800">
-            <Clock size={14} />
-            {isAr ? 'الحضور: قيد الإعداد' : 'Attendance: In progress'}
-          </span>
-        )}
 
         {/* Live Attendance Punch Box & Stopwatch */}
         {ATTENDANCE_LIVE && (
@@ -1067,71 +883,22 @@ function formatDisplayTime(rawTime?: string | null): string {
         )}
       </div>
 
-      {/* --- ESS Navigation Tabs --- */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-gray-200/80 pb-3">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('timesheet');
-            setSearchParams({ tab: 'timesheet' });
-          }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-            activeTab === 'timesheet'
-              ? 'bg-[#A11212] text-white shadow-md shadow-red-900/20'
-              : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200'
-          }`}
-        >
-          <Calendar size={15} />
-          <span>{isAr ? 'سجل الحضور والدوام' : 'Attendance Sheet'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('overview');
-            setSearchParams({ tab: 'overview' });
-          }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-            activeTab === 'overview'
-              ? 'bg-[#A11212] text-white shadow-md shadow-red-900/20'
-              : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200'
-          }`}
-        >
-          <Clock size={15} />
-          <span>{isAr ? 'تقديم الإجازات وحالة الوردية' : 'Leave Requests & Shift Overview'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('requests');
-            setSearchParams({ tab: 'requests' });
-          }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-            activeTab === 'requests'
-              ? 'bg-[#A11212] text-white shadow-md shadow-red-900/20'
-              : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200'
-          }`}
-        >
-          <Send size={15} />
-          <span>{isAr ? 'طلباتي' : 'My Requests'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('payslips');
-            setSearchParams({ tab: 'payslips' });
-          }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-            activeTab === 'payslips'
-              ? 'bg-[#A11212] text-white shadow-md shadow-red-900/20'
-              : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200'
-          }`}
-        >
-          <FileText size={15} />
-          <span>{isAr ? 'كشوف الرواتب' : 'My Payslip Statements'}</span>
-        </button>
+      {/* --- Tabs --- */}
+      <div className="flex gap-1 border-b border-gray-200">
+        {([
+          ['overview', isAr ? 'الإجازات' : 'Leave', Calendar],
+          ['timesheet', isAr ? 'الحضور' : 'Attendance', Clock],
+        ] as const).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => { setActiveTab(id); setSearchParams({ tab: id }); }}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px cursor-pointer ${activeTab === id ? 'border-[#A11212] text-[#A11212]' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+          >
+            <Icon size={16} />
+            {label}
+          </button>
+        ))}
       </div>
 
       {/* --- Tab 1: My Timesheet & Attendance (Matching User Model & Image 2) --- */}
@@ -1150,7 +917,7 @@ function formatDisplayTime(rawTime?: string | null): string {
               : 'Your punch in, punch out and working hours will show here once the check-in system is connected.'}
           </p>
           <p className="mt-4 text-xs text-gray-400">
-            {isAr ? 'طلبات الإجازة وكشوف الرواتب تعمل كالمعتاد.' : 'Leave requests, My requests and Payslips work as usual.'}
+            {isAr ? 'طلبات الإجازة تعمل كالمعتاد في تبويب الإجازات.' : 'Leave requests work as usual in the Leave tab.'}
           </p>
         </div>
       )}
@@ -1162,471 +929,113 @@ function formatDisplayTime(rawTime?: string | null): string {
         />
       )}
 
-      {/* --- Tab 2: Overview & Leave Requests --- */}
+      {/* --- Leave --- */}
       {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Column 1 & 2: Leave & History */}
-          <div className="lg:col-span-2 space-y-6">
-          {/* Submit Leave Card */}
-          <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm">
-            <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest mb-4 flex items-center gap-2">
-              <Calendar className="text-[#A11212]" size={18} />
-              {isAr ? 'تقديم طلب إجازة جديد' : 'Submit Leave Request'}
-            </h3>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              {([['annual', isAr ? 'المتبقي من الإجازة السنوية' : 'Annual days left'], ['sick', isAr ? 'المتبقي من الإجازة المرضية' : 'Sick days left']] as const).map(([kind, label]) => (
-                <div key={kind} className="rounded-xl bg-gray-50 p-3">
-                  <p className="text-xs text-gray-500">{label}</p>
-                  <p className="text-lg font-bold text-gray-900">
-                    {myBalance?.set_at ? Number(myBalance[kind] ?? 0) : <span className="text-sm font-medium text-gray-400">{isAr ? 'لم يحدد بعد' : 'Not set yet'}</span>}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <form onSubmit={handleLeaveSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Leave Type</label>
-                  <select
-                    value={leaveForm.type}
-                    onChange={(e) => setLeaveForm({ ...leaveForm, type: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                  >
-                    {LEAVE_TYPES.map(t => <option key={t.value} value={t.value}>{leaveTypeName(t.value, isAr)}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'المدة (بالأيام)' : 'Duration (Days)'}</label>
-                  <NumericInput
-                    min="1"
-                    required
-                    value={leaveForm.days}
-                    onValueChange={(val) => handleDaysChange(val)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
+        <div className="mx-auto max-w-3xl space-y-5">
+          {/* Days left */}
+          <div className="grid grid-cols-2 gap-3">
+            {([['annual', isAr ? 'المتبقي من الإجازة السنوية' : 'Annual leave left'], ['sick', isAr ? 'المتبقي من الإجازة المرضية' : 'Sick leave left']] as const).map(([kind, label]) => (
+              <div key={kind} className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+                <p className="text-xs text-gray-500">{label}</p>
+                <p className="mt-0.5 text-xl font-bold text-gray-900">
+                  {myBalance?.set_at
+                    ? <>{Number(myBalance[kind] ?? 0)} <span className="text-xs font-medium text-gray-400">{isAr ? 'يوم' : 'days'}</span></>
+                    : <span className="text-sm font-medium text-gray-400">{isAr ? 'لم يحدد بعد' : 'Not set yet'}</span>}
+                </p>
               </div>
+            ))}
+          </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'تاريخ البداية *' : 'Start Date *'}</label>
-                  <input
-                    type="date"
-                    required
-                    value={leaveForm.startDate}
-                    onChange={(e) => handleStartDateChange(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'تاريخ النهاية *' : 'End Date *'}</label>
-                  <input
-                    type="date"
-                    required
-                    value={leaveForm.endDate}
-                    onChange={(e) => handleEndDateChange(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
-                  />
-                </div>
-              </div>
-
+          {/* New request */}
+          <form onSubmit={handleLeaveSubmit} className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
+            <h3 className="text-sm font-bold text-gray-900">{isAr ? 'طلب إجازة جديد' : 'New leave request'}</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isAr ? 'الملاحظات / المبررات' : 'Notes / Justification'}</label>
-                <textarea
-                  value={leaveForm.notes}
-                  onChange={(e) => setLeaveForm({ ...leaveForm, notes: e.target.value })}
-                  placeholder={isAr ? 'تفاصيل إضافية حول طلب الإجازة...' : 'Details regarding your request...'}
-                  rows={2}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212] resize-none"
-                />
+                <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'نوع الإجازة' : 'Leave type'}</label>
+                <select value={leaveForm.type} onChange={e => setLeaveForm({ ...leaveForm, type: e.target.value })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]">
+                  {LEAVE_TYPES.map(t => <option key={t.value} value={t.value}>{leaveTypeName(t.value, isAr)}</option>)}
+                </select>
               </div>
-
-              {/* Approval Workflow Explanation Banner */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex items-start gap-2.5 text-[11px] text-slate-600">
-                <Info size={16} className="text-[#A11212] shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-bold text-slate-900 block">{isAr ? 'آلية اعتماد الإجازات:' : 'Leave Approval Workflow:'}</span>
-                  <span className="text-[10px] text-slate-500">
-                    {isAr
-                      ? '١. اعتماد رئيس القسم (HOD): مراجعة تغطية الأعمال والمهام أثناء غيابك. ٢. اعتماد الموارد البشرية (HR): مراجعة رصيد الإجازات والامتثال لسياسة العمل وقانون العمل العماني.'
-                      : '1. HOD Approval: Department head verifies work coverage. 2. HR Approval: HR verifies leave balance and Oman labor law compliance.'}
-                  </span>
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'من' : 'From'} *</label>
+                <input type="date" required value={leaveForm.startDate} onChange={e => handleStartDateChange(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'إلى' : 'To'} *</label>
+                <input type="date" required value={leaveForm.endDate} onChange={e => handleEndDateChange(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'الأيام' : 'Days'}</label>
+                <NumericInput min="1" required value={leaveForm.days} onValueChange={val => handleDaysChange(val)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">{isAr ? 'ملاحظات (اختياري)' : 'Notes (optional)'}</label>
+              <textarea value={leaveForm.notes} onChange={e => setLeaveForm({ ...leaveForm, notes: e.target.value })} rows={2} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212] resize-none" />
+            </div>
 
-              {leaveError && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-bold flex items-center gap-2">
-                  <AlertCircle size={15} className="shrink-0 text-red-600" />
-                  <span>{leaveError}</span>
-                </div>
-              )}
+            {leaveError && (
+              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
+                <AlertCircle size={15} className="shrink-0" /><span>{leaveError}</span>
+              </div>
+            )}
+            {leaveSuccess && (
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+                <CheckCircle2 size={15} className="shrink-0" /><span>{leaveSuccess}</span>
+              </div>
+            )}
 
-              {leaveSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-                  <span>{leaveSuccess}</span>
-                </div>
-              )}
-
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="flex items-center gap-1.5 text-xs text-gray-500">
+                <Info size={14} className="shrink-0 text-gray-400" />
+                {isAr ? 'يعتمد رئيس القسم أولاً، ثم الموارد البشرية.' : 'Your department head approves first, then HR.'}
+              </p>
               <button
                 type="submit"
                 disabled={isSubmittingLeave}
-                className="w-full bg-[#A11212] text-white py-3.5 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-[#800e0e] shadow-md transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#A11212] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#800e0e] disabled:opacity-50 cursor-pointer"
               >
-                {isSubmittingLeave ? (
-                  <>
-                    <Loader2 size={15} className="animate-spin" />
-                    <span>{isAr ? 'جاري إرسال الطلب...' : 'Submitting to HOD & HR...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Send size={14} />
-                    <span>{isAr ? 'إرسال للاعتماد (رئيس القسم والموارد البشرية)' : 'Send to HOD & HR for Authorization'}</span>
-                  </>
-                )}
+                {isSubmittingLeave ? <Loader2 size={15} className="animate-spin" /> : <Send size={14} />}
+                {isSubmittingLeave ? (isAr ? 'جارٍ الإرسال...' : 'Sending...') : (isAr ? 'إرسال الطلب' : 'Send request')}
               </button>
-            </form>
-          </div>
-
-          {/* Leave History List */}
-          <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm space-y-4">
-            <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
-              <Calendar className="text-[#A11212]" size={18} />
-              {isAr ? 'سجل طلبات الإجازات' : 'My Leave Requests History'}
-            </h3>
-
-            <div className="space-y-3">
-              {leaveRequests.map((req) => (
-                <div key={req.id} className="p-4 bg-gray-50 rounded-2xl border border-gray-150 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
-                  <div>
-                    <span className="text-[8px] bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded font-black uppercase">{req.type}</span>
-                    <h4 className="font-black text-xs text-gray-900 mt-1">{req.startDate} to {req.endDate} ({req.days} Days)</h4>
-                    {req.notes && <p className="text-[10px] text-gray-400 font-medium mt-0.5">{req.notes}</p>}
-                  </div>
-                  <div className="flex gap-2 text-[9px] font-black uppercase">
-                    <span className={`px-2 py-0.5 rounded border ${req.managerApproval === 'Approved' ? 'bg-green-50 text-green-700 border-green-150' :
-                        req.managerApproval === 'Rejected' ? 'bg-red-50 text-red-700 border-red-150' : 'bg-orange-50 text-orange-700 border-orange-150'
-                      }`}>
-                      HOD: {req.managerApproval}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded border ${req.hrApproval === 'Approved' ? 'bg-green-50 text-green-700 border-green-150' :
-                        req.hrApproval === 'Rejected' ? 'bg-red-50 text-red-700 border-red-150' : 'bg-orange-50 text-orange-700 border-orange-150'
-                      }`}>
-                      HR: {req.hrApproval}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              {leaveRequests.length === 0 && (
-                <p className="text-xs text-gray-400 italic text-center p-4">No leave requests submitted yet.</p>
-              )}
             </div>
-          </div>
-        </div>
+          </form>
 
-        {/* Column 3: Today's Shift & Payslips */}
-        <div className="space-y-6">
-          {/* Today's Shift Overview (needs the check-in system) */}
-          {ATTENDANCE_LIVE && (
-          <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm space-y-4">
-            <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
-              <Clock className="text-[#A11212]" size={18} />
-              {isAr ? 'حالة دوام اليوم' : "Today's Work Shift"}
-            </h3>
-
-            <div className="p-4 bg-gray-50 rounded-2xl border border-gray-150 space-y-3">
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-gray-500 font-medium">{isAr ? 'الحالة الحالية:' : 'Current Status:'}</span>
-                <span className={`px-2.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                  isClockedIn ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-gray-200 text-gray-700'
-                }`}>
-                  {isClockedIn ? (isAr ? 'على رأس العمل' : 'Active On Duty') : (isAr ? 'غير مسجل حضور' : 'Off Duty')}
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-gray-500 font-medium">{isAr ? 'وقت تسجيل الحضور:' : 'Check-In Time:'}</span>
-                <span className="font-bold text-gray-900">{activeClockLog?.checkIn || '--'}</span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-gray-500 font-medium">{isAr ? 'وقت تسجيل الانصراف:' : 'Check-Out Time:'}</span>
-                <span className="font-bold text-gray-900">{activeClockLog?.checkOut || '--'}</span>
-              </div>
-              <div className="flex justify-between items-center text-xs">
-                <span className="text-gray-500 font-medium">{isAr ? 'ساعات العمل اليوم:' : 'Total Worked Today:'}</span>
-                <span className="font-mono font-bold text-[#A11212]">
-                  {isClockedIn ? formatTimerDigits(elapsedSeconds) : (activeClockLog?.duration || '--')}
-                </span>
-              </div>
-            </div>
-          </div>
-          )}
-
-          {/* Payslip Downloader & Itemized Breakdown */}
-          <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
-                <FileText className="text-[#A11212]" size={18} />
-                {isAr ? 'كشوف الرواتب والتحويلات' : 'My Payslip Statements'}
-              </h3>
-              <span className="text-[10px] font-bold text-gray-400 bg-gray-100 px-2.5 py-1 rounded-full">
-                {payslips.length} {isAr ? 'كشوف' : 'Statements'}
-              </span>
-            </div>
-
-            {loadingPayslips ? (
-              <div className="py-8 text-center text-gray-400 text-xs flex items-center justify-center gap-2">
-                <RefreshCw size={14} className="animate-spin text-[#A11212]" />
-                {isAr ? 'جاري تحميل كشوف الرواتب...' : 'Loading verified payslips...'}
-              </div>
+          {/* History */}
+          <div className="rounded-xl border border-gray-200 bg-white">
+            <h3 className="border-b border-gray-100 px-5 py-3 text-sm font-bold text-gray-900">{isAr ? 'طلباتي السابقة' : 'My requests'}</h3>
+            {leaveRequests.length === 0 ? (
+              <p className="p-6 text-center text-sm text-gray-400">{isAr ? 'لم تقدم أي طلب إجازة بعد.' : 'No leave requests yet.'}</p>
             ) : (
-              <div className="space-y-3">
-                {payslips.map(payslip => (
-                  <div
-                    key={payslip.id}
-                    className="p-3.5 bg-gray-50 hover:bg-gray-100/70 rounded-2xl border border-gray-150 flex justify-between items-center transition-all group"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-black text-xs text-gray-900">{payslip.month}</h4>
-                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">
-                          {payslip.status}
-                        </span>
+              <ul className="divide-y divide-gray-100">
+                {leaveRequests.map(req => {
+                  const state = req.managerApproval === 'Rejected' || req.hrApproval === 'Rejected' ? 'rejected'
+                    : req.managerApproval === 'Approved' && req.hrApproval === 'Approved' ? 'approved' : 'pending';
+                  const badge = state === 'approved' ? 'bg-green-50 text-green-700 border-green-200'
+                    : state === 'rejected' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200';
+                  const word = (v: string) => (v === 'Approved' ? (isAr ? 'معتمد' : 'approved') : v === 'Rejected' ? (isAr ? 'مرفوض' : 'rejected') : (isAr ? 'بالانتظار' : 'waiting'));
+                  return (
+                    <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-900">
+                          {leaveTypeName(req.type, isAr)} · {req.days} {isAr ? 'يوم' : req.days === 1 ? 'day' : 'days'}
+                        </p>
+                        <p className="text-xs text-gray-500">{req.startDate} → {req.endDate}</p>
+                        {req.notes && <p className="mt-0.5 truncate text-xs text-gray-400">{req.notes}</p>}
                       </div>
-                      <p className="text-[10px] text-gray-600 font-bold mt-0.5">
-                        <span className="text-[#A11212] font-black">{payslip.netSalary.toLocaleString()} OMR</span> Net
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => setSelectedPayslipModal(payslip)}
-                        className="p-2 bg-white hover:bg-emerald-50 text-gray-600 hover:text-emerald-700 border border-gray-200 rounded-xl transition-all shadow-xs flex items-center gap-1 text-[11px] font-bold"
-                        title={isAr ? 'عرض التفاصيل' : 'View Statement Breakdown'}
-                      >
-                        <Eye size={13} />
-                        <span className="hidden sm:inline">{isAr ? 'عرض' : 'View'}</span>
-                      </button>
-                      <button
-                        onClick={() => handleDownloadPayslip(payslip)}
-                        className="p-2 bg-white hover:bg-red-50 text-gray-600 hover:text-[#A11212] border border-gray-200 rounded-xl transition-all shadow-xs flex items-center gap-1 text-[11px] font-bold"
-                        title={isAr ? 'تحميل PDF' : 'Download PDF Statement'}
-                      >
-                        <Download size={13} />
-                        <span className="hidden sm:inline">PDF</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {payslips.length === 0 && (
-                  <p className="text-xs text-gray-400 italic text-center p-4">
-                    {isAr ? 'لا توجد كشوف رواتب صادرة بعد' : 'No payslip statements issued yet.'}
-                  </p>
-                )}
-              </div>
+                      <div className="text-end">
+                        <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge}`}>
+                          {state === 'approved' ? (isAr ? 'معتمد' : 'Approved') : state === 'rejected' ? (isAr ? 'مرفوض' : 'Rejected') : (isAr ? 'بالانتظار' : 'Pending')}
+                        </span>
+                        <p className="mt-1 text-[11px] text-gray-400">
+                          {isAr ? 'رئيس القسم' : 'HOD'}: {word(req.managerApproval)} · HR: {word(req.hrApproval)}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-          </div>
-        </div>
-
-      </div>
-      )}
-
-      {activeTab === 'requests' && <MyRequests isAr={isAr} />}
-
-      {/* --- Tab 3: Payslips Dedicated Tab --- */}
-      {activeTab === 'payslips' && (
-        <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-            <h3 className="text-base font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
-              <FileText className="text-[#A11212]" size={20} />
-              {isAr ? 'كشوف الرواتب والتحويلات الرسمية' : 'Verified Payslip Statements & Records'}
-            </h3>
-            <span className="text-xs font-bold text-gray-500 bg-gray-100 px-3 py-1 rounded-full">
-              {payslips.length} {isAr ? 'كشوف صادرة' : 'Statements Issued'}
-            </span>
-          </div>
-
-          {loadingPayslips ? (
-            <div className="py-12 text-center text-gray-400 text-xs flex items-center justify-center gap-2">
-              <RefreshCw size={16} className="animate-spin text-[#A11212]" />
-              {isAr ? 'جاري تحميل كشوف الرواتب...' : 'Loading verified payslips...'}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {payslips.map(payslip => (
-                <div
-                  key={payslip.id}
-                  className="p-4 bg-gray-50 hover:bg-gray-100/70 rounded-2xl border border-gray-150 flex justify-between items-center transition-all group shadow-xs"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-black text-sm text-gray-900">{payslip.month}</h4>
-                      <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-700">
-                        {payslip.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-600 font-bold mt-1">
-                      <span className="text-[#A11212] font-black text-sm">{payslip.netSalary.toLocaleString()} OMR</span> Net
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setSelectedPayslipModal(payslip)}
-                      className="p-2.5 bg-white hover:bg-emerald-50 text-gray-700 hover:text-emerald-700 border border-gray-200 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-xs font-bold"
-                      title={isAr ? 'عرض التفاصيل' : 'View Statement Breakdown'}
-                    >
-                      <Eye size={14} />
-                      <span>{isAr ? 'عرض' : 'View'}</span>
-                    </button>
-                    <button
-                      onClick={() => handleDownloadPayslip(payslip)}
-                      className="p-2.5 bg-white hover:bg-red-50 text-gray-700 hover:text-[#A11212] border border-gray-200 rounded-xl transition-all shadow-xs flex items-center gap-1.5 text-xs font-bold"
-                      title={isAr ? 'تحميل PDF' : 'Download PDF Statement'}
-                    >
-                      <Download size={14} />
-                      <span>PDF</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {payslips.length === 0 && (
-                <p className="col-span-2 text-xs text-gray-400 italic text-center py-8">
-                  {isAr ? 'لا توجد كشوف رواتب صادرة بعد' : 'No payslip statements issued yet.'}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* --- Payslip Itemized Breakdown Modal --- */}
-      {selectedPayslipModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-gray-150 relative space-y-6 max-h-[92vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between border-b border-gray-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-3 rounded-2xl bg-red-50 text-[#A11212] border border-red-100">
-                  <CreditCard size={24} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-black text-gray-900">
-                      {isAr ? 'كشف الراتب المفصل' : 'Itemized Payslip Statement'}
-                    </h3>
-                    <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      {selectedPayslipModal.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-500 font-bold mt-0.5">
-                    {selectedPayslipModal.month}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedPayslipModal(null)}
-                className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-xl transition-all"
-                title={isAr ? 'إغلاق' : 'Close'}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Employee Credentials Box */}
-            <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div>
-                <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'الموظف' : 'Employee'}</p>
-                <p className="font-bold text-gray-900 mt-0.5">{employeeName}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'المسمى الوظيفي' : 'Role'}</p>
-                <p className="font-bold text-gray-900 mt-0.5">{employeeRole}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'القسم' : 'Department'}</p>
-                <p className="font-bold text-gray-900 mt-0.5">{employeeProfile.dept}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-black uppercase text-gray-400 tracking-wider">{isAr ? 'تاريخ الصرف' : 'Paid on'}</p>
-                <p className="font-bold text-gray-900 mt-0.5">{selectedPayslipModal.disbursedDate || (isAr ? 'لم يُدفع بعد' : 'Not paid yet')}</p>
-              </div>
-            </div>
-
-            {/* Earnings & Deductions Breakdown Tables */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Earnings Column */}
-              <div className="bg-emerald-50/40 border border-emerald-100 rounded-2xl p-4 space-y-2.5">
-                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-800 flex items-center gap-1.5 pb-1 border-b border-emerald-100">
-                  <TrendingUp size={14} />
-                  {isAr ? 'تفاصيل المستحقات (الأرباح)' : 'Earnings Breakdown'}
-                </h4>
-
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'الراتب الأساسي:' : 'Basic Salary:'}</span>
-                  <span className="font-bold text-gray-900">+{selectedPayslipModal.basicSalary.toLocaleString()} OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'بدل سكن:' : 'Housing Allowance:'}</span>
-                  <span className="font-bold text-gray-900">+{selectedPayslipModal.housingAllowance.toLocaleString()} OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'بدل نقل:' : 'Transport Allowance:'}</span>
-                  <span className="font-bold text-gray-900">+{selectedPayslipModal.transportAllowance.toLocaleString()} OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'بدلات أخرى:' : 'Other Allowances:'}</span>
-                  <span className="font-bold text-gray-900">+{(selectedPayslipModal.otherAllowance || 0).toLocaleString()} OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'إضافي ومكافأة:' : 'Overtime + Bonus:'}</span>
-                  <span className="font-bold text-gray-900">+{selectedPayslipModal.extras.toLocaleString()} OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs pt-2 border-t border-emerald-200/60 font-black">
-                  <span className="text-emerald-900">{isAr ? 'إجمالي الراتب (Gross):' : 'Total Gross Earnings:'}</span>
-                  <span className="text-emerald-700">
-                    +{(selectedPayslipModal.basicSalary + selectedPayslipModal.allowances + selectedPayslipModal.extras).toLocaleString()} OMR
-                  </span>
-                </div>
-              </div>
-
-              {/* Deductions Column */}
-              <div className="bg-red-50/40 border border-red-100 rounded-2xl p-4 space-y-2.5">
-                <h4 className="text-xs font-black uppercase tracking-wider text-red-800 flex items-center gap-1.5 pb-1 border-b border-red-100">
-                  <ShieldCheck size={14} />
-                  {isAr ? 'تفاصيل الاستقطاعات' : 'Deductions'}
-                </h4>
-
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-gray-600 font-medium">{isAr ? 'الخصومات:' : 'Deductions:'}</span>
-                  <span className="font-bold text-red-600">-{selectedPayslipModal.deductions.toLocaleString()} OMR</span>
-                </div>
-                <div className="flex justify-between items-center text-xs pt-2 border-t border-red-200/60 font-black">
-                  <span className="text-red-900">{isAr ? 'إجمالي الاستقطاعات:' : 'Total Deductions:'}</span>
-                  <span className="text-red-600">-{selectedPayslipModal.deductions.toLocaleString()} OMR</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Net Amount Card */}
-            <div className="bg-gradient-to-r from-red-900 to-[#A11212] text-white p-5 rounded-2xl shadow-md flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-red-200">
-                  {isAr ? 'صافي الراتب' : 'Net Salary'}
-                </p>
-                <p className="text-2xl font-black tracking-tight mt-0.5">
-                  {selectedPayslipModal.netSalary.toLocaleString()} <span className="text-sm font-bold text-red-200">OMR</span>
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleDownloadPayslip(selectedPayslipModal)}
-                  className="px-4 py-2.5 bg-white text-[#A11212] hover:bg-gray-100 rounded-xl text-xs font-black uppercase tracking-wider shadow-sm flex items-center gap-2 transition-all active:scale-95"
-                >
-                  <Download size={14} />
-                  <span>{isAr ? 'تحميل PDF' : 'Download PDF'}</span>
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}

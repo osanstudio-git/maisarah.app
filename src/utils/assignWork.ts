@@ -90,6 +90,8 @@ export interface WorkNotice {
   title: string;
   message: string;
   serviceId?: string;
+  /** a notice about a client opens that client */
+  clientId?: string;
 }
 
 /** Tells the heads of the departments these services belong to */
@@ -117,8 +119,8 @@ export async function sendWorkNotices(notices: WorkNotice[]): Promise<number> {
         type: 'job_assigned',
         title: n.title,
         message: n.message,
-        ref_id: n.serviceId || null,
-        ref_table: n.serviceId ? 'services' : null,
+        ref_id: n.serviceId || n.clientId || null,
+        ref_table: n.serviceId ? 'services' : n.clientId ? 'clients' : null,
       }]),
     ),
   );
