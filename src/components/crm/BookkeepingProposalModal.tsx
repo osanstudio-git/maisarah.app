@@ -53,19 +53,19 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
         }
       `}</style>
 
-      <div className="bg-slate-950 rounded-3xl w-full max-w-7xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-800 animate-in fade-in zoom-in duration-200 text-white">
+      <div className="bg-slate-100 rounded-xl w-full max-w-6xl h-[94vh] shadow-2xl flex flex-col overflow-hidden border border-slate-300 animate-in fade-in zoom-in duration-200">
 
         {/* Header Bar */}
-        <div className="px-6 py-4 bg-slate-900 border-b border-slate-800 flex justify-between items-center flex-shrink-0">
+        <div className="no-print px-5 py-3 bg-white border-b border-slate-300 flex justify-between items-center shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-red-600/20 border border-red-500/30 text-red-400 rounded-xl">
+            <div className="text-slate-700">
               <FileText size={22} />
             </div>
             <div>
-              <h3 className="font-black text-white text-base tracking-wide flex items-center gap-2">
+              <h3 className="font-bold text-slate-900 text-sm leading-tight flex items-center gap-2">
                 Maisarah 8-Page Bookkeeping & Accounting Proposal Studio
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-500">
                 Exact replica of official Maisarah maroon presentation proposal deck
               </p>
             </div>
@@ -75,14 +75,14 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
             <button
               type="button"
               onClick={() => window.print()}
-              className="bg-red-700 hover:bg-red-800 text-white text-xs font-black uppercase tracking-wider px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 shadow-md shadow-red-700/30"
+              className="bg-slate-900 hover:bg-black text-white text-xs font-semibold px-4 py-2 rounded-md transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <Printer size={15} /> Print / Export Proposal Deck (8 Pages)
+              <Printer size={15} /> Print / Save PDF
             </button>
 
             <button
               onClick={onClose}
-              className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl transition-colors"
+              className="p-2 hover:bg-slate-100 text-slate-500 hover:text-slate-900 rounded-md transition-colors"
             >
               <X size={20} />
             </button>
@@ -90,49 +90,49 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
         </div>
 
         {/* Studio Body */}
-        <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
 
           {/* Left Controls */}
-          <div className="w-full md:w-1/3 p-6 overflow-y-auto space-y-5 bg-slate-900 border-r border-slate-800 text-xs">
-            <h4 className="text-xs font-black uppercase tracking-widest text-red-400 border-b border-slate-800 pb-2">
-              Proposal Deck Parameters
+          <div className="no-print w-full md:w-[340px] shrink-0 p-4 overflow-y-auto bg-white border-r border-slate-300 space-y-5 text-xs">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">
+              Proposal details
             </h4>
 
             <div>
-              <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Target Company Name</label>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Target Company Name</label>
               <input
                 type="text"
                 value={proposalClientName}
                 onChange={e => setProposalClientName(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-2.5 py-2 text-xs outline-none focus:border-slate-700 focus:ring-1 focus:ring-slate-700"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Monthly Bookkeeping Fee (OMR)</label>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Monthly Bookkeeping Fee (OMR)</label>
               <NumericInput
                 step="0.001"
                 min="0"
                 value={monthlyRate}
                 onValueChange={val => setMonthlyRate(val)}
                 placeholder="0.000"
-                className="w-full bg-slate-950 border border-slate-700 text-red-400 font-black rounded-xl px-3 py-2 text-sm outline-none focus:border-red-500"
+                className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-2.5 py-2 text-xs outline-none focus:border-slate-700 focus:ring-1 focus:ring-slate-700 font-semibold"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Proposal Month & Year</label>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Proposal Month & Year</label>
               <input
                 type="text"
                 value={proposalDate}
                 onChange={e => setProposalDate(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-red-500"
+                className="w-full bg-white border border-slate-300 text-slate-900 rounded-md px-2.5 py-2 text-xs outline-none focus:border-slate-700 focus:ring-1 focus:ring-slate-700"
               />
             </div>
 
-            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2">
-              <h5 className="text-[10px] font-black uppercase text-red-400 tracking-wider">8-Page Deck Contents</h5>
-              <ol className="list-decimal pl-4 text-[10px] text-slate-300 space-y-1">
+            <div className="bg-slate-50 p-3 rounded-md border border-slate-200 space-y-2">
+              <h5 className="text-[11px] font-bold uppercase text-slate-500 tracking-wider">Pages in this proposal</h5>
+              <ol className="list-decimal pl-4 text-[11px] text-slate-600 space-y-1">
                 <li>Cover Page & Client Title</li>
                 <li>Ongoing Bookkeeping & Accounting Scope</li>
                 <li>Additional & Value-Added Services Table</li>
@@ -146,7 +146,7 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
           </div>
 
           {/* Right Live Document Preview Studio (8-Page Maroon Slides Container) */}
-          <div className="w-full md:w-2/3 bg-slate-900 p-4 sm:p-8 overflow-y-auto flex justify-center items-start scrollbar-thin scrollbar-thumb-slate-700">
+          <div className="flex-1 min-w-0 bg-slate-200 p-4 sm:p-8 overflow-y-auto flex justify-center items-start">
 
             <div id="printable-bookkeeping-proposal" className="w-full max-w-[210mm] space-y-8 select-text">
 
