@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { getAllDepartments, getDepartmentById } from '../../config/departments';
 import { loadEmployees, roleName, type NewHire, type Person } from './employees/data';
-import { LoginDetails, plainButton, primaryButton, type Login } from './employees/ui';
+import { LoginDetails, WindowGuard, plainButton, primaryButton, type Login } from './employees/ui';
 import ProfileModal from './employees/ProfileModal';
 import AddEmployeeModal from './employees/AddEmployeeModal';
 import NewHireModal from './employees/NewHireModal';
@@ -248,8 +248,8 @@ export default function EmployeeManagement() {
       </div>
 
       {open && (
+        <WindowGuard key={open.id} isAr={isAr} onClose={() => setOpenId(null)}>
         <ProfileModal
-          key={open.id}
           person={open}
           people={people}
           isAr={isAr}
@@ -258,6 +258,7 @@ export default function EmployeeManagement() {
           onChanged={changed}
           onLogin={setLogin}
         />
+        </WindowGuard>
       )}
       {adding && <AddEmployeeModal isAr={isAr} onClose={() => setAdding(false)} onChanged={changed} onLogin={setLogin} />}
       {hire && <NewHireModal hire={hire} people={people} isAr={isAr} onClose={() => setHire(null)} onChanged={changed} onLogin={setLogin} />}

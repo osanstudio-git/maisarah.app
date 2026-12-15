@@ -48,6 +48,29 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
+/** Catches a crash inside a window and shows the real error, instead of the window silently vanishing */
+export class WindowGuard extends React.Component<{ isAr: boolean; onClose: () => void; children: React.ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error) { console.error('Employee window crashed:', error); }
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    const { isAr, onClose } = this.props;
+    return (
+      <Modal
+        title={isAr ? 'حدث خطأ' : 'Something went wrong'}
+        isAr={isAr}
+        onClose={onClose}
+        footer={<button type="button" className={primaryButton} onClick={onClose}>{isAr ? 'إغلاق' : 'Close'}</button>}
+      >
+        <p className="mb-2 text-sm text-gray-700">{isAr ? 'تعذر عرض هذه النافذة. أرسل هذا النص للمطور:' : 'This window could not be shown. Please send this text to the developer:'}</p>
+        <pre className="whitespace-pre-wrap break-words rounded-lg bg-red-50 p-3 text-xs text-red-700">{error.message}{'\n'}{(error.stack || '').split('\n').slice(1, 6).join('\n')}</pre>
+      </Modal>
+    );
+  }
+}
+
 export const ErrorBox = ({ text }: { text: string }) =>
   text ? <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">{text}</p> : null;
 
