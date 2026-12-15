@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Bell, HelpCircle, Settings, Menu, ChevronDown, CheckCircle2,
   AlertTriangle, Clock, Receipt, FileText, Check, X, ShieldCheck, Layers, Sparkles,
-  KeyRound, Lock, Eye, EyeOff, Briefcase, User, Crown, ClipboardList, Users, Target, Star
+  KeyRound, Lock, Eye, EyeOff, Briefcase, LogOut, User, Crown, ClipboardList, Users, Target, Star
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -52,22 +52,24 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   const notifLimit = useRef(25);
   const notifBox = useRef<HTMLDivElement>(null);
   const portalBox = useRef<HTMLDivElement>(null);
+  const profileBox = useRef<HTMLDivElement>(null);
 
   // Click outside or Escape closes the open menus
   useEffect(() => {
-    if (!isNotificationsOpen && !isPortalDropdownOpen) return;
+    if (!isNotificationsOpen && !isPortalDropdownOpen && !isProfileOpen) return;
     const outside = (e: MouseEvent) => {
       const el = e.target as Node;
       if (!notifBox.current?.contains(el)) setIsNotificationsOpen(false);
       if (!portalBox.current?.contains(el)) setIsPortalDropdownOpen(false);
+      if (!profileBox.current?.contains(el)) setIsProfileOpen(false);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setIsNotificationsOpen(false); setIsPortalDropdownOpen(false); }
+      if (e.key === 'Escape') { setIsNotificationsOpen(false); setIsPortalDropdownOpen(false); setIsProfileOpen(false); }
     };
     document.addEventListener('mousedown', outside);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape); };
-  }, [isNotificationsOpen, isPortalDropdownOpen]);
+  }, [isNotificationsOpen, isPortalDropdownOpen, isProfileOpen]);
 
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
@@ -420,9 +422,11 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
         <div className="h-8 w-px bg-gray-200 hidden md:block"></div>
 
         {/* User Profile Dropdown */}
-        <div className="relative">
-          <div 
-            className="hidden md:flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-2 rounded-lg"
+        <div className="relative" ref={profileBox}>
+          <button
+            type="button"
+            aria-expanded={isProfileOpen}
+            className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-1.5 md:p-2 rounded-lg"
             onClick={() => {
               setIsProfileOpen(!isProfileOpen);
               setIsPortalDropdownOpen(false);
@@ -432,34 +436,46 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
             <div className="w-8 h-8 rounded-full bg-brand-dark flex items-center justify-center text-white font-semibold flex-shrink-0 text-sm">
               {displayName.charAt(0).toUpperCase() || 'U'}
             </div>
-            <div className={isAr ? 'text-right' : 'text-left'}>
+            <div className={`hidden md:block ${isAr ? 'text-right' : 'text-left'}`}>
               <p className="font-semibold text-xs text-gray-800 flex items-center gap-1">
                 {displayName} <ChevronDown size={14} className="text-gray-500" />
               </p>
-              <p className="text-[11px] text-gray-500 capitalize">{role ? (portalNames[role]?.[isAr ? 'ar' : 'en'] || role) : t('topNav.role')}</p>
+              <p className="text-[11px] text-gray-500">{role ? (portalNames[role]?.[isAr ? 'ar' : 'en'] || role) : t('topNav.role')}</p>
             </div>
-          </div>
+          </button>
 
           {isProfileOpen && (
-            <div className={`absolute mt-2 w-52 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-50 animate-scale-up ${isAr ? 'left-0' : 'right-0'}`}>
-              <div className="px-4 py-2 border-b border-gray-100 md:hidden">
-                <p className="font-bold text-sm text-gray-800 truncate">{displayName}</p>
-                <p className="text-xs text-gray-500 capitalize">{role}</p>
+            <div className={`absolute mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 p-2 z-50 animate-scale-up ${isAr ? 'left-0' : 'right-0'}`}>
+              <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-3">
+                <div className="w-10 h-10 rounded-full bg-brand-dark flex items-center justify-center text-white font-semibold flex-shrink-0">
+                  {displayName.charAt(0).toUpperCase() || 'U'}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-gray-900">{displayName}</p>
+                  {user?.email && <p className="truncate text-xs text-gray-500">{user.email}</p>}
+                  <p className="mt-0.5 truncate text-[11px] font-semibold text-brand-dark">
+                    {role ? (portalNames[role]?.[isAr ? 'ar' : 'en'] || role) : ''}
+                  </p>
+                </div>
               </div>
-              <button 
-                onClick={() => {
-                  setIsProfileOpen(false);
-                  setIsChangePasswordOpen(true);
-                }}
-                className={`w-full px-4 py-2.5 text-xs text-gray-700 hover:bg-gray-50 font-bold transition flex items-center gap-2 cursor-pointer border-b border-gray-100 ${isAr ? 'text-right' : 'text-left'}`}
+
+              <p className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">{isAr ? 'الحساب' : 'Account'}</p>
+              <button
+                type="button"
+                onClick={() => { setIsProfileOpen(false); setIsChangePasswordOpen(true); }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
               >
-                <KeyRound size={14} className="text-[#A11212]" />
-                <span>{isAr ? 'تغيير كلمة المرور' : 'Change Password'}</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-600"><KeyRound size={16} /></span>
+                {isAr ? 'تغيير كلمة المرور' : 'Change password'}
               </button>
-              <button 
+
+              <div className="my-2 border-t border-gray-100" />
+              <button
+                type="button"
                 onClick={signOut}
-                className={`w-full px-4 py-2.5 text-xs text-red-600 hover:bg-red-50 font-bold transition flex items-center gap-2 cursor-pointer ${isAr ? 'text-right' : 'text-left'}`}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-sm font-medium text-red-600 hover:bg-red-50 cursor-pointer"
               >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-50 text-red-600"><LogOut size={16} /></span>
                 {t('sidebar.logout')}
               </button>
             </div>
