@@ -48,8 +48,9 @@ export default function RepeatingWorks({ staff, isAr, onAssign, onCount }: Props
   const [owingOnly, setOwingOnly] = useState(false);
 
   const load = useCallback(async () => {
-    const svc = await supabase.from('services').select('*').in('duration_type', REPEATING_CYCLES).neq('status', 'cancelled');
-    const list = svc.data || [];
+    const svc = await supabase.from('services').select('*').in('duration_type', REPEATING_CYCLES);
+    // filtered here: a database without the "cancelled" status rejects it in a query
+    const list = (svc.data || []).filter((w: any) => w.status !== 'cancelled');
     const ids = list.map((w: any) => w.id);
     const clientIds = Array.from(new Set(list.map((w: any) => w.client_id).filter(Boolean))) as string[];
     const [who, register] = await Promise.all([

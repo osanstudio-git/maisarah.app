@@ -134,8 +134,8 @@ export default function CRMLeadManagement() {
   // works in Assign Work that repeat, for the tab badge
   const [repeatingCount, setRepeatingCount] = useState(0);
   useEffect(() => {
-    supabase.from('services').select('id').in('duration_type', REPEATING_CYCLES).neq('status', 'cancelled')
-      .then(({ data }) => { if (data) setRepeatingCount(data.length); });
+    supabase.from('services').select('status').in('duration_type', REPEATING_CYCLES)
+      .then(({ data }) => { if (data) setRepeatingCount(data.filter((w: any) => w.status !== 'cancelled').length); });
   }, []);
 
   // Filters

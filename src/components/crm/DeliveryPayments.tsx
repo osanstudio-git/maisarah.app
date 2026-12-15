@@ -57,13 +57,15 @@ export default function DeliveryPayments({ leads, isAr, onConvert, onAssign }: P
 
   const load = useCallback(async () => {
     if (!idKey) { setWorks([]); setLines([]); setLoading(false); return; }
-    const svc = await supabase.from('services').select('*').in('client_id', idKey.split(',')).neq('status', 'cancelled');
-    const ids = (svc.data || []).map((w: any) => w.id);
+    const svc = await supabase.from('services').select('*').in('client_id', idKey.split(','));
+    // filtered here: a database without the "cancelled" status rejects it in a query
+    const list = (svc.data || []).filter((w: any) => w.status !== 'cancelled');
+    const ids = list.map((w: any) => w.id);
     const register = ids.length
       ? await supabase.from('dsr_entries').select('service_id, status, amount, paid_amount, remaining_balance').in('service_id', ids)
       : null;
     setError(svc.error?.message || register?.error?.message || '');
-    setWorks(svc.data || []);
+    setWorks(list);
     setLines(register?.data || []);
     setLoading(false);
   }, [idKey]);
