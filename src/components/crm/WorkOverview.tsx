@@ -36,8 +36,8 @@ const count = (list: any[], g: Group) => list.filter(w => groupOf(w.status) === 
 /** All works by department, then by employee, then the works of one employee. */
 export default function WorkOverview({ isAr, staff, clients, onOpenClient, onChanged, lockDepartment, mineSwitch }: Props) {
   const { user } = useAuth();
-  const { scope, setScope, mine: mineOn, isMyWork } = useMyScope(user?.id, staff.find(s => s.id === user?.id)?.name);
-  const mine = !!mineSwitch && mineOn;
+  const { scope, setScope, mine: mineOn, locked, isMyWork } = useMyScope(user?.id, staff.find(s => s.id === user?.id)?.name);
+  const mine = (!!mineSwitch || locked) && mineOn;
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const [works, setWorks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -155,7 +155,7 @@ export default function WorkOverview({ isAr, staff, clients, onOpenClient, onCha
       {/* Departments */}
       <div className={CARD}>
         <div className="mb-3 flex items-center justify-between gap-3">
-          {mineSwitch && <ScopeSwitch scope={scope} onChange={setScope} isAr={isAr} />}
+          {mineSwitch && !locked && <ScopeSwitch scope={scope} onChange={setScope} isAr={isAr} />}
           <div>
             <h4 className="text-xs font-black uppercase tracking-wide text-gray-800">{t('Assigned works by department', 'الأعمال حسب القسم')}</h4>
             <p className="mt-0.5 text-[11px] text-gray-500">{t('Click a department to see its employees.', 'اضغط على قسم لعرض موظفيه.')}</p>

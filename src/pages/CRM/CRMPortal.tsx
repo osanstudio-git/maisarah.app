@@ -17,6 +17,9 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
 import { supabase } from '../../lib/supabaseClient';
+import { useAuth } from '../../hooks/useAuth';
+import { useMyScope } from '../../utils/myScope';
+import { parseLeadNotes } from '../../utils/salesCrmSync';
 import EngagementLetterModal from '../../components/crm/EngagementLetterModal';
 import BookkeepingProposalModal from '../../components/crm/BookkeepingProposalModal';
 import TaxInvoiceModal from '../../components/crm/TaxInvoiceModal';
@@ -164,9 +167,45 @@ export default function CRMPortal() {
 
   // ── Supabase-backed state ─────────────────────────────────────────────────
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [quotations, setQuotations] = useState<Quotation[]>([]);
-  const [b2bPartnersList, setB2bPartnersList] = useState<any[]>([]);
+  const [allClients, setClients] = useState<Client[]>([]);
+  const [allQuotations, setQuotations] = useState<Quotation[]>([]);
+  const [allPartners, setB2bPartnersList] = useState<any[]>([]);
+
+  // A sales person sees only their own clients, quotations and B2B partners.
+  // Everyone else (CRM, manager) keeps seeing everything.
+  const { user: me, role: myRole } = useAuth();
+  const salesOnly = myRole === 'sales';
+  const myScope = useMyScope(me?.id, me?.user_metadata?.full_name);
+  const [myLeadIds, setMyLeadIds] = useState<Set<string>>(new Set());
+  const [myPartnerNames, setMyPartnerNames] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!salesOnly || !me?.id) return;
+    let alive = true;
+    supabase.from('crm_leads').select('id, notes').eq('assigned_to', me.id).then(({ data }) => {
+      if (!alive) return;
+      setMyLeadIds(new Set((data || []).map((l: any) => l.id)));
+      setMyPartnerNames(new Set((data || []).map((l: any) => String(parseLeadNotes(l.notes).meta.b2b_partner || '').trim().toLowerCase()).filter(n => n && !n.startsWith('none'))));
+    });
+    return () => { alive = false; };
+  }, [salesOnly, me?.id]);
+  // Until the sales person's clients are loaded nothing is shown, instead of showing everything
+  const clients = useMemo(
+    () => (salesOnly ? (myScope.ready ? allClients.filter(c => myScope.isMyClient(c.id)) : []) : allClients),
+    [salesOnly, allClients, myScope],
+  );
+  const quotations = useMemo(
+    () => (salesOnly ? allQuotations.filter(q => q.createdBy === me?.id || (!!q.leadId && myLeadIds.has(q.leadId))) : allQuotations),
+    [salesOnly, allQuotations, me?.id, myLeadIds],
+  );
+  const b2bPartnersList = useMemo(() => {
+    if (!salesOnly) return allPartners;
+    const linked = new Set(clients.map(c => c.b2b_partner_id).filter(Boolean));
+    return allPartners.filter(p => linked.has(p.id) || myPartnerNames.has(String(p.name || '').trim().toLowerCase()));
+  }, [salesOnly, allPartners, clients, myPartnerNames]);
+  // The company dashboard and the Business Club are for CRM and managers, not for sales
+  useEffect(() => {
+    if (salesOnly && (activeTab === 'dashboard' || activeTab === 'club')) navigate('/sales', { replace: true });
+  }, [salesOnly, activeTab, navigate]);
 
   // ── Unified Clients & B2B Hub View States ──
   const [clientHubView, setClientHubView] = useState<'all_clients' | 'b2b_partners' | 'b2b_clients' | 'direct_clients'>('all_clients');
@@ -1103,7 +1142,7 @@ export default function CRMPortal() {
           // a draft becomes a real quotation now
           const num = `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
           if (await sendDraft(editingQuoteId, 'sent', num)) {
-            const cid = clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
+            const cid = clientIdForQuoteName(finalClientName, allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
             let leadId: string | null = quoteForm.leadId || null;
             if (!leadId && !cid) {
               const { data: auth } = await supabase.auth.getUser();
@@ -1122,7 +1161,7 @@ export default function CRMPortal() {
       } else {
         const quoteNum = asDraft ? draftNumber('QT') : `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
-        const quoteClientId = clientIdForQuoteName(finalClientName, clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
+        const quoteClientId = clientIdForQuoteName(finalClientName, allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
         // Not from a lead and not a registered client: add it to the lead pipeline
         let quoteLeadId: string | null = quoteForm.leadId || null;
         const { data: auth } = await supabase.auth.getUser();
@@ -1207,7 +1246,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       const existingClientId = clientIdForQuoteName(
         quotation.companyName || quotation.clientName,
-        clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))
+        allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))
       );
       let newClient: { id: string } | null = existingClientId ? { id: existingClientId } : null;
       if (!newClient) {
@@ -1218,6 +1257,7 @@ This will add the client (if not already registered), a job task and an unpaid D
           phone: quotation.phone || '',
           monthly_billing: quotation.budget,
           source: quotation.type === 'B2B' ? 'b2b' : 'direct',
+          ...(salesOnly && me?.id ? { assigned_employee_id: me.id } : {}),
         }]).select().maybeSingle();
         if (clientErr) console.warn('Client insert notice:', clientErr.message);
         newClient = created;
@@ -1381,6 +1421,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         b2b_partner_name: selectedPartner ? selectedPartner.name : null,
         ...(selectedPartner ? { partner_role: clientForm.partnerRole } : {}),
         notes: clientForm.notes || null,
+        ...(salesOnly && me?.id ? { assigned_employee_id: me.id } : {}),
       };
 
       let newClient: any = null;
@@ -1672,6 +1713,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       const clientPayload: any = {
         id: finalClientId,
+        ...(salesOnly && me?.id ? { assigned_employee_id: me.id } : {}),
         company_name: clientName,
         contact_person: (onboardForm.name || clientName).trim(),
         cr_number: clientType === 'B2B' ? (onboardForm.registrationNumber?.trim() || null) : null,
@@ -2451,14 +2493,14 @@ This will add the client (if not already registered), a job task and an unpaid D
                               >
                                 {isAr ? 'تكليف عمل' : 'Assign work'}
                               </button>
-                              <button
+                              {!salesOnly && <button
                                 type="button"
                                 title={isAr ? 'أرشفة العميل' : 'Archive client'}
                                 onClick={e => { e.stopPropagation(); void handleArchiveClient(client); }}
                                 className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-400 hover:border-red-300 hover:text-red-600 cursor-pointer"
                               >
                                 <Trash2 size={13} />
-                              </button>
+                              </button>}
                               <ChevronRight size={16} className="rtl:rotate-180" />
                             </div>
                           </td>
@@ -4609,7 +4651,7 @@ This will add the client (if not already registered), a job task and an unpaid D
           try {
             const fee = Number(letterData.totalFeeOMR) || 0;
             const row = {
-              client_id: clientIdForQuoteName(letterData.clientName || '', clients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))),
+              client_id: clientIdForQuoteName(letterData.clientName || '', allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))),
               client_name: letterData.clientName || 'Client',
               client_type: 'B2B',
               subtotal: fee,

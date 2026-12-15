@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../hooks/useAuth';
 
 /**
  * "All / Mine" for the CRM pages. One rule everywhere:
@@ -16,29 +17,39 @@ const read = (): Scope => {
 };
 
 export function useMyScope(userId?: string | null, myName?: string) {
-  const [scope, setScopeState] = useState<Scope>(read);
+  const { role } = useAuth();
+  // A sales person always sees only their own leads, clients and works: no "All"
+  const locked = role === 'sales';
+  const [chosen, setScopeState] = useState<Scope>(read);
   const [clientIds, setClientIds] = useState<Set<string>>(new Set());
+  const [ready, setReady] = useState(false);
+  const scope: Scope = locked ? 'mine' : chosen;
   const mine = scope === 'mine';
 
   const setScope = useCallback((next: Scope) => {
+    if (locked) return;
     setScopeState(next);
     try { localStorage.setItem(KEY, next); } catch { /* private window */ }
-  }, []);
+  }, [locked]);
 
   // Clients I supervise + clients of works I assigned. Only loaded when "Mine" is on.
   useEffect(() => {
     if (!mine || !userId) return;
     let alive = true;
     (async () => {
-      const [supervised, assigned] = await Promise.all([
+      const [supervised, assigned, fromMyLeads] = await Promise.all([
         supabase.from('clients').select('id').eq('assigned_employee_id', userId),
         supabase.from('services').select('client_id').eq('assigned_by', userId),
+        // clients that came from my own leads
+        supabase.from('crm_leads').select('converted_client_id').eq('assigned_to', userId).not('converted_client_id', 'is', null),
       ]);
       if (!alive) return;
       const ids = new Set<string>();
       (supervised.data || []).forEach((c: any) => ids.add(c.id));
       (assigned.data || []).forEach((s: any) => { if (s.client_id) ids.add(s.client_id); });
+      (fromMyLeads.data || []).forEach((l: any) => { if (l.converted_client_id) ids.add(l.converted_client_id); });
       setClientIds(ids);
+      setReady(true);
     })();
     return () => { alive = false; };
   }, [mine, userId]);
@@ -55,7 +66,7 @@ export function useMyScope(userId?: string | null, myName?: string) {
   );
 
   return useMemo(
-    () => ({ scope, setScope, mine, isMyWork, isMyClient, isMyLead }),
-    [scope, setScope, mine, isMyWork, isMyClient, isMyLead]
+    () => ({ scope, setScope, mine, locked, ready: ready || !mine, isMyWork, isMyClient, isMyLead }),
+    [scope, setScope, mine, locked, ready, isMyWork, isMyClient, isMyLead]
   );
 }

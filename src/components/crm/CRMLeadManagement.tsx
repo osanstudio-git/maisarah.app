@@ -180,7 +180,7 @@ export default function CRMLeadManagement() {
 
   // All / Mine (same rule as the CRM dashboard)
   const myName = staff.find(s => s.id === user?.id)?.name;
-  const { scope, setScope, mine, isMyWork, isMyLead } = useMyScope(user?.id, myName);
+  const { scope, setScope, mine, locked, isMyWork, isMyLead } = useMyScope(user?.id, myName);
   useEffect(() => {
     supabase.from('services').select('status, assigned_by, client_id').in('duration_type', REPEATING_CYCLES)
       .then(({ data }) => {
@@ -1506,7 +1506,7 @@ export default function CRMLeadManagement() {
           <p className="text-sm text-gray-500">{isAr ? 'من أول تواصل حتى التنفيذ والتحصيل' : 'From first contact to delivery and payment'}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ScopeSwitch scope={scope} onChange={setScope} isAr={isAr} />
+          {!locked && <ScopeSwitch scope={scope} onChange={setScope} isAr={isAr} />}
           <button
             type="button"
             onClick={() => fetchLeads()}
@@ -1542,7 +1542,7 @@ export default function CRMLeadManagement() {
           { id: 'calls', label: isAr ? 'مكالمات المبيعات' : 'Sales calls', count: waitingCalls },
           { id: 'delivery', label: isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments', count: stats.wonCount },
           { id: 'recurring', label: isAr ? 'الأعمال الدورية' : 'Repeating works', count: repeatingCount },
-        ] as const).map(t => {
+        ] as const).filter(t => !locked || (t.id !== 'handed' && t.id !== 'delivery')).map(t => {
           const active = activeTab === t.id || (t.id === 'pipeline' && activeTab === 'table');
           return (
             <button

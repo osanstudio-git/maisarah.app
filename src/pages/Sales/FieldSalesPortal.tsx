@@ -77,7 +77,9 @@ export default function FieldSalesPortal() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const t = (en: string, ar: string) => (isAr ? ar : en);
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  // a sales person does not see other sales people's leads
+  const salesOnly = role === 'sales';
   const navigate = useNavigate();
   // "Add lead" has its own address, so the phone's Back button returns to the list
   const adding = useLocation().pathname.endsWith('/add');
@@ -159,7 +161,7 @@ export default function FieldSalesPortal() {
 
   const isOpen = (l: Lead) => l.stage !== 'won' && l.stage !== 'lost';
   const isDue = (l: Lead) => isOpen(l) && !!l.followUp && l.followUp <= today();
-  const tab: Tab = adding ? 'add' : picked || 'mine';
+  const tab: Tab = adding ? 'add' : (salesOnly && picked === 'team' ? 'mine' : picked) || 'mine';
   const goTo = (next: Tab) => {
     setMessage(null);
     if (next === 'add') return navigate('/sales/add');
@@ -465,8 +467,8 @@ export default function FieldSalesPortal() {
         {stat(t('Won this month', 'المكسوبة هذا الشهر'), `${wonThisMonth.length} · OMR ${wonThisMonth.reduce((sum, l) => sum + l.value, 0).toFixed(3)}`)}
       </div>
 
-      <div className="grid grid-cols-5 gap-1 rounded-xl border border-gray-200 bg-white p-1">
-        {([['calls', `${t('To call', 'للاتصال')}${toCall.length ? ` (${toCall.length})` : ''}`], ['mine', t('My leads', 'فرصي')], ['team', t('Team leads', 'فرص الفريق')], ['add', t('Add lead', 'إضافة فرصة')], ['visits', t('Visits', 'الزيارات')]] as [Tab, string][]).map(([id, name]) => (
+      <div className={`grid ${salesOnly ? 'grid-cols-4' : 'grid-cols-5'} gap-1 rounded-xl border border-gray-200 bg-white p-1`}>
+        {([['calls', `${t('To call', 'للاتصال')}${toCall.length ? ` (${toCall.length})` : ''}`], ['mine', t('My leads', 'فرصي')], ['team', t('Team leads', 'فرص الفريق')], ['add', t('Add lead', 'إضافة فرصة')], ['visits', t('Visits', 'الزيارات')]] as [Tab, string][]).filter(([id]) => !(salesOnly && id === 'team')).map(([id, name]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => goTo(id)}
             className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === id ? 'bg-[#A11212] text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
             {name}

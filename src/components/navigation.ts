@@ -108,6 +108,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'خط تأهيل وإدارة الفرص' : 'Lead Pipeline & Intake', icon: Layers, path: '/crm/leads' },
         { title: isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B Hub', icon: Building2, path: '/crm/clients' },
         { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
+        { title: isAr ? 'تكليف الأعمال' : 'Assign Work', icon: Layers, path: '/crm/combo' },
         { title: L('Attendance & Leave', 'الحضور والإجازات'), icon: Clock, path: '/employee/hr' },
         { title: t('messaging.messages'), icon: MessageCircle, path: '/crm/messages' },
         { title: t('vault.documents'), icon: Folder, path: '/crm/documents' },
