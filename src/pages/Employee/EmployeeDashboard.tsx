@@ -128,10 +128,11 @@ const EmployeeDashboard = () => {
       const myDepartments = [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))];
       const since = new Date(Date.now() - 60 * 86400000).toISOString();
 
-      const [servicesRes, annRes, dsr] = await Promise.all([
+      const [servicesRes, invoicesRes, annRes, dsr] = await Promise.all([
         supabase
           .from('services')
-          .select('id, title, status, employee_id, department_id, client_id, created_at, updated_at, invoice_issued, clients(company_name, is_archived)'),
+          .select('id, title, status, employee_id, department_id, client_id, created_at, updated_at, clients(company_name, is_archived)'),
+        supabase.from('invoices').select('service_id'),
         supabase
           .from('announcements')
           .select('id, title, content, created_at, target_role')
@@ -143,6 +144,9 @@ const EmployeeDashboard = () => {
       ]);
 
       if (servicesRes.error) throw servicesRes.error;
+      // works that already have an invoice (if invoices cannot be read, none are counted as missing)
+      const invoiced = new Set<string>(((invoicesRes.data as any[]) || []).map(i => i.service_id).filter(Boolean));
+      const invoicesKnown = !invoicesRes.error;
 
       // Same rule as the Tasks page; "Mine" narrows it to works given to me
       const works: DashWork[] = ((servicesRes.data as any[]) || [])
@@ -154,7 +158,7 @@ const EmployeeDashboard = () => {
         })
         .map(row => {
           const client = Array.isArray(row.clients) ? row.clients[0] : row.clients;
-          return { ...row, status: row.status === 'ongoing' ? 'started' : row.status, client_name: client?.company_name || '' } as DashWork;
+          return { ...row, status: row.status === 'ongoing' ? 'started' : row.status, client_name: client?.company_name || '', has_invoice: invoicesKnown ? invoiced.has(row.id) : true } as DashWork;
         });
       setSummary(summarizeWorks(works));
 

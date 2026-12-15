@@ -44,3 +44,9 @@ body {
 [dir='rtl'] .tracking-wider,
 [dir='rtl'] .tracking-widest { letter-spacing: 0; }
 [dir='rtl'] .uppercase { text-transform: none; }
+
+/* Wide tables: a visible, thin sideways scrollbar in every browser */
+.table-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}

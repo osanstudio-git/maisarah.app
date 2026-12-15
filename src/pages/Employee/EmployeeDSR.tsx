@@ -1120,25 +1120,25 @@ Cancel = add "${finalCompanyName}" as a new client`
 
       {/* DSR Data Table */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-start text-xs border-collapse min-w-[1200px]">
+        <div className="table-scroll max-h-[70vh] overflow-auto">
+          <table className="w-full text-start text-xs border-collapse min-w-[820px] xl:min-w-[1200px]">
             <thead>
               <tr className="bg-gray-100/80 border-b border-gray-200 text-gray-700 uppercase font-bold text-[11px] tracking-wider">
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'التاريخ' : 'Date'}</th>
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'الخدمة المنفذة' : 'Service'}</th>
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'الشركة (العميل)' : 'Company (Customer)'}</th>
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'السجل التجاري (7 أرقام)' : 'CR (7-Digits)'}</th>
-                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'حالة العمل' : 'Work Status'}</th>
-                <th className="px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'المبلغ المحصل' : 'Amount'}</th>
-                <th className="px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'الحكومي' : 'Gov Fee'}</th>
-                <th className="px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'هامش الربح' : 'Net Margin'}</th>
-                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'حالة السداد' : 'Payment'}</th>
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'تاريخ السداد' : 'Payment Date'}</th>
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
-                <th className="px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'ملاحظة' : 'Note'}</th>
-                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الاعتماد المحاسبي' : 'Audit Status'}</th>
-                <th className="px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
-                <th className="px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+                <th className="sticky top-0 start-0 z-30 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'التاريخ' : 'Date'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'الخدمة المنفذة' : 'Service'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'الشركة (العميل)' : 'Company (Customer)'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'السجل التجاري (7 أرقام)' : 'CR (7-Digits)'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'حالة العمل' : 'Work Status'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'المبلغ المحصل' : 'Amount'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'الحكومي' : 'Gov Fee'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'هامش الربح' : 'Net Margin'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'حالة السداد' : 'Payment'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'تاريخ السداد' : 'Payment Date'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'ملاحظة' : 'Note'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الاعتماد المحاسبي' : 'Audit Status'}</th>
+                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
+                <th className="sticky top-0 end-0 z-30 bg-gray-100 px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
@@ -1150,7 +1150,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   }`}
                 >
                   {/* Date */}
-                  <td className="px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
+                  <td className="sticky start-0 z-[5] bg-white px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
                     <div className="font-mono">{formatDateDMY(e.date)}</div>
                     {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
                       <span
@@ -1230,7 +1230,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Gov Fee */}
-                  <td className="px-3 py-2.5 text-end text-amber-700 font-semibold border-e border-gray-200 whitespace-nowrap">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-end text-amber-700 font-semibold border-e border-gray-200 whitespace-nowrap">
                     OMR {e.gov_fee.toFixed(3)}
                   </td>
 
@@ -1260,12 +1260,12 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Payment Method */}
-                  <td className="px-3 py-2.5 text-gray-700 border-e border-gray-200 whitespace-nowrap font-medium">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-gray-700 border-e border-gray-200 whitespace-nowrap font-medium">
                     {e.payment_method || <span className="text-gray-300">—</span>}
                   </td>
 
                   {/* Accountant Note */}
-                  <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 max-w-[200px]">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-gray-600 border-e border-gray-200 max-w-[200px]">
                     <span className="truncate block font-serif text-[11px] text-gray-500 italic">
                       {e.accountant_note || <span className="text-gray-300 italic">—</span>}
                     </span>
@@ -1285,7 +1285,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Tally Invoice Status (Created / Not Created) */}
-                  <td className="px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={async () => {
@@ -1308,7 +1308,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Actions (Edit & Delete only) */}
-                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                  <td className="sticky end-0 z-[5] bg-white px-3 py-2.5 text-center whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1.5">
                       <button
                         onClick={() => setEditingEntry({ ...e })}

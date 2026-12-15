@@ -47,7 +47,8 @@ export interface DashWork {
   client_id?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  invoice_issued?: boolean | null;
+  /** True when an invoice exists for this work */
+  has_invoice?: boolean;
   client_name: string;
 }
 
@@ -119,7 +120,7 @@ export function summarizeWorks(works: DashWork[], now = new Date()): WorkSummary
     avgDays: lengths.length ? Math.round((lengths.reduce((s, n) => s + n, 0) / lengths.length) * 10) / 10 : null,
     oldest: oldest ? { title: oldest.w.title, days: oldest.days } : null,
     oldCount: aged.filter(a => a.days > OLD_DAYS).length,
-    notInvoiced: done.filter(w => !w.invoice_issued).length,
+    notInvoiced: done.filter(w => !w.has_invoice).length,
     attention,
     byType: Array.from(types, ([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count).slice(0, 6),
   };
