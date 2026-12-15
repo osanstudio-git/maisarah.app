@@ -40,6 +40,20 @@ export function MemberPanel({ member, bookings, events, isAr, onClose, onChanged
     else onChanged(message);
   };
 
+  const remove = async () => {
+    if (!window.confirm(L(
+      `Delete ${member.full_name} from the Business Club? Their event bookings will be removed too. The client account and login are not deleted.`,
+      `حذف ${member.full_name} من نادي الأعمال؟ سيتم حذف حجوزاته أيضاً. لن يتم حذف حساب العميل أو تسجيل دخوله.`,
+    ))) return;
+    setBusy(true);
+    setError('');
+    const { data, error: deleteError } = await supabase.from('business_club_members').delete().eq('id', member.id).select('id');
+    setBusy(false);
+    if (deleteError) setError(deleteError.message);
+    else if (!data?.length) setError(L('Not deleted. You may not have permission.', 'لم يتم الحذف. قد لا تملك الصلاحية.'));
+    else onChanged(L('Member deleted', 'تم حذف العضو'));
+  };
+
   const changePoints = async (sign: 1 | -1) => {
     const amount = Math.abs(Math.round(Number(points)));
     if (!amount) return;
@@ -130,7 +144,7 @@ export function MemberPanel({ member, bookings, events, isAr, onClose, onChanged
           )}
         </section>
 
-        <div className="border-t border-gray-200 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
           {member.status === 'active' ? (
             <button
               type="button"
@@ -149,6 +163,9 @@ export function MemberPanel({ member, bookings, events, isAr, onClose, onChanged
               {L('Activate membership', 'تفعيل العضوية')}
             </button>
           )}
+          <button type="button" disabled={busy} onClick={() => void remove()} className="text-sm font-medium text-red-600 hover:underline cursor-pointer">
+            {L('Delete member', 'حذف العضو')}
+          </button>
         </div>
       </div>
     </Modal>
