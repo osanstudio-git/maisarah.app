@@ -28,6 +28,7 @@ import { REPEATING_CYCLES } from '../../utils/workPayment';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import ScopeSwitch from '../common/ScopeSwitch';
+import HandedOverLeads from './HandedOverLeads';
 import { useMyScope } from '../../utils/myScope';
 import {
   type SalesStage,
@@ -76,6 +77,7 @@ export interface CRMLead {
   referred_by?: LeadMetadata['referred_by'];
   handed_by?: LeadMetadata['handed_by'];
   handover_note?: string;
+  handed_at?: string;
   expected_close?: string;
   next_followup?: string;
   closed_at?: string | null;
@@ -134,7 +136,7 @@ export default function CRMLeadManagement() {
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
   const [loading, setLoading] = useState(true);
   // 'pipeline' and 'table' are the two views of the Leads tab
-  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'calls' | 'delivery' | 'recurring'>('pipeline');
+  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'handed' | 'calls' | 'delivery' | 'recurring'>('pipeline');
   // numbers sent to sales people that nobody has called yet or finished with
   // who sent / holds each number nobody has finished with (for the badge)
   const [waitingList, setWaitingList] = useState<{ by?: string; to?: string | null }[]>([]);
@@ -308,6 +310,7 @@ export default function CRMLeadManagement() {
             referred_by: meta.referred_by,
             handed_by: meta.handed_by,
             handover_note: meta.handover_note,
+            handed_at: meta.handed_at,
             expected_close: meta.expected_close || '',
             next_followup: meta.next_followup || '',
             closed_at: meta.closed_at || null,
@@ -1219,6 +1222,11 @@ export default function CRMLeadManagement() {
       const ownerName = staff.find(x => x.id === leadForm.owner_id)?.name;
       if (ownerName) meta.owner = ownerName;
       const newOwner = !!leadForm.owner_id && leadForm.owner_id !== (editingLead?.assigned_to || '');
+      // giving the lead to someone else is a hand-over: keep who did it
+      if (newOwner && leadForm.owner_id !== user?.id) {
+        meta.handed_by = { id: user?.id || '', name: myName || user?.user_metadata?.full_name || user?.email || 'CRM' };
+        meta.handed_at = new Date().toISOString();
+      }
 
       const encodedNotes = encodeLeadNotes(leadForm.notes.trim(), meta);
       const dbStatus = stage === 'won' ? 'accepted' : stage === 'lost' ? 'rejected' : stage;
@@ -1400,6 +1408,12 @@ export default function CRMLeadManagement() {
     };
   }, [scopedLeads]);
 
+  // Leads a CRM person handed to sales (Mine = the ones I handed over)
+  const handedLeads = useMemo(
+    () => leads.filter(l => !!l.handed_by && (!mine || l.handed_by.id === user?.id)),
+    [leads, mine, user?.id]
+  );
+
   const wonLeads = useMemo(() => scopedLeads.filter(l => l.status === 'won'), [scopedLeads]);
 
   // Registered B2B partners, plus any name already saved on a lead
@@ -1523,6 +1537,7 @@ export default function CRMLeadManagement() {
       <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
         {([
           { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: scopedLeads.length },
+          { id: 'handed', label: isAr ? 'المسلّمة' : 'Handed over', count: handedLeads.length },
           { id: 'calls', label: isAr ? 'مكالمات المبيعات' : 'Sales calls', count: waitingCalls },
           { id: 'delivery', label: isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments', count: stats.wonCount },
           { id: 'recurring', label: isAr ? 'الأعمال الدورية' : 'Repeating works', count: repeatingCount },
@@ -1650,6 +1665,16 @@ export default function CRMLeadManagement() {
           onClose={() => { setConvertLead(null); fetchLeads(true); }}
           onConfirm={confirmConvert}
           onAssignMore={clientId => { setConvertLead(null); navigate(`/crm/combo/${clientId}`); }}
+        />
+      )}
+
+      {activeTab === 'handed' && (
+        <HandedOverLeads
+          leads={handedLeads}
+          quotationsMap={quotationsMap}
+          isAr={isAr}
+          onOpenClient={id => navigate(`/crm/clients/${id}`)}
+          onOpenLead={handleOpenEditModal}
         />
       )}
 

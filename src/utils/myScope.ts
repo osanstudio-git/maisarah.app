@@ -49,7 +49,7 @@ export function useMyScope(userId?: string | null, myName?: string) {
   );
   const isMyClient = useCallback((id?: string | null) => !!id && clientIds.has(id), [clientIds]);
   const isMyLead = useCallback(
-    (l: any) => !!userId && (l.assigned_to === userId || l.assignedTo === userId || l.handed_by?.id === userId || (!!myName && l.owner === myName)
+    (l: any) => !!userId && (l.assigned_to === userId || l.assignedTo === userId || (!!myName && l.owner === myName)
       || (!!l.converted_client_id && clientIds.has(l.converted_client_id))),
     [userId, myName, clientIds]
   );
