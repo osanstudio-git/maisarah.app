@@ -43,6 +43,7 @@ import { completeWork, reviewersOf, sendForReview } from '../../utils/workReview
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { debounce } from '../../utils/debounce';
+import { canSeeWork } from '../../utils/myWorks';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import BillingCycleOptions from '../../components/common/BillingCycleOptions';
 import { cycleLabel, dsrPayment, paymentInfo } from '../../utils/billing';
@@ -270,16 +271,8 @@ export default function Transactions() {
         .filter((task: any) => {
           const clientObj = Array.isArray(task.clients) ? task.clients[0] : task.clients;
           if (task.status === 'cancelled' || clientObj?.is_archived) return false;
-          if (role === 'manager' || role === 'admin') return true;
-          if (task.employee_id && user?.id && task.employee_id === user.id) return true;
-          if (ownOnly) return false;
-          // Not given to anyone yet: only that department can see it
-          if (!task.employee_id) {
-            if (task.department_id) return myDepartments.includes(normalizeDepartmentId(task.department_id));
-            return myDepartments.some(d => isServiceMatchingDepartment(task.title, d));
-          }
-          if (task.department_id && myDepartments.includes(normalizeDepartmentId(task.department_id))) return true;
-          return myDepartments.some(d => isServiceMatchingDepartment(task.title, d));
+          // one rule for the Tasks page and the dashboard
+          return canSeeWork(task, { userId: user?.id, role, departments: myDepartments, ownOnly });
         })
         .map((task: any) => {
           const budgetMatch = task.description?.match(/Contract Fee: OMR\s*(\d+(\.\d+)?)/i) || task.description?.match(/Fee: OMR\s*(\d+(\.\d+)?)/i);

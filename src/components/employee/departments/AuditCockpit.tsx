@@ -94,6 +94,8 @@ export const AuditCockpit: React.FC = () => {
   const [handoffModalOpen, setHandoffModalOpen] = useState(false);
   const [selectedAuditForHandoff, setSelectedAuditForHandoff] = useState<AuditEngagement | null>(null);
 
+  const [loadError, setLoadError] = useState('');
+
   const fetchAudits = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true);
     else setLoading(true);
@@ -106,7 +108,7 @@ export const AuditCockpit: React.FC = () => {
           .order('created_at', { ascending: false }),
         supabase
           .from('profiles')
-          .select('id, full_name, role, department_id'),
+          .select('id, full_name'),
         supabase
           .from('client_checklists')
           .select('client_id, department_id, is_completed')
@@ -115,6 +117,9 @@ export const AuditCockpit: React.FC = () => {
 
       if (servicesRes.error) {
         console.warn('Error fetching audit services:', servicesRes.error.message);
+        setLoadError(servicesRes.error.message);
+      } else {
+        setLoadError('');
       }
 
       const profilesMap = new Map<string, { id: string; full_name: string; role?: string }>();
@@ -198,6 +203,7 @@ export const AuditCockpit: React.FC = () => {
       setAudits(auditServices);
     } catch (err) {
       console.error('Failed to load real-time audit engagements:', err);
+      setLoadError((err as any)?.message || 'Could not load');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -385,6 +391,11 @@ export const AuditCockpit: React.FC = () => {
             <p className="text-xs font-bold text-gray-500">
               {isAr ? 'جاري تحميل ارتباطات التدقيق المباشرة...' : 'Loading live audit engagements...'}
             </p>
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-amber-300 bg-amber-50 px-6 py-10 text-center">
+            <p className="text-sm font-bold text-amber-900">{isAr ? 'تعذر تحميل ارتباطات التدقيق: ' : 'Could not load the audit engagements: '}{loadError}</p>
+            <button type="button" onClick={() => fetchAudits(false)} className="min-h-9 cursor-pointer rounded-lg border border-amber-400 bg-white px-4 text-xs font-bold text-amber-900 hover:bg-amber-100">{isAr ? 'إعادة المحاولة' : 'Retry'}</button>
           </div>
         ) : filteredAudits.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-14 px-6 text-center bg-white rounded-3xl border border-dashed border-gray-200">
