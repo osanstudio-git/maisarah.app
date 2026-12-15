@@ -38,7 +38,9 @@ export default function EmployeeManagement() {
 
   const load = useCallback(async () => {
     try {
+      console.log('[emp-debug] list reload started');
       const data = await loadEmployees();
+      console.log('[emp-debug] list reload done, people =', data.people.length);
       setPeople(data.people);
       setNewHires(data.newHires);
       setLoadError('');
@@ -68,6 +70,7 @@ export default function EmployeeManagement() {
   }, [load]);
 
   const changed = (text: string) => {
+    console.log('[emp-debug] changed() called, closing window:', text);
     setOpenId(null);
     setAdding(false);
     setHire(null);
@@ -87,6 +90,9 @@ export default function EmployeeManagement() {
     (department === 'all' || p.departmentId === department || p.extraDepartments.includes(department)),
   );
   const open = people.find(p => p.id === openId);
+  // TEMPORARY debug logging (remove after the Edit-window issue is solved)
+  useEffect(() => { console.log('[emp-debug] openId =', openId, '| person found =', !!open, '| people =', people.length); }, [openId, open, people.length]);
+  useEffect(() => { console.log('[emp-debug] page mounted'); return () => console.log('[emp-debug] page UNMOUNTED'); }, []);
 
   const tiles: { key: Only; label: string; value: number; icon: typeof Users }[] = [
     { key: 'all', label: L('Total staff', 'إجمالي الموظفين'), value: active.length, icon: Users },

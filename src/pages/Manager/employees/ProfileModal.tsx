@@ -81,7 +81,10 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
   const [editing, setEditing] = useState(false);
   // "Change access" opens the form already scrolled to the access section
   const [jumpToAccess, setJumpToAccess] = useState(false);
-  const startEdit = (toAccess = false) => { setJumpToAccess(toAccess); setEditing(true); };
+  const startEdit = (toAccess = false) => { console.log('[emp-debug] Edit pressed, toAccess =', toAccess); setJumpToAccess(toAccess); setEditing(true); };
+  // TEMPORARY debug logging
+  useEffect(() => { console.log('[emp-debug] window opened for', person.name); return () => console.log('[emp-debug] window CLOSED/unmounted'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { console.log('[emp-debug] editing =', editing); }, [editing]);
   useEffect(() => {
     if (editing && jumpToAccess) document.getElementById('profile-access')?.scrollIntoView({ block: 'start' });
   }, [editing, jumpToAccess]);
