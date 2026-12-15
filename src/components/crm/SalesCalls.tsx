@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState, useDeferredValue } from 'react';
 import { Loader2, PhoneForwarded, Plus, Search, X } from 'lucide-react';
 import { Modal } from '../manager/ClientForm';
-import { ServiceSelect } from '../common/ServicePicker';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
@@ -162,7 +161,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     if (!text.trim().includes('\n')) return;
     e.preventDefault();
     // a list with its heading row (Company, Owner, Contact, Country, CR) is read by its headings
-    const pasted = (parseSheet(text) || parseContacts(text)).map(c => ({ ...emptyContact(), ...c }));
+    const pasted = (parseSheet(text) || parseContacts(text)).map(c => ({ ...emptyContact(), ...c, email: '' }));
     setEntries(list => {
       const before = list.slice(0, index).filter(hasData);
       const after = list.slice(index + 1).filter(hasData);
@@ -355,19 +354,18 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
       )}
 
       {adding && (
-        <Modal title={t('Assign numbers', 'إسناد أرقام')} isAr={isAr} onClose={() => setAdding(false)}>
+        <Modal wide title={t('Assign numbers', 'إسناد أرقام')} isAr={isAr} onClose={() => setAdding(false)}>
           <form onSubmit={send} className="space-y-3">
             {message && !message.ok && <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900">{message.text}</p>}
             <div>
-              <p className="text-[11px] font-bold text-gray-500">{t('Contacts: a phone or an email for each. Everything else is optional.', 'جهات الاتصال: هاتف أو بريد لكل شخص. باقي الحقول اختيارية.')}</p>
-              <div className="mt-1 max-h-72 space-y-2 overflow-y-auto">
+              <p className="text-[11px] font-bold text-gray-500">{t('Contacts: a phone number for each. Everything else is optional.', 'جهات الاتصال: رقم هاتف لكل شخص. باقي الحقول اختيارية.')}</p>
+              <div className="mt-1 max-h-[50vh] space-y-2 overflow-y-auto">
                 {entries.map((c, i) => (
                   <div key={i} data-entry={i} className="relative rounded-lg border border-gray-200 bg-gray-50/50 p-2.5 pe-10">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                       <input value={c.company || ''} onChange={e => change(i, 'company', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Company name', 'اسم الشركة')} placeholder={t('Company name', 'اسم الشركة')} className={`${FIELD} min-w-0`} />
                       <input value={c.name || ''} onChange={e => change(i, 'name', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Owner name', 'اسم المالك')} placeholder={t('Owner name', 'اسم المالك')} className={`${FIELD} min-w-0`} />
                       <input type="tel" dir="ltr" value={c.phone || ''} onChange={e => change(i, 'phone', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Contact (phone)', 'الهاتف')} placeholder={t('Contact (phone)', 'الهاتف')} className={`${FIELD} min-w-0`} />
-                      <input type="text" inputMode="email" dir="ltr" value={c.email || ''} onChange={e => change(i, 'email', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Email', 'البريد')} placeholder={t('Email', 'البريد')} className={`${FIELD} min-w-0`} />
                       <input value={c.country || ''} onChange={e => change(i, 'country', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Country', 'الدولة')} placeholder={t('Country', 'الدولة')} className={`${FIELD} min-w-0`} />
                       <input inputMode="numeric" dir="ltr" value={c.cr || ''} onChange={e => change(i, 'cr', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('CR number', 'السجل التجاري')} placeholder={t('CR number', 'السجل التجاري')} className={`${FIELD} min-w-0`} />
                     </div>
@@ -384,7 +382,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
               <p className="text-xs font-bold text-gray-700">
                 {t(`${fresh.length} ready to send`, `${fresh.length} جاهزة للإرسال`)}
                 {skipped.length > 0 && <span className="block font-medium text-amber-800">{t('Skipped, already in the system or repeated:', 'تم تخطيها لأنها موجودة أو مكررة:')} {skipped.join(', ')}</span>}
-                {unusable.length > 0 && <span className="block font-medium text-amber-800">{t('Needs a full phone number or a correct email:', 'يحتاج رقم هاتف كامل أو بريد صحيح:')} {unusable.join(' | ')}</span>}
+                {unusable.length > 0 && <span className="block font-medium text-amber-800">{t('Needs a full phone number:', 'يحتاج رقم هاتف كاملاً:')} {unusable.join(' | ')}</span>}
               </p>
             )}
             <fieldset>
@@ -399,9 +397,6 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                 ))}
               </div>
             </fieldset>
-            <div className="text-[11px] font-bold text-gray-500">{t('Service to offer (optional)', 'الخدمة المعروضة (اختياري)')}
-              <div className="mt-1"><ServiceSelect noPeriod isAr={isAr} value={service} onChange={name => setService(name)} /></div>
-            </div>
             <button type="submit" className={`${PRIMARY} w-full`} disabled={busy || !fresh.length || !chosen.length}>
               {fresh.length ? t(`Send ${fresh.length} contacts`, `إرسال ${fresh.length} جهة اتصال`) : t('Send', 'إرسال')}
             </button>
