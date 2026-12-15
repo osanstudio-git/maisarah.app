@@ -165,7 +165,7 @@ export default function EmployeeDSR() {
           const scoped = all.filter(c =>
             isClientRelevantToDepartment(c, user?.id, effectiveDeptId, clientServicesMap, clientDsrSet)
           );
-          setClientsList(scoped.length > 0 ? scoped : all.slice(0, 15));
+          setClientsList(scoped);
         }
       } catch (err) {
         console.warn('Clients fetch note:', err);

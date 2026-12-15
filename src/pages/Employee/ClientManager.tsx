@@ -1,7 +1,7 @@
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import PeriodPicker from '../../components/common/PeriodPicker';
 import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { PartnerRoleChoice } from '../../components/dsr/PartnerRoleChoice';
 import { toPng } from 'html-to-image';
 import { createClient } from '@supabase/supabase-js';
@@ -238,14 +238,22 @@ const ClientDetail = ({
     loadClientData();
   }, [loadClientData]);
 
+  // Saves one field of a work. When it is not saved the caller puts the old value back.
+  const saveServiceField = async (serviceId: string, fields: Record<string, unknown>): Promise<boolean> => {
+    const { data, error } = await supabase.from('services').update(fields).eq('id', serviceId).select('id');
+    if (error || !data || data.length === 0) {
+      alert(error?.message || (isAr ? 'لم يتم الحفظ. لا تملك صلاحية تعديل هذا العمل.' : 'Not saved. You do not have permission to change this work.'));
+      return false;
+    }
+    return true;
+  };
+
   // Handle toggling sub-activity completion
   const handleToggleActivity = async (serviceId: string, currentActivities: any[], actId: string) => {
     const updated = currentActivities.map(a => a.id === actId ? { ...a, completed: !a.completed } : a);
     setServices(prev => prev.map(s => s.id === serviceId ? { ...s, activities: updated } : s));
-    try {
-      await supabase.from('services').update({ activities: updated }).eq('id', serviceId);
-    } catch (err) {
-      console.warn('Activity update error:', err);
+    if (!(await saveServiceField(serviceId, { activities: updated }))) {
+      setServices(prev => prev.map(s => s.id === serviceId ? { ...s, activities: currentActivities } : s));
     }
   };
 
@@ -257,10 +265,9 @@ const ClientDetail = ({
     const updated = [...(currentActivities || []), newAct];
     setServices(prev => prev.map(s => s.id === serviceId ? { ...s, activities: updated } : s));
     setNewJobActivityInput(prev => ({ ...prev, [serviceId]: '' }));
-    try {
-      await supabase.from('services').update({ activities: updated }).eq('id', serviceId);
-    } catch (err) {
-      console.warn('Activity add error:', err);
+    if (!(await saveServiceField(serviceId, { activities: updated }))) {
+      setServices(prev => prev.map(s => s.id === serviceId ? { ...s, activities: currentActivities || [] } : s));
+      setNewJobActivityInput(prev => ({ ...prev, [serviceId]: text }));
     }
   };
 
@@ -272,10 +279,8 @@ const ClientDetail = ({
     const updated = { ...base, [quarter]: nextVal };
 
     setServices(prev => prev.map(s => s.id === serviceId ? { ...s, quarterly_status: updated } : s));
-    try {
-      await supabase.from('services').update({ quarterly_status: updated }).eq('id', serviceId);
-    } catch (err) {
-      console.warn('Quarterly status update error:', err);
+    if (!(await saveServiceField(serviceId, { quarterly_status: updated }))) {
+      setServices(prev => prev.map(s => s.id === serviceId ? { ...s, quarterly_status: base } : s));
     }
   };
 
@@ -1024,6 +1029,8 @@ const ClientManager = () => {
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearch = useDeferredValue(searchTerm);
+  const [rowLimit, setRowLimit] = useState(50);
   const [filterStatus, setFilterStatus] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [registrationStep, setRegistrationStep] = useState<1 | 2>(1);
@@ -1425,7 +1432,7 @@ const ClientManager = () => {
         } else {
           // If no clients are specifically tagged yet, show unassigned clients
           const unassigned = allClients.filter(c => !c.assigned_employee_id && !clientServicesMap.has(c.id));
-          setClients(unassigned.length > 0 ? unassigned : allClients.slice(0, 15));
+          setClients(unassigned);
         }
       } else {
         setClients(allClients);
@@ -1993,10 +2000,10 @@ const ClientManager = () => {
 
   // ── Filtered list ─────────────────────────────────────────────────────────
   const filtered = clients.filter(c => {
-    const matchesSearch = c.company_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.cr_number || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.activity || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.b2b_partner_name || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = c.company_name.toLowerCase().includes(deferredSearch.toLowerCase()) ||
+      (c.cr_number || '').toLowerCase().includes(deferredSearch.toLowerCase()) ||
+      (c.activity || '').toLowerCase().includes(deferredSearch.toLowerCase()) ||
+      (c.b2b_partner_name || '').toLowerCase().includes(deferredSearch.toLowerCase());
 
     const matchesPartner = !selectedPartnerFilter ||
       c.b2b_partner_id === selectedPartnerFilter ||
@@ -2435,8 +2442,11 @@ const ClientManager = () => {
                 focus:border-[#A11212] focus:ring-2 focus:ring-[#A11212]/10 bg-white transition"
               />
             </div>
-            <span className="text-xs text-gray-500 font-semibold">
-              {isAr ? `عرض ${filtered.length} من ${clients.length} عميل` : `Showing ${filtered.length} of ${clients.length} clients`}
+            <span className="flex items-center gap-2 text-xs text-gray-500 font-semibold">
+              {isAr ? `عرض ${Math.min(rowLimit, filtered.length)} من ${filtered.length} عميل` : `Showing ${Math.min(rowLimit, filtered.length)} of ${filtered.length} clients`}
+              {filtered.length > rowLimit && (
+                <button type="button" onClick={() => setRowLimit(n => n + 50)} className="min-h-9 cursor-pointer rounded-lg border border-gray-200 bg-white px-3 font-bold text-gray-700 hover:bg-gray-50">{isAr ? 'عرض المزيد' : 'Show more'}</button>
+              )}
             </span>
           </div>
 
@@ -2497,7 +2507,7 @@ const ClientManager = () => {
                           <p className="text-sm font-medium">{t('employee.noClientsFound')}</p>
                         </td>
                       </tr>
-                    ) : filtered.map(client => {
+                    ) : filtered.slice(0, rowLimit).map(client => {
                       const stats = clientWorkCounts[client.id] || { total: 0, active: 0, completed: 0 };
                       const repName = client.representative_name || client.contact_person;
                       const repPhone = client.representative_phone || client.phone;
@@ -2675,7 +2685,7 @@ const ClientManager = () => {
 
               {/* Mobile Card List */}
               <div className="md:hidden divide-y divide-gray-100">
-                {filtered.map(client => {
+                {filtered.slice(0, rowLimit).map(client => {
                   const stats = clientWorkCounts[client.id] || { total: 0, active: 0, completed: 0 };
                   const repName = client.representative_name || client.contact_person;
                   const repPhone = client.representative_phone || client.phone;

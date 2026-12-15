@@ -1,7 +1,7 @@
 import PeriodPicker from '../../components/common/PeriodPicker';
 import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
@@ -33,15 +33,16 @@ import {
   LayoutList,
   List,
   Edit,
-  Trash2,
+  Ban,
   Plus
 } from 'lucide-react';
-import { addDSREntry, autoCreateDSREntryFromTask, deleteDSRsByTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry } from '../../utils/dsrSync';
+import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { departmentOfJob, loadStaff, type StaffMember } from '../../utils/assignWork';
 import { completeWork, reviewersOf, sendForReview } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
+import { debounce } from '../../utils/debounce';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import BillingCycleOptions from '../../components/common/BillingCycleOptions';
 import { cycleLabel, dsrPayment, paymentInfo } from '../../utils/billing';
@@ -148,7 +149,12 @@ export default function Transactions() {
   const [tasks, setTasks] = useState<ServiceTask[]>([]);
   const [clientsList, setClientsList] = useState<Array<{ id: string; company_name: string; cr_number?: string | null }>>([]);
   const [loading, setLoading] = useState(true);
+  // a client that is not in the list yet can be added while creating a work
+  const [newClient, setNewClient] = useState<{ name: string; cr: string; phone: string } | null>(null);
+  const [savingClient, setSavingClient] = useState(false);
+  const [clientMessage, setClientMessage] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearch = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
 
@@ -210,8 +216,8 @@ export default function Transactions() {
   }, [notification.show]);
 
   // ── Fetch Employee Tasks ──────────────────────────────────────────────────
-  const fetchTasks = useCallback(async () => {
-    setLoading(true);
+  const fetchTasks = useCallback(async (silent = false) => {
+    if (silent !== true) setLoading(true);
     try {
       // 1. Fetch services, invoices, and active clients in parallel
       const [servicesRes, invoicesRes, clientsRes] = await Promise.all([
@@ -300,6 +306,8 @@ export default function Transactions() {
 
   useEffect(() => {
     fetchTasks();
+    // one save fires several events: reload once, without the spinner
+    const reload = debounce(() => { void fetchTasks(true); }, 700);
 
     // Supabase Realtime Subscription for Task Updates & Invoices
     const channel = supabase
@@ -307,20 +315,17 @@ export default function Transactions() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'services' },
-        () => {
-          fetchTasks();
-        }
+        reload
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'invoices' },
-        () => {
-          fetchTasks();
-        }
+        reload
       )
       .subscribe();
 
     return () => {
+      reload.cancel();
       supabase.removeChannel(channel);
     };
   }, [fetchTasks]);
@@ -655,26 +660,62 @@ export default function Transactions() {
     }
   };
 
-  const handleDeleteTaskService = async (task: ServiceTask) => {
-    if (!window.confirm(isAr ? `هل أنت متأكد من حذف "${task.title}"؟` : `Are you sure you want to delete "${task.title}"?`)) {
+  const handleAddClient = async () => {
+    if (!newClient || savingClient) return;
+    const name = newClient.name.trim();
+    const cr = newClient.cr.replace(/\D/g, '').slice(0, 7);
+    if (!name) { setClientMessage(isAr ? 'اكتب اسم الشركة.' : 'Write the company name.'); return; }
+    setSavingClient(true);
+    setClientMessage('');
+    try {
+      // the same client must not be added twice: use the one that exists
+      const same = clientsList.find(c => (cr && c.cr_number === cr) || c.company_name.trim().toLowerCase() === name.toLowerCase());
+      if (same) {
+        setTaskForm(prev => ({ ...prev, client_id: same.id }));
+        setNewClient(null);
+        setClientMessage('');
+        return;
+      }
+      const { data, error } = await supabase
+        .from('clients')
+        .insert([{ company_name: name, cr_number: cr || null, phone: newClient.phone.trim() || null, compliance_status: 'Active', assigned_employee_id: user?.id || null, source: 'direct' }])
+        .select('id, company_name, cr_number')
+        .maybeSingle();
+      if (error || !data) throw error || new Error(isAr ? 'لم يتم حفظ العميل.' : 'The client was not saved.');
+      setClientsList(prev => [...prev, data as any].sort((x, y) => x.company_name.localeCompare(y.company_name)));
+      setTaskForm(prev => ({ ...prev, client_id: data.id }));
+      setNewClient(null);
+    } catch (err: any) {
+      setClientMessage(err?.message || (isAr ? 'تعذر حفظ العميل.' : 'Could not save the client.'));
+    } finally {
+      setSavingClient(false);
+    }
+  };
+
+  // Staff cancel a work, they do not delete it: the record stays for Accounts.
+  const handleCancelTaskService = async (task: ServiceTask) => {
+    if (!window.confirm(isAr ? `هل تريد إلغاء "${task.title}"؟ سيبقى السجل محفوظاً.` : `Cancel "${task.title}"? The record is kept.`)) {
       return;
     }
     try {
-      const { error } = await supabase.from('services').delete().eq('id', task.id);
+      const { data, error } = await supabase.from('services').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', task.id).select('id');
       if (error) throw error;
-      await deleteDSRsByTask(task.id, task.title, task.clients?.company_name);
+      if (!data || data.length === 0) throw new Error(isAr ? 'لا تملك صلاحية إلغاء هذه المهمة.' : 'You do not have permission to cancel this work.');
       setTasks(prev => prev.filter(t => t.id !== task.id));
       setNotification({
         show: true,
-        title: isAr ? 'تم الحذف' : 'Deleted',
-        message: isAr ? 'تم حذف المهمة بنجاح.' : 'Task/service removed successfully.',
+        title: isAr ? 'تم الإلغاء' : 'Cancelled',
+        message: isAr ? 'تم إلغاء المهمة.' : 'The work was cancelled.',
         type: 'success',
       });
     } catch (err: any) {
+      const notReady = /invalid input value for enum|cancelled/i.test(err?.message || '');
       setNotification({
         show: true,
         title: isAr ? 'خطأ' : 'Error',
-        message: err?.message || 'Failed to delete task/service',
+        message: notReady
+          ? (isAr ? 'الإلغاء غير مفعّل بعد في قاعدة البيانات. اطلب من المدير تشغيل add_work_statuses.sql.' : 'Cancelling is not switched on in the database yet. Ask the manager to run add_work_statuses.sql.')
+          : (err?.message || 'Failed to cancel'),
         type: 'error',
       });
     }
@@ -687,10 +728,11 @@ export default function Transactions() {
     const updated = { ...base, [quarter]: nextVal };
 
     setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, quarterly_status: updated } : t)));
-    try {
-      await supabase.from('services').update({ quarterly_status: updated }).eq('id', task.id);
-    } catch (err) {
-      console.warn('Quarterly status update notice:', err);
+    const { data, error } = await supabase.from('services').update({ quarterly_status: updated }).eq('id', task.id).select('id');
+    if (error || !data || data.length === 0) {
+      // not saved: put the old value back and say so
+      setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, quarterly_status: base } : t)));
+      setNotification({ show: true, title: isAr ? 'لم يتم الحفظ' : 'Not saved', message: error?.message || (isAr ? 'لا تملك صلاحية التعديل.' : 'You do not have permission to change this.'), type: 'error' });
     }
   };
 
@@ -824,9 +866,9 @@ export default function Transactions() {
 
   // Filter Tasks
   const filteredTasks = tasks.filter(task => {
-    const matchesSearch = !searchTerm.trim() ||
-      task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (task.clients?.company_name || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = !deferredSearch.trim() ||
+      task.title.toLowerCase().includes(deferredSearch.toLowerCase()) ||
+      (task.clients?.company_name || '').toLowerCase().includes(deferredSearch.toLowerCase());
 
     const matchesStatus = statusFilter === 'all' || 
       (statusFilter === 'started' ? (task.status === 'started' || task.status === 'ongoing') : task.status === statusFilter);
@@ -895,7 +937,7 @@ export default function Transactions() {
               <span>{isAr ? 'إضافة خدمة / مهمة' : 'Add Task / Service'}</span>
             </button>
             <button
-              onClick={fetchTasks}
+              onClick={() => fetchTasks()}
               className="p-3 bg-white hover:bg-gray-50 text-gray-700 rounded-2xl border border-gray-200 shadow-xs transition-colors cursor-pointer"
               title={isAr ? 'تحديث' : 'Refresh'}
             >
@@ -989,7 +1031,7 @@ export default function Transactions() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-start text-xs">
+              <table className="w-full min-w-[760px] text-start text-xs">
                 <thead>
                   <tr className="bg-gray-50/70 border-b border-gray-100 text-[11px] font-black uppercase text-gray-400 tracking-wider">
                     <th className="py-3.5 px-5 text-start">{isAr ? 'المعاملة والخدمة' : 'Task / Service'}</th>
@@ -1143,18 +1185,18 @@ export default function Transactions() {
                             <button
                               type="button"
                               onClick={() => openEditTaskModal(task)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                              className="p-2.5 sm:p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                               title={isAr ? 'تعديل' : 'Edit'}
                             >
                               <Edit size={14} />
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteTaskService(task)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                              title={isAr ? 'حذف' : 'Delete'}
+                              onClick={() => handleCancelTaskService(task)}
+                              className="p-2.5 sm:p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              title={isAr ? 'إلغاء المهمة' : 'Cancel work'}
                             >
-                              <Trash2 size={14} />
+                              <Ban size={14} />
                             </button>
                           </div>
                         </td>
@@ -1518,6 +1560,24 @@ export default function Transactions() {
                       </option>
                     ))}
                   </select>
+                  {!editingTask && (
+                    newClient ? (
+                      <div className="mt-2 space-y-2 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-3">
+                        <input value={newClient.name} onChange={e => setNewClient({ ...newClient, name: e.target.value })} placeholder={isAr ? 'اسم الشركة *' : 'Company name *'} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold focus:border-[#A11212] focus:outline-none" />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input inputMode="numeric" dir="ltr" value={newClient.cr} onChange={e => setNewClient({ ...newClient, cr: e.target.value.replace(/\D/g, '').slice(0, 7) })} placeholder={isAr ? 'السجل التجاري (7 أرقام)' : 'CR (7 digits)'} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold focus:border-[#A11212] focus:outline-none" />
+                          <input type="tel" dir="ltr" value={newClient.phone} onChange={e => setNewClient({ ...newClient, phone: e.target.value })} placeholder={isAr ? 'الهاتف' : 'Phone'} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold focus:border-[#A11212] focus:outline-none" />
+                        </div>
+                        {clientMessage && <p role="alert" className="text-[11px] font-bold text-red-700">{clientMessage}</p>}
+                        <div className="flex gap-2">
+                          <button type="button" disabled={savingClient} onClick={handleAddClient} className="min-h-9 flex-1 cursor-pointer rounded-lg bg-[#A11212] px-3 text-xs font-bold text-white disabled:opacity-50">{savingClient ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ العميل' : 'Save client')}</button>
+                          <button type="button" disabled={savingClient} onClick={() => { setNewClient(null); setClientMessage(''); }} className="min-h-9 cursor-pointer rounded-lg border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700">{isAr ? 'إلغاء' : 'Cancel'}</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => { setNewClient({ name: '', cr: '', phone: '' }); setClientMessage(''); }} className="mt-2 inline-flex min-h-9 cursor-pointer items-center gap-1.5 text-xs font-bold text-[#A11212] hover:underline"><Plus size={13} />{isAr ? 'عميل غير موجود؟ أضفه' : 'Client not in the list? Add it'}</button>
+                    )
+                  )}
                 </div>
 
                 <div>

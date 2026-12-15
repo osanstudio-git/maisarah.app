@@ -103,6 +103,7 @@ export default function InvoiceCreator() {
         q,
         supabase.from('clients').select('id, company_name, cr_number, email, phone').eq('is_archived', false).order('company_name'),
       ]);
+      if (docsRes.error) setMsg({ ok: false, text: (isAr ? 'تعذر تحميل المستندات: ' : 'Could not load the documents: ') + docsRes.error.message });
       if (docsRes.data) setDocs(docsRes.data as DocRow[]);
       if (clientsRes.data) setClients(clientsRes.data as ClientRow[]);
     } finally {

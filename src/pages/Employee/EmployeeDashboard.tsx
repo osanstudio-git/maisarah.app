@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { debounce } from '../../utils/debounce';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
@@ -22,8 +24,6 @@ import DepartmentAdaptiveWorkspace from '../../components/employee/DepartmentAda
 import {
   normalizeDepartmentId,
   isServiceMatchingDepartment,
-  isClientRelevantToDepartment,
-  getDepartmentClientIdsFromDSR
 } from '../../utils/departmentScoping';
 import { DEPARTMENT_CONFIGS } from '../../config/departments';
 
@@ -31,21 +31,11 @@ import { DEPARTMENT_CONFIGS } from '../../config/departments';
 // Types
 // ---------------------------------------------------------------------------
 interface DashboardStats {
-  totalClients: number;
-  pendingInvoices: number;
-  pendingInvoicesAmount: number;
-  completedServices: number;
-  totalServices: number;
-  completionRate: number;
-}
-
-interface Transaction {
-  id: string;
-  amount: number;
-  status: string;
-  type: string;
-  created_at: string;
-  clients?: { company_name: string } | null;
+  toStart: number;
+  inProgress: number;
+  underReview: number;
+  completedMonth: number;
+  completedTotal: number;
 }
 
 interface Announcement {
@@ -55,23 +45,6 @@ interface Announcement {
   created_at: string;
   target_role: string;
 }
-
-// ---------------------------------------------------------------------------
-// Sub-component: Status Badge for transactions
-// ---------------------------------------------------------------------------
-const TxBadge = ({ status, type, isAr }: { status: string; type: string; isAr: boolean }) => {
-  const isIn = type === 'payment_in';
-  return (
-    <div className={`flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full ${
-      isIn ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'
-    }`}>
-      {isIn
-        ? <ArrowDownLeft size={11} />
-        : <ArrowUpRight size={11} />}
-      {isIn ? (isAr ? 'وارد' : 'In') : (isAr ? 'صادر' : 'Out')}
-    </div>
-  );
-};
 
 // ---------------------------------------------------------------------------
 // Sub-component: Announcement card
@@ -110,15 +83,7 @@ const EmployeeDashboard = () => {
   const { t, i18n } = useTranslation();
   const { user, role, departmentId, extraDepartments } = useAuth();
   const isAr = i18n.language === 'ar';
-  const [stats, setStats] = useState<DashboardStats>({
-    totalClients: 0,
-    pendingInvoices: 0,
-    pendingInvoicesAmount: 0,
-    completedServices: 0,
-    totalServices: 0,
-    completionRate: 0,
-  });
-  const [recentTransactions, setRecentTransactions] = useState<Transaction[]>([]);
+  const [stats, setStats] = useState<DashboardStats>({ toStart: 0, inProgress: 0, underReview: 0, completedMonth: 0, completedTotal: 0 });
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -155,100 +120,43 @@ const EmployeeDashboard = () => {
   const fetchDashboardData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      // ── 1. Total Assigned Clients & Services for Department ─────────────
-      let clientsCount = 0;
-      let completedCount = 0;
-      let totalServicesCount = 0;
-      try {
-        const [clientsRes, servicesRes] = await Promise.all([
-          supabase.from('clients').select('id, assigned_employee_id').eq('is_archived', false),
-          supabase.from('services').select('id, client_id, title, status, employee_id, department_id')
-        ]);
-        const allClients = (clientsRes.data as any[]) || [];
-        const svcList = (servicesRes.data as any[]) || [];
+      // ── 1. My works: the same rule as the Tasks page (mine, or my department's) ──
+      const servicesRes = await supabase
+        .from('services')
+        .select('id, title, status, employee_id, department_id, updated_at, clients(is_archived)');
+      const myDepartments = [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))];
+      const mine = ((servicesRes.data as any[]) || []).filter(svc => {
+        const client = Array.isArray(svc.clients) ? svc.clients[0] : svc.clients;
+        if (svc.status === 'cancelled' || client?.is_archived) return false;
+        if (role === 'manager') return true;
+        if (svc.employee_id && user?.id && svc.employee_id === user.id) return true;
+        if (svc.department_id && myDepartments.includes(normalizeDepartmentId(svc.department_id))) return true;
+        return myDepartments.some(d => isServiceMatchingDepartment(svc.title, d));
+      });
+      const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+      const count = (...statuses: string[]) => mine.filter(m => statuses.includes(m.status)).length;
+      const done = mine.filter(m => m.status === 'completed');
 
-        if (role === 'manager') {
-          clientsCount = allClients.length;
-          totalServicesCount = svcList.length;
-          completedCount = svcList.filter(s => s.status === 'completed').length;
-        } else {
-          const myDepartments = [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))];
-          const clientDsrSet = new Set(myDepartments.flatMap(d => Array.from(getDepartmentClientIdsFromDSR(user?.id, d))));
-          const clientServicesMap = new Map<string, Array<{ title: string; employee_id?: string | null; department_id?: string | null }>>();
-          for (const s of svcList) {
-            if (!s.client_id) continue;
-            if (!clientServicesMap.has(s.client_id)) clientServicesMap.set(s.client_id, []);
-            clientServicesMap.get(s.client_id)!.push(s);
-          }
-          const scopedClients = allClients.filter(c =>
-            myDepartments.some(d => isClientRelevantToDepartment(c, user?.id, d, clientServicesMap, clientDsrSet))
-          );
-          clientsCount = scopedClients.length;
-
-          const scopedServices = svcList.filter(s =>
-            (s.employee_id && user?.id && s.employee_id === user.id) ||
-            (s.department_id && myDepartments.includes(normalizeDepartmentId(s.department_id))) ||
-            myDepartments.some(d => isServiceMatchingDepartment(s.title, d))
-          );
-          totalServicesCount = scopedServices.length;
-          completedCount = scopedServices.filter(s => s.status === 'completed').length;
-        }
-      } catch (cErr) {
-        console.warn('Clients/services calculation note:', cErr);
-      }
-
-      // ── 2. Pending Invoices (Scoped to Employee) ─────────────────────────
-      let invoicesQuery = supabase
-        .from('invoices')
-        .select('amount')
-        .eq('status', 'unpaid');
-      
-      if (user?.id) {
-        invoicesQuery = invoicesQuery.eq('created_by', user.id);
-      }
-
-      const { data: pendingInvoicesData } = await invoicesQuery;
-
-      const pendingCount = pendingInvoicesData?.length || 0;
-      const pendingAmount = (pendingInvoicesData || []).reduce((s, inv) => s + (inv.amount || 0), 0);
-
-      // ── 3. Last 3 Transactions ────────────────────────────────────────────
-      const { data: txData } = await supabase
-        .from('transactions')
-        .select('id, amount, status, type, created_at, clients(company_name)')
-        .order('created_at', { ascending: false })
-        .limit(3);
-
-      // ── 4. Announcements for employee role ───────────────────────────────
+      // ── 2. Announcements from the last 60 days ──
+      const since = new Date(Date.now() - 60 * 86400000).toISOString();
       const { data: annData } = await supabase
         .from('announcements')
         .select('id, title, content, created_at, target_role')
         .in('target_role', ['all', 'employee'])
+        .gte('created_at', since)
         .order('created_at', { ascending: false })
         .limit(5);
 
-      const formattedTx: Transaction[] = (txData || []).map((tx: any) => ({
-        ...tx,
-        clients: Array.isArray(tx.clients) ? tx.clients[0] : tx.clients,
-      }));
-
-      const completionRate = totalServicesCount > 0
-        ? Math.round((completedCount / totalServicesCount) * 100)
-        : 0;
-
       setStats({
-        totalClients: clientsCount,
-        pendingInvoices: pendingCount,
-        pendingInvoicesAmount: pendingAmount,
-        completedServices: completedCount,
-        totalServices: totalServicesCount,
-        completionRate,
+        toStart: count('pending'),
+        inProgress: count('started', 'ongoing', 'delayed'),
+        underReview: count('under_review'),
+        completedMonth: done.filter(m => m.updated_at && new Date(m.updated_at) >= monthStart).length,
+        completedTotal: done.length,
       });
-      setRecentTransactions(formattedTx);
       setAnnouncements((annData as Announcement[]) || []);
     } catch (err) {
       console.error('Dashboard fetch error:', err);
-      setRecentTransactions([]);
       setAnnouncements([]);
     } finally {
       if (!silent) setLoading(false);
@@ -258,16 +166,15 @@ const EmployeeDashboard = () => {
   useEffect(() => {
     fetchDashboardData(false);
 
+    const reload = debounce(() => { void fetchDashboardData(true); }, 700);
     const channel = supabase
       .channel(`employee-dashboard-${user?.id || 'live'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchDashboardData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchDashboardData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchDashboardData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => fetchDashboardData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => fetchDashboardData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, reload)
       .subscribe();
 
     return () => {
+      reload.cancel();
       supabase.removeChannel(channel);
     };
   }, [fetchDashboardData, user?.id]);
@@ -280,44 +187,12 @@ const EmployeeDashboard = () => {
     );
   }
 
-  const openServicesCount = Math.max(0, stats.totalServices - stats.completedServices);
+  const openServicesCount = stats.toStart + stats.inProgress + stats.underReview;
   const kpis = [
-    {
-      label: t('employee.totalClients'),
-      value: stats.totalClients,
-      sub: isAr ? 'عميل نشط مسجّل' : 'Registered clients',
-      icon: <Users size={22} />,
-      bg: 'bg-blue-50 text-blue-600',
-      trend: null,
-    },
-    {
-      label: isAr ? 'الأعمال قيد التنفيذ' : 'Active Works',
-      value: openServicesCount,
-      sub: openServicesCount > 0
-        ? (isAr ? `${openServicesCount} مهام قيد المتابعة` : `${openServicesCount} work item(s) in progress`)
-        : (isAr ? 'لا توجد أعمال مفتوحة' : 'No open tasks'),
-      icon: <Clock size={22} />,
-      bg: 'bg-amber-50 text-amber-600',
-      trend: openServicesCount > 0 ? 'warn' : null,
-    },
-    {
-      label: isAr ? 'خدمات منجزة' : 'Completed Services',
-      value: stats.completedServices,
-      sub: isAr ? `من أصل ${stats.totalServices} خدمة` : `Out of ${stats.totalServices} total services`,
-      icon: <CheckCircle2 size={22} />,
-      bg: 'bg-green-50 text-green-600',
-      trend: stats.completedServices > 0 ? 'up' : null,
-    },
-    {
-      label: isAr ? 'أداء الإنجاز' : 'Completion Rate',
-      value: `${stats.completionRate}%`,
-      sub: stats.totalServices > 0
-        ? (isAr ? `${stats.completedServices} من ${stats.totalServices} منجزة` : `${stats.completedServices} of ${stats.totalServices} completed`)
-        : (isAr ? 'لا توجد خدمات مسجلة بعد' : 'No services assigned yet'),
-      icon: <TrendingUp size={22} />,
-      bg: 'bg-red-50 text-brand-dark',
-      trend: stats.completionRate >= 75 ? 'up' : null,
-    },
+    { label: isAr ? 'بانتظار البدء' : 'To start', value: stats.toStart, sub: isAr ? 'أعمال لم تبدأ بعد' : 'Works not started yet', icon: <Briefcase size={22} />, bg: 'bg-blue-50 text-blue-600', to: '/employee/tasks' },
+    { label: isAr ? 'قيد التنفيذ' : 'In progress', value: stats.inProgress, sub: isAr ? 'أعمال يتم العمل عليها' : 'Works being done', icon: <Clock size={22} />, bg: 'bg-amber-50 text-amber-600', to: '/employee/tasks' },
+    { label: isAr ? 'قيد المراجعة' : 'Waiting for review', value: stats.underReview, sub: isAr ? 'أعمال عند المراجع' : 'Works with the reviewer', icon: <AlertCircle size={22} />, bg: 'bg-purple-50 text-purple-600', to: '/employee/tasks' },
+    { label: isAr ? 'منجزة هذا الشهر' : 'Completed this month', value: stats.completedMonth, sub: isAr ? `الإجمالي ${stats.completedTotal}` : `${stats.completedTotal} completed in total`, icon: <CheckCircle2 size={22} />, bg: 'bg-green-50 text-green-600', to: '/employee/tasks' },
   ];
 
   return (
@@ -359,28 +234,14 @@ const EmployeeDashboard = () => {
       {/* ── KPI Row ────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         {kpis.map((kpi, i) => (
-          <div key={i} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex flex-col justify-between hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
-            <div className="flex justify-between items-start mb-6">
-              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-gray-200/50 ${kpi.bg}`}>
-                {kpi.icon}
-              </div>
-              {kpi.trend === 'up' && (
-                <span className="text-[10px] font-black uppercase tracking-widest text-green-600 bg-green-50 px-3 py-1 rounded-full flex items-center gap-1 border border-green-100/50">
-                  <TrendingUp size={12} />{isAr ? 'مرتفع' : 'Up'}
-                </span>
-              )}
-              {kpi.trend === 'warn' && (
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 bg-amber-50 px-3 py-1 rounded-full flex items-center gap-1 border border-amber-100/50">
-                  <Clock size={12} />{isAr ? 'معلق' : 'Pending'}
-                </span>
-              )}
-            </div>
-            <div className={isAr ? 'text-right' : 'text-left'}>
+          <Link key={i} to={kpi.to} className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-gray-100 flex flex-col justify-between hover:shadow-xl hover:-translate-y-1 transition-all">
+            <div className={`w-12 h-12 mb-5 rounded-2xl flex items-center justify-center flex-shrink-0 ${kpi.bg}`}>{kpi.icon}</div>
+            <div className="text-start">
               <div className="text-3xl font-black text-gray-900 tracking-tight">{kpi.value}</div>
-              <p className="text-xs text-gray-400 font-black uppercase tracking-widest mt-1 mb-2">{kpi.label}</p>
-              <p className="text-[11px] text-gray-500 font-medium leading-relaxed opacity-80">{kpi.sub}</p>
+              <p className="text-xs text-gray-500 font-bold mt-1 mb-1">{kpi.label}</p>
+              <p className="text-xs text-gray-400 font-medium leading-relaxed">{kpi.sub}</p>
             </div>
-          </div>
+          </Link>
         ))}
       </div>
 
@@ -392,53 +253,8 @@ const EmployeeDashboard = () => {
       {/* ── Main Content Row ───────────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-        {/* Recent Transactions (col 7) */}
-        <div className="lg:col-span-7 bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="flex justify-between items-center p-6 border-b border-gray-50">
-            <h3 className="font-black text-lg text-gray-800 flex items-center gap-2">
-              <Receipt size={20} className="text-brand-dark" />
-              {t('employee.recentTransactions')}
-            </h3>
-            <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">
-              {isAr ? 'آخر 3 معاملات' : 'Last 3 transactions'}
-            </span>
-          </div>
-
-          <div className="divide-y divide-gray-50">
-            {recentTransactions.length === 0 ? (
-              <div className="p-8 text-center text-xs font-bold text-gray-400">
-                {isAr ? 'لا توجد معاملات مسجلة حتى الآن' : 'No recent transactions recorded yet'}
-              </div>
-            ) : (
-              recentTransactions.map((tx) => (
-                <div key={tx.id} className={`flex justify-between items-center p-6 hover:bg-gray-50/50 transition-colors ${isAr ? 'flex-row' : 'flex-row'}`}>
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm ${tx.type === 'payment_in' ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-600'}`}>
-                      {tx.type === 'payment_in' ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}
-                    </div>
-                    <div className={`min-w-0 ${isAr ? 'text-right' : 'text-left'}`}>
-                      <p className="font-bold text-sm text-gray-900 truncate">
-                        {tx.clients?.company_name || (isAr ? 'غير محدد' : 'Unassigned')}
-                      </p>
-                      <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase tracking-wider">
-                        {new Date(tx.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                      </p>
-                    </div>
-                  </div>
-                  <div className={`flex flex-col items-end gap-1.5 flex-shrink-0 ${isAr ? 'items-start' : 'items-end'}`}>
-                    <span className={`font-black text-base ${tx.type === 'payment_in' ? 'text-green-600' : 'text-red-600'}`}>
-                      {tx.type === 'payment_in' ? '+' : '-'}{tx.amount.toLocaleString()} {isAr ? 'ر.ع' : 'OMR'}
-                    </span>
-                    <TxBadge status={tx.status} type={tx.type} isAr={isAr} />
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
         {/* Announcements Feed (col 5) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
+        <div className="lg:col-span-12 bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
           <div className="flex justify-between items-center p-6 border-b border-gray-50 flex-shrink-0">
             <h3 className="font-black text-lg text-gray-800 flex items-center gap-2">
               <Megaphone size={20} className="text-brand-dark" />
@@ -452,7 +268,7 @@ const EmployeeDashboard = () => {
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {announcements.length === 0 ? (
               <div className="p-8 text-center text-xs font-bold text-gray-400">
-                {isAr ? 'لا توجد تعميمات حالية' : 'No announcements posted yet'}
+                {isAr ? 'لا توجد تعميمات في آخر 60 يوماً' : 'No announcements in the last 60 days'}
               </div>
             ) : (
               announcements.map((ann) => (
@@ -464,23 +280,22 @@ const EmployeeDashboard = () => {
       </div>
 
       {/* ── Quick Action Bar ──────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
         {[
           { label: isAr ? 'العروض والارتباطات' : 'Quotes & Letters', icon: <FileText size={20} />, path: '/employee/invoices', color: 'bg-brand-dark text-white hover:bg-red-800' },
           { label: isAr ? 'إدارة العملاء' : 'Clients',       icon: <Users size={20} />,     path: '/employee/clients',  color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
           { label: isAr ? 'المهام' : 'My Tasks',              icon: <Briefcase size={20} />, path: '/employee/tasks',    color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
-          { label: isAr ? 'سجل الدوام والتايم شيت' : 'My Timesheet', icon: <Calendar size={20} />, path: '/employee/hr?tab=timesheet', color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
-          { label: isAr ? 'الخدمة الذاتية (ESS)' : 'HR Self-Service', icon: <Clock size={20} />, path: '/employee/hr', color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
+          { label: isAr ? 'الحضور والإجازات' : 'Attendance & Leave', icon: <Clock size={20} />, path: '/employee/hr', color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
           { label: isAr ? 'المستندات' : 'Documents',          icon: <FileText size={20} />,  path: '/employee/documents', color: 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200' },
         ].map((action, i) => (
-          <a
+          <Link
             key={i}
-            href={action.path}
+            to={action.path}
             className={`flex flex-col items-center justify-center gap-2 p-5 rounded-2xl font-bold text-sm transition-colors shadow-sm text-center ${action.color}`}
           >
             {action.icon}
             <span>{action.label}</span>
-          </a>
+          </Link>
         ))}
       </div>
 

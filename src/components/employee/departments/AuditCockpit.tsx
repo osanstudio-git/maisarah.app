@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../../lib/supabaseClient';
 import { useAuth } from '../../../hooks/useAuth';
 import { normalizeDepartmentId, isServiceMatchingDepartment } from '../../../utils/departmentScoping';
-import { logActivity } from '../../../lib/activityLogger';
+import { debounce } from '../../../utils/debounce';
 import {
   FileCheck,
   Shield,
@@ -207,18 +207,21 @@ export const AuditCockpit: React.FC = () => {
   useEffect(() => {
     fetchAudits(false);
 
+    // one save fires several events: reload once
+    const reload = debounce(() => { void fetchAudits(true); }, 700);
     const channel = supabase
       .channel(`audit-cockpit-realtime-${user?.id || 'global'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => fetchAudits(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchAudits(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_checklists' }, () => fetchAudits(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'department_handoffs' }, () => fetchAudits(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_checklists' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'department_handoffs' }, reload)
       .subscribe();
 
     const handleChecklistEvent = () => fetchAudits(true);
     window.addEventListener('maisarah_checklist_updated', handleChecklistEvent);
 
     return () => {
+      reload.cancel();
       supabase.removeChannel(channel);
       window.removeEventListener('maisarah_checklist_updated', handleChecklistEvent);
     };
@@ -282,14 +285,6 @@ export const AuditCockpit: React.FC = () => {
           .eq('client_id', audit.client_id);
       }
 
-      const stageMeta = AUDIT_STAGES[clampedStage - 1];
-      await logActivity(
-        user?.id || '',
-        user?.user_metadata?.full_name || user?.email || 'Auditor',
-        clampedStage === 6 ? 'service_approved' : 'service_updated',
-        `Updated "${audit.audit_type}" (${audit.client_name}) to Stage ${clampedStage}/6: ${stageMeta.name_en}`,
-        `تم تحديث "${audit.audit_type}" (${audit.client_name}) إلى المرحلة ${clampedStage}/6: ${stageMeta.name_ar}`
-      );
     } catch (err) {
       console.error('Failed to persist audit stage update:', err);
       fetchAudits(true);
