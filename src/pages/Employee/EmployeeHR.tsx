@@ -57,6 +57,12 @@ interface Payslip {
   disbursedDate?: string;
 }
 
+/**
+ * Attendance (clock in/out, hours, late, absent) is "in progress" until the
+ * check-in device API is connected. Set this to true to bring the real page back.
+ */
+const ATTENDANCE_LIVE = false;
+
 export default function EmployeeHR() {
   const { i18n, t } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -974,7 +980,15 @@ function formatDisplayTime(rawTime?: string | null): string {
           </p>
         </div>
 
+        {!ATTENDANCE_LIVE && (
+          <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1.5 text-xs font-black text-amber-800">
+            <Clock size={14} />
+            {isAr ? 'الحضور: قيد الإعداد' : 'Attendance: In progress'}
+          </span>
+        )}
+
         {/* Live Attendance Punch Box & Stopwatch */}
+        {ATTENDANCE_LIVE && (
         <div className="flex flex-wrap items-center gap-4 bg-gray-50 border border-gray-200/80 p-3.5 rounded-2xl w-full lg:w-auto">
           {isClockedIn ? (
             <div className="flex items-center gap-3.5 pr-2">
@@ -1050,6 +1064,7 @@ function formatDisplayTime(rawTime?: string | null): string {
             </span>
           </button>
         </div>
+        )}
       </div>
 
       {/* --- ESS Navigation Tabs --- */}
@@ -1120,7 +1135,26 @@ function formatDisplayTime(rawTime?: string | null): string {
       </div>
 
       {/* --- Tab 1: My Timesheet & Attendance (Matching User Model & Image 2) --- */}
-      {activeTab === 'timesheet' && (
+      {activeTab === 'timesheet' && !ATTENDANCE_LIVE && (
+        <div className="rounded-3xl border border-gray-100 bg-white p-10 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+            <Clock size={28} />
+          </div>
+          <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-amber-800">
+            {isAr ? 'قيد الإعداد' : 'In progress'}
+          </span>
+          <h3 className="mt-3 text-lg font-black text-gray-900">{isAr ? 'سجل الحضور' : 'Attendance sheet'}</h3>
+          <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
+            {isAr
+              ? 'سيظهر هنا سجل حضورك وانصرافك وساعات عملك بعد ربط نظام تسجيل الحضور.'
+              : 'Your punch in, punch out and working hours will show here once the check-in system is connected.'}
+          </p>
+          <p className="mt-4 text-xs text-gray-400">
+            {isAr ? 'طلبات الإجازة وكشوف الرواتب تعمل كالمعتاد.' : 'Leave requests, My requests and Payslips work as usual.'}
+          </p>
+        </div>
+      )}
+      {activeTab === 'timesheet' && ATTENDANCE_LIVE && (
         <EmployeeTimesheet
           currentEmployeeId={employeeProfile.id}
           currentEmployeeName={employeeProfile.name}
@@ -1292,7 +1326,8 @@ function formatDisplayTime(rawTime?: string | null): string {
 
         {/* Column 3: Today's Shift & Payslips */}
         <div className="space-y-6">
-          {/* Today's Shift Overview */}
+          {/* Today's Shift Overview (needs the check-in system) */}
+          {ATTENDANCE_LIVE && (
           <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm space-y-4">
             <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
               <Clock className="text-[#A11212]" size={18} />
@@ -1324,6 +1359,7 @@ function formatDisplayTime(rawTime?: string | null): string {
               </div>
             </div>
           </div>
+          )}
 
           {/* Payslip Downloader & Itemized Breakdown */}
           <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-sm space-y-4">
