@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabaseClient';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../../config/departments';
 import NumericInput from '../../../components/common/NumericInput';
@@ -79,6 +79,12 @@ interface Props {
 export default function ProfileModal({ person, people, isAr, isSelf, onClose, onChanged, onLogin }: Props) {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [editing, setEditing] = useState(false);
+  // "Change access" opens the form already scrolled to the access section
+  const [jumpToAccess, setJumpToAccess] = useState(false);
+  const startEdit = (toAccess = false) => { setJumpToAccess(toAccess); setEditing(true); };
+  useEffect(() => {
+    if (editing && jumpToAccess) document.getElementById('profile-access')?.scrollIntoView({ block: 'start' });
+  }, [editing, jumpToAccess]);
   const [form, setForm] = useState<Form>(() => formOf(person));
   const [busy, setBusy] = useState(false);
   // what the save is doing now, so a slow step is not mistaken for a freeze
@@ -313,6 +319,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
       }
       isAr={isAr}
       onClose={onClose}
+      scrollKey={editing}
       footer={
         editing ? (
           <>
@@ -330,7 +337,7 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
           <>
             {!protectedAccount && <button type="button" className={`${plainButton} me-auto text-red-700`} onClick={askDeactivate}>{L('Deactivate', 'إيقاف')}</button>}
             {!isSelf && person.email && <button type="button" className={plainButton} onClick={() => setConfirm('password')}>{person.profile ? L('Reset password', 'تغيير كلمة المرور') : L('Create login', 'إنشاء حساب دخول')}</button>}
-            <button type="button" className={primaryButton} onClick={() => setEditing(true)}>{L('Edit', 'تعديل')}</button>
+            <button type="button" className={primaryButton} onClick={() => startEdit()}>{L('Edit', 'تعديل')}</button>
           </>
         ) : (
           <button type="button" className={primaryButton} onClick={() => setConfirm('reactivate')}>{L('Reactivate', 'إعادة التفعيل')}</button>
@@ -356,9 +363,6 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
                 {(form.departmentId ? getJobPositionsByDepartment(form.departmentId) : []).map(t => <option key={t} value={t} />)}
               </datalist>
             </Field>
-            {choice('immediate_supervisor', L('Supervisor', 'المشرف'), supervisors)}
-            {date('joined_date', L('Joined', 'تاريخ الالتحاق'))}
-            {choice('employee_type', L('Type', 'التصنيف'), ['Experienced', 'Trainee', 'Worker'])}
           </div>
 
           {person.profile && (
@@ -366,8 +370,16 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
           )}
 
           {!protectedAccount && (
-            <AccessPicker role={form.role} extraRoles={form.extraRoles} isAr={isAr} onChange={(role, extraRoles) => setForm(f => ({ ...f, role, extraRoles }))} />
+            <div id="profile-access" className="scroll-mt-2 rounded-lg border border-gray-200 p-3">
+              <AccessPicker role={form.role} extraRoles={form.extraRoles} isAr={isAr} onChange={(role, extraRoles) => setForm(f => ({ ...f, role, extraRoles }))} />
+            </div>
           )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {choice('immediate_supervisor', L('Supervisor', 'المشرف'), supervisors)}
+            {date('joined_date', L('Joined', 'تاريخ الالتحاق'))}
+            {choice('employee_type', L('Type', 'التصنيف'), ['Experienced', 'Trainee', 'Worker'])}
+          </div>
 
           <div className="grid gap-3 sm:grid-cols-4">
             {amount('basic_salary', L('Basic salary', 'الراتب الأساسي'))}
@@ -397,6 +409,9 @@ export default function ProfileModal({ person, people, isAr, isSelf, onClose, on
                 {rows.map(([label, value]) => (
                   <div key={label}>
                     <dt className="text-xs text-gray-500">{label}</dt>
+                    {label === L('Access', 'الصلاحية') && person.active && !protectedAccount && (
+                      <button type="button" onClick={() => startEdit(true)} className="mb-0.5 text-xs font-medium text-[#A11212] hover:underline">{L('Change access', 'تغيير الصلاحية')}</button>
+                    )}
                     <dd className={`break-words text-sm ${value && value !== none ? 'font-medium text-gray-900' : 'text-gray-400'}`}>{value?.startsWith('+') ? <bdi dir="ltr">{value}</bdi> : value || none}</dd>
                   </div>
                 ))}

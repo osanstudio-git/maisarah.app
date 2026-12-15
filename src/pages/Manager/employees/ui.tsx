@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import { ROLES } from './data';
 import { getDepartmentById } from '../../../config/departments';
@@ -12,13 +12,17 @@ export const primaryButton =
 export const plainButton =
   'cursor-pointer rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
 
-export function Modal({ title, isAr, onClose, footer, children }: {
+export function Modal({ title, isAr, onClose, footer, children, scrollKey }: {
+  /** When this value changes the window scrolls back to the top */
+  scrollKey?: unknown;
   title: React.ReactNode;
   isAr: boolean;
   onClose: () => void;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [scrollKey]);
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4">
       <div role="dialog" aria-modal="true" className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl">
@@ -28,7 +32,7 @@ export function Modal({ title, isAr, onClose, footer, children }: {
             <X size={18} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div ref={body} className="flex-1 overflow-y-auto p-5">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 px-5 py-3">{footer}</div>}
       </div>
     </div>
