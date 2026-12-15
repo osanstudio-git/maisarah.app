@@ -48,14 +48,50 @@ export interface PastedNumber {
 }
 
 export interface Contact {
+  /** Owner / contact person */
   name: string;
   phone: string;
   email: string;
+  company?: string;
+  country?: string;
+  cr?: string;
 }
 
 const EMAIL = /[^\s,;<>|]+@[^\s,;<>|]+\.[^\s,;<>|]+/;
 
 export const validEmail = (value: string) => new RegExp(`^${EMAIL.source}$`).test(value.trim());
+
+/**
+ * A list copied from Excel WITH its header row. The columns are found by their headings
+ * (Company, Owner, Contact / Phone, Email, Country, CR); other columns are ignored.
+ * Returns null when there is no heading row, so the plain list reader is used instead.
+ */
+export function parseSheet(text: string): Contact[] | null {
+  const lines = text.split('\n').map(l => l.replace(/\r$/, '')).filter(l => l.trim());
+  if (lines.length < 2 || !lines[0].includes('\t')) return null;
+  const heads = lines[0].split('\t').map(h => h.trim().toLowerCase());
+  const find = (test: RegExp, skip: number[] = []) => heads.findIndex((h, i) => !skip.includes(i) && test.test(h));
+  const company = find(/company/);
+  const owner = find(/owner|contact person|^name$/, company < 0 ? [] : [company]);
+  const phone = find(/^contact$|phone|mobile|tel|whatsapp/);
+  const email = find(/e-?mail/);
+  const country = find(/country|nationality/);
+  const cr = find(/^cr\b|^cr$|commercial|registration/);
+  const known = [company, owner, phone, email, country, cr].filter(i => i >= 0).length;
+  if (known < 2) return null;
+  const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] || '').trim() : '');
+  return lines.slice(1).map(line => {
+    const cells = line.split('\t');
+    return {
+      company: cell(cells, company),
+      name: cell(cells, owner),
+      phone: cell(cells, phone),
+      email: cell(cells, email),
+      country: cell(cells, country),
+      cr: cell(cells, cr).replace(/\D/g, ''),
+    };
+  }).filter(c => c.company || c.name || c.phone || c.email);
+}
 
 /** A pasted list (from Excel or a message): one person a line, with a name, number and email in any order. */
 export function parseContacts(text: string): Contact[] {

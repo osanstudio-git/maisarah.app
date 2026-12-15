@@ -45,6 +45,9 @@ export interface LeadMetadata {
   services?: string[];
   owner?: string;
   /** CRM person who already spoke to this lead and handed it to a sales person */
+  /** From a call list */
+  country?: string;
+  cr_number?: string;
   handed_by?: { id: string; name: string };
   handover_note?: string;
   handed_at?: string;

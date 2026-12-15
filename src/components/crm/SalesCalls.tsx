@@ -5,7 +5,7 @@ import { ServiceSelect } from '../common/ServicePicker';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { lastDigits, parseContacts, tidyPhone, validEmail, type CallInfo, type Contact } from '../../utils/callList';
+import { lastDigits, parseContacts, parseSheet, tidyPhone, validEmail, type CallInfo, type Contact } from '../../utils/callList';
 import { dayOf, readAll } from '../../utils/officeReport';
 import { encodeLeadNotes, normalizeStage, parseLeadNotes } from '../../utils/salesCrmSync';
 import { departmentOfService } from '../../utils/serviceCatalog';
@@ -15,6 +15,9 @@ import { departmentOfService } from '../../utils/serviceCatalog';
 interface Row {
   id: string;
   name: string;
+  owner: string;
+  country: string;
+  cr: string;
   phone: string;
   email: string;
   service: string;
@@ -37,7 +40,8 @@ const OUTCOMES: [Outcome, string, string, string][] = [
   ['won', 'Won', 'تم الكسب', 'bg-green-100 text-green-900'],
 ];
 
-const emptyContact = (): Contact => ({ name: '', phone: '', email: '' });
+const emptyContact = (): Contact => ({ name: '', phone: '', email: '', company: '', country: '', cr: '' });
+const hasData = (c: Contact) => !!(c.name || c.phone || c.email || c.company || c.country || c.cr);
 
 const FIELD = 'rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
 const BUTTON = 'rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer disabled:opacity-40';
@@ -90,6 +94,9 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
       return [{
         id: r.id,
         name: r.company_name || r.contact_name || '',
+        owner: r.company_name ? (r.contact_name || '') : '',
+        country: meta.country || '',
+        cr: meta.cr_number || '',
         phone: r.phone || '',
         email: r.email || '',
         service: r.interested_service || '',
@@ -120,7 +127,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const nameOf = (id: string) => staff.find(s => s.id === id)?.name || t('Not assigned', 'غير مسند');
 
   // ── Sending numbers ──────────────────────────────────────────────────────
-  const filled = entries.filter(c => c.name.trim() || c.phone.trim() || c.email.trim());
+  const filled = entries.filter(c => c.name.trim() || c.phone.trim() || c.email.trim() || (c.company || '').trim() || (c.country || '').trim() || (c.cr || '').trim());
   const fresh: Contact[] = [];
   const skipped: string[] = [];
   const unusable: string[] = [];
@@ -130,7 +137,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     const email = validEmail(c.email) ? c.email.trim().toLowerCase() : '';
     // every field is optional, but there must be a way to reach the person
     if ((!phone && !email) || (c.phone.trim() && !phone) || (c.email.trim() && !email)) {
-      unusable.push([c.name, c.phone, c.email].filter(Boolean).join(' '));
+      unusable.push([c.company, c.name, c.phone, c.email].filter(Boolean).join(' '));
       continue;
     }
     const keys = [phone && lastDigits(phone), email].filter(Boolean);
@@ -139,7 +146,10 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
       continue;
     }
     keys.forEach(k => seen.add(k));
-    fresh.push({ name: c.name.trim() || phone || email, phone, email });
+    fresh.push({
+      name: c.name.trim() || (c.company || '').trim() || phone || email, phone, email,
+      company: (c.company || '').trim(), country: (c.country || '').trim(), cr: (c.cr || '').replace(/\D/g, ''),
+    });
   }
 
   const change = (index: number, field: keyof Contact, value: string) =>
@@ -150,10 +160,11 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     const text = e.clipboardData.getData('text');
     if (!text.trim().includes('\n')) return;
     e.preventDefault();
-    const pasted = parseContacts(text);
+    // a list with its heading row (Company, Owner, Contact, Country, CR) is read by its headings
+    const pasted = (parseSheet(text) || parseContacts(text)).map(c => ({ ...emptyContact(), ...c }));
     setEntries(list => {
-      const before = list.slice(0, index).filter(c => c.name || c.phone || c.email);
-      const after = list.slice(index + 1).filter(c => c.name || c.phone || c.email);
+      const before = list.slice(0, index).filter(hasData);
+      const after = list.slice(index + 1).filter(hasData);
       return [...before, ...pasted, ...after];
     });
   };
@@ -168,6 +179,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     const list = fresh.map((n, i) => ({ ...n, to: chosen[i % chosen.length] }));
     const { data, error } = await supabase.from('crm_leads').insert(list.map(n => ({
       contact_name: n.name,
+      company_name: n.company || null,
       phone: n.phone || null,
       email: n.email || null,
       source: 'Call list',
@@ -178,6 +190,8 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
       assigned_to: n.to,
       notes: encodeLeadNotes('', {
         owner: nameOf(n.to),
+        ...(n.country ? { country: n.country } : {}),
+        ...(n.cr ? { cr_number: n.cr } : {}),
         services: service ? [service] : [],
         call: { result: '', tries: 0, at: '', by: user?.id || '', sentAt: now },
         activity_log: [{ id: `act-${Date.now()}`, timestamp: now, action: 'Number sent to call', details: nameOf(n.to), author: myName }],
@@ -238,7 +252,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const listed = rows.filter(r => (!mineOnly || r.personId === user?.id || r.call.by === user?.id)
     && (!person || r.personId === person)
     && (outcome === 'all' || r.outcome === outcome)
-    && (!q || `${r.name} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
+    && (!q || `${r.name} ${r.owner} ${r.country} ${r.cr} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
 
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>;
 
@@ -307,6 +321,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-[180px]">
                       <p className="font-bold text-gray-900">{r.name}</p>
+                      {(r.owner || r.country || r.cr) && <p className="text-gray-600">{[r.owner, r.country, r.cr && `CR ${r.cr}`].filter(Boolean).join(' · ')}</p>}
                       <p className="text-gray-500" dir="ltr">{[r.phone, r.email].filter(Boolean).join(' · ')}</p>
                     </div>
                     <p className="text-gray-500">
@@ -343,21 +358,26 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
           <form onSubmit={send} className="space-y-3">
             {message && !message.ok && <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900">{message.text}</p>}
             <div>
-              <p className="text-[11px] font-bold text-gray-500">{t('Contacts: a phone or an email for each. Name is optional.', 'جهات الاتصال: هاتف أو بريد لكل شخص. الاسم اختياري.')}</p>
+              <p className="text-[11px] font-bold text-gray-500">{t('Contacts: a phone or an email for each. Everything else is optional.', 'جهات الاتصال: هاتف أو بريد لكل شخص. باقي الحقول اختيارية.')}</p>
               <div className="mt-1 max-h-72 space-y-2 overflow-y-auto">
                 {entries.map((c, i) => (
-                  <div key={i} data-entry={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 max-sm:border-b max-sm:border-gray-200 max-sm:pb-3 sm:grid-cols-[1fr_1fr_1.2fr_auto]">
-                    <input value={c.name} onChange={e => change(i, 'name', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Name', 'الاسم')} placeholder={t('Name', 'الاسم')} className={`${FIELD} col-span-3 min-w-0 sm:col-span-1`} />
-                    <input type="tel" dir="ltr" value={c.phone} onChange={e => change(i, 'phone', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Phone', 'الهاتف')} placeholder={t('Phone', 'الهاتف')} className={`${FIELD} min-w-0`} />
-                    <input type="text" inputMode="email" dir="ltr" value={c.email} onChange={e => change(i, 'email', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Email', 'البريد')} placeholder={t('Email', 'البريد')} className={`${FIELD} min-w-0`} />
-                    <button type="button" className={BUTTON} aria-label={t('Remove row', 'حذف الصف')} disabled={entries.length === 1} onClick={() => setEntries(list => list.filter((_, x) => x !== i))}><X size={13} /></button>
+                  <div key={i} data-entry={i} className="relative rounded-lg border border-gray-200 bg-gray-50/50 p-2.5 pe-10">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <input value={c.company || ''} onChange={e => change(i, 'company', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Company name', 'اسم الشركة')} placeholder={t('Company name', 'اسم الشركة')} className={`${FIELD} min-w-0`} />
+                      <input value={c.name || ''} onChange={e => change(i, 'name', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Owner name', 'اسم المالك')} placeholder={t('Owner name', 'اسم المالك')} className={`${FIELD} min-w-0`} />
+                      <input type="tel" dir="ltr" value={c.phone || ''} onChange={e => change(i, 'phone', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Contact (phone)', 'الهاتف')} placeholder={t('Contact (phone)', 'الهاتف')} className={`${FIELD} min-w-0`} />
+                      <input type="text" inputMode="email" dir="ltr" value={c.email || ''} onChange={e => change(i, 'email', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Email', 'البريد')} placeholder={t('Email', 'البريد')} className={`${FIELD} min-w-0`} />
+                      <input value={c.country || ''} onChange={e => change(i, 'country', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Country', 'الدولة')} placeholder={t('Country', 'الدولة')} className={`${FIELD} min-w-0`} />
+                      <input inputMode="numeric" dir="ltr" value={c.cr || ''} onChange={e => change(i, 'cr', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('CR number', 'السجل التجاري')} placeholder={t('CR number', 'السجل التجاري')} className={`${FIELD} min-w-0`} />
+                    </div>
+                    <button type="button" className={`${BUTTON} absolute end-2 top-2`} aria-label={t('Remove contact', 'حذف جهة الاتصال')} disabled={entries.length === 1} onClick={() => setEntries(list => list.filter((_, x) => x !== i))}><X size={13} /></button>
                   </div>
                 ))}
               </div>
               <button type="button" onClick={() => setEntries(list => [...list, emptyContact()])} className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer">
                 <Plus size={13} />{t('Add another', 'إضافة آخر')}
               </button>
-              <p className="mt-1 text-[11px] font-medium text-gray-400">{t('To add many at once, copy a list from Excel and paste it into any box.', 'لإضافة عدد كبير، انسخ القائمة من إكسل والصقها في أي خانة.')}</p>
+              <p className="mt-1 text-[11px] font-medium text-gray-400">{t('To add many at once, copy the rows from Excel (with the heading row: Company, Owner, Contact, Country, CR) and paste into any box.', 'لإضافة عدد كبير، انسخ الصفوف من إكسل (مع صف العناوين: Company, Owner, Contact, Country, CR) والصقها في أي خانة.')}</p>
             </div>
             {filled.length > 0 && (
               <p className="text-xs font-bold text-gray-700">
