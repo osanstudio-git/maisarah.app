@@ -14,7 +14,6 @@ import {
   PlayCircle,
   Calendar,
   Building2,
-  RefreshCw,
   ChevronDown,
   Search,
   DollarSign,
@@ -25,7 +24,6 @@ import {
   Send,
   Sparkles,
   ArrowRight,
-  ShieldCheck,
   Receipt,
   Filter,
   Check,
@@ -158,6 +156,9 @@ export default function Transactions() {
   const deferredSearch = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+  // long lists show 50 at a time
+  const PAGE_SIZE = 50;
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
   // Opened from a notification: show that task
   const [searchParams] = useSearchParams();
@@ -869,16 +870,6 @@ export default function Transactions() {
     return matchesSearch && matchesStatus;
   });
 
-  const handleToggleTallyInvoice = async (task: ServiceTask) => {
-    const nextVal = !task.invoice_issued;
-    setTasks(prev => prev.map(t => t.id === task.id ? { ...t, invoice_issued: nextVal } : t));
-    try {
-      const { error } = await supabase.from('services').update({ invoice_issued: nextVal }).eq('id', task.id);
-      if (error) console.warn('Tally invoice status update notice:', error.message);
-    } catch (err) {
-      console.warn('Tally invoice status update error:', err);
-    }
-  };
 
   return (
     <div className="space-y-6 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
@@ -905,10 +896,6 @@ export default function Transactions() {
               <span className="px-3 py-1 bg-[#A11212]/10 text-[#A11212] text-[10px] font-black uppercase tracking-widest rounded-full">
                 {isAr ? 'مساحة العمل والتنفيذ' : 'Task Execution & Service Delivery'}
               </span>
-              <span className="flex items-center gap-1 text-[11px] font-bold text-gray-400">
-                <ShieldCheck size={14} className="text-blue-500" />
-                {isAr ? 'مزامنة مباشرة مع DSR' : 'DSR & Tally Tracking'}
-              </span>
             </div>
             <h1 className="text-2xl lg:text-3xl font-black text-gray-900 tracking-tight">
               {isAr ? 'المهام والخدمات والتسليم' : 'Tasks & Services Workspace'}
@@ -929,13 +916,6 @@ export default function Transactions() {
               <Plus size={16} />
               <span>{isAr ? 'إضافة خدمة / مهمة' : 'Add Task / Service'}</span>
             </button>
-            <button
-              onClick={() => fetchTasks()}
-              className="p-3 bg-white hover:bg-gray-50 text-gray-700 rounded-2xl border border-gray-200 shadow-xs transition-colors cursor-pointer"
-              title={isAr ? 'تحديث' : 'Refresh'}
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
           </div>
         </div>
 
@@ -946,25 +926,13 @@ export default function Transactions() {
             <input
               type="text"
               value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
+              onChange={e => { setSearchTerm(e.target.value); setLimit(PAGE_SIZE); }}
               placeholder={isAr ? 'بحث في المهام أو أسماء الشركات...' : 'Search tasks or clients...'}
               className="w-full bg-white border border-gray-200 rounded-2xl ps-10 pe-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Status Filter */}
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#A11212]"
-            >
-              <option value="all">{isAr ? 'جميع المراحل' : 'All Stages'}</option>
-              <option value="pending">{isAr ? 'قيد الانتظار' : 'Pending Start'}</option>
-              <option value="started">{isAr ? 'قيد التنفيذ' : 'In Progress'}</option>
-              <option value="under_review">{isAr ? 'قيد المراجعة' : 'Under Review'}</option>
-              <option value="completed">{isAr ? 'مكتملة' : 'Completed'}</option>
-            </select>
 
             {/* View Mode Toggle */}
             <div className="flex bg-gray-100 p-1 rounded-2xl border border-gray-200">
@@ -988,6 +956,31 @@ export default function Transactions() {
           </div>
         </div>
       </div>
+
+      {/* ── STATUS TILES: counts, and a click shows only that stage ── */}
+      {!loading && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {COLUMNS.map(col => {
+            const count = tasks.filter(t => (col.key === 'started' ? (t.status === 'started' || t.status === 'ongoing') : t.status === col.key)).length;
+            const on = statusFilter === col.key;
+            return (
+              <button
+                key={col.key}
+                type="button"
+                onClick={() => { setStatusFilter(on ? 'all' : col.key); setLimit(PAGE_SIZE); }}
+                aria-pressed={on}
+                className={`cursor-pointer rounded-2xl border bg-white p-4 text-start transition-all hover:shadow-md ${on ? 'border-[#A11212] ring-2 ring-[#A11212]/20' : 'border-gray-100'}`}
+              >
+                <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-gray-500">
+                  <span className={`h-2.5 w-2.5 rounded-full ${col.color}`} />
+                  {isAr ? col.label_ar : col.label_en}
+                </span>
+                <span className="mt-1 block text-2xl font-black text-gray-900">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── MAIN TASK VIEWS (KANBAN OR LIST) ─────────────────────────── */}
       {loading ? (
@@ -1031,12 +1024,11 @@ export default function Transactions() {
                     <th className="py-3.5 px-5 text-start">{isAr ? 'العميل المستفيد' : 'Client Company'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'المرحلة الحالية' : 'Stage / Status'}</th>
                     <th className="py-3.5 px-5 text-start">{isAr ? 'الرسوم (ر.ع)' : 'Fee (OMR)'}</th>
-                    <th className="py-3.5 px-5 text-center">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
                     <th className="py-3.5 px-5 text-end">{isAr ? 'إجراءات الإنجاز' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredTasks.map(task => {
+                  {filteredTasks.slice(0, limit).map(task => {
                     const isStarting = isProcessingAction === task.id;
 
                     const colInfo = COLUMNS.find(c => {
@@ -1121,24 +1113,6 @@ export default function Transactions() {
                           </span>
                         </td>
 
-                        {/* Tally Invoice Status */}
-                        <td className="py-4 px-5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleTallyInvoice(task)}
-                            title={isAr ? 'انقر لتحديث حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                              task.invoice_issued
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
-                            }`}
-                          >
-                            {task.invoice_issued
-                              ? (isAr ? '✓ تم الإنشاء' : '✓ Created')
-                              : (isAr ? 'لم تُنشأ' : 'Not Created')}
-                          </button>
-                        </td>
-
                         {/* Actions */}
                         <td className="py-4 px-5 text-end">
                           <div className="flex items-center justify-end gap-2">
@@ -1199,6 +1173,11 @@ export default function Transactions() {
                 </tbody>
               </table>
             </div>
+          {filteredTasks.length > limit && (
+            <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
+              {isAr ? 'عرض المزيد' : 'Show more'} ({filteredTasks.length - limit})
+            </button>
+          )}
           )}
         </div>
       ) : (
@@ -1233,7 +1212,7 @@ export default function Transactions() {
                       <p className="text-xs font-bold text-gray-400">{isAr ? 'لا توجد مهام' : 'No tasks'}</p>
                     </div>
                   ) : (
-                    columnTasks.map(task => {
+                    columnTasks.slice(0, limit).map(task => {
                         const isStarting = isProcessingAction === task.id;
 
                       return (
@@ -1248,8 +1227,11 @@ export default function Transactions() {
                               {task.title}
                               {task.request_date && <span className="block text-[10px] font-bold text-gray-400 mt-0.5">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</span>}
                             </h4>
+                            <div className="flex shrink-0 items-center">
+                              <button type="button" onClick={() => openEditTaskModal(task)} className="cursor-pointer rounded-lg p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={isAr ? 'تعديل' : 'Edit'} aria-label={isAr ? 'تعديل' : 'Edit'}><Edit size={14} /></button>
+                              <button type="button" onClick={() => handleCancelTaskService(task)} className="cursor-pointer rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={isAr ? 'إلغاء المهمة' : 'Cancel work'} aria-label={isAr ? 'إلغاء المهمة' : 'Cancel work'}><Ban size={14} /></button>
+                            </div>
                           </div>
-
                           {/* Client Name */}
                           {task.clients?.company_name && (
                             <div className="flex items-center gap-1.5 text-xs font-bold text-[#A11212] bg-[#A11212]/5 px-2.5 py-1 rounded-lg w-fit">
@@ -1284,20 +1266,6 @@ export default function Transactions() {
                               <span className={`font-bold px-1.5 py-0.5 rounded text-[10px] border ${paymentInfo(task.payment_status).tone}`}>
                                 {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleTallyInvoice(task)}
-                                title={isAr ? 'انقر لتحديث حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
-                                className={`font-bold px-1.5 py-0.5 rounded text-[10px] border transition cursor-pointer ${
-                                  task.invoice_issued
-                                    ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
-                                    : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
-                                }`}
-                              >
-                                {task.invoice_issued
-                                  ? (isAr ? 'Tally: تم' : 'Tally: Created')
-                                  : (isAr ? 'Tally: لم تُنشأ' : 'Tally: Not Created')}
-                              </button>
                             </div>
                           </div>
 
@@ -1337,13 +1305,11 @@ export default function Transactions() {
                     })
                   )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── MODAL: LOG PAYMENT ───────────────────────────────────── */}
+          {columnTasks.length > limit && (
+            <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
+              {isAr ? 'عرض المزيد' : 'Show more'} ({columnTasks.length - limit})
+            </button>
+          )}$1 ───────────────────────────────────── */}
       {selectedTaskForPayment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>

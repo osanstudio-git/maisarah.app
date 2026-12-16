@@ -284,17 +284,6 @@ const ClientDetail = ({
     }
   };
 
-  // Toggle Tally Invoice Status (Created / Not Created)
-  const handleToggleTallyInvoice = async (serviceId: string, currentIssued?: boolean | null) => {
-    const nextVal = !currentIssued;
-    setServices(prev => prev.map(s => s.id === serviceId ? { ...s, invoice_issued: nextVal } : s));
-    try {
-      const { error } = await supabase.from('services').update({ invoice_issued: nextVal }).eq('id', serviceId);
-      if (error) console.warn('Tally invoice status update notice:', error.message);
-    } catch (err) {
-      console.warn('Tally invoice status update error:', err);
-    }
-  };
 
   // Handle Create New Job Submission for this company
   const handleCreateNewJob = async (e: React.FormEvent) => {
@@ -523,19 +512,6 @@ const ClientDetail = ({
                                   svc.payment_status === 'partially_paid' ? (isAr ? 'دفعة جزئية' : 'Part paid') :
                                     (isAr ? 'غير مسدد' : 'Unpaid')}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleTallyInvoice(svc.id, svc.invoice_issued)}
-                                className={`mt-1 ms-1.5 text-[9px] font-black uppercase px-2 py-0.5 rounded-md border cursor-pointer transition-all ${svc.invoice_issued
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
-                                  }`}
-                                title={isAr ? 'تحديث حالة فاتورة Tally' : 'Toggle Tally invoice created status'}
-                              >
-                                {svc.invoice_issued
-                                  ? (isAr ? 'فاتورة Tally: تم الإصدار' : 'Tally Invoice: Created')
-                                  : (isAr ? 'فاتورة Tally: لم تصدر' : 'Tally Invoice: Not Created')}
-                              </button>
                             </div>
                           </div>
 
