@@ -9,7 +9,7 @@ import {
   GraduationCap, Award, Users as FamilyIcon, PhoneCall,
   FileText, TrendingUp, AlertTriangle, Gift, ArrowLeftRight,
   Download, UploadCloud, Plus, Edit, Trash2, CheckCircle2, X, PlusCircle, LayoutGrid, ListFilter, SlidersHorizontal, UserX, AlertCircle, ShieldAlert,
-  Copy, Check, Share2, Send, Lock, Mail, Key, Loader2, Sparkles
+  Copy, Check, Share2, Send, Lock, Mail, Key, Loader2, Sparkles, MoreHorizontal
 } from 'lucide-react';
 import { upsertRecruitToDatabase, deleteRecruitFromDatabase, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
 import { debounce } from '../../utils/debounce';
@@ -295,6 +295,9 @@ export default function HREmployees() {
   const [genderFilter, setGenderFilter] = useState('All');
   const [nationalityFilter, setNationalityFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'missing' | 'expiring'>('all');
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [menuId, setMenuId] = useState('');
   const [sortBy, setSortBy] = useState<'alphabetical' | 'seniority_old' | 'seniority_new'>('alphabetical');
 
   // Modal States
@@ -380,7 +383,9 @@ export default function HREmployees() {
     supervisor: '',
     emergencyName: '',
     emergencyRelation: '',
-    emergencyPhone: ''
+    emergencyPhone: '',
+    nationality: 'Omani',
+    type: 'Experienced' as Employee['type']
   });
 
   // 3. Credentials & Family Edit State
@@ -536,7 +541,9 @@ export default function HREmployees() {
       supervisor: emp.immediateSupervisor || '',
       emergencyName: emp.emergencyContact?.name || '',
       emergencyRelation: emp.emergencyContact?.relation || '',
-      emergencyPhone: emp.emergencyContact?.phone || ''
+      emergencyPhone: emp.emergencyContact?.phone || '',
+      nationality: emp.nationality || 'Omani',
+      type: emp.type || 'Experienced'
     });
     setIsEditingProfile(true);
   };
@@ -566,6 +573,8 @@ export default function HREmployees() {
         accommodation_status: profileEditForm.accommodationStatus,
         accommodation_details: profileEditForm.accommodationDetails,
         immediate_supervisor: profileEditForm.supervisor,
+        nationality: profileEditForm.nationality.trim() || 'Other',
+        employee_type: profileEditForm.type,
         emergency_contact: {
           name: profileEditForm.emergencyName,
           relation: profileEditForm.emergencyRelation,
@@ -615,6 +624,8 @@ export default function HREmployees() {
             accommodationStatus: profileEditForm.accommodationStatus,
             accommodationDetails: profileEditForm.accommodationDetails,
             immediateSupervisor: profileEditForm.supervisor,
+            nationality: profileEditForm.nationality.trim() || 'Other',
+            type: profileEditForm.type,
             emergencyContact: {
               name: profileEditForm.emergencyName,
               relation: profileEditForm.emergencyRelation,
@@ -944,66 +955,6 @@ export default function HREmployees() {
     setShowModal(true);
   };
 
-  const handleOpenEditModal = (emp: Employee) => {
-    setIsEditMode(true);
-    setFormError(null);
-    setIsSubmitting(false);
-
-    let initialSysRole: 'employee' | 'accountant' | 'department_head' | 'hr' | 'manager' | 'crm' = 'employee';
-    const rLower = (emp.role || '').toLowerCase();
-    const dLower = (emp.dept || '').toLowerCase();
-    if (rLower.includes('manager') || dLower.includes('manage') || dLower.includes('execut')) {
-      initialSysRole = 'manager';
-    } else if (rLower.includes('head') || rLower.includes('hod') || rLower.includes('director')) {
-      initialSysRole = 'department_head';
-    } else if (rLower.includes('accountant') || dLower.includes('account') || dLower.includes('finance')) {
-      initialSysRole = 'accountant';
-    } else if (rLower.includes('hr') || dLower.includes('hr')) {
-      initialSysRole = 'hr';
-    } else if (rLower.includes('crm') || dLower.includes('crm') || dLower.includes('client')) {
-      initialSysRole = 'crm';
-    }
-
-    setFormData({
-      id: emp.id,
-      name: emp.name,
-      role: emp.role,
-      systemRole: initialSysRole,
-      dept: emp.dept,
-      email: emp.email,
-      phone: emp.phone,
-      companyPhone: emp.companyPhone || '',
-      civilId: emp.civilId,
-      passportNo: emp.passportNo,
-      residencyNo: emp.residencyNo,
-      nationality: emp.nationality,
-      dob: emp.dob,
-      gender: emp.gender,
-      maritalStatus: emp.maritalStatus,
-      joinedDate: emp.joinedDate,
-      immediateSupervisor: emp.immediateSupervisor || 'To Be Assigned by Executive Manager',
-      basicSalary: emp.basicSalary,
-      type: emp.type || 'Experienced',
-      accommodationStatus: emp.accommodationStatus || 'Lives with family',
-      accommodationDetails: emp.accommodationDetails || '',
-      transportAllowance: emp.allowances.transport,
-      housingAllowance: emp.allowances.housing,
-      otherAllowance: emp.allowances.other,
-      degree: emp.education[0]?.degree || '',
-      field: emp.education[0]?.field || '',
-      institution: emp.education[0]?.institution || '',
-      year: emp.education[0]?.year || '',
-      prevRole: emp.experience[0]?.role || '',
-      prevCompany: emp.experience[0]?.company || '',
-      prevDuration: emp.experience[0]?.duration || '',
-      emergencyName: emp.emergencyContact?.name || '',
-      emergencyRelation: emp.emergencyContact?.relation || 'Parent',
-      emergencyPhone: emp.emergencyContact?.phone || '',
-      activationMode: 'manager_placement',
-      uploadedFiles: []
-    });
-    setShowModal(true);
-  };
 
   const handleDelete = async (empId: string) => {
     setPendingDeleteId(empId);
@@ -1524,6 +1475,18 @@ export default function HREmployees() {
     }
   };
 
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  /** What is still empty in a file */
+  const missingOf = (e: Employee) => [
+    !e.civilId && L('Civil ID', 'الرقم المدني'),
+    !e.phone && L('Phone', 'الهاتف'),
+    !e.dob && L('Date of birth', 'تاريخ الميلاد'),
+    !e.joinedDate && L('Joined date', 'تاريخ الانضمام'),
+    !(e.basicSalary > 0) && L('Salary', 'الراتب'),
+    !e.emergencyContact?.name && L('Emergency contact', 'جهة الطوارئ'),
+  ].filter(Boolean) as string[];
+  const expiringOf = (e: Employee) => (e.documents || []).filter(d => d.status === 'warning' || d.status === 'expired').length;
+
   // Filter & Sort Logic
   const filteredEmployees = employees
     .filter(emp => {
@@ -1537,8 +1500,12 @@ export default function HREmployees() {
       const matchesGender = genderFilter === 'All' || emp.gender === genderFilter;
       const matchesNationality = nationalityFilter === 'All' || emp.nationality === nationalityFilter;
       const matchesType = typeFilter === 'All' || emp.type === typeFilter;
+      const matchesStatus = statusFilter === 'all'
+        || (statusFilter === 'pending' && emp.status === 'pending_placement')
+        || (statusFilter === 'missing' && missingOf(emp).length > 0)
+        || (statusFilter === 'expiring' && expiringOf(emp) > 0);
 
-      return matchesSearch && matchesDept && matchesGender && matchesNationality && matchesType;
+      return matchesSearch && matchesDept && matchesGender && matchesNationality && matchesType && matchesStatus;
     })
     .sort((a, b) => {
       if (sortBy === 'alphabetical') {
@@ -1556,153 +1523,90 @@ export default function HREmployees() {
   // Overview metrics
   const countExperienced = employees.filter(e => e.type === 'Experienced').length;
   const countTrainees = employees.filter(e => e.type === 'Trainee').length;
-  const countWorkers = employees.filter(e => e.type === 'Worker').length;
+  const countActive = employees.filter(e => e.status !== 'pending_placement' && e.status !== 'inactive').length;
+  const countPending = employees.filter(e => e.status === 'pending_placement').length;
+  const countMissing = employees.filter(e => missingOf(e).length > 0).length;
+  const countExpiring = employees.filter(e => expiringOf(e) > 0).length;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
 
-      {/* Header Controls */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-black text-gray-900 flex items-center gap-2">
-            <User className="text-[#A11212]" size={22} />
-            {isAr ? 'إدارة الموظفين والملفات الإلكترونية' : 'Employee Dossier Registry'}
-          </h2>
-          <p className="text-xs text-gray-500 font-bold">
-            {isAr ? 'تسجيل الموظفين الجدد، تعديل البيانات والمستندات الرسمية' : 'Register corporate recruits, upload documents, and manage details'}
-          </p>
+          <h1 className="text-lg font-black text-gray-900">{L('Employee Files', 'ملفات الموظفين')}</h1>
+          <p className="text-xs font-medium text-gray-500">{L('Register staff, keep their documents and details', 'تسجيل الموظفين وحفظ مستنداتهم وبياناتهم')}</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="bg-gray-100 p-1 rounded-xl flex">
-            <button
-              onClick={() => setViewMode('split')}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${viewMode === 'split' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-400 hover:text-gray-700'
-                }`}
-            >
-              Split View
-            </button>
-            <button
-              onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${viewMode === 'table' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-400 hover:text-gray-700'
-                }`}
-            >
-              Grid Table
-            </button>
+          <div className="flex rounded-md bg-gray-100 p-0.5">
+            {([['split', L('Split', 'مقسم')], ['table', L('Table', 'جدول')]] as const).map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setViewMode(id)}
+                className={`cursor-pointer rounded px-3 py-1.5 text-xs font-bold ${viewMode === id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}>{label}</button>
+            ))}
           </div>
-          <button
-            onClick={handleOpenAddModal}
-            className="bg-[#A11212] text-white text-[10px] font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl hover:bg-[#800e0e] shadow-sm transition-all"
-          >
-            {isAr ? 'تسجيل موظف' : 'Add Employee'}
+          <button type="button" onClick={handleOpenAddModal} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#8a0f0f] cursor-pointer">
+            <Plus size={14} />{L('Add employee', 'إضافة موظف')}
           </button>
         </div>
       </div>
 
-      {/* Metrics Banner */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-xs">
-          <p className="text-[9px] text-gray-400 font-black uppercase tracking-widest">Total Staff</p>
-          <h3 className="text-xl font-black text-gray-900 mt-1">{employees.length}</h3>
-        </div>
-        <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-xs">
-          <p className="text-[9px] text-[#A11212] font-black uppercase tracking-widest">Experienced Professionals</p>
-          <h3 className="text-xl font-black text-gray-900 mt-1">{countExperienced}</h3>
-        </div>
-        <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-xs">
-          <p className="text-[9px] text-orange-655 font-black uppercase tracking-widest">Trainees / Interns</p>
-          <h3 className="text-xl font-black text-gray-900 mt-1">{countTrainees}</h3>
-        </div>
-        <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-xs">
-          <p className="text-[9px] text-green-700 font-black uppercase tracking-widest">General Workers</p>
-          <h3 className="text-xl font-black text-gray-900 mt-1">{countWorkers}</h3>
-        </div>
+      {/* Figures: each one filters the list */}
+      <div className="grid grid-cols-2 divide-x divide-y rounded-xl border border-gray-200 bg-white rtl:divide-x-reverse md:grid-cols-5 md:divide-y-0">
+        {([
+          ['all', L('Employees', 'الموظفون'), employees.length, false],
+          ['all', L('Active', 'نشط'), countActive, false],
+          ['pending', L('Pending placement', 'بانتظار التسكين'), countPending, countPending > 0],
+          ['missing', L('Missing information', 'بيانات ناقصة'), countMissing, countMissing > 0],
+          ['expiring', L('Documents expiring', 'وثائق تنتهي'), countExpiring, countExpiring > 0],
+        ] as ['all' | 'pending' | 'missing' | 'expiring', string, number, boolean][]).map(([id, label, value, alert]) => (
+          <button key={label} type="button" onClick={() => setStatusFilter(id === statusFilter ? 'all' : id)}
+            className={`px-4 py-3 text-start hover:bg-gray-50 cursor-pointer ${id !== 'all' && statusFilter === id ? 'bg-red-50/50' : ''}`}>
+            <span className="block text-xs text-gray-500">{label}</span>
+            <span className={`mt-1 block text-lg font-semibold ${alert ? 'text-[#A11212]' : 'text-gray-900'}`}>{value}</span>
+          </button>
+        ))}
       </div>
 
-      {/* Filters Bar */}
-      <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs space-y-4">
-        <div className="flex justify-between items-center pb-2 border-b border-gray-50">
-          <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
-            <SlidersHorizontal size={14} className="text-[#A11212]" /> Search Filters & sorting
-          </h4>
+      {/* Search and filters */}
+      <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={L('Search name, role or department…', 'ابحث بالاسم أو الوظيفة أو القسم…')} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212] w-full ps-8" />
+          </div>
+          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label={L('Department', 'القسم')} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]">
+            {departments.map(d => <option key={d} value={d}>{d === 'All' ? L('All departments', 'كل الأقسام') : d}</option>)}
+          </select>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label={L('Category', 'التصنيف')} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]">
+            <option value="All">{L('All categories', 'كل التصنيفات')}</option>
+            <option value="Experienced">{L('Experienced', 'خبير')}</option>
+            <option value="Trainee">{L('Trainee', 'متدرب')}</option>
+            <option value="Worker">{L('Worker', 'عامل')}</option>
+          </select>
+          <button type="button" onClick={() => setMoreFilters(v => !v)} aria-expanded={moreFilters} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 hover:border-[#A11212] cursor-pointer">
+            <SlidersHorizontal size={13} />{L('More filters', 'المزيد')}
+          </button>
+          {(statusFilter !== 'all' || deptFilter !== 'All' || typeFilter !== 'All' || genderFilter !== 'All' || nationalityFilter !== 'All' || searchQuery) && (
+            <button type="button" className="cursor-pointer text-xs font-bold text-[#A11212]" onClick={() => { setStatusFilter('all'); setDeptFilter('All'); setTypeFilter('All'); setGenderFilter('All'); setNationalityFilter('All'); setSearchQuery(''); }}>{L('Clear filters', 'مسح الفلاتر')}</button>
+          )}
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-7 gap-3">
-          {/* Search bar inside filters panel */}
-          <div className="col-span-2">
-            <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Search Directory</label>
-            <div className="relative">
-              <Search size={14} className={`absolute start-3 top-1/2 -translate-y-1/2 text-gray-400`} />
-              <input
-                type="text"
-                placeholder="Search dossier records..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full bg-gray-50 border border-gray-200 rounded-xl py-2 ps-9 pe-3 text-xs font-bold outline-none focus:border-[#A11212] transition-all`}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Department</label>
-            <select
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none"
-            >
-              {departments.map(d => <option key={d} value={d}>{d}</option>)}
+        {moreFilters && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
+            <select value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)} aria-label={L('Gender', 'الجنس')} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]">
+              <option value="All">{L('All genders', 'الكل')}</option>
+              <option value="Male">{L('Male', 'ذكر')}</option>
+              <option value="Female">{L('Female', 'أنثى')}</option>
+            </select>
+            <select value={nationalityFilter} onChange={(e) => setNationalityFilter(e.target.value)} aria-label={L('Nationality', 'الجنسية')} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]">
+              {nationalities.map(nat => <option key={nat} value={nat}>{nat === 'All' ? L('All nationalities', 'كل الجنسيات') : nat}</option>)}
+            </select>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} aria-label={L('Sort by', 'ترتيب')} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-700 outline-none focus:border-[#A11212]">
+              <option value="alphabetical">{L('Name (A-Z)', 'الاسم (أ-ي)')}</option>
+              <option value="seniority_old">{L('Joined: oldest first', 'الانضمام: الأقدم')}</option>
+              <option value="seniority_new">{L('Joined: newest first', 'الانضمام: الأحدث')}</option>
             </select>
           </div>
-
-          <div>
-            <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Gender</label>
-            <select
-              value={genderFilter}
-              onChange={(e) => setGenderFilter(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none"
-            >
-              <option value="All">All Genders</option>
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Category Type</label>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none"
-            >
-              <option value="All">All Types</option>
-              <option value="Experienced">Experienced</option>
-              <option value="Trainee">Trainee</option>
-              <option value="Worker">Worker</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Nationality</label>
-            <select
-              value={nationalityFilter}
-              onChange={(e) => setNationalityFilter(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none"
-            >
-              {nationalities.map(nat => <option key={nat} value={nat}>{nat}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Sort By</label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none"
-            >
-              <option value="alphabetical">Alphabetical (A-Z)</option>
-              <option value="seniority_old">Joining Date (Oldest First)</option>
-              <option value="seniority_new">Joining Date (Newest First)</option>
-            </select>
-          </div>
-        </div>
+        )}
       </div>
 
       {viewMode === 'split' ? (
@@ -1711,7 +1615,7 @@ export default function HREmployees() {
           {/* Left list */}
           <div className="w-full lg:w-1/3 bg-white rounded-2xl border border-gray-100 p-4 flex flex-col shadow-sm">
             <div className="flex-1 overflow-y-auto space-y-2 max-h-[320px] lg:max-h-[700px] no-scrollbar">
-              {filteredEmployees.map((emp, index) => (
+              {filteredEmployees.map((emp) => (
                 <button
                   key={emp.id}
                   onClick={() => setSelectedEmpId(emp.id)}
@@ -1731,8 +1635,9 @@ export default function HREmployees() {
                     </div>
                     <p className="text-[10px] text-gray-500 font-bold truncate">{emp.role} · {emp.dept}</p>
                   </div>
-                  <span className="text-[10px] bg-gray-100 text-gray-500 font-black px-2.5 py-0.5 rounded-full shadow-xs shrink-0">
-                    #{index + 1}
+                  <span className="flex shrink-0 items-center gap-1">
+                    {missingOf(emp).length > 0 && <span title={L('Missing: ', 'ناقص: ') + missingOf(emp).join(', ')} className="h-2 w-2 rounded-full bg-amber-400" />}
+                    {expiringOf(emp) > 0 && <span title={L('A document is expiring', 'وثيقة تنتهي')} className="h-2 w-2 rounded-full bg-red-500" />}
                   </span>
                 </button>
               ))}
@@ -1769,49 +1674,49 @@ export default function HREmployees() {
                         <span className="text-[9px] bg-red-50 text-red-700 font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                           {selectedEmp.nationality}
                         </span>
-                        <span className="text-[9px] bg-gray-100 text-gray-700 font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                          Supervisor: {selectedEmp.immediateSupervisor}
-                        </span>
+                        {selectedEmp.immediateSupervisor && (
+                          <span className="text-[9px] bg-gray-100 text-gray-700 font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                            {L('Supervisor', 'المشرف')}: {selectedEmp.immediateSupervisor}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   {/* Actions */}
-                  <div className="flex gap-2 items-center">
-                    {selectedEmp.email !== 'hr@maisarah.om' && selectedEmp.email !== 'manager@maisarah.om' && (
-                      <button
-                        onClick={() => handleRevokeAccess(selectedEmp.id)}
-                        className="px-3.5 py-2 bg-red-600 text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-red-700 transition-colors shadow-sm flex items-center gap-1.5 cursor-pointer"
-                        title="Revoke System Access"
-                      >
-                        <UserX size={14} /> Revoke Access
-                      </button>
-                    )}
-                    <button
-                      onClick={() => handleOpenEditModal(selectedEmp)}
-                      className="p-2.5 bg-gray-50 border border-gray-200 text-gray-600 rounded-xl hover:text-[#A11212] hover:border-[#A11212] transition-colors"
-                      title="Edit Dossier"
-                    >
-                      <Edit size={16} />
+                  <div className="relative flex items-center gap-2">
+                    <button type="button" onClick={() => { handleStartEditProfile(selectedEmp); setActiveSubTab('profile'); }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer">
+                      <Edit size={13} />{L('Edit', 'تعديل')}
                     </button>
-                    {selectedEmp.email !== 'hr@maisarah.om' && selectedEmp.email !== 'manager@maisarah.om' ? (
-                      <button
-                        onClick={() => handleDelete(selectedEmp.id)}
-                        className="p-2.5 bg-gray-50 border border-gray-200 text-gray-655 rounded-xl hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition-colors cursor-pointer"
-                        title="Delete Dossier"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                    {!(selectedEmp.email === 'hr@maisarah.om' || selectedEmp.email === 'manager@maisarah.om') ? (
+                      <>
+                        <button type="button" aria-label={L('More actions', 'المزيد')} aria-expanded={menuId === selectedEmp.id} onClick={() => setMenuId(menuId === selectedEmp.id ? '' : selectedEmp.id)}
+                          className="rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer"><MoreHorizontal size={15} /></button>
+                        {menuId === selectedEmp.id && (
+                          <>
+                            <button type="button" aria-label={L('Close menu', 'إغلاق')} className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuId('')} />
+                            <div className="absolute end-0 top-full z-20 mt-1 w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+                              <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                onClick={() => { setMenuId(''); if (window.confirm(L("Revoke this person's system access?", 'إلغاء صلاحية دخول هذا الموظف للنظام؟'))) handleRevokeAccess(selectedEmp.id); }}>
+                                <UserX size={13} />{L('Revoke access', 'إلغاء الصلاحية')}
+                              </button>
+                              <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs font-bold text-red-700 hover:bg-red-50 cursor-pointer"
+                                onClick={() => { setMenuId(''); handleDelete(selectedEmp.id); }}>
+                                <Trash2 size={13} />{L('Delete file', 'حذف الملف')}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </>
                     ) : (
-                      <span className="text-[10px] font-black uppercase tracking-wider px-2 py-1 bg-amber-50 text-amber-700 rounded-lg border border-amber-200/60" title="Core System Administrator cannot be deleted">
-                        {isAr ? 'حساب نظام محمي' : 'Protected Account'}
-                      </span>
+                      <span className="rounded-lg border border-amber-200/60 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{L('Protected account', 'حساب محمي')}</span>
                     )}
                   </div>
                 </div>
 
                 {/* Dossier sub tabs */}
-                <div className="flex border-b border-gray-100 overflow-x-auto no-scrollbar gap-2 py-3 mb-6">
+                <div className="flex border-b border-gray-200 overflow-x-auto no-scrollbar gap-1 mb-5">
                   {[
                     { id: 'profile', icon: User, label: isAr ? 'الملف الشخصي' : 'Profile' },
                     { id: 'salary', icon: DollarSign, label: isAr ? 'الراتب والبدلات' : 'Compensation' },
@@ -1822,10 +1727,7 @@ export default function HREmployees() {
                     <button
                       key={tab.id}
                       onClick={() => setActiveSubTab(tab.id as any)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-black tracking-widest uppercase transition-all whitespace-nowrap ${activeSubTab === tab.id
-                          ? 'bg-[#A11212] text-white shadow-sm'
-                          : 'text-gray-500 hover:bg-gray-50'
-                        }`}
+                      className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-bold whitespace-nowrap cursor-pointer ${activeSubTab === tab.id ? 'border-[#A11212] text-[#A11212]' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
                     >
                       <tab.icon size={14} />
                       <span>{tab.label}</span>
@@ -1963,6 +1865,41 @@ export default function HREmployees() {
 
                               <div className="grid grid-cols-2 gap-2">
                                 <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الجنسية' : 'Nationality'}</label>
+                                  <select
+                                    value={getWorkSchedule(profileEditForm.nationality).days === 5 ? 'Omani' : 'Other'}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, nationality: e.target.value === 'Omani' ? 'Omani' : '' }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  >
+                                    <option value="Omani">{isAr ? 'عماني' : 'Omani'}</option>
+                                    <option value="Other">{isAr ? 'غير عماني' : 'Other'}</option>
+                                  </select>
+                                  {getWorkSchedule(profileEditForm.nationality).days !== 5 && (
+                                    <input
+                                      type="text"
+                                      placeholder={isAr ? 'اكتب الجنسية' : 'Type the nationality'}
+                                      value={profileEditForm.nationality}
+                                      onChange={(e) => setProfileEditForm(prev => ({ ...prev, nationality: e.target.value }))}
+                                      className="mt-1.5 w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                    />
+                                  )}
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'التصنيف' : 'Category'}</label>
+                                  <select
+                                    value={profileEditForm.type}
+                                    onChange={(e) => setProfileEditForm(prev => ({ ...prev, type: e.target.value as Employee['type'] }))}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#A11212]/30"
+                                  >
+                                    <option value="Experienced">{isAr ? 'خبير' : 'Experienced'}</option>
+                                    <option value="Trainee">{isAr ? 'متدرب' : 'Trainee'}</option>
+                                    <option value="Worker">{isAr ? 'عامل' : 'Worker'}</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
                                   <label className="text-[10px] font-bold text-gray-500 block mb-1">{isAr ? 'الهاتف الشخصي' : 'Personal Phone'}</label>
                                   <input
                                     type="text"
@@ -2064,14 +2001,17 @@ export default function HREmployees() {
                         </div>
                       ) : (
                         /* Read-Only Profile View */
+                        <>
+                        {missingOf(selectedEmp).length > 0 && (
+                          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                            <span><b>{L('Missing information', 'بيانات ناقصة')}:</b> {missingOf(selectedEmp).join(', ')}</span>
+                            <button type="button" className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold cursor-pointer" onClick={() => handleStartEditProfile(selectedEmp)}>{L('Complete now', 'إكمال الآن')}</button>
+                          </div>
+                        )}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           <div className="space-y-4">
                             <h3 className="text-xs font-black uppercase tracking-widest text-[#A11212]">Personal Data</h3>
                             <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-xl">
-                              <div className="col-span-2">
-                                <p className="text-[10px] text-gray-400 font-bold">System Employee ID</p>
-                                <p className="text-xs font-black text-gray-900 select-all font-mono break-all">{selectedEmp.id}</p>
-                              </div>
                               <div>
                                 <p className="text-[10px] text-gray-400 font-bold">Civil ID</p>
                                 <p className="text-xs font-black text-gray-900 font-mono">{selectedEmp.civilId || 'N/A'}</p>
@@ -2159,6 +2099,7 @@ export default function HREmployees() {
                             </div>
                           </div>
                         </div>
+                        </>
                       )}
                     </div>
                   )}
@@ -2962,99 +2903,58 @@ export default function HREmployees() {
           </div>
         </div>
       ) : (
-        /* Table / Grid view */
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-xs">
+        /* Table view */
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full text-start border-collapse">
+            <table className="w-full border-collapse text-start">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-100">
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'الرقم' : '#'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'القسم' : 'Department'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'التصنيف' : 'Type'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'تاريخ الانضمام' : 'Joined Date'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'الجنسية' : 'Nationality'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'أيام العمل' : 'Work Week'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'الراتب' : 'Salary'}</th>
-                  <th className="text-[10px] font-black uppercase text-gray-400 tracking-wider p-4 text-start">{isAr ? 'إجراءات' : 'Actions'}</th>
+                <tr className="border-b border-gray-200 bg-gray-50 text-xs font-bold text-gray-500">
+                  <th className="p-3 text-start">{L('Employee', 'الموظف')}</th>
+                  <th className="p-3 text-start">{L('Department', 'القسم')}</th>
+                  <th className="p-3 text-start">{L('Category', 'التصنيف')}</th>
+                  <th className="p-3 text-start">{L('Phone', 'الهاتف')}</th>
+                  <th className="p-3 text-start">{L('Joined', 'الانضمام')}</th>
+                  <th className="p-3 text-start">{L('Status', 'الحالة')}</th>
+                  <th className="p-3 text-end">{L('Actions', 'إجراءات')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredEmployees.map((emp, index) => (
-                  <tr key={emp.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="p-4 text-xs font-black text-gray-900">#{index + 1}</td>
-                    <td className="p-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-[#A11212]/5 text-[#A11212] font-black text-xs flex items-center justify-center">
-                          {emp.name.charAt(0)}
-                        </div>
-                        <div
-                          className="cursor-pointer group"
-                          onClick={() => {
-                            setSelectedEmpId(emp.id);
-                            setViewMode('split');
-                          }}
-                        >
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <p className="text-xs font-black text-gray-900 group-hover:text-[#A11212] group-hover:underline transition-all">{emp.name}</p>
-                            {emp.status === 'pending_placement' && (
-                              <span className="text-[8px] bg-amber-50 text-amber-800 border border-amber-200 font-black px-1.5 py-0.5 rounded-md uppercase">
-                                {isAr ? 'قيد الاعتماد' : 'Pending'}
-                              </span>
-                            )}
+                {filteredEmployees.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-gray-50/50">
+                    <td className="p-3">
+                      <button type="button" className="text-start cursor-pointer" onClick={() => { setSelectedEmpId(emp.id); setViewMode('split'); }}>
+                        <p className="text-xs font-bold text-gray-900 hover:text-[#A11212]">{emp.name}</p>
+                        <p className="text-[11px] text-gray-500">{emp.role}</p>
+                      </button>
+                    </td>
+                    <td className="p-3 text-xs text-gray-600">{emp.dept}</td>
+                    <td className="p-3 text-xs text-gray-600">{emp.type === 'Experienced' ? L('Experienced', 'خبير') : emp.type === 'Trainee' ? L('Trainee', 'متدرب') : L('Worker', 'عامل')}</td>
+                    <td className="p-3 text-xs text-gray-600" dir="ltr">{emp.phone || '—'}</td>
+                    <td className="p-3 text-xs text-gray-500">{emp.joinedDate || '—'}</td>
+                    <td className="p-3 text-xs">
+                      {emp.status === 'pending_placement'
+                        ? <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-800">{L('Pending', 'قيد الاعتماد')}</span>
+                        : <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">{L('Active', 'نشط')}</span>}
+                      {missingOf(emp).length > 0 && <span className="ms-1.5 text-[11px] text-amber-700">{L('incomplete', 'ناقص')}</span>}
+                    </td>
+                    <td className="relative p-3 text-end">
+                      <button type="button" aria-label={L('Actions', 'إجراءات')} aria-expanded={menuId === emp.id} onClick={() => setMenuId(menuId === emp.id ? '' : emp.id)}
+                        className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-600 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer"><MoreHorizontal size={14} /></button>
+                      {menuId === emp.id && (
+                        <>
+                          <button type="button" aria-label={L('Close menu', 'إغلاق')} className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuId('')} />
+                          <div className="absolute end-3 top-full z-20 w-44 rounded-lg border border-gray-200 bg-white py-1 text-start shadow-lg">
+                            <button type="button" className="block w-full px-3 py-2 text-start text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer" onClick={() => { setMenuId(''); setSelectedEmpId(emp.id); setViewMode('split'); }}>{L('View file', 'عرض الملف')}</button>
+                            <button type="button" className="block w-full px-3 py-2 text-start text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer" onClick={() => { setMenuId(''); setSelectedEmpId(emp.id); setViewMode('split'); setActiveSubTab('profile'); handleStartEditProfile(emp); }}>{L('Edit', 'تعديل')}</button>
+                            <button type="button" className="block w-full px-3 py-2 text-start text-xs font-bold text-red-700 hover:bg-red-50 cursor-pointer" onClick={() => { setMenuId(''); handleDelete(emp.id); }}>{L('Delete file', 'حذف الملف')}</button>
                           </div>
-                          <p className="text-[9px] text-gray-400 font-bold">{emp.role}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-4 text-xs font-bold text-gray-600">{emp.dept}</td>
-                    <td className="p-4">
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${emp.type === 'Experienced' ? 'bg-red-50 text-red-700 border-red-100' :
-                          emp.type === 'Trainee' ? 'bg-amber-50 text-amber-700 border-amber-100' :
-                            'bg-green-50 text-green-700 border-green-100'
-                        }`}>
-                        {emp.type}
-                      </span>
-                    </td>
-                    <td className="p-4 text-xs font-bold text-gray-500">{emp.joinedDate}</td>
-                    <td className="p-4 text-xs font-black text-gray-700">{emp.nationality}</td>
-                    <td className="p-4 text-xs font-bold text-gray-650">
-                      {getWorkSchedule(emp.nationality).days} {isAr ? 'أيام' : 'Days'}
-                    </td>
-                    <td className="p-4 text-xs font-black text-gray-900">{emp.basicSalary} OMR</td>
-                    <td className="p-4">
-                      <div className="flex gap-3">
-                        <button
-                          onClick={() => {
-                            setSelectedEmpId(emp.id);
-                            setViewMode('split');
-                          }}
-                          className="text-[10px] font-black text-gray-500 hover:text-[#A11212] uppercase cursor-pointer"
-                        >
-                          View
-                        </button>
-                        <button
-                          onClick={() => handleOpenEditModal(emp)}
-                          className="text-[10px] font-black text-gray-500 hover:text-[#A11212] uppercase cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => handleDelete(emp.id)}
-                          className="text-[10px] font-black text-gray-400 hover:text-red-700 uppercase cursor-pointer"
-                        >
-                          Delete
-                        </button>
-                      </div>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
                 {filteredEmployees.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="p-8 text-center text-xs text-gray-400">
-                      No employees match selected filters.
-                    </td>
-                  </tr>
+                  <tr><td colSpan={7} className="p-8 text-center text-xs text-gray-400">{L('No employees match the filters.', 'لا يوجد موظفون مطابقون.')}</td></tr>
                 )}
               </tbody>
             </table>
