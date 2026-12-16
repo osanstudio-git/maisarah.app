@@ -318,6 +318,8 @@ export default function EmployeeDSR() {
     let totalGross = 0;
     let totalGov = 0;
     let totalProfit = 0;
+    // margin still to come from the unpaid part of each line (after its government fee)
+    let unpaidProfit = 0;
     let totalPaidAmt = 0;
     let totalReceivables = 0;
     let unpaidCount = 0;
@@ -331,6 +333,7 @@ export default function EmployeeDSR() {
       totalPaidAmt += dsrCollectedAmount(e);
       const bal = e.remaining_balance !== undefined ? e.remaining_balance : (e.status === 'Paid' ? 0 : e.amount);
       totalReceivables += bal;
+      if (e.status !== 'Paid') unpaidProfit += Math.max(0, bal - (e.status === 'Unpaid' ? Number(e.gov_fee || 0) : 0));
       if (e.status === 'Unpaid' || (e.remaining_balance && e.remaining_balance > 0)) unpaidCount += 1;
       if (e.verified_by_accountant) verifiedCount += 1;
     });
@@ -340,6 +343,7 @@ export default function EmployeeDSR() {
       totalGross,
       totalGov,
       totalProfit,
+      unpaidProfit,
       totalPaidAmt,
       totalReceivables,
       unpaidCount,
@@ -873,8 +877,14 @@ Cancel = add "${finalCompanyName}" as a new client`
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'صافي أرباح ميسرة' : 'Net Margin'}</p>
-          <p className="text-xl font-bold text-purple-600 mt-1">OMR {kpis.totalProfit.toFixed(3)}</p>
-          <span className="text-xs text-purple-500">{isAr ? 'بعد الرسوم الحكومية' : 'After government fees'}</span>
+          <p className="text-xl font-bold text-purple-600 mt-1">
+            OMR {(statusFilter === 'all' || statusFilter === 'Unpaid' ? kpis.totalProfit + kpis.unpaidProfit : kpis.totalProfit).toFixed(3)}
+          </p>
+          <span className="text-xs text-purple-500">
+            {(statusFilter === 'all' || statusFilter === 'Unpaid') && kpis.unpaidProfit > 0
+              ? (isAr ? `شامل غير المدفوع. المحصل: ${kpis.totalProfit.toFixed(3)}` : `Including unpaid. Collected: ${kpis.totalProfit.toFixed(3)}`)
+              : (isAr ? 'بعد الرسوم الحكومية' : 'After government fees')}
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
