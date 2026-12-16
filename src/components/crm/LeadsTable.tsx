@@ -180,7 +180,6 @@ export default function LeadsTable(p: Props) {
 
   const tabs: { id: View; en: string; ar: string }[] = [
     { id: 'open', en: 'Open', ar: 'مفتوحة' },
-    { id: 'won', en: 'Won', ar: 'ناجحة' },
     { id: 'lost', en: 'Lost', ar: 'ملغاة' },
     { id: 'all', en: 'All', ar: 'الكل' },
   ];

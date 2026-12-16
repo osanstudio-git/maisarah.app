@@ -573,21 +573,33 @@ export default function CRMLeadManagement() {
         if (existingClient?.id) {
           clientId = existingClient.id;
         } else {
-          const { data: newClient, error: clientErr } = await supabase
+          // The CR number and the sales person come with the lead, so the client shows under that person
+          const leadCr = ((lead as any).cr_number || parseLeadNotes(lead.notes).meta.cr_number || lead.notes?.match(/CR Number:\s*(\d{7})/i)?.[1] || '').trim();
+          const basicClient = {
+            company_name: companyOrContactName,
+            contact_person: lead.contact_name,
+            email: lead.email || null,
+            phone: lead.phone || null,
+            compliance_status: 'active'
+          };
+          let { data: newClient, error: clientErr } = await supabase
             .from('clients')
-            .insert([{
-              company_name: companyOrContactName,
-              contact_person: lead.contact_name,
-              email: lead.email || null,
-              phone: lead.phone || null,
-              compliance_status: 'active'
-            }])
+            .insert([{ ...basicClient, cr_number: leadCr || null, assigned_employee_id: lead.assigned_to || null, lead_id: lead.id }])
             .select('id')
             .single();
+          if (clientErr && /cr_number|assigned_employee_id|lead_id/i.test(clientErr.message || '')) {
+            ({ data: newClient, error: clientErr } = await supabase.from('clients').insert([basicClient]).select('id').single());
+          }
 
-          if (clientErr) throw clientErr;
+          if (clientErr || !newClient) throw clientErr || new Error('Client not created');
           clientId = newClient.id;
           await ensureCompanyDocumentFolder(clientId, companyOrContactName);
+        }
+
+        // An existing client without a supervisor goes under the lead's sales person
+        if (lead.assigned_to) {
+          const { data: held } = await supabase.from('clients').select('assigned_employee_id').eq('id', clientId).maybeSingle();
+          if (held && !held.assigned_employee_id) await supabase.from('clients').update({ assigned_employee_id: lead.assigned_to }).eq('id', clientId);
         }
 
         await supabase
@@ -1412,7 +1424,10 @@ export default function CRMLeadManagement() {
       const matchesDept = departmentFilter === 'all' || leadDepartment(l) === departmentFilter;
       const matchesPartner = partnerFilter === 'all' || (l.b2b_partner || 'None, direct client') === partnerFilter;
 
-      return matchesQuery && matchesDept && matchesPartner;
+      // A lead that became a client lives in the client list now, not here
+      const movedToClient = !!l.converted_client_id && l.status === 'won';
+
+      return matchesQuery && matchesDept && matchesPartner && !movedToClient;
     });
   }, [scopedLeads, deferredQuery, departmentFilter, partnerFilter]);
 
