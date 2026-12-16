@@ -1001,6 +1001,7 @@ export default function Transactions() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-start text-xs">
                 <thead>
@@ -1158,11 +1159,12 @@ export default function Transactions() {
                 </tbody>
               </table>
             </div>
-          {filteredTasks.length > limit && (
-            <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
-              {isAr ? 'عرض المزيد' : 'Show more'} ({filteredTasks.length - limit})
-            </button>
-          )}
+            {filteredTasks.length > limit && (
+              <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
+                {isAr ? 'عرض المزيد' : 'Show more'} ({filteredTasks.length - limit})
+              </button>
+            )}
+            </>
           )}
         </div>
       ) : (
@@ -1318,11 +1320,18 @@ export default function Transactions() {
                     })
                   )}
                 </div>
-          {columnTasks.length > limit && (
-            <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
-              {isAr ? 'عرض المزيد' : 'Show more'} ({columnTasks.length - limit})
-            </button>
-          )}$1 ───────────────────────────────────── */}
+                {columnTasks.length > limit && (
+                  <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
+                    {isAr ? 'عرض المزيد' : 'Show more'} ({columnTasks.length - limit})
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── MODAL: LOG PAYMENT ───────────────────────────────────── */}
       {selectedTaskForPayment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
