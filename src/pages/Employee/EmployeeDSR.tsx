@@ -10,7 +10,7 @@ import {
   FileSpreadsheet, Plus, Search, Filter, Download, CheckCircle2,
   AlertCircle, Clock, Edit2, Trash2, Check, X, ShieldCheck, Printer,
   Building2, DollarSign, Wallet, ArrowUpRight, TrendingUp, RefreshCw,
-  CheckSquare, Eye, CreditCard, Sparkles, Send, Calendar, Upload
+  CheckSquare, Eye, CreditCard, Send, Calendar
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
@@ -801,82 +801,72 @@ Cancel = add "${finalCompanyName}" as a new client`
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto min-h-screen" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-red-900 via-red-800 to-rose-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-xs font-semibold uppercase tracking-wider text-rose-200">
-            <Sparkles size={14} />
-            {isAr ? `مساحة إنجاز الموظف · ${employeeName}` : `Staff Deliverable Register · ${employeeName}`}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-            {isAr ? 'سجل العمليات والخدمات اليومي (My DSR)' : 'My Daily Service & Execution Register'}
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+            {isAr ? 'سجل العمليات والخدمات اليومي' : 'My Daily Service Register'}
           </h1>
-          <p className="text-rose-100 text-sm max-w-2xl font-light">
+          <p className="mt-0.5 text-sm text-gray-500">
             {isAr
-              ? 'وثق الخدمات المنجزة، والمدفوعات المحصلة برقم السجل التجاري المكون من 7 أرقام لمطابقتها مباشرة مع قسم المحاسبة.'
-              : 'Log your daily service deliverables and customer payments with 7-digit CR numbers to sync directly with Accounts.'}
+              ? `${employeeName} · سجّل خدماتك ومدفوعات العملاء برقم السجل التجاري المكون من 7 أرقام.`
+              : `${employeeName} · Log your services and client payments with the 7-digit CR number.`}
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
-            onClick={() => setIsImportModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm cursor-pointer"
-          >
-            <Upload size={16} />
-            {isAr ? 'استيراد إكسل' : 'Import Excel'}
-          </button>
-          <button
+            type="button"
             onClick={exportToExcel}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-sm font-semibold backdrop-blur-md border border-white/15 transition-all shadow-sm"
+            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
           >
             <Download size={16} />
             {isAr ? 'تصدير إكسل' : 'Export Excel'}
           </button>
           <button
+            type="button"
             onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-rose-50 text-red-900 rounded-xl text-sm font-bold shadow-lg transition-all"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#A11212] px-4 py-2 text-sm font-medium text-white hover:bg-[#860e0e] cursor-pointer"
           >
             <Plus size={16} />
-            {isAr ? 'تسجيل خدمة جديدة (DSR)' : 'Log New Service'}
+            {isAr ? 'تسجيل خدمة جديدة' : 'Log New Service'}
           </button>
         </div>
       </div>
 
       {/* Financial KPIs Overview */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'خدماتي المنفذة' : 'My Deliverables'}</p>
+        <div className="bg-white p-4 rounded-xl border border-gray-200">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'خدماتي المنفذة' : 'My Deliverables'}</p>
           <p className="text-xl font-bold text-gray-900 mt-1">{kpis.count}</p>
           <span className="text-xs text-gray-400">{isAr ? 'عملية مسجلة' : 'Recorded entries'}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'إجمالي المبيعات' : 'Gross Amount'}</p>
+        <div className="bg-white p-4 rounded-xl border border-gray-200">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'إجمالي المبيعات' : 'Gross Amount'}</p>
           <p className="text-xl font-bold text-blue-600 mt-1">OMR {kpis.totalGross.toFixed(3)}</p>
           <span className="text-xs text-blue-400">{isAr ? 'القيمة الشاملة' : 'Total value'}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'المحصل (المدفوع)' : 'Collected / Paid'}</p>
+        <div className="bg-white p-4 rounded-xl border border-gray-200">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'المحصل (المدفوع)' : 'Collected / Paid'}</p>
           <p className="text-xl font-bold text-emerald-600 mt-1">OMR {kpis.totalPaidAmt.toFixed(3)}</p>
           <span className="text-xs text-emerald-500">{isAr ? 'تم التحصيل' : 'Received'}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-amber-200/80 bg-amber-50/20 shadow-sm">
-          <p className="text-xs text-amber-800 font-medium">{isAr ? 'المتبقي للتحصيل' : 'Receivables / Due'}</p>
+        <div className="bg-white p-4 rounded-xl border border-amber-200 bg-amber-50/30">
+          <p className="text-xs font-medium uppercase tracking-wide text-amber-800">{isAr ? 'المتبقي للتحصيل' : 'Receivables / Due'}</p>
           <p className="text-xl font-bold text-amber-700 mt-1">OMR {kpis.totalReceivables.toFixed(3)}</p>
           <span className="text-xs text-amber-600 font-bold">{isAr ? 'أقساط ومستحقات معلقة' : 'Outstanding balance'}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'الرسوم الحكومية' : 'Gov Fees'}</p>
+        <div className="bg-white p-4 rounded-xl border border-gray-200">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'الرسوم الحكومية' : 'Gov Fees'}</p>
           <p className="text-xl font-bold text-amber-600 mt-1">OMR {kpis.totalGov.toFixed(3)}</p>
           <span className="text-xs text-amber-500">{isAr ? 'رسوم الجهات' : 'Official fees'}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'صافي أرباح ميسرة' : 'Net Margin'}</p>
+        <div className="bg-white p-4 rounded-xl border border-gray-200">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'صافي أرباح ميسرة' : 'Net Margin'}</p>
           <p className="text-xl font-bold text-purple-600 mt-1">
             OMR {(statusFilter === 'all' || statusFilter === 'Unpaid' ? kpis.totalProfit + kpis.unpaidProfit : kpis.totalProfit).toFixed(3)}
           </p>
@@ -887,8 +877,8 @@ Cancel = add "${finalCompanyName}" as a new client`
           </span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">{isAr ? 'الاعتماد المحاسبي' : 'Accountant Audit'}</p>
+        <div className="bg-white p-4 rounded-xl border border-gray-200">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'الاعتماد المحاسبي' : 'Accountant Audit'}</p>
           <p className="text-xl font-bold text-red-700 mt-1">{kpis.verifiedCount} / {kpis.count}</p>
           <span className="text-xs text-gray-500">
             {kpis.count - kpis.verifiedCount > 0
@@ -899,7 +889,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap items-center gap-2.5">
+      <div className="bg-white p-4 rounded-xl border border-gray-200 flex flex-wrap items-center gap-2.5">
         {/* Search */}
         <div className="flex-1 min-w-[220px] relative">
           <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
@@ -1085,7 +1075,7 @@ Cancel = add "${finalCompanyName}" as a new client`
 
       {/* ── Auto-Assigned Tasks Awaiting Payment Settlement (Classic Executive Design) ── */}
       {pendingPaymentTasks.length > 0 && (
-        <div className="bg-white border border-gray-200 border-s-4 border-s-red-800 rounded-xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 bg-gray-50/80 border-b border-gray-200 flex flex-wrap justify-between items-center gap-2">
             <div className="flex items-center gap-2.5">
               <Wallet size={16} className="text-red-800 shrink-0" />
@@ -1097,9 +1087,7 @@ Cancel = add "${finalCompanyName}" as a new client`
               </span>
             </div>
             <p className="text-[11px] text-gray-500">
-              {isAr
-                ? 'مهام مسندة أو قيود غير مسددة — انقر «تسجيل السداد» لإدخال المبلغ وطريقة الدفع مباشرة دون إعادة كتابة البيانات'
-                : 'Assigned operations or unpaid DSR items — record amount & payment details directly without re-entering client info'}
+              {isAr ? 'سجّل المبلغ وطريقة الدفع مباشرة' : 'Record the amount and payment method directly'}
             </p>
           </div>
 
@@ -1148,29 +1136,26 @@ Cancel = add "${finalCompanyName}" as a new client`
       )}
 
       {/* DSR Data Table */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <div className="table-scroll max-h-[70vh] overflow-auto">
-          <table className="w-full text-start text-xs border-collapse min-w-[820px] xl:min-w-[1200px]">
+          <table className="w-full text-start text-xs border-collapse min-w-[760px] xl:min-w-[1080px]">
             <thead>
-              <tr className="bg-gray-100/80 border-b border-gray-200 text-gray-700 uppercase font-bold text-[11px] tracking-wider">
-                <th className="sticky top-0 start-0 z-30 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'التاريخ' : 'Date'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'الخدمة المنفذة' : 'Service'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'الشركة (العميل)' : 'Company (Customer)'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'السجل التجاري (7 أرقام)' : 'CR (7-Digits)'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'حالة العمل' : 'Work Status'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'المبلغ المحصل' : 'Amount'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'الحكومي' : 'Gov Fee'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-end border-e border-gray-200">{isAr ? 'هامش الربح' : 'Net Margin'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'حالة السداد' : 'Payment'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'تاريخ السداد' : 'Payment Date'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'طريقة الدفع' : 'Payment Method'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-start border-e border-gray-200">{isAr ? 'ملاحظة' : 'Note'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'الاعتماد المحاسبي' : 'Audit Status'}</th>
-                <th className="sticky top-0 z-10 bg-gray-100 hidden xl:table-cell px-3 py-3.5 text-center border-e border-gray-200">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
-                <th className="sticky top-0 end-0 z-30 bg-gray-100 px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+              <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 uppercase font-semibold text-[11px] tracking-wider">
+                <th className="sticky top-0 start-0 z-30 bg-gray-50 px-3 py-3.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-start">{isAr ? 'الخدمة المنفذة' : 'Service'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-start">{isAr ? 'العميل' : 'Client'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-center">{isAr ? 'حالة العمل' : 'Work Status'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 hidden xl:table-cell px-3 py-3.5 text-end">{isAr ? 'الحكومي' : 'Gov Fee'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-end">{isAr ? 'هامش الربح' : 'Net Margin'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-center">{isAr ? 'حالة السداد' : 'Payment'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 hidden xl:table-cell px-3 py-3.5 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 px-3 py-3.5 text-center">{isAr ? 'الاعتماد المحاسبي' : 'Audit Status'}</th>
+                <th className="sticky top-0 z-10 bg-gray-50 hidden xl:table-cell px-3 py-3.5 text-center">{isAr ? 'فاتورة Tally' : 'Tally Invoice'}</th>
+                <th className="sticky top-0 end-0 z-30 bg-gray-50 px-3 py-3.5 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody className="divide-y divide-gray-100">
               {filteredEntries.map(e => (
                 <tr
                   key={e.id}
@@ -1179,7 +1164,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   }`}
                 >
                   {/* Date */}
-                  <td className="sticky start-0 z-[5] bg-white px-3 py-2.5 font-medium text-gray-600 border-e border-gray-200 whitespace-nowrap">
+                  <td className="sticky start-0 z-[5] bg-white px-3 py-2.5 font-medium text-gray-600 whitespace-nowrap">
                     <div className="font-mono">{formatDateDMY(e.date)}</div>
                     {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
                       <span
@@ -1192,7 +1177,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Service */}
-                  <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
+                  <td className="px-3 py-2.5 font-bold text-gray-900">
                     <div>{e.service}</div>
                     {e.payment_terms && e.payment_terms !== 'Full Upfront' && (
                       <span className="text-[9px] font-semibold text-brand-dark bg-brand-dark/10 px-1.5 py-0.5 rounded inline-block mt-0.5">
@@ -1202,8 +1187,11 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Company Name */}
-                  <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
+                  <td className="px-3 py-2.5 font-bold text-gray-900">
                     {e.company_name}
+                    {crOfEntry(e, allClients) && (
+                      <span className="block font-mono text-[10px] font-medium text-gray-500">CR {crOfEntry(e, allClients)}</span>
+                    )}
                     {e.b2b_partner_name && (
                       <span className="block text-[10px] font-semibold text-purple-700">
                         via {e.b2b_partner_name}{e.partner_contact ? ` · ${e.partner_contact}` : ''}
@@ -1220,24 +1208,13 @@ Cancel = add "${finalCompanyName}" as a new client`
                     )}
                   </td>
 
-                  {/* CR Number (7 Digits) */}
-                  <td className="px-3 py-2.5 font-mono text-gray-700 border-e border-gray-200 whitespace-nowrap">
-                    {crOfEntry(e, allClients) ? (
-                      <span className="bg-gray-100 px-2 py-0.5 rounded font-bold text-gray-900 border border-gray-200">
-                        {crOfEntry(e, allClients)}
-                      </span>
-                    ) : (
-                      <span className="text-gray-300 italic">—</span>
-                    )}
-                  </td>
-
                   {/* Work Status */}
-                  <td className="px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
                     <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
                       e.work_status === 'Completed'
                         ? 'bg-blue-100 text-blue-800'
                         : e.work_status === 'Pending'
-                        ? 'bg-gray-100 text-gray-700'
+                        ? 'bg-gray-50 text-gray-700'
                         : 'bg-emerald-100 text-emerald-800'
                     }`}>
                       {e.work_status === 'Completed' 
@@ -1249,7 +1226,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Amount & Remaining Balance */}
-                  <td className="px-3 py-2.5 text-end font-bold text-gray-900 border-e border-gray-200 whitespace-nowrap">
+                  <td className="px-3 py-2.5 text-end font-bold text-gray-900 whitespace-nowrap">
                     <div>OMR {e.amount.toFixed(3)}</div>
                     {e.remaining_balance && e.remaining_balance > 0 ? (
                       <div className="text-[10px] text-amber-700 font-bold bg-amber-50 rounded px-1 mt-0.5">
@@ -1259,17 +1236,17 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Gov Fee */}
-                  <td className="hidden xl:table-cell px-3 py-2.5 text-end text-amber-700 font-semibold border-e border-gray-200 whitespace-nowrap">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-end text-amber-700 font-semibold whitespace-nowrap">
                     OMR {e.gov_fee.toFixed(3)}
                   </td>
 
                   {/* Profit */}
-                  <td className="px-3 py-2.5 text-end font-bold text-emerald-600 border-e border-gray-200 whitespace-nowrap">
+                  <td className="px-3 py-2.5 text-end font-bold text-emerald-600 whitespace-nowrap">
                     OMR {e.profit.toFixed(3)}
                   </td>
 
                   {/* Status */}
-                  <td className="px-3 py-2.5 text-center border-e border-gray-200">
+                  <td className="px-3 py-2.5 text-center">
                     <span
                       className={`inline-block px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
                         e.status === 'Paid'
@@ -1281,27 +1258,23 @@ Cancel = add "${finalCompanyName}" as a new client`
                     >
                       {e.status === 'Paid' ? (isAr ? 'مدفوع' : 'Paid') : e.status === 'Unpaid' ? (isAr ? 'غير مدفوع' : 'Unpaid') : (isAr ? 'جزئي' : 'Partial')}
                     </span>
-                  </td>
-
-                  {/* Payment Date */}
-                  <td className="px-3 py-2.5 text-gray-600 border-e border-gray-200 whitespace-nowrap font-mono">
-                    {e.payment_date ? formatDateDMY(e.payment_date) : <span className="text-gray-300">—</span>}
-                  </td>
-
-                  {/* Payment Method */}
-                  <td className="hidden xl:table-cell px-3 py-2.5 text-gray-700 border-e border-gray-200 whitespace-nowrap font-medium">
-                    {e.payment_method || <span className="text-gray-300">—</span>}
+                    {e.payment_date && (
+                      <div className="mt-1 font-mono text-[10px] text-gray-500">{formatDateDMY(e.payment_date)}</div>
+                    )}
+                    {e.payment_method && e.status !== 'Unpaid' && (
+                      <div className="text-[10px] text-gray-500">{e.payment_method}</div>
+                    )}
                   </td>
 
                   {/* Accountant Note */}
-                  <td className="hidden xl:table-cell px-3 py-2.5 text-gray-600 border-e border-gray-200 max-w-[200px]">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-gray-600 max-w-[200px]">
                     <span className="truncate block font-serif text-[11px] text-gray-500 italic">
                       {e.accountant_note || <span className="text-gray-300 italic">—</span>}
                     </span>
                   </td>
 
                   {/* Accountant Audit Status (Read-only visibility from Accounts) */}
-                  <td className="px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
+                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
                     {e.verified_by_accountant ? (
                       <span className="font-mono font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded text-[11px] inline-flex items-center gap-1">
                         <ShieldCheck size={12} /> {isAr ? 'معتمد ومقفل' : 'Verified'}
@@ -1314,7 +1287,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   </td>
 
                   {/* Tally Invoice Status (Created / Not Created) */}
-                  <td className="hidden xl:table-cell px-3 py-2.5 text-center border-e border-gray-200 whitespace-nowrap">
+                  <td className="hidden xl:table-cell px-3 py-2.5 text-center whitespace-nowrap">
                     <button
                       type="button"
                       onClick={async () => {
@@ -1327,7 +1300,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                       className={`font-bold px-2.5 py-1 rounded-lg text-[10px] border transition cursor-pointer ${
                         e.invoice_issued
                           ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
-                          : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
+                          : 'text-gray-600 bg-gray-50 border-gray-200 hover:bg-gray-200'
                       }`}
                     >
                       {e.invoice_issued
