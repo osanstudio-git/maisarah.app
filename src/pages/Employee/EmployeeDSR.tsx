@@ -15,6 +15,7 @@ import {
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
+import { debounce } from '../../utils/debounce';
 import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
@@ -80,6 +81,7 @@ export default function EmployeeDSR() {
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('all');
   const [verificationFilter, setVerificationFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
+  const [moreFilters, setMoreFilters] = useState(false);
 
   // Monthly & Date Range Filters
   const [datePreset, setDatePreset] = useState<'all' | 'today' | 'yesterday' | 'this_week' | 'this_month' | 'last_month' | 'specific_month' | 'this_quarter' | 'this_year' | 'custom'>('all');
@@ -222,17 +224,17 @@ export default function EmployeeDSR() {
     window.addEventListener('maisarah_dsr_updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
 
-    // Live Supabase Postgres Realtime sync
+    // Live Supabase Postgres Realtime sync: one save fires several events, so reload once
+    const reloadSoon = debounce(() => { void loadData(); }, 700);
     const channel = supabase
       .channel('dsr_employee_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => {
-        loadData();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, reloadSoon)
       .subscribe();
 
     return () => {
       window.removeEventListener('maisarah_dsr_updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
+      reloadSoon.cancel();
       supabase.removeChannel(channel);
     };
   }, [loadData, scopeEntries]);
@@ -745,6 +747,8 @@ Cancel = add "${finalCompanyName}" as a new client`
   // Delete DSR Entry Handler (Instantly removes from Employee & Accounts portals)
   const handleConfirmDeleteDSR = async () => {
     if (!deletingDsr) return;
+    // a line the accountant has verified is a closed money record
+    if (deletingDsr.verified_by_accountant) { setDeletingDsr(null); return; }
     setIsDeletingDsr(true);
     const targetId = deletingDsr.id;
     try {
@@ -840,43 +844,43 @@ Cancel = add "${finalCompanyName}" as a new client`
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'خدماتي المنفذة' : 'My Deliverables'}</p>
           <p className="text-xl font-bold text-gray-900 mt-1">{kpis.count}</p>
-          <span className="text-[10px] text-gray-400">{isAr ? 'عملية مسجلة' : 'Recorded entries'}</span>
+          <span className="text-xs text-gray-400">{isAr ? 'عملية مسجلة' : 'Recorded entries'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'إجمالي المبيعات' : 'Gross Amount'}</p>
           <p className="text-xl font-bold text-blue-600 mt-1">OMR {kpis.totalGross.toFixed(3)}</p>
-          <span className="text-[10px] text-blue-400">{isAr ? 'القيمة الشاملة' : 'Total value'}</span>
+          <span className="text-xs text-blue-400">{isAr ? 'القيمة الشاملة' : 'Total value'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'المحصل (المدفوع)' : 'Collected / Paid'}</p>
           <p className="text-xl font-bold text-emerald-600 mt-1">OMR {kpis.totalPaidAmt.toFixed(3)}</p>
-          <span className="text-[10px] text-emerald-500">{isAr ? 'تم التحصيل' : 'Received'}</span>
+          <span className="text-xs text-emerald-500">{isAr ? 'تم التحصيل' : 'Received'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-amber-200/80 bg-amber-50/20 shadow-sm">
           <p className="text-xs text-amber-800 font-medium">{isAr ? 'المتبقي للتحصيل' : 'Receivables / Due'}</p>
           <p className="text-xl font-bold text-amber-700 mt-1">OMR {kpis.totalReceivables.toFixed(3)}</p>
-          <span className="text-[10px] text-amber-600 font-bold">{isAr ? 'أقساط ومستحقات معلقة' : 'Outstanding balance'}</span>
+          <span className="text-xs text-amber-600 font-bold">{isAr ? 'أقساط ومستحقات معلقة' : 'Outstanding balance'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'الرسوم الحكومية' : 'Gov Fees'}</p>
           <p className="text-xl font-bold text-amber-600 mt-1">OMR {kpis.totalGov.toFixed(3)}</p>
-          <span className="text-[10px] text-amber-500">{isAr ? 'رسوم الجهات' : 'Official fees'}</span>
+          <span className="text-xs text-amber-500">{isAr ? 'رسوم الجهات' : 'Official fees'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'صافي أرباح ميسرة' : 'Net Margin'}</p>
           <p className="text-xl font-bold text-purple-600 mt-1">OMR {kpis.totalProfit.toFixed(3)}</p>
-          <span className="text-[10px] text-purple-500">{isAr ? 'هامش ميسرة' : 'Net Margin'}</span>
+          <span className="text-xs text-purple-500">{isAr ? 'بعد الرسوم الحكومية' : 'After government fees'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'الاعتماد المحاسبي' : 'Accountant Audit'}</p>
           <p className="text-xl font-bold text-red-700 mt-1">{kpis.verifiedCount} / {kpis.count}</p>
-          <span className="text-[10px] text-gray-500">
+          <span className="text-xs text-gray-500">
             {kpis.count - kpis.verifiedCount > 0
               ? `${kpis.count - kpis.verifiedCount} ${isAr ? 'بانتظار المراجعة' : 'awaiting audit'}`
               : isAr ? 'الكل معتمد ومقفل' : 'All verified'}
@@ -998,6 +1002,8 @@ Cancel = add "${finalCompanyName}" as a new client`
           <option value="Partial">{isAr ? 'جزئي (Partial)' : 'Partial'}</option>
         </select>
 
+        {/* The less-used filters sit behind one button */}
+        {moreFilters && (<>
         {/* Work Execution Status Filter */}
         <select
           value={workStatusFilter}
@@ -1033,6 +1039,19 @@ Cancel = add "${finalCompanyName}" as a new client`
           <option value="verified">{isAr ? 'معتمد من المحاسب' : 'Verified by Accounts'}</option>
           <option value="pending">{isAr ? 'بانتظار الاعتماد' : 'Pending Audit'}</option>
         </select>
+        </>)}
+
+        <button
+          type="button"
+          onClick={() => setMoreFilters(v => !v)}
+          aria-expanded={moreFilters}
+          className="cursor-pointer rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
+        >
+          {moreFilters ? (isAr ? 'إخفاء الفلاتر' : 'Fewer filters') : (isAr ? 'فلاتر أخرى' : 'More filters')}
+          {!moreFilters && [workStatusFilter, paymentMethodFilter, verificationFilter].filter(v => v !== 'all').length > 0 && (
+            <span className="ms-1.5 rounded-full bg-[#A11212] px-1.5 py-0.5 text-[10px] font-bold text-white">{[workStatusFilter, paymentMethodFilter, verificationFilter].filter(v => v !== 'all').length}</span>
+          )}
+        </button>
 
         <button
           onClick={() => {
@@ -1320,8 +1339,11 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                       <button
                         onClick={() => setDeletingDsr(e)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                        title={isAr ? 'حذف هذا السجل نهائياً من سجلات DSR وبوابة المحاسبة' : 'Delete DSR Record (Sync with Accounts)'}
+                        disabled={Boolean(e.verified_by_accountant)}
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                        title={e.verified_by_accountant
+                          ? (isAr ? 'اعتمده المحاسب، لا يمكن حذفه' : 'Verified by Accounts: it cannot be deleted')
+                          : (isAr ? 'حذف هذا السجل نهائياً من سجلات DSR وبوابة المحاسبة' : 'Delete DSR Record (Sync with Accounts)')}
                       >
                         <Trash2 size={14} />
                       </button>
