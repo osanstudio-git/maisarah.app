@@ -6,6 +6,7 @@ import { PartnerRoleChoice } from '../../components/dsr/PartnerRoleChoice';
 import { toPng } from 'html-to-image';
 import { createClient } from '@supabase/supabase-js';
 import { supabase, timedFetch } from '../../lib/supabaseClient';
+import { renameClientRecords } from '../../utils/clientRename';
 import { useFormDraft } from '../../hooks/useFormDraft';
 import { DraftBanner } from '../../components/common/DraftBanner';
 import { useAuth } from '../../hooks/useAuth';
@@ -1691,6 +1692,15 @@ const ClientManager = () => {
           error = retry.error;
         }
         if (error) throw error;
+        // DSR lines and quotations keep their own copy of the name: rename them with the client
+        const oldName = (editingClient.company_name || '').trim();
+        if (oldName && oldName !== payload.company_name) {
+          const problems = await renameClientRecords(editingClient.id, oldName, payload.company_name, payload.cr_number || editingClient.cr_number || '');
+          if (problems.length) {
+            setFormMsg({ type: 'err', text: (isAr ? 'تم حفظ العميل لكن بعض السجلات لم يتغير اسمها: ' : 'The client was saved, but some records were not renamed: ') + problems.join(' ') });
+            return;
+          }
+        }
         setFormMsg({ type: 'ok', text: isAr ? 'تم تحديث بيانات العميل بنجاح' : 'Client updated successfully' });
         setTimeout(() => closeFormModal(), 800);
       } else {

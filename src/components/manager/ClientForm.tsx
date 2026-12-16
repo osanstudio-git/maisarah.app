@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { renameClientRecords } from '../../utils/clientRename';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import { PartnerFields } from '../dsr/PartnerFields';
 import { PartnerRoleChoice, type PartnerRole } from '../dsr/PartnerRoleChoice';
@@ -192,7 +193,11 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
       if (client) {
         const oldName = client.company_name || client.full_name || '';
         if (oldName && oldName !== name) {
-          await supabase.from('dsr_entries').update({ client_id: client.id }).is('client_id', null).eq('company_name', oldName);
+          // DSR lines and quotations keep their own copy of the name: rename them with the client
+          const problems = await renameClientRecords(client.id, oldName, name, client.cr_number || '');
+          if (problems.length) {
+            window.alert((isAr ? 'تم حفظ العميل لكن بعض السجلات لم يتغير اسمها:\n' : 'The client was saved, but some records were not renamed:\n') + problems.join('\n'));
+          }
         }
         if (client.cr_number && client.cr_number !== cr) {
           await supabase.from('dsr_entries').update({ cr_number: cr }).eq('client_id', client.id).eq('cr_number', client.cr_number);

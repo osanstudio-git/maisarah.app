@@ -47,6 +47,7 @@ import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import ComboWork from '../../components/crm/ComboWork';
 import { debounce } from '../../utils/debounce';
 import ClientDetailView from '../../components/crm/ClientDetailView';
+import ClientEditModal from '../../components/crm/ClientEditModal';
 import { formatDateDMY } from '../../components/common/DateDMYInput';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
 import NumericInput from '../../components/common/NumericInput';
@@ -661,6 +662,7 @@ export default function CRMPortal() {
 
   // --- Client History Detail View Modal ---
   const [selectedClientForHistory, setSelectedClientForHistory] = useState<Client | null>(null);
+  const [clientToEdit, setClientToEdit] = useState<string | null>(null);
 
   // ── Mini-CRM Log & Interaction Modal ──────────────────────────────────────
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
@@ -2237,6 +2239,22 @@ This will add the client (if not already registered), a job task and an unpaid D
         <CRMLeadManagement />
       )}
 
+      {clientToEdit && (
+        <ClientEditModal
+          clientId={clientToEdit}
+          isAr={isAr}
+          onClose={() => setClientToEdit(null)}
+          onSaved={saved => setClients(prev => prev.map(c => c.id === saved.id ? {
+            ...c,
+            companyName: saved.companyName,
+            name: saved.contactName || saved.companyName,
+            email: saved.email,
+            phone: saved.phone,
+            registrationNumber: saved.registrationNumber || undefined,
+          } : c))}
+        />
+      )}
+
       {/* 4 & 2. UNIFIED CLIENTS & B2B HUB TAB */}
       {(activeTab === 'clients' || activeTab === 'b2b') && routeClientId && (
         selectedClientDetail ? (
@@ -2251,6 +2269,7 @@ This will add the client (if not already registered), a job task and an unpaid D
               else navigate('/crm/b2b');
             }}
             onViewLogs={() => setSelectedClientForHistory(selectedClientDetail)}
+            onEdit={() => setClientToEdit(selectedClientDetail.id)}
           />
         ) : (
           <div className="rounded-xl border border-gray-200 bg-white px-6 py-14 text-center">

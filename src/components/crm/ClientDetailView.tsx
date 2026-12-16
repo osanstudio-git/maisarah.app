@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, Building2, User, Briefcase, KeyRound, CheckCircle2, History, Phone, Mail,
-  FileText, Receipt, ListChecks, Info, Loader2, ExternalLink, Star
+  FileText, Receipt, ListChecks, Info, Loader2, ExternalLink, Star, Pencil
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { formatDateDMY } from '../common/DateDMYInput';
@@ -40,6 +40,7 @@ interface Props {
   onPortalAccess: () => void;
   onOpenPartner: () => void;
   onViewLogs: () => void;
+  onEdit: () => void;
 }
 
 type TabId = 'overview' | 'works' | 'billing' | 'quotations' | 'activity';
@@ -76,7 +77,7 @@ const Field = ({ label, value }: { label: string; value?: React.ReactNode }) => 
 );
 
 export default function ClientDetailView({
-  client, isAr, onBack, onAssignTasks, onPortalAccess, onOpenPartner, onViewLogs,
+  client, isAr, onBack, onAssignTasks, onPortalAccess, onOpenPartner, onViewLogs, onEdit,
 }: Props) {
   const [tab, setTab] = useState<TabId>('overview');
   const [loading, setLoading] = useState(true);
@@ -206,6 +207,14 @@ export default function ClientDetailView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
+            >
+              <Pencil size={15} />
+              {L('Edit client', 'تعديل العميل')}
+            </button>
             <button
               type="button"
               onClick={onPortalAccess}
