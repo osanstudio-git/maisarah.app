@@ -131,6 +131,7 @@ export default function CRMLeadManagement() {
   const isAr = i18n.language === 'ar';
   const navigate = useNavigate();
   const [convertLead, setConvertLead] = useState<CRMLead | null>(null);
+  const [convertFailure, setConvertFailure] = useState('');
 
   const [leads, setLeads] = useState<CRMLead[]>([]);
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
@@ -536,7 +537,7 @@ export default function CRMLeadManagement() {
   // ── STEP 4: CONVERSION TO CLIENT, TASK GENERATION & HOD ROUTING ────────────
   const executeConversionToClientAndTask = async (
     lead: CRMLead,
-    quote: QuotationRecord,
+    quote: QuotationRecord | null,
     overrides?: {
       title?: string;
       service_details?: string;
@@ -546,13 +547,14 @@ export default function CRMLeadManagement() {
       employee_id?: string;
       request_date?: string;
       existing_client_id?: string | 'new';
+      work_action?: 'connect' | 'reassign';
     }
   ): Promise<string | null> => {
-    const finalTitle = overrides?.title || quote.title || lead.interested_service;
-    const finalDetails = overrides?.service_details || quote.service_details || `Engagement for ${finalTitle}`;
-    const finalBudget = overrides?.total_amount || quote.total_amount || lead.estimated_value;
-    const finalDept = overrides?.department_id || lead.department_id || quote.department_id || 'audit';
-    const finalDueDate = overrides?.valid_until || quote.valid_until || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
+    const finalTitle = overrides?.title || quote?.title || lead.interested_service;
+    const finalDetails = overrides?.service_details || quote?.service_details || `Engagement for ${finalTitle}`;
+    const finalBudget = overrides?.total_amount || quote?.total_amount || lead.estimated_value;
+    const finalDept = overrides?.department_id || lead.department_id || quote?.department_id || 'audit';
+    const finalDueDate = overrides?.valid_until || quote?.valid_until || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
     const companyOrContactName = lead.company_name || lead.contact_name;
 
     try {
@@ -598,15 +600,17 @@ export default function CRMLeadManagement() {
           .eq('id', lead.id);
       }
 
-      // 2. Update Quotation status & link client_id
-      await supabase
-        .from('quotations')
-        .update({
-          client_id: clientId,
-          status: 'accepted',
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', quote.id);
+      // 2. Update Quotation status & link client_id (the quotation is optional)
+      if (quote) {
+        await supabase
+          .from('quotations')
+          .update({
+            client_id: clientId,
+            status: 'accepted',
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', quote.id);
+      }
 
       // 3. Generate Service Deliverable Task with Hierarchy-aware routing
       const directMode = isDirectEmployeeMode();
@@ -627,22 +631,34 @@ export default function CRMLeadManagement() {
 
       const { data: existingTask } = await supabase
         .from('services')
-        .select('id')
+        .select('id, employee_id')
         .eq('client_id', clientId)
         .eq('title', finalTitle)
+        .neq('status', 'cancelled')
+        .limit(1)
         .maybeSingle();
 
       let createdServiceId: string | null = existingTask?.id || null;
+      // The same work is already there: connect to it, or hand it to the employee chosen now
+      const connected = !!existingTask && overrides?.work_action !== 'reassign';
+      if (existingTask && overrides?.work_action === 'reassign' && overrides.employee_id && existingTask.employee_id !== overrides.employee_id) {
+        const { data: moved, error: moveErr } = await supabase.from('services').update({ employee_id: overrides.employee_id }).eq('id', existingTask.id).select('id');
+        if (moveErr || !moved?.length) throw new Error(moveErr?.message || (isAr ? 'تعذر تغيير الموظف. قد لا تملك الصلاحية.' : 'Could not change the employee. You may not have permission.'));
+      }
+
+      // the work was there already: connect the quotation to it (skipped quietly if the column is missing)
+      if (existingTask && quote) await supabase.from('services').update({ quotation_id: quote.id }).eq('id', existingTask.id);
 
       if (!existingTask) {
         const serviceRow: Record<string, any> = {
           client_id: clientId,
           title: finalTitle,
-          description: `${finalDetails} | Contract Fee: OMR ${Number(finalBudget) || 0}`,
+          description: `${finalDetails} | Contract Fee: OMR ${Number(finalBudget) || 0}${quote ? ` | Quotation ${(quote as any).quote_number || quote.quotation_number || ''}` : ''}`,
           department_id: finalDept,
           status: 'pending',
           priority: lead.priority || 'medium',
-          employee_id: targetEmployeeId
+          employee_id: targetEmployeeId,
+          ...(quote ? { quotation_id: quote.id } : {})
         };
         if (overrides?.request_date) {
           serviceRow.request_date = overrides.request_date;
@@ -650,6 +666,11 @@ export default function CRMLeadManagement() {
           serviceRow.budget = Number(finalBudget) || 0;
         }
         let { data: newService, error: serviceErr } = await supabase.from('services').insert([serviceRow]).select('id').single();
+        if (serviceErr && /quotation_id/i.test(serviceErr.message || '')) {
+          // the quotation link column is not in the database yet: the quotation number stays in the description
+          delete serviceRow.quotation_id;
+          ({ data: newService, error: serviceErr } = await supabase.from('services').insert([serviceRow]).select('id').single());
+        }
         if (serviceErr && /request_date/i.test(serviceErr.message || '')) {
           // The request_date column is not in the database yet: save the work without it
           delete serviceRow.request_date;
@@ -663,7 +684,14 @@ export default function CRMLeadManagement() {
       // 4. Realtime Routing & Notification (Hierarchy Aware)
       const deptLabel = departmentName(serviceDepartment(finalDept) || finalDept, isAr);
 
-      if (overrides?.employee_id) {
+      if (connected) {
+        setToast({
+          show: true,
+          title: isAr ? 'تم الربط بالعمل الموجود' : 'Linked to the existing work',
+          message: isAr ? `العمل موجود بالفعل للعميل (${companyOrContactName}). لم يتم إنشاء عمل مكرر.` : `This work already exists for ${companyOrContactName}. No duplicate was created.`,
+          type: 'success'
+        });
+      } else if (overrides?.employee_id) {
         await sendWorkNotices([{
           recipientId: overrides.employee_id,
           serviceId: createdServiceId || undefined,
@@ -728,6 +756,7 @@ export default function CRMLeadManagement() {
       return clientId || null;
     } catch (err: any) {
       console.error('Conversion error:', err);
+      setConvertFailure(err.message || 'Failed to complete client conversion and routing');
       setToast({
         show: true,
         title: isAr ? 'خطأ في عملية التحويل' : 'Conversion Error',
@@ -757,9 +786,13 @@ export default function CRMLeadManagement() {
     const lead = convertLead;
     if (!lead) return null;
     try {
-      let quote = await ensureDraftQuotationForLead(lead);
-      quote = { ...quote, subtotal: choice.fee, vat_amount: 0, total_amount: choice.fee } as QuotationRecord;
-      await supabase.from('quotations').update({ subtotal: quote.subtotal, vat_amount: quote.vat_amount, total_amount: quote.total_amount }).eq('id', quote.id);
+      setConvertFailure('');
+      // No quotation is made here. If the lead has one, it is connected to the work and its amount is never changed.
+      let quote: QuotationRecord | null = null;
+      if (choice.quotation_id) {
+        const { data: found } = await supabase.from('quotations').select('*').eq('id', choice.quotation_id).maybeSingle();
+        if (found) quote = { ...(found as any), quotation_number: (found as any).quote_number } as QuotationRecord;
+      }
       const clientId = await executeConversionToClientAndTask(lead, quote, {
         title: choice.title,
         total_amount: choice.fee,
@@ -767,8 +800,11 @@ export default function CRMLeadManagement() {
         employee_id: choice.employee_id,
         request_date: choice.request_date,
         existing_client_id: choice.existing_client_id,
+        work_action: choice.work_action,
       });
       if (clientId) {
+        const quoteNumber = quote ? (quote as any).quote_number : '';
+        const differs = quote && Math.abs(Number(quote.total_amount || 0) - choice.fee) > 0.0005;
         const { data: saved } = await supabase.from('crm_leads').select('notes').eq('id', lead.id).maybeSingle();
         const { userNotes, meta } = parseLeadNotes(saved?.notes);
         const now = new Date().toISOString();
@@ -777,13 +813,14 @@ export default function CRMLeadManagement() {
           notes: encodeLeadNotes(userNotes, {
             ...meta,
             closed_at: meta.closed_at || now,
-            activity_log: [{ id: `log-${Date.now()}`, timestamp: now, action: 'Converted to client', author: user?.user_metadata?.full_name || 'Staff' }, ...(meta.activity_log || [])],
+            activity_log: [{ id: `log-${Date.now()}`, timestamp: now, action: 'Converted to client', details: quote ? `Quotation ${quoteNumber} (OMR ${Number(quote.total_amount || 0).toFixed(3)})${differs ? ` — agreed fee OMR ${choice.fee.toFixed(3)}` : ''}` : 'No quotation', author: user?.user_metadata?.full_name || 'Staff' }, ...(meta.activity_log || [])],
           }),
         }).eq('id', lead.id);
         fetchLeads(true);
       }
       return clientId;
     } catch (err: any) {
+      setConvertFailure(err.message || 'Direct conversion failed');
       setToast({ show: true, title: isAr ? 'خطأ في عملية التحويل' : 'Conversion Error', message: err.message || 'Direct conversion failed', type: 'error' });
       return null;
     }
@@ -1663,7 +1700,8 @@ export default function CRMLeadManagement() {
         <ConvertLeadModal
           lead={convertLead}
           isAr={isAr}
-          onClose={() => { setConvertLead(null); fetchLeads(true); }}
+          failure={convertFailure}
+          onClose={() => { setConvertLead(null); setConvertFailure(''); fetchLeads(true); }}
           onConfirm={confirmConvert}
           onAssignMore={clientId => { setConvertLead(null); navigate(`/crm/combo/${clientId}`); }}
         />

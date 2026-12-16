@@ -20,7 +20,7 @@ import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT
  * and register a client. Leads are the same ones CRM sees in Lead Pipeline.
  */
 
-type Tab = 'calls' | 'mine' | 'team' | 'visits';
+type Tab = 'calls' | 'mine' | 'team' | 'works' | 'visits';
 
 const STAGES: SalesStage[] = LEAD_STAGES;
 /** How a stage is saved in the database */
@@ -35,6 +35,17 @@ const OUTCOMES: [string, string][] = [
   ['Interested - needs a quotation', 'مهتم - يحتاج عرض سعر'], ['Follow-up needed', 'يحتاج متابعة'],
   ['Agreed', 'وافق'], ['Not interested now', 'غير مهتم حالياً'],
 ];
+
+const WORK_STATUS: Record<string, [string, string, string]> = {
+  pending: ['Pending', 'قيد الانتظار', 'bg-amber-50 text-amber-700'],
+  started: ['In progress', 'قيد التنفيذ', 'bg-blue-50 text-blue-700'],
+  ongoing: ['In progress', 'قيد التنفيذ', 'bg-blue-50 text-blue-700'],
+  in_progress: ['In progress', 'قيد التنفيذ', 'bg-blue-50 text-blue-700'],
+  under_review: ['In review', 'قيد المراجعة', 'bg-purple-50 text-purple-700'],
+  delayed: ['Delayed', 'متأخر', 'bg-red-50 text-red-700'],
+  completed: ['Completed', 'مكتمل', 'bg-green-50 text-green-700'],
+};
+const workDone = (status: string) => status === 'completed' || status === 'cancelled';
 
 const CARD = 'rounded-xl border border-gray-200 bg-white p-4';
 const FIELD = 'w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-xs font-medium text-gray-900 outline-none focus:border-[#A11212]';
@@ -93,6 +104,10 @@ export default function FieldSalesPortal() {
   const [loading, setLoading] = useState(true);
   const [names, setNames] = useState<Record<string, string>>({});
   const [addOpen, setAddOpen] = useState(false);
+  const [works, setWorks] = useState<any[]>([]);
+  const [quoteById, setQuoteById] = useState<Record<string, any>>({});
+  const [workId, setWorkId] = useState('');
+  const [workFilter, setWorkFilter] = useState<'open' | 'done' | 'all'>('open');
   const [detailId, setDetailId] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [picked, setTab] = useState<Tab | ''>('');
@@ -119,6 +134,23 @@ export default function FieldSalesPortal() {
       loadStaff().catch(() => []),
     ]);
     setNames(Object.fromEntries(staff.map(s => [s.id, s.name])));
+    // Works I assigned, and works of my own clients, so I can follow them
+    if (user?.id) {
+      const mineIds = new Set<string>(rows.rows.filter(r => r.assigned_to === user.id && r.converted_client_id).map(r => r.converted_client_id));
+      const [supervised, byMe] = await Promise.all([
+        supabase.from('clients').select('id').eq('assigned_employee_id', user.id),
+        supabase.from('services').select('*').eq('assigned_by', user.id),
+      ]);
+      (supervised.data || []).forEach((c: any) => mineIds.add(c.id));
+      const forClients = mineIds.size ? await supabase.from('services').select('*').in('client_id', Array.from(mineIds)) : { data: [] as any[] };
+      const merged = new Map<string, any>();
+      [...(byMe.data || []), ...(forClients.data || [])].forEach((w: any) => merged.set(w.id, w));
+      const list = Array.from(merged.values()).filter(w => w.status !== 'cancelled');
+      const clientIds = Array.from(new Set(list.map(w => w.client_id).filter(Boolean)));
+      const found = clientIds.length ? await supabase.from('clients').select('id, company_name').in('id', clientIds) : { data: [] as any[] };
+      const clientName = new Map((found.data || []).map((c: any) => [c.id, c.company_name]));
+      setWorks(list.map(w => ({ ...w, client_label: clientName.get(w.client_id) || '' })).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+    }
     if (rows.error) setMessage({ ok: false, text: `Could not load leads: ${rows.error}` });
     else if (visitRows.error) setMessage({ ok: false, text: `Could not load visits: ${visitRows.error}` });
     setLeads(rows.rows.map(r => {
@@ -149,6 +181,7 @@ export default function FieldSalesPortal() {
     const hasCalls = rows.rows.some(r => r.assigned_to === user?.id && waitingCall(parseLeadNotes(r.notes).meta.call, normalizeStage(r.status)));
     setTab(current => current || (hasCalls ? 'calls' : 'mine'));
     setVisits(visitRows.rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+    setQuoteById(Object.fromEntries(quoteRows.rows.map(q => [q.id, q])));
     setQuotes(Object.fromEntries(quoteRows.rows.filter(q => q.lead_id).map(q => [q.lead_id, q])));
     setLoading(false);
   }, [user?.id]);
@@ -158,7 +191,7 @@ export default function FieldSalesPortal() {
     let timer: ReturnType<typeof setTimeout>;
     const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, 800); };
     const channel = supabase.channel('field-sales');
-    ['crm_leads', 'sales_visits', 'quotations'].forEach(table =>
+    ['crm_leads', 'sales_visits', 'quotations', 'services'].forEach(table =>
       channel.on('postgres_changes', { event: '*', schema: 'public', table }, soon));
     channel.subscribe();
     return () => { clearTimeout(timer); supabase.removeChannel(channel); };
@@ -538,6 +571,8 @@ export default function FieldSalesPortal() {
   // call-backs and follow-ups that are due, and numbers never called
   const attention = [...due, ...toCall.filter(l => !l.call?.tries && !isDue(l))];
   const detail = leads.find(l => l.id === detailId);
+  const workShown = works.find(w => w.id === workId);
+  const shownWorks = works.filter(w => workFilter === 'all' || (workFilter === 'open' ? !workDone(w.status) : workDone(w.status)));
 
   return (
     <div className="mx-auto max-w-6xl space-y-3 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
@@ -550,8 +585,8 @@ export default function FieldSalesPortal() {
       </div>
 
 
-      {!dashboard && <div className={`grid ${salesOnly ? 'grid-cols-3' : 'grid-cols-4'} gap-1 rounded-xl border border-gray-200 bg-white p-1`}>
-        {([['calls', `${t('To call', 'للاتصال')}${toCall.length ? ` (${toCall.length})` : ''}`], ['mine', t('My leads', 'فرصي')], ['team', t('Team leads', 'فرص الفريق')], ['visits', t('Visits', 'الزيارات')]] as [Tab, string][]).filter(([id]) => !(salesOnly && id === 'team')).map(([id, name]) => (
+      {!dashboard && <div className={`grid ${salesOnly ? 'grid-cols-4' : 'grid-cols-5'} gap-1 rounded-xl border border-gray-200 bg-white p-1`}>
+        {([['calls', `${t('To call', 'للاتصال')}${toCall.length ? ` (${toCall.length})` : ''}`], ['mine', t('My leads', 'فرصي')], ['team', t('Team leads', 'فرص الفريق')], ['works', `${t('My works', 'أعمالي')}${works.filter(w => !workDone(w.status)).length ? ` (${works.filter(w => !workDone(w.status)).length})` : ''}`], ['visits', t('Visits', 'الزيارات')]] as [Tab, string][]).filter(([id]) => !(salesOnly && id === 'team')).map(([id, name]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => goTo(id)}
             className={`rounded-lg py-2 text-xs font-bold cursor-pointer ${tab === id ? 'bg-[#A11212] text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
             {name}
@@ -573,7 +608,7 @@ export default function FieldSalesPortal() {
             {card(t('Won this month', 'المكسوبة هذا الشهر'), wonThisMonth.length, () => openLeads('mine', 'won'))}
             {card(t('Won value', 'قيمة المكسوب'), `OMR ${wonThisMonth.reduce((sum, l) => sum + l.value, 0).toFixed(3)}`)}
             {card(t('Visits this week', 'زيارات الأسبوع'), weekVisits, () => openLeads('visits'))}
-            {card(t('Lost leads', 'فرص خاسرة'), mine.filter(l => l.stage === 'lost').length, () => openLeads('mine', 'lost'))}
+            {card(t('Works in progress', 'أعمال قيد التنفيذ'), works.filter(w => !workDone(w.status)).length, () => openLeads('works'))}
           </div>
 
           <div className={CARD}>
@@ -662,10 +697,12 @@ export default function FieldSalesPortal() {
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('Search name, company or phone', 'ابحث بالاسم أو الشركة أو الهاتف')} className={`${FIELD} ps-9`} />
             </div>
             {team && (
-              <select value={person} onChange={e => setPerson(e.target.value)} aria-label={t('Sales person', 'مندوب المبيعات')} className={`${FIELD} !w-auto`}>
-                <option value="">{t('All sales people', 'كل المندوبين')} ({real.length})</option>
-                {owners.map(o => <option key={o} value={o}>{o} ({real.filter(l => l.owner === o).length})</option>)}
-              </select>
+              <div className="flex w-full flex-wrap gap-1.5">
+                {[['', `${t('All sales people', 'كل المندوبين')} (${real.length})`], ...owners.map(o => [o, `${o} (${real.filter(l => l.owner === o).length})`])].map(([o, text]) => (
+                  <button key={o || 'all'} type="button" aria-pressed={person === o} onClick={() => setPerson(o)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer ${person === o ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-600 hover:border-[#A11212]'}`}>{text}</button>
+                ))}
+              </div>
             )}
             <select value={stageFilter} onChange={e => setStageFilter(e.target.value as any)} aria-label={t('Stage', 'المرحلة')} className={`${FIELD} !w-auto`}>
               <option value="open">{t('Open', 'المفتوحة')}</option>
@@ -778,6 +815,32 @@ export default function FieldSalesPortal() {
         </Modal>
       )}
 
+      {!dashboard && tab === 'works' && (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {([['open', t('In progress', 'جارية')], ['done', t('Completed', 'مكتملة')], ['all', t('All', 'الكل')]] as ['open' | 'done' | 'all', string][]).map(([id, text]) => (
+              <button key={id} type="button" aria-pressed={workFilter === id} onClick={() => setWorkFilter(id)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer ${workFilter === id ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-600 hover:border-[#A11212]'}`}>{text}</button>
+            ))}
+          </div>
+          {shownWorks.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No works here. Works you assign, and works of your clients, show here.', 'لا توجد أعمال. تظهر هنا الأعمال التي تسندها وأعمال عملائك.')}</p>}
+          <div className="grid gap-2 md:grid-cols-2">
+            {shownWorks.map(w => {
+              const status = WORK_STATUS[w.status] || [w.status || '—', w.status || '—', 'bg-gray-100 text-gray-600'];
+              return (
+                <button key={w.id} type="button" onClick={() => setWorkId(w.id)} className={`${CARD} text-start text-xs hover:border-[#A11212] cursor-pointer`}>
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0"><b className="block truncate text-gray-900">{w.title}</b><span className="block truncate text-gray-500">{w.client_label}</span></span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${status[2]}`}>{isAr ? status[1] : status[0]}</span>
+                  </span>
+                  <span className="mt-1.5 block text-gray-500">{t('Employee', 'الموظف')}: <b className="text-gray-800">{names[w.employee_id] || t('Not assigned', 'غير مسند')}</b>{Number(w.charge_amount || w.budget) ? ` · OMR ${Number(w.charge_amount || w.budget).toFixed(3)}` : ''}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
       {!dashboard && tab === 'visits' && (
         <>
           {visit ? (
@@ -823,6 +886,29 @@ export default function FieldSalesPortal() {
             </div>
           ))}
         </>
+      )}
+
+      {workShown && (
+        <Modal title={workShown.title} isAr={isAr} onClose={() => setWorkId('')}>
+          <dl className="grid gap-x-3 gap-y-1.5 text-xs sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+            {([
+              [t('Client', 'العميل'), workShown.client_label],
+              [t('Employee', 'الموظف'), names[workShown.employee_id] || t('Not assigned', 'غير مسند')],
+              [t('Assigned by', 'أسندها'), names[workShown.assigned_by]],
+              [t('Status', 'الحالة'), (() => { const s = WORK_STATUS[workShown.status]; return s ? t(s[0], s[1]) : workShown.status; })()],
+              [t('Agreed fee', 'الأتعاب'), Number(workShown.charge_amount || workShown.budget) ? `OMR ${Number(workShown.charge_amount || workShown.budget).toFixed(3)}` : ''],
+              [t('Quotation', 'عرض السعر'), workShown.quotation_id && quoteById[workShown.quotation_id] ? `${quoteById[workShown.quotation_id].quote_number} · OMR ${Number(quoteById[workShown.quotation_id].total_amount || 0).toFixed(3)}` : (String(workShown.description || '').match(/Quotation\s+(\S+)/)?.[1] || '')],
+              [t('Payment', 'الدفع'), workShown.payment_status],
+              [t('Requested on', 'تاريخ الطلب'), dayOf(workShown.request_date)],
+              [t('Created', 'أنشئ'), dayOf(workShown.created_at)],
+              [t('Started', 'بدأ'), dayOf(workShown.started_at)],
+              [t('Completed', 'اكتمل'), dayOf(workShown.completed_at)],
+              [t('Details', 'التفاصيل'), workShown.description],
+            ] as [string, string][]).filter(([, v]) => v).map(([k, v]) => (
+              <React.Fragment key={k}><dt className="font-bold text-gray-400">{k}</dt><dd className="min-w-0 break-words font-medium text-gray-900">{v}</dd></React.Fragment>
+            ))}
+          </dl>
+        </Modal>
       )}
 
       {detail && (

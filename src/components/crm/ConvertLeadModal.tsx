@@ -16,6 +16,10 @@ export interface ConvertChoice {
   fee: number;
   request_date: string;
   existing_client_id: string | 'new';
+  /** When the same work already exists for the client */
+  work_action?: 'connect' | 'reassign';
+  /** The lead's quotation, connected to the work */
+  quotation_id?: string;
 }
 
 interface Lead {
@@ -34,6 +38,8 @@ interface Lead {
 interface Props {
   lead: Lead;
   isAr: boolean;
+  /** Why the last conversion failed */
+  failure?: string;
   onClose: () => void;
   onConfirm: (choice: ConvertChoice) => Promise<string | null>;
   onAssignMore: (clientId: string) => void;
@@ -42,7 +48,7 @@ interface Props {
 const LABEL = 'block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1';
 const FIELD = 'w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:border-brand-dark';
 
-export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAssignMore }: Props) {
+export default function ConvertLeadModal({ lead, isAr, failure, onClose, onConfirm, onAssignMore }: Props) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const clientName = lead.company_name || lead.contact_name;
   const firstService = (lead.services && lead.services[0]) || lead.interested_service || '';
@@ -62,6 +68,9 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [doneClientId, setDoneClientId] = useState<string | null>(null);
+  const [dupWork, setDupWork] = useState<{ id: string; employee_id: string | null; status: string } | null>(null);
+  const [quote, setQuote] = useState<{ id: string; quote_number: string; total_amount: number; status: string } | null>(null);
+  const [workAction, setWorkAction] = useState<'connect' | 'reassign'>('connect');
 
   useEffect(() => { loadStaff().then(setStaff).catch(() => setStaff([])); }, []);
 
@@ -82,6 +91,29 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
     return list.length ? list : staff;
   }, [staff, department]);
 
+  // The quotation the lead accepted, when there is one: its amount fills the fee
+  useEffect(() => {
+    let alive = true;
+    supabase.from('quotations').select('id, quote_number, total_amount, status').eq('lead_id', lead.id).order('created_at', { ascending: false })
+      .then(({ data }) => {
+        if (!alive || !data) return;
+        const found = (data as any[]).find(q => q.status !== 'rejected' && q.status !== 'cancelled') || null;
+        setQuote(found);
+        if (found && Number(found.total_amount) > 0) setFee(String(Number(found.total_amount)));
+      });
+    return () => { alive = false; };
+  }, [lead.id]);
+
+  // Is this same work already on the existing client?
+  const workTitle = service.trim() + periodText(service, period);
+  useEffect(() => {
+    if (!existing || !useExisting || !service.trim()) { setDupWork(null); return; }
+    let alive = true;
+    supabase.from('services').select('id, employee_id, status').eq('client_id', existing.id).eq('title', workTitle).neq('status', 'cancelled').limit(1)
+      .then(({ data }) => { if (alive) setDupWork((data && data[0]) as any || null); });
+    return () => { alive = false; };
+  }, [existing, useExisting, workTitle, service]);
+
   const feeNum = Number(fee) || 0;
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
 
@@ -101,9 +133,11 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
         fee: feeNum,
         request_date: requestDate || today,
         existing_client_id: existing && useExisting ? existing.id : 'new',
+        work_action: dupWork ? workAction : undefined,
+        quotation_id: quote?.id,
       });
       if (id) setDoneClientId(id);
-      else setError(t('Conversion failed. See the message on the page.', 'فشل التحويل. راجع الرسالة في الصفحة.'));
+      else setError(t('Conversion failed.', 'فشل التحويل.'));
     } finally {
       setBusy(false);
     }
@@ -145,6 +179,33 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 font-semibold text-emerald-800">{t('A new client will be created.', 'سيتم إنشاء عميل جديد.')}</div>
+            )}
+
+            {quote ? (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 space-y-1 font-semibold text-emerald-900">
+                <p className="font-black">{t('Quotation', 'عرض السعر')} {quote.quote_number} · OMR {Number(quote.total_amount || 0).toFixed(3)} · {quote.status}</p>
+                <p>{t('It will be marked accepted and connected to the work. Its amount is not changed.', 'سيتم قبوله وربطه بالعمل دون تغيير مبلغه.')}</p>
+                {quote.status === 'draft' && <p className="text-amber-800">{t('This quotation was never sent.', 'لم يتم إرسال هذا العرض.')}</p>}
+                {feeNum > 0 && Math.abs(feeNum - Number(quote.total_amount || 0)) > 0.0005 && (
+                  <p className="text-amber-800">{t(`The fee you entered (OMR ${feeNum.toFixed(3)}) is different from the quotation.`, `الأتعاب المدخلة (${feeNum.toFixed(3)}) تختلف عن عرض السعر.`)}
+                    <button type="button" className="ms-2 underline cursor-pointer" onClick={() => setFee(String(Number(quote.total_amount)))}>{t('Use the quotation amount', 'استخدم مبلغ العرض')}</button></p>
+                )}
+              </div>
+            ) : (
+              <p className="p-2.5 rounded-xl bg-gray-50 border border-gray-100 font-semibold text-gray-600">{t('This lead has no quotation. The work is assigned with the fee you enter.', 'لا يوجد عرض سعر لهذه الفرصة. سيتم التكليف بالأتعاب التي تدخلها.')}</p>
+            )}
+
+            {existing && useExisting && (
+              <p className="p-2.5 rounded-xl bg-blue-50 border border-blue-100 font-semibold text-blue-800">{t('The client is already registered. Only the work will be assigned.', 'العميل مسجل بالفعل. سيتم تكليف العمل فقط.')}</p>
+            )}
+
+            {dupWork && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5 font-semibold text-amber-900">
+                <p className="font-black">{t('This work already exists for this client', 'هذا العمل موجود بالفعل لهذا العميل')}: {workTitle}</p>
+                <p>{t('Employee', 'الموظف')}: {staff.find(s => s.id === dupWork.employee_id)?.name || t('Not assigned', 'غير مسند')} · {t('Status', 'الحالة')}: {dupWork.status}</p>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={workAction === 'connect'} onChange={() => setWorkAction('connect')} />{t('Connect this lead to that work (no duplicate, employee stays)', 'ربط الفرصة بذلك العمل (بدون تكرار ويبقى الموظف)')}</label>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={workAction === 'reassign'} onChange={() => setWorkAction('reassign')} />{t('Give that work to the employee chosen below', 'إسناد ذلك العمل للموظف المختار أدناه')}</label>
+              </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -200,7 +261,7 @@ export default function ConvertLeadModal({ lead, isAr, onClose, onConfirm, onAss
               <p>• {t('Agreed fee', 'الأتعاب المتفق عليها')}: OMR {feeNum.toFixed(3)} ({t('no invoice now; it is created when the employee starts the work', 'بدون فاتورة الآن؛ تُنشأ عند بدء الموظف للعمل')})</p>
             </div>
 
-            {error && <p className="p-2.5 rounded-xl bg-red-50 border border-red-100 text-red-700 font-bold">{error}</p>}
+            {(error || failure) && <p className="p-2.5 rounded-xl bg-red-50 border border-red-100 text-red-700 font-bold">{[error, failure].filter(Boolean).join(' — ')}</p>}
 
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={onClose} disabled={busy} className="px-4 py-2.5 rounded-xl bg-gray-100 text-gray-700 font-black cursor-pointer">{t('Cancel', 'إلغاء')}</button>
