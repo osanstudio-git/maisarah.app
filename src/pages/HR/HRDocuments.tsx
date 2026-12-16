@@ -80,10 +80,6 @@ export default function HRDocuments() {
 
     const list = (docs.data || []) as HRDocument[];
     setDocuments(list);
-    // The HR dashboard reads this list for its expiry alerts
-    localStorage.setItem('hr_documents', JSON.stringify(list.map(d => ({
-      employeeName: names.get(d.employee_id) || '', docType: d.doc_type, docName: d.doc_name, status: statusOf(d.expiry_date),
-    }))));
   }, []);
 
   useEffect(() => {

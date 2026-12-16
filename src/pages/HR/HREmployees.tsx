@@ -11,7 +11,8 @@ import {
   Download, UploadCloud, Plus, Edit, Trash2, CheckCircle2, X, PlusCircle, LayoutGrid, ListFilter, SlidersHorizontal, UserX, AlertCircle, ShieldAlert,
   Copy, Check, Share2, Send, Lock, Mail, Key, Loader2, Sparkles
 } from 'lucide-react';
-import { getLocalRecruits, upsertLocalRecruit, deleteLocalRecruit, upsertRecruitToDatabase, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
+import { upsertRecruitToDatabase, deleteRecruitFromDatabase, syncRecruitsFromSupabase } from '../../utils/recruitmentSync';
+import { debounce } from '../../utils/debounce';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { edgeError } from '../../utils/edgeError';
@@ -205,25 +206,11 @@ export default function HREmployees() {
           }
         }
 
-        // Load deleted blacklist to prevent re-hydration
-        const deletedBlacklist: string[] = JSON.parse(localStorage.getItem('maisarah_deleted_employees') || '[]');
-        const isDeleted = (empId?: string, empEmail?: string, empName?: string) => {
-          const idLower = (empId || '').trim().toLowerCase();
-          const emailLower = (empEmail || '').trim().toLowerCase();
-          const nameLower = (empName || '').trim().toLowerCase();
-          return deletedBlacklist.some(d => {
-            const dLower = d.trim().toLowerCase();
-            return (idLower && dLower === idLower) ||
-              (emailLower && dLower === emailLower) ||
-              (nameLower && dLower === nameLower);
-          });
-        };
-
         // Load pending/offered/placed recruits from hr_recruits in Supabase
         try {
           const dbRecruits = await syncRecruitsFromSupabase();
           (dbRecruits || []).forEach(r => {
-            if (r.email && !isDeleted(r.id, r.email, r.name)) {
+            if (r.email) {
               const alreadyInLive = liveEmployees.some(e => (r.email && e.email && e.email.toLowerCase() === r.email.toLowerCase()) || e.id === r.id);
               if (!alreadyInLive) {
                 liveEmployees.push({
@@ -266,8 +253,7 @@ export default function HREmployees() {
           console.warn('Error reading recruits in HR:', rErr);
         }
 
-        // Filter all live employees through deleted blacklist
-        const sanitizedEmployees = liveEmployees.filter(emp => !isDeleted(emp.id, emp.email, emp.name));
+        const sanitizedEmployees = liveEmployees;
 
         setEmployees(sanitizedEmployees);
         if (sanitizedEmployees.length > 0) {
@@ -281,87 +267,28 @@ export default function HREmployees() {
     };
 
     loadEmployeesAndSync();
+    // One save fires several events; reload once
+    const reloadSoon = debounce(loadEmployeesAndSync, 700);
 
     // Supabase Realtime Subscription
     const channel = supabase
       .channel('hr_dossier_sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
-        loadEmployeesAndSync();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_employees' }, () => {
-        loadEmployeesAndSync();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_recruits' }, () => {
-        loadEmployeesAndSync();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => reloadSoon())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_employees' }, () => reloadSoon())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_recruits' }, () => reloadSoon())
       .subscribe();
 
-    const handleLocalSync = () => {
-      loadEmployeesAndSync();
-    };
+    const handleLocalSync = () => reloadSoon();
     window.addEventListener('maisarah_recruits_updated', handleLocalSync);
     window.addEventListener('maisarah_employees_updated', handleLocalSync);
 
     return () => {
+      reloadSoon.cancel();
       supabase.removeChannel(channel);
       window.removeEventListener('maisarah_recruits_updated', handleLocalSync);
       window.removeEventListener('maisarah_employees_updated', handleLocalSync);
     };
   }, []);
-
-  const saveEmployees = async (list: Employee[]) => {
-    setEmployees(list);
-    localStorage.setItem('hr_employee_records', JSON.stringify(list));
-
-    // Sync real DB employees to Supabase
-    for (const emp of list) {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(emp.id);
-      if (isUuid) {
-        try {
-          // 1. Update profiles table
-          await supabase.from('profiles').update({
-            full_name: emp.name
-          }).eq('id', emp.id);
-
-          // 2. Upsert hr_employees table
-          await supabase.from('hr_employees').upsert({
-            id: emp.id,
-            full_name: emp.name,
-            email: emp.email,
-            phone: emp.phone,
-            company_phone: emp.companyPhone,
-            civil_id: emp.civilId,
-            passport_no: emp.passportNo,
-            residency_no: emp.residencyNo,
-            nationality: emp.nationality,
-            dob: emp.dob || null,
-            gender: emp.gender,
-            marital_status: emp.maritalStatus,
-            joined_date: emp.joinedDate || null,
-            immediate_supervisor: emp.immediateSupervisor,
-            basic_salary: emp.basicSalary,
-            employee_type: emp.type,
-            accommodation_status: emp.accommodationStatus,
-            accommodation_details: emp.accommodationDetails,
-            allowances: emp.allowances,
-            education: emp.education,
-            experience: emp.experience,
-            family: emp.family,
-            emergency_contact: emp.emergencyContact,
-            documents: emp.documents,
-            promotions: emp.promotions,
-            role: emp.role,
-            dept: emp.dept,
-            disciplinaries: emp.disciplinaries,
-            bonuses: emp.bonuses,
-            transfers: emp.transfers
-          }, { onConflict: 'id' });
-        } catch (dbErr) {
-          console.error('Error syncing employee edit to database:', dbErr);
-        }
-      }
-    }
-  };
 
   // Filter States
   const [deptFilter, setDeptFilter] = useState('All');
@@ -507,6 +434,19 @@ export default function HREmployees() {
     setIsEditingSalary(true);
   };
 
+  /** Saves fields on the person's HR record. Throws when the database did not accept it. */
+  const saveHrFields = async (emp: Employee, fields: Record<string, unknown>) => {
+    const { data, error } = await supabase.from('hr_employees').update(fields).eq('id', emp.id).select('id');
+    if (error) throw new Error(error.message);
+    if (data?.length) return;
+    // This person has no HR record yet (for example only a login): create it
+    const created = await supabase.from('hr_employees')
+      .upsert({ id: emp.id, full_name: emp.name, email: emp.email, ...fields }, { onConflict: 'id' })
+      .select('id');
+    if (created.error) throw new Error(created.error.message);
+    if (!created.data?.length) throw new Error((isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+  };
+
   const handleSaveSalary = async () => {
     if (!selectedEmp) return;
     try {
@@ -517,16 +457,14 @@ export default function HREmployees() {
       const other = Number(salaryEditForm.other) || 0;
 
       // 1. Update Supabase hr_employees
-      const { error: dbErr } = await supabase.from('hr_employees').update({
+      await saveHrFields(selectedEmp, {
         basic_salary: basic,
         allowances: {
           housing,
           transport,
           other
         }
-      }).eq('id', selectedEmp.id);
-
-      if (dbErr) console.warn('DB update hr_employees warning:', dbErr);
+      });
 
       // 2. Also update live payroll runs if exists for this employee
       try {
@@ -556,7 +494,6 @@ export default function HREmployees() {
         return emp;
       });
       setEmployees(updatedEmployees);
-      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
 
       setIsEditingSalary(false);
       setNotification({
@@ -567,12 +504,11 @@ export default function HREmployees() {
           : `Compensation details for ${selectedEmp.name} have been updated and synced with HR Payroll.`,
         type: 'success'
       });
-    } catch (err) {
-      console.error('Error saving salary:', err);
+    } catch (err: any) {
       setNotification({
         show: true,
-        title: isAr ? 'خطأ في التحديث' : 'Update Failed',
-        message: isAr ? 'حدث خطأ أثناء حفظ التعديلات' : 'An error occurred while saving salary updates.',
+        title: isAr ? 'لم يتم الحفظ' : 'Not saved',
+        message: err?.message || (isAr ? 'حدث خطأ أثناء حفظ التعديلات' : 'An error occurred while saving salary updates.'),
         type: 'error'
       });
     } finally {
@@ -690,7 +626,6 @@ export default function HREmployees() {
       });
 
       setEmployees(updatedEmployees);
-      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
       setIsEditingProfile(false);
       setNotification({
         show: true,
@@ -726,13 +661,11 @@ export default function HREmployees() {
       const cleanExp = editExperience.filter(e => e.role.trim() || e.company.trim());
       const cleanFam = editFamily.filter(f => f.name.trim());
 
-      const { error: dbErr } = await supabase.from('hr_employees').update({
+      await saveHrFields(selectedEmp, {
         education: cleanEdu,
         experience: cleanExp,
         family: cleanFam
-      }).eq('id', selectedEmp.id);
-
-      if (dbErr) console.warn('hr_employees background update notice:', dbErr);
+      });
 
       const updatedEmployees = employees.map(emp => {
         if (emp.id === selectedEmp.id) {
@@ -747,7 +680,6 @@ export default function HREmployees() {
       });
 
       setEmployees(updatedEmployees);
-      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
       setIsEditingBackground(false);
       setNotification({
         show: true,
@@ -755,12 +687,11 @@ export default function HREmployees() {
         message: isAr ? 'تم حفظ سجلات التعليم والخبرات السابقة وأفراد الأسرة بنجاح.' : 'Education, prior work experience, and family records have been saved.',
         type: 'success'
       });
-    } catch (err) {
-      console.error('Error saving background:', err);
+    } catch (err: any) {
       setNotification({
         show: true,
-        title: isAr ? 'خطأ' : 'Error',
-        message: isAr ? 'تعذر حفظ السجلات' : 'Failed to save background details.',
+        title: isAr ? 'لم يتم الحفظ' : 'Not saved',
+        message: err?.message || (isAr ? 'تعذر حفظ السجلات' : 'Failed to save background details.'),
         type: 'error'
       });
     } finally {
@@ -825,7 +756,6 @@ export default function HREmployees() {
       });
 
       setEmployees(updatedEmployees);
-      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
       setIsAddingDoc(false);
       setNewDocForm({ name: '', type: 'Civil ID', expiry: '', number: '', url: '' });
       setNotification({
@@ -862,7 +792,7 @@ export default function HREmployees() {
         };
         const list = [...(selectedEmp.promotions || []), item];
         updatedEmp.promotions = list;
-        await supabase.from('hr_employees').update({ promotions: list, role: item.to }).eq('id', selectedEmp.id);
+        await saveHrFields(selectedEmp, { promotions: list, role: item.to });
       } else if (cat === 'disciplinary') {
         const item = {
           reason: newHistoryForm.reason || newHistoryForm.title,
@@ -871,7 +801,7 @@ export default function HREmployees() {
         };
         const list = [...(selectedEmp.disciplinaries || []), item];
         updatedEmp.disciplinaries = list;
-        await supabase.from('hr_employees').update({ disciplinaries: list }).eq('id', selectedEmp.id);
+        await saveHrFields(selectedEmp, { disciplinaries: list });
       } else if (cat === 'bonus') {
         const item = {
           reason: newHistoryForm.title,
@@ -880,7 +810,7 @@ export default function HREmployees() {
         };
         const list = [...(selectedEmp.bonuses || []), item];
         updatedEmp.bonuses = list;
-        await supabase.from('hr_employees').update({ bonuses: list }).eq('id', selectedEmp.id);
+        await saveHrFields(selectedEmp, { bonuses: list });
       } else if (cat === 'transfer') {
         const item = {
           from: newHistoryForm.from || selectedEmp.dept,
@@ -889,12 +819,11 @@ export default function HREmployees() {
         };
         const list = [...(selectedEmp.transfers || []), item];
         updatedEmp.transfers = list;
-        await supabase.from('hr_employees').update({ transfers: list, dept: item.to }).eq('id', selectedEmp.id);
+        await saveHrFields(selectedEmp, { transfers: list, dept: item.to });
       }
 
       const updatedEmployees = employees.map(emp => emp.id === selectedEmp.id ? updatedEmp : emp);
       setEmployees(updatedEmployees);
-      localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmployees));
       setIsAddingHistory(false);
       setNewHistoryForm({
         category: 'promotion',
@@ -912,8 +841,13 @@ export default function HREmployees() {
         message: isAr ? 'تم حفظ القيد وتحديث ملف السجلات الوظيفية بنجاح.' : 'Career record added to employee profile.',
         type: 'success'
       });
-    } catch (err) {
-      console.error('Error adding history record:', err);
+    } catch (err: any) {
+      setNotification({
+        show: true,
+        title: isAr ? 'لم يتم الحفظ' : 'Not saved',
+        message: err?.message || (isAr ? 'تعذر حفظ القيد.' : 'The record could not be saved.'),
+        type: 'error'
+      });
     } finally {
       setSavingHistory(false);
     }
@@ -1090,76 +1024,37 @@ export default function HREmployees() {
       setSelectedEmpId(remaining.length > 0 ? remaining[0].id : null);
     };
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    if (isUuid) {
-      try {
+    try {
+      if (emp?.status === 'pending_placement') {
+        // A candidate who has no login yet: remove the recruit record
+        await deleteRecruitFromDatabase(id);
+      } else {
         // The server removes the login and the records together, and refuses callers who may not do it
         const { data, error } = await supabase.functions.invoke('manage-auth', {
           body: { action: 'delete', user_id: id, email: emp?.email }
         });
         const refused = await edgeError(data, error);
         if (refused) throw new Error(refused);
-        removeFromList();
-
-        setNotification({
-          show: true,
-          title: isAr ? 'تم الحذف بنجاح' : 'Dossier & Account Deleted',
-          message: isAr
-            ? `تم حذف ملف الموظف "${empName}" وسجلاته وحساب وصوله بالكامل.`
-            : `Employee dossier and portal account for "${empName}" permanently removed from database.`,
-          type: 'success'
-        });
-      } catch (err: any) {
-        setNotification({
-          show: true,
-          title: isAr ? 'خطأ في الحذف' : 'Deletion Error',
-          message: isAr ? `لم يتم حذف الموظف: ${err.message}` : `The employee was not deleted: ${err.message}`,
-          type: 'error'
-        });
-        return;
+        // Remove a leftover recruit record for the same person, if there is one
+        if (emp?.email) { try { await deleteRecruitFromDatabase(emp.email); } catch { /* none left */ } }
       }
-    } else {
       removeFromList();
       setNotification({
         show: true,
-        title: isAr ? 'تم الحذف بنجاح' : 'Dossier Deleted',
-        message: isAr ? `تم حذف ملف الموظف "${empName}" بنجاح.` : `Employee file "${empName}" removed successfully.`,
+        title: isAr ? 'تم الحذف بنجاح' : 'Dossier & Account Deleted',
+        message: isAr
+          ? `تم حذف ملف الموظف "${empName}" وسجلاته وحساب وصوله بالكامل.`
+          : `Employee dossier and portal account for "${empName}" permanently removed from database.`,
         type: 'success'
       });
-    }
-
-    // 3. Clean up all local storage caches & add to deleted blacklist
-    try {
-      const deletedList: string[] = JSON.parse(localStorage.getItem('maisarah_deleted_employees') || '[]');
-      if (id && !deletedList.includes(id)) deletedList.push(id);
-      if (emp?.email && !deletedList.includes(emp.email.trim().toLowerCase())) deletedList.push(emp.email.trim().toLowerCase());
-      if (empName && !deletedList.includes(empName.trim().toLowerCase())) deletedList.push(empName.trim().toLowerCase());
-      localStorage.setItem('maisarah_deleted_employees', JSON.stringify(deletedList));
-
-      deleteLocalRecruit(id);
-      if (emp?.email) deleteLocalRecruit(emp.email);
-      if (empName) deleteLocalRecruit(empName);
-
-      const rawCache = localStorage.getItem('hr_employee_records');
-      if (rawCache) {
-        const parsed = JSON.parse(rawCache);
-        const filtered = parsed.filter((e: any) => e.id !== id && e.name !== empName && e.email !== emp?.email);
-        localStorage.setItem('hr_employee_records', JSON.stringify(filtered));
-      }
-      const rawPlaced = localStorage.getItem('maisarah_placed_employees');
-      if (rawPlaced) {
-        const parsedPlaced = JSON.parse(rawPlaced);
-        const filteredPlaced = parsedPlaced.filter((e: any) => e.id !== id && e.email !== emp?.email);
-        localStorage.setItem('maisarah_placed_employees', JSON.stringify(filteredPlaced));
-      }
-      const rawRecruits = localStorage.getItem('maisarah_hr_recruits_v1');
-      if (rawRecruits) {
-        const parsedRecruits = JSON.parse(rawRecruits);
-        const filteredRecruits = parsedRecruits.filter((e: any) => e.id !== id && e.email !== emp?.email);
-        localStorage.setItem('maisarah_hr_recruits_v1', JSON.stringify(filteredRecruits));
-      }
-    } catch (cErr) {
-      console.warn('Cache cleanup error:', cErr);
+    } catch (err: any) {
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ في الحذف' : 'Deletion Error',
+        message: isAr ? `لم يتم حذف الموظف: ${err.message}` : `The employee was not deleted: ${err.message}`,
+        type: 'error'
+      });
+      return;
     }
 
     window.dispatchEvent(new CustomEvent('maisarah_recruits_updated'));
@@ -1177,44 +1072,29 @@ export default function HREmployees() {
     setShowRevokeConfirm(false);
     setPendingRevokeId(null);
 
-    const updated = employees.map(e => {
-      if (e.id === id) {
-        return { ...e, status: 'terminated' };
-      }
-      return e;
-    });
-    saveEmployees(updated);
+    try {
+      // The database goes first. The screen changes only after it accepted the change.
+      const { data: profRows, error: profErr } = await supabase
+        .from('profiles').update({ role: 'terminated' }).eq('id', id).select('id');
+      if (profErr) throw profErr;
+      if (!profRows?.length) throw new Error((isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    if (isUuid) {
-      try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({ role: 'terminated' })
-          .eq('id', id);
+      const { error: hrErr } = await supabase.from('hr_employees').update({ status: 'terminated' }).eq('id', id);
+      if (hrErr) throw hrErr;
 
-        if (error) throw error;
-
-        setNotification({
-          show: true,
-          title: isAr ? 'تم إلغاء الوصول' : 'Access Revoked',
-          message: isAr ? 'تم إلغاء صلاحية الوصول للنظام بنجاح وتجميد الحساب.' : 'System access suspended. Portal login access revoked.',
-          type: 'success'
-        });
-      } catch (err: any) {
-        setNotification({
-          show: true,
-          title: isAr ? 'خطأ في إلغاء الوصول' : 'Revocation Error',
-          message: `Failed to sync access revocation: ${err.message}`,
-          type: 'error'
-        });
-      }
-    } else {
+      setEmployees(prev => prev.map(e => e.id === id ? { ...e, status: 'terminated' } : e));
       setNotification({
         show: true,
         title: isAr ? 'تم إلغاء الوصول' : 'Access Revoked',
-        message: isAr ? 'تم إلغاء صلاحية الحساب التجريبي بنجاح.' : 'Mock employee access suspended successfully.',
+        message: isAr ? 'تم إلغاء صلاحية الوصول للنظام بنجاح وتجميد الحساب.' : 'System access suspended. Portal login access revoked.',
         type: 'success'
+      });
+    } catch (err: any) {
+      setNotification({
+        show: true,
+        title: isAr ? 'خطأ في إلغاء الوصول' : 'Revocation Error',
+        message: (isAr ? 'لم يتم إلغاء الوصول: ' : 'Access was not revoked: ') + (err?.message || ''),
+        type: 'error'
       });
     }
   };
@@ -1236,6 +1116,20 @@ export default function HREmployees() {
     if (!formData.name?.trim()) {
       setFormError(isAr ? 'يرجى إدخال الاسم الكامل للموظف' : 'Please provide full name of the employee');
       return;
+    }
+
+    if (!isEditMode) {
+      const norm = (v?: string) => (v || '').trim().toLowerCase();
+      const same = (a?: string, b?: string) => !!norm(a) && norm(a) === norm(b);
+      const dup = employees.find(e =>
+        same(e.email, formData.email) || same(e.civilId, formData.civilId) || same(e.passportNo, formData.passportNo)
+      );
+      if (dup) {
+        setFormError(isAr
+          ? `يوجد موظف بنفس البريد أو الرقم المدني أو الجواز: ${dup.name}. لن تتم الإضافة مرة ثانية.`
+          : `Someone with the same email, Civil ID or passport already exists: ${dup.name}. It was not added again.`);
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -1332,12 +1226,6 @@ export default function HREmployees() {
         };
         const updatedEmpList = [pendingEmp, ...employees.filter(e => e.email?.toLowerCase() !== pendingEmp.email && e.id !== recruitId)];
         setEmployees(updatedEmpList);
-        try {
-          localStorage.setItem('hr_employee_records', JSON.stringify(updatedEmpList));
-        } catch (lsErr) {
-          console.warn('Failed to save to hr_employee_records:', lsErr);
-        }
-
         // 4. Fire cross-component and cross-portal sync events immediately
         window.dispatchEvent(new CustomEvent('maisarah_recruits_updated'));
         window.dispatchEvent(new CustomEvent('maisarah_employees_updated'));
@@ -1512,57 +1400,33 @@ export default function HREmployees() {
           }
           return emp;
         });
-        setEmployees(updatedList);
-        localStorage.setItem('hr_employee_records', JSON.stringify(updatedList));
-
-        // Direct DB updates for hr_employees, hr_recruits, and profiles in background
+        // The database goes first; the screen changes only after it accepted the change
         const cleanEmpEmail = formData.email.trim().toLowerCase();
-        (async () => {
-          try {
-            await Promise.allSettled([
-              supabase.from('hr_employees').upsert({
-                id: formData.id,
-                full_name: formData.name,
-                email: cleanEmpEmail,
-                phone: formData.phone,
-                role: formData.role,
-                basic_salary: Number(formData.basicSalary || 0),
-                joined_date: formData.joinedDate,
-                immediate_supervisor: formData.immediateSupervisor
-              }, { onConflict: 'id' }),
-              supabase.from('hr_recruits').update({
-                role: formData.role,
-                name: formData.name,
-                placement_status: 'placed'
-              }).or(`id.eq.${formData.id},email.eq.${cleanEmpEmail}`),
-              // The department is chosen by the manager, so it is not written here
-              supabase.from('profiles').update({
-                full_name: formData.name
-              }).or(`id.eq.${formData.id},email.eq.${cleanEmpEmail}`)
-            ]);
-          } catch (e) {
-            console.warn('HR edit background sync notice:', e);
-          }
-        })();
-
-        // Also update placed employees in localStorage
-        try {
-          const placed = JSON.parse(localStorage.getItem('maisarah_placed_employees') || '[]');
-          const nextPlaced = placed.map((p: any) => {
-            if (p.id === formData.id || (p.email && p.email.toLowerCase() === cleanEmpEmail)) {
-              return {
-                ...p,
-                full_name: formData.name,
-                dept: formData.dept,
-                role: formData.role,
-                phone: formData.phone,
-                immediate_supervisor: formData.immediateSupervisor
-              };
-            }
-            return p;
-          });
-          localStorage.setItem('maisarah_placed_employees', JSON.stringify(nextPlaced));
-        } catch { }
+        const [hrRes, , profRes] = await Promise.all([
+          supabase.from('hr_employees').upsert({
+            id: formData.id,
+            full_name: formData.name,
+            email: cleanEmpEmail,
+            phone: formData.phone,
+            role: formData.role,
+            basic_salary: Number(formData.basicSalary || 0),
+            joined_date: formData.joinedDate,
+            immediate_supervisor: formData.immediateSupervisor
+          }, { onConflict: 'id' }).select('id'),
+          supabase.from('hr_recruits').update({
+            role: formData.role,
+            name: formData.name,
+            placement_status: 'placed'
+          }).or(`id.eq.${formData.id},email.eq.${cleanEmpEmail}`),
+          // The department is chosen by the manager, so it is not written here
+          supabase.from('profiles').update({
+            full_name: formData.name
+          }).or(`id.eq.${formData.id},email.eq.${cleanEmpEmail}`)
+        ]);
+        if (hrRes.error) throw new Error(hrRes.error.message);
+        if (!hrRes.data?.length) throw new Error((isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+        if (profRes.error) throw new Error(profRes.error.message);
+        setEmployees(updatedList);
 
         window.dispatchEvent(new CustomEvent('maisarah_employees_updated'));
         window.dispatchEvent(new CustomEvent('maisarah_recruits_updated'));
@@ -1579,31 +1443,9 @@ export default function HREmployees() {
         // New employee: add to list immediately and show credentials modal
         const nextList = [newEmp, ...employees.filter(e => e.id !== targetId)];
         setEmployees(nextList);
-        localStorage.setItem('hr_employee_records', JSON.stringify(nextList));
         setSelectedEmpId(newEmp.id);
 
-        // Sync maisarah_placed_employees for Manager/HOD portals
-        try {
-          const placed = JSON.parse(localStorage.getItem('maisarah_placed_employees') || '[]');
-          const nextPlaced = [
-            {
-              id: targetId,
-              full_name: formData.name.trim(),
-              role: formData.role,
-              dept: formData.dept,
-              email: formData.email.trim().toLowerCase(),
-              phone: formData.phone || '',
-              basic_salary: Number(formData.basicSalary || 0),
-              employee_type: formData.type || 'Experienced',
-              joined_date: formData.joinedDate || new Date().toISOString().split('T')[0],
-            },
-            ...placed.filter((p: any) => p.email?.toLowerCase() !== formData.email.trim().toLowerCase() && p.id !== targetId)
-          ];
-          localStorage.setItem('maisarah_placed_employees', JSON.stringify(nextPlaced));
-          window.dispatchEvent(new CustomEvent('maisarah_employees_updated'));
-        } catch (lsErr) {
-          console.warn('Placed sync notice:', lsErr);
-        }
+        window.dispatchEvent(new CustomEvent('maisarah_employees_updated'));
 
         // Send Welcome credentials email (fire-and-forget)
         supabase.functions.invoke('send-email', {
@@ -1627,46 +1469,36 @@ export default function HREmployees() {
           }
         }).catch(mailErr => console.warn('Welcome email notice:', mailErr));
 
-        // Background DB sync (non-blocking — never hangs the UI)
-        const finalTargetId = targetId;
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(finalTargetId);
-        if (isUuid) {
-          (async () => {
-            try {
-              await supabase.from('profiles').upsert({
-                id: finalTargetId,
-                full_name: formData.name.trim(),
-                email: formData.email.trim().toLowerCase(),
-                role: accessRole,
-                department_id: departmentId
-              }, { onConflict: 'id' });
-            } catch (e) { console.warn('Profile bg sync:', e); }
-
-            try {
-              await supabase.from('hr_employees').upsert({
-                id: finalTargetId,
-                full_name: formData.name.trim(),
-                email: formData.email.trim().toLowerCase(),
-                phone: formData.phone || '',
-                company_phone: formData.companyPhone || '',
-                civil_id: formData.civilId || '',
-                passport_no: formData.passportNo || '',
-                residency_no: formData.residencyNo || '',
-                nationality: formData.nationality || 'Omani',
-                dob: formData.dob || null,
-                gender: formData.gender || 'Male',
-                marital_status: formData.maritalStatus || 'Single',
-                joined_date: formData.joinedDate || new Date().toISOString().split('T')[0],
-                immediate_supervisor: formData.immediateSupervisor || 'To Be Assigned by Executive Manager',
-                basic_salary: Number(formData.basicSalary || 0),
-                employee_type: formData.type || 'Experienced',
-                accommodation_status: formData.accommodationStatus || 'Lives with family',
-                role: formData.role,
-                dept: formData.dept,
-                accessrole: accessRole
-              }, { onConflict: 'id' });
-            } catch (e) { console.warn('HR employees bg sync:', e); }
-          })();
+        // The login, role and department were created by the server. Save the HR file now and say so if it fails.
+        const hrFile = await supabase.from('hr_employees').upsert({
+          id: targetId,
+          full_name: formData.name.trim(),
+          email: formData.email.trim().toLowerCase(),
+          phone: formData.phone || '',
+          company_phone: formData.companyPhone || '',
+          civil_id: formData.civilId || '',
+          passport_no: formData.passportNo || '',
+          residency_no: formData.residencyNo || '',
+          nationality: formData.nationality || 'Omani',
+          dob: formData.dob || null,
+          gender: formData.gender || 'Male',
+          marital_status: formData.maritalStatus || 'Single',
+          joined_date: formData.joinedDate || new Date().toISOString().split('T')[0],
+          immediate_supervisor: formData.immediateSupervisor || 'To Be Assigned by Executive Manager',
+          basic_salary: Number(formData.basicSalary || 0),
+          employee_type: formData.type || 'Experienced',
+          accommodation_status: formData.accommodationStatus || 'Lives with family',
+          role: formData.role,
+          dept: formData.dept,
+          accessrole: accessRole
+        }, { onConflict: 'id' }).select('id');
+        if (hrFile.error || !hrFile.data?.length) {
+          setNotification({
+            show: true,
+            title: isAr ? 'تم إنشاء الحساب، لكن ملف الموظف لم يُحفظ' : 'Login created, but the HR file was not saved',
+            message: (isAr ? 'افتح الموظف واحفظ بياناته مرة أخرى. ' : 'Open the employee and save the details again. ') + (hrFile.error?.message || ''),
+            type: 'error'
+          });
         }
 
         // Show credentials modal IMMEDIATELY

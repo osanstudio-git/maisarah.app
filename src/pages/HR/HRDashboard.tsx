@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { getDepartmentById } from '../../config/departments';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
@@ -83,14 +84,16 @@ export default function HRDashboard() {
         { data: attendanceLogs },
         { data: leaveReqs },
         { data: recruits },
-        { data: reviews }
+        { data: reviews },
+        { data: hrDocs }
       ] = await Promise.all([
-        supabase.from('profiles').select('*'),
-        supabase.from('hr_employees').select('id, full_name, role, dept, documents'),
-        supabase.from('hr_attendance').select('*').eq('work_date', todayStr),
-        supabase.from('hr_leave_requests').select('*'),
-        supabase.from('hr_recruits').select('*'),
-        supabase.from('hr_performance').select('*')
+        supabase.from('profiles').select('id, full_name, email, role, department_id, department'),
+        supabase.from('hr_employees').select('id, full_name, role, dept'),
+        supabase.from('hr_attendance').select('status, break_duration').eq('work_date', todayStr),
+        supabase.from('hr_leave_requests').select('id, employee_id, type, days, start_date, end_date, hr_approval, created_at').or(`hr_approval.eq.Pending,end_date.gte.${todayStr}`),
+        supabase.from('hr_recruits').select('id, stage'),
+        supabase.from('hr_performance').select('employee_id, review_date').gte('review_date', `${new Date().getFullYear()}-01-01`),
+        supabase.from('hr_documents').select('employee_id, doc_type, doc_name, expiry_date')
       ]);
 
       // Calculate Real Staff List
@@ -116,7 +119,7 @@ export default function HRDashboard() {
       });
 
       const allEmps = Array.from(empMap.values());
-      const totalEmpCount = allEmps.length || 42;
+      const totalEmpCount = allEmps.length;
       setTotalEmployees(totalEmpCount);
 
       // Attendance calculations
@@ -140,7 +143,9 @@ export default function HRDashboard() {
       setOpenVacanciesCount(openVacancies.length);
 
       // Reviews
-      setPendingReviewsCount((reviews || []).length || 3);
+      // People who have no review yet this year
+      const reviewedIds = new Set((reviews || []).map((r: any) => r.employee_id));
+      setPendingReviewsCount(allEmps.filter(e => !reviewedIds.has(e.id)).length);
 
       // Department breakdown
       const deptColors: Record<string, string> = {
@@ -159,11 +164,11 @@ export default function HRDashboard() {
         deptCounts[d] = (deptCounts[d] || 0) + 1;
       });
 
-      const distList: DeptCount[] = Object.entries(deptCounts).map(([name, count]) => ({
-        name,
-        count,
-        color: deptColors[name] || '#64748b'
-      }));
+      const distList: DeptCount[] = Object.entries(deptCounts).map(([key, count]) => {
+        const cfg = getDepartmentById(key);
+        const name = cfg ? ((isAr ? (cfg.name_ar || cfg.nameAr) : null) || cfg.name || key) : key.replace(/_/g, ' ');
+        return { name, count, color: deptColors[name] || cfg?.color || '#64748b' };
+      });
 
       setDeptDistribution(distList);
 
@@ -203,15 +208,20 @@ export default function HRDashboard() {
         });
       }
 
-      // Check document expiry cache
-      const cachedDocs = JSON.parse(localStorage.getItem('hr_documents') || '[]');
-      const expDocs = cachedDocs.filter((d: any) => d.status === 'Expiring Soon' || d.status === 'Expired');
+      // Documents that expired or expire within 30 days (read from the database)
+      const soon = new Date(todayStr); soon.setDate(soon.getDate() + 30);
+      const soonStr = soon.toISOString().split('T')[0];
+      const expDocs = (hrDocs || [])
+        .filter((d: any) => d.expiry_date && d.expiry_date <= soonStr)
+        .map((d: any) => ({ ...d, expired: d.expiry_date < todayStr, employeeName: empMap.get(d.employee_id)?.name || '' }));
       setExpiringDocsCount(expDocs.length);
 
       expDocs.slice(0, 2).forEach((d: any) => {
         dynamicAlerts.push({
-          type: d.status === 'Expired' ? 'urgent' : 'warning',
-          msg: `${d.employeeName}'s ${d.docType} (${d.docName}) is ${d.status.toLowerCase()}!`
+          type: d.expired ? 'urgent' : 'warning',
+          msg: isAr
+            ? `${d.doc_type} (${d.doc_name}) ${d.employeeName ? 'للموظف ' + d.employeeName + ' ' : ''}${d.expired ? 'منتهية' : 'ستنتهي قريبًا'}.`
+            : `${d.employeeName ? d.employeeName + "'s " : ''}${d.doc_type} (${d.doc_name}) is ${d.expired ? 'expired' : 'expiring soon'}.`
         });
       });
 
