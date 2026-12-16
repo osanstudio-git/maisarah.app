@@ -352,13 +352,13 @@ export default function ClientDepartmentChecklist({
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Search */}
         <div className="relative flex-1 max-w-md">
-          <Search className={`absolute ${isAr ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2 text-gray-400`} size={15} />
+          <Search className={`absolute start-3.5 top-1/2 -translate-y-1/2 text-gray-400`} size={15} />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder={isAr ? 'بحث في بنود القائمة والملاحظات...' : 'Search checklist items or notes...'}
-            className={`w-full ${isAr ? 'pr-9 pl-4' : 'pl-9 pr-4'} py-2.5 bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-brand-dark focus:ring-2 focus:ring-brand-dark/10 transition-all`}
+            className={`w-full ps-9 pe-4 py-2.5 bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-brand-dark focus:ring-2 focus:ring-brand-dark/10 transition-all`}
           />
         </div>
 

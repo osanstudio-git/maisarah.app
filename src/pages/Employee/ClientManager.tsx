@@ -2052,7 +2052,7 @@ const ClientManager = () => {
   const portalEnabledCount = clients.filter(c => c.portal_access_sent || c.email).length;
 
   return (
-    <div className="space-y-5 pb-10 max-w-[1440px] mx-auto" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="space-y-5 pb-10 max-w-[1600px] mx-auto" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Classic Executive Page Header */}
       <div className="bg-white border border-gray-200 border-s-4 border-s-[#A11212] rounded-2xl p-6 shadow-xs">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -3121,7 +3121,7 @@ const ClientManager = () => {
                               <button
                                 type="button"
                                 onClick={() => setShowPassword(!showPassword)}
-                                className={`absolute ${isAr ? 'left-3' : 'right-3'} top-9 text-gray-400 hover:text-brand-dark transition-colors cursor-pointer`}
+                                className={`absolute end-3 top-9 text-gray-400 hover:text-brand-dark transition-colors cursor-pointer`}
                               >
                                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                               </button>
@@ -3265,7 +3265,7 @@ const ClientManager = () => {
                                       placeholder="0.000"
                                       className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-black text-gray-900 focus:border-brand-dark outline-none"
                                     />
-                                    <span className={`absolute ${isAr ? 'left-3' : 'right-3'} top-2.5 text-[10px] font-black text-gray-400`}>
+                                    <span className={`absolute end-3 top-2.5 text-[10px] font-black text-gray-400`}>
                                       OMR
                                     </span>
                                   </div>
@@ -3400,8 +3400,8 @@ const ClientManager = () => {
             {/* The Part to Download */}
             <div ref={ticketRef} className="bg-white">
               <div className="bg-brand-dark p-8 text-center text-white relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-2xl" />
-                <div className="absolute bottom-0 left-0 w-32 h-32 bg-red-500/20 rounded-full -ml-16 -mb-16 blur-2xl" />
+                <div className="absolute top-0 end-0 w-32 h-32 bg-white/10 rounded-full -me-16 -mt-16 blur-2xl" />
+                <div className="absolute bottom-0 start-0 w-32 h-32 bg-red-500/20 rounded-full -ms-16 -mb-16 blur-2xl" />
 
                 <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-4 backdrop-blur-md border border-white/30">
                   <CheckCircle2 size={32} className="text-white" />

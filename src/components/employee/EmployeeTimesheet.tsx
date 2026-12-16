@@ -515,20 +515,20 @@ export default function EmployeeTimesheet({
           <div className="flex items-center bg-gray-50 border border-gray-200 rounded-xl p-1 shadow-xs">
             <button
               onClick={handlePrevMonth}
-              className="p-1.5 hover:bg-white text-gray-600 hover:text-gray-900 rounded-lg transition-all"
+              className="p-2.5 sm:p-1.5 hover:bg-white text-gray-600 hover:text-gray-900 rounded-lg transition-all"
               title="Previous Month"
             >
-              <ChevronLeft size={16} />
+              <ChevronLeft size={16} className="rtl:rotate-180" />
             </button>
             <span className="px-3 text-xs font-black text-gray-800 tracking-wider">
               {monthAbbr}
             </span>
             <button
               onClick={handleNextMonth}
-              className="p-1.5 hover:bg-white text-gray-600 hover:text-gray-900 rounded-lg transition-all"
+              className="p-2.5 sm:p-1.5 hover:bg-white text-gray-600 hover:text-gray-900 rounded-lg transition-all"
               title="Next Month"
             >
-              <ChevronRight size={16} />
+              <ChevronRight size={16} className="rtl:rotate-180" />
             </button>
           </div>
         </div>
@@ -719,7 +719,7 @@ export default function EmployeeTimesheet({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full text-start border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-gray-150 text-[10px] font-black text-gray-400 uppercase tracking-widest bg-gray-50/50">
                     <th className="py-3 px-4">{isAr ? 'التاريخ' : 'DATE'}</th>

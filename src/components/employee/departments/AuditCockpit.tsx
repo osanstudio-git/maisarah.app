@@ -363,13 +363,13 @@ export const AuditCockpit: React.FC = () => {
             </div>
 
             <div className="relative">
-              <Search className={`absolute ${isAr ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
+              <Search className={`absolute start-3 top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
               <input
                 type="text"
                 placeholder={isAr ? 'بحث بالعميل أو نوع التدقيق...' : 'Search client, auditor, or audit type...'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className={`py-2 ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-orange-500`}
+                className={`py-2 ps-9 pe-3 bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-orange-500`}
               />
             </div>
 
@@ -476,7 +476,7 @@ export const AuditCockpit: React.FC = () => {
                       {[1, 2, 3, 4, 5, 6].map((st) => (
                         <div
                           key={st}
-                          className={`h-full border-r border-white flex-1 transition-all ${
+                          className={`h-full border-e border-white flex-1 transition-all ${
                             st <= audit.current_stage ? 'bg-orange-500' : 'bg-gray-200'
                           }`}
                         />

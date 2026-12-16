@@ -146,10 +146,15 @@ export default function EmployeeHR() {
       const empId = await getEffectiveEmployeeId();
 
       // 1. Fetch from Supabase
-      const { data: dbLeaves, error: dbErr } = await supabase
-        .from('hr_leave_requests')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const myIds = [empId, user?.id].filter(Boolean) as string[];
+      const [{ data: dbLeaves, error: dbErr }, { data: balRows }] = await Promise.all([
+        supabase
+          .from('hr_leave_requests')
+          .select('id, employee_id, type, start_date, end_date, days, manager_approval, hr_approval, notes')
+          .in('employee_id', myIds)
+          .order('created_at', { ascending: false }),
+        supabase.from('hr_leave_balances').select('*').in('employee_id', myIds),
+      ]);
 
       if (dbErr) {
         console.error('Error fetching hr_leave_requests:', dbErr);
@@ -177,10 +182,6 @@ export default function EmployeeHR() {
       // Older versions of the HR leave page left everyone's requests in the browser
       localStorage.removeItem('hr_leave_requests');
 
-      const { data: balRows } = await supabase
-        .from('hr_leave_balances')
-        .select('*')
-        .in('employee_id', [empId, user?.id].filter(Boolean) as string[]);
       setMyBalance(pickBalance((balRows as BalanceRow[]) || [], [empId, user?.id || '']));
 
       setLeaveRequests(liveList);
@@ -807,7 +808,7 @@ function formatDisplayTime(rawTime?: string | null): string {
         {ATTENDANCE_LIVE && (
         <div className="flex flex-wrap items-center gap-4 bg-gray-50 border border-gray-200/80 p-3.5 rounded-2xl w-full lg:w-auto">
           {isClockedIn ? (
-            <div className="flex items-center gap-3.5 pr-2">
+            <div className="flex items-center gap-3.5 pe-2">
               <span className="flex h-3.5 w-3.5 relative">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500"></span>
@@ -841,7 +842,7 @@ function formatDisplayTime(rawTime?: string | null): string {
               </div>
             </div>
           ) : (
-            <div className="pr-3">
+            <div className="pe-3">
               <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">
                 {activeClockLog?.checkOut && activeClockLog.checkOut !== '--'
                   ? (isAr ? 'اكتمل دوام اليوم' : 'Shift Completed Today')

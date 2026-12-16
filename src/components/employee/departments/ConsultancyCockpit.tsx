@@ -66,13 +66,13 @@ export const ConsultancyCockpit: React.FC = () => {
           </div>
 
           <div className="relative">
-            <Search className={`absolute ${isAr ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
+            <Search className={`absolute start-3 top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
             <input
               type="text"
               placeholder={isAr ? 'بحث بالمشروع أو العميل...' : 'Search project or client...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className={`py-2 ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-amber-500`}
+              className={`py-2 ps-9 pe-3 bg-white border border-gray-200 rounded-xl text-xs outline-none focus:border-amber-500`}
             />
           </div>
         </div>
@@ -105,7 +105,7 @@ export const ConsultancyCockpit: React.FC = () => {
                   {[1, 2, 3, 4, 5].map(st => (
                     <div
                       key={st}
-                      className={`h-full border-r border-white flex-1 transition-all ${
+                      className={`h-full border-e border-white flex-1 transition-all ${
                         st <= proj.current_stage ? 'bg-amber-500' : 'bg-gray-200'
                       }`}
                     />

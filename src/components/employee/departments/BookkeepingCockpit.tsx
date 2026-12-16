@@ -62,20 +62,20 @@ export const BookkeepingCockpit: React.FC = () => {
           </div>
 
           <div className="relative">
-            <Search className={`absolute ${isAr ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
+            <Search className={`absolute start-3 top-1/2 -translate-y-1/2 text-gray-400`} size={14} />
             <input
               type="text"
               placeholder={isAr ? 'بحث بالعميل...' : 'Search client...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className={`py-2 ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:border-emerald-500`}
+              className={`py-2 ps-9 pe-3 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:border-emerald-500`}
             />
           </div>
         </div>
 
         {/* Grid Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
+          <table className="w-full text-xs text-start">
             <thead className="bg-gray-50/80 text-gray-500 font-bold uppercase text-[10px] tracking-wider border-b border-gray-100">
               <tr>
                 <th className="py-3 px-4">{isAr ? 'اسم العميل' : 'Client Name'}</th>

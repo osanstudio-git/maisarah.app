@@ -1228,8 +1228,8 @@ export default function Transactions() {
                               {task.request_date && <span className="block text-[10px] font-bold text-gray-400 mt-0.5">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</span>}
                             </h4>
                             <div className="flex shrink-0 items-center">
-                              <button type="button" onClick={() => openEditTaskModal(task)} className="cursor-pointer rounded-lg p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={isAr ? 'تعديل' : 'Edit'} aria-label={isAr ? 'تعديل' : 'Edit'}><Edit size={14} /></button>
-                              <button type="button" onClick={() => handleCancelTaskService(task)} className="cursor-pointer rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={isAr ? 'إلغاء المهمة' : 'Cancel work'} aria-label={isAr ? 'إلغاء المهمة' : 'Cancel work'}><Ban size={14} /></button>
+                              <button type="button" onClick={() => openEditTaskModal(task)} className="cursor-pointer rounded-lg p-2.5 sm:p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={isAr ? 'تعديل' : 'Edit'} aria-label={isAr ? 'تعديل' : 'Edit'}><Edit size={14} /></button>
+                              <button type="button" onClick={() => handleCancelTaskService(task)} className="cursor-pointer rounded-lg p-2.5 sm:p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={isAr ? 'إلغاء المهمة' : 'Cancel work'} aria-label={isAr ? 'إلغاء المهمة' : 'Cancel work'}><Ban size={14} /></button>
                             </div>
                           </div>
                           {/* Client Name */}

@@ -241,7 +241,7 @@ const EmployeeDashboard = () => {
   const dept = getDepartmentConfig(effectiveDeptId);
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] space-y-5 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="mx-auto w-full max-w-[1600px] space-y-5 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
 
       {/* ── Welcome ───────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-gradient-to-br from-brand-dark to-red-800 p-6 text-white shadow-lg shadow-red-900/20">
