@@ -191,7 +191,9 @@ export async function syncRecruitsFromSupabase(): Promise<RecruitCandidate[]> {
       }
     }
 
-    if (Array.isArray(rawRecruits) && rawRecruits.length > 0) {
+    if (Array.isArray(rawRecruits)) {
+      // The database answered, so it is the truth. Drop local copies it no longer has.
+      mergedMap.clear();
       // Unpack dossier metadata directly from Supabase
       rawRecruits.forEach(item => {
         const dossier = item.onboarding_tasks?.dossier || {};
@@ -286,61 +288,46 @@ function sanitizeRecruitForDb(candidate: any): any {
 }
 
 /**
- * Save a recruit to the DB.
- * Saves to localStorage FIRST so the UI updates instantly without lag.
- * Performs background sync to Supabase (onConflict email then id, with edge function fallback).
+ * Save a recruit to the database. Throws if the database did not accept it,
+ * so the page can show a real error instead of a false "saved".
  */
 export async function upsertRecruitToDatabase(candidate: RecruitCandidate): Promise<RecruitCandidate> {
-  // 1. Save to localStorage FIRST — instant, never fails
-  upsertLocalRecruit(candidate);
-
   const sanitized = sanitizeRecruitForDb(candidate);
+  let lastError = '';
 
-  // 2. Direct DB Sync to Supabase hr_recruits
-  try {
-    const { data, error } = await supabase
-      .from('hr_recruits')
-      .upsert(sanitized, { onConflict: 'email' })
-      .select()
-      .maybeSingle();
-
-    if (!error && data) {
-      upsertLocalRecruit(data);
-      return data;
-    }
-    if (error) {
-      console.warn('[recruitSync] Direct email upsert notice, trying id:', error.message);
-      const { data: dataId, error: errorId } = await supabase
+  for (const onConflict of ['email', 'id']) {
+    try {
+      const { data, error } = await supabase
         .from('hr_recruits')
-        .upsert(sanitized, { onConflict: 'id' })
+        .upsert(sanitized, { onConflict })
         .select()
         .maybeSingle();
-
-      if (!errorId && dataId) {
-        upsertLocalRecruit(dataId);
-        return dataId;
+      if (!error && data) {
+        upsertLocalRecruit(data);
+        return data;
       }
+      if (error) lastError = error.message;
+    } catch (e: any) {
+      lastError = e?.message || String(e);
     }
-  } catch (e) {
-    console.warn('[recruitSync] Direct upsert exception:', e);
   }
 
-  // 3. Fallback to edge function if direct table upsert failed
+  // Fallback: the server function
   try {
     const edgeRes = await invokeEdgeFunctionWithTimeout('manage-auth', {
       action: 'upsert_recruit',
       recruit: sanitized
     }, 5000);
-
     if (!edgeRes.error && edgeRes.data?.success && edgeRes.data?.data) {
       upsertLocalRecruit(edgeRes.data.data);
       return edgeRes.data.data;
     }
-  } catch (edgeE) {
-    console.warn('[recruitSync] Edge function fallback notice:', edgeE);
+    if (edgeRes.data?.error) lastError = edgeRes.data.error;
+  } catch (e: any) {
+    lastError = e?.message || lastError;
   }
 
-  return candidate;
+  throw new Error(lastError || 'The database did not save this record. You may not have permission.');
 }
 
 export async function invokeEdgeFunctionWithTimeout(
@@ -365,64 +352,57 @@ export async function invokeEdgeFunctionWithTimeout(
 }
 
 /**
- * Delete a recruit from the DB.
- * Always removes from localStorage immediately.
+ * Delete a recruit. The database goes first; the local copy is removed only after it worked.
+ * Throws if the record could not be deleted.
  */
 export async function deleteRecruitFromDatabase(idOrEmail: string) {
-  deleteLocalRecruit(idOrEmail);
-  try {
-    // Try direct delete first
-    const { error } = await supabase
-      .from('hr_recruits')
-      .delete()
-      .or(`id.eq.${idOrEmail},email.eq.${idOrEmail}`);
+  const { data, error } = await supabase
+    .from('hr_recruits')
+    .delete()
+    .or(`id.eq.${idOrEmail},email.eq.${idOrEmail}`)
+    .select('id');
 
-    if (error) {
-      console.warn('Direct delete failed, trying edge function:', error.message);
-      await invokeEdgeFunctionWithTimeout('manage-auth', {
-        action: 'delete_recruit', recruit_id: idOrEmail
-      }, 8000);
+  if (error) {
+    const edge = await invokeEdgeFunctionWithTimeout('manage-auth', {
+      action: 'delete_recruit', recruit_id: idOrEmail
+    }, 8000);
+    if (edge.error || !edge.data?.success) {
+      throw new Error(error.message || 'The record was not deleted.');
     }
-  } catch (e) {
-    console.warn('Recruit delete notice:', e);
+  } else if (!data?.length) {
+    // Nothing deleted: either it is already gone, or the database refused (permission).
+    const { data: still } = await supabase
+      .from('hr_recruits').select('id').or(`id.eq.${idOrEmail},email.eq.${idOrEmail}`).limit(1);
+    if (still?.length) throw new Error('Not deleted. You may not have permission.');
   }
+  deleteLocalRecruit(idOrEmail);
 }
 
 /**
- * Update a recruit's status fields.
- * Always updates localStorage immediately.
+ * Update a recruit's fields. The database goes first; the local copy changes only after it worked.
+ * Throws if the update was not saved.
  */
 export async function updateRecruitStatus(id: string, updates: Partial<RecruitCandidate>) {
-  const current = getLocalRecruits();
-  const updatedList = current.map(c => {
-    const isMatch = c.id === id || (c.email && updates.email && c.email.toLowerCase() === updates.email.toLowerCase()) || (c.name && updates.name && c.name.toLowerCase() === updates.name.toLowerCase());
-    if (isMatch) {
-      return { ...c, ...updates };
-    }
-    return c;
-  });
-  saveLocalRecruits(updatedList);
-
   const sanitizedUpdates = { ...updates };
   if ('placement_status' in sanitizedUpdates) {
     sanitizedUpdates.placement_status = sanitizePlacementStatus(sanitizedUpdates.placement_status);
   }
 
-  try {
-    // Try direct update first
-    const { error } = await supabase
-      .from('hr_recruits')
-      .update(sanitizedUpdates)
-      .eq('id', id);
+  const { data, error } = await supabase
+    .from('hr_recruits')
+    .update(sanitizedUpdates)
+    .eq('id', id)
+    .select('id');
 
-    if (error) {
-      console.warn('Direct update failed, trying edge function:', error.message);
-      await invokeEdgeFunctionWithTimeout('manage-auth', {
-        action: 'update_recruit', recruit_id: id, updates: sanitizedUpdates
-      }, 8000);
+  if (error || !data?.length) {
+    const edge = await invokeEdgeFunctionWithTimeout('manage-auth', {
+      action: 'update_recruit', recruit_id: id, updates: sanitizedUpdates
+    }, 8000);
+    if (edge.error || !edge.data?.success) {
+      throw new Error(error?.message || 'Not saved. You may not have permission.');
     }
-  } catch (e) {
-    console.warn('Recruit update notice:', e);
   }
-}
 
+  const current = getLocalRecruits();
+  saveLocalRecruits(current.map(c => (c.id === id ? { ...c, ...updates } : c)));
+}

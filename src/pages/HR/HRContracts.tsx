@@ -37,6 +37,7 @@ export default function HRContracts() {
   const [selectedConId, setSelectedConId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
   const [newContract, setNewContract] = useState({
@@ -106,24 +107,6 @@ export default function HRContracts() {
         };
       });
 
-      // Default mock fallback if no contracts exist yet
-      if (parsedContracts.length === 0 && empList.length > 0) {
-        empList.forEach((emp, i) => {
-          parsedContracts.push({
-            id: `CON-80${i + 1}`,
-            employeeId: emp.id,
-            employeeName: emp.name,
-            role: emp.role,
-            dept: emp.dept,
-            type: i === 0 ? 'Unlimited (غير محدد المدة)' : 'Limited (محدد المدة)',
-            startDate: '2024-01-15',
-            endDate: i === 0 ? 'N/A' : '2026-08-01',
-            probationMonths: 3,
-            noticeDays: 30,
-            status: i === 1 ? 'Expiring Soon' : 'Active'
-          });
-        });
-      }
 
       setContracts(parsedContracts);
       if (parsedContracts.length > 0 && !selectedConId) {
@@ -188,11 +171,12 @@ export default function HRContracts() {
         .select()
         .single();
 
-      if (!error && data) {
-        tempCon.id = data.id;
-      }
-    } catch (err) {
-      console.warn('Direct hr_contracts DB insert notice:', err);
+      if (error || !data) throw new Error(error?.message || (isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+      tempCon.id = data.id;
+    } catch (err: any) {
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (err?.message || ''));
+      setSubmitting(false);
+      return;
     }
 
     const nextContracts = [tempCon, ...contracts];
@@ -215,6 +199,12 @@ export default function HRContracts() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
+      {actionError && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700" role="alert">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="shrink-0 text-red-500 hover:text-red-700" aria-label="Close">✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>

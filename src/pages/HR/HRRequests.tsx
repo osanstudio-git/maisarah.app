@@ -30,6 +30,7 @@ export default function HRRequests() {
   const [requests, setRequests] = useState<HRRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
   const [newRequest, setNewRequest] = useState({
@@ -91,14 +92,6 @@ export default function HRRequests() {
         };
       });
 
-      // Merge cached requests if any
-      const cached = JSON.parse(localStorage.getItem('hr_requests_cache') || '[]');
-      cached.forEach((c: HRRequest) => {
-        if (!parsedReqs.some(p => String(p.id) === String(c.id))) {
-          parsedReqs.push(c);
-        }
-      });
-
       setRequests(parsedReqs);
     } catch (err) {
       console.error('Error fetching HR requests:', err);
@@ -123,19 +116,19 @@ export default function HRRequests() {
 
   // ── 2. Handle Action (Approve / Reject) ───────────────────────────────────
   const handleAction = async (id: string | number, status: 'Approved' | 'Rejected') => {
+    const previous = requests;
     setRequests(prev => prev.map(r => r.id === id ? { ...r, status } : r));
 
-    try {
-      await supabase
-        .from('hr_requests')
-        .update({ status })
-        .eq('id', id);
-    } catch (err) {
-      console.warn('DB update notice for hr_requests:', err);
-    }
+    const { data, error } = await supabase
+      .from('hr_requests')
+      .update({ status })
+      .eq('id', id)
+      .select('id');
 
-    const updated = requests.map(r => r.id === id ? { ...r, status } : r);
-    localStorage.setItem('hr_requests_cache', JSON.stringify(updated));
+    if (error || !data?.length) {
+      setRequests(previous);
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.')));
+    }
   };
 
   // ── 3. Handle Submit ──────────────────────────────────────────────────────
@@ -170,16 +163,15 @@ export default function HRRequests() {
         .select()
         .single();
 
-      if (!error && data) {
-        tempReq.id = data.id;
-      }
-    } catch (err) {
-      console.warn('Direct hr_requests DB insert notice:', err);
+      if (error || !data) throw new Error(error?.message || (isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+      tempReq.id = data.id;
+    } catch (err: any) {
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (err?.message || ''));
+      setSubmitting(false);
+      return;
     }
 
-    const nextReqs = [tempReq, ...requests];
-    setRequests(nextReqs);
-    localStorage.setItem('hr_requests_cache', JSON.stringify(nextReqs));
+    setRequests([tempReq, ...requests]);
 
     setShowModal(false);
     setNewRequest(prev => ({ ...prev, details: '' }));
@@ -188,6 +180,12 @@ export default function HRRequests() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
+      {actionError && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700" role="alert">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="shrink-0 text-red-500 hover:text-red-700" aria-label="Close">✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>

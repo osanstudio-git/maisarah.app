@@ -36,6 +36,7 @@ export default function HRPerformance() {
   const [selectedReviewId, setSelectedReviewId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
   const [newReview, setNewReview] = useState({
@@ -106,25 +107,6 @@ export default function HRPerformance() {
         };
       });
 
-      // Default mock fallback if empty
-      if (parsedReviews.length === 0 && empList.length > 0) {
-        empList.slice(0, 3).forEach((emp, i) => {
-          parsedReviews.push({
-            id: `PERF-70${i + 1}`,
-            employeeId: emp.id,
-            employeeName: emp.name,
-            role: emp.role,
-            dept: emp.dept,
-            rating: 4.5 - (i * 0.5),
-            cycle: 'Q3',
-            goalsMet: 'Completed departmental deliverables on schedule with high precision.',
-            strengths: 'Strong attention to compliance, excellent team communication.',
-            improvements: 'Encourage taking initiative on cross-department workflows.',
-            reviewer: 'Executive HR Management',
-            date: '2026-06-25'
-          });
-        });
-      }
 
       setReviews(parsedReviews);
       if (parsedReviews.length > 0 && !selectedReviewId) {
@@ -191,11 +173,12 @@ export default function HRPerformance() {
         .select()
         .single();
 
-      if (!error && data) {
-        tempReview.id = data.id;
-      }
-    } catch (err) {
-      console.warn('Direct hr_performance DB insert notice:', err);
+      if (error || !data) throw new Error(error?.message || (isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+      tempReview.id = data.id;
+    } catch (err: any) {
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (err?.message || ''));
+      setSubmitting(false);
+      return;
     }
 
     const nextReviews = [tempReview, ...reviews];
@@ -224,6 +207,12 @@ export default function HRPerformance() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
+      {actionError && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700" role="alert">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="shrink-0 text-red-500 hover:text-red-700" aria-label="Close">✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>

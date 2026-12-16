@@ -34,6 +34,7 @@ export default function HRDisciplinary() {
   const [activeTab, setActiveTab] = useState<'all' | 'rewards' | 'disciplinary'>('all');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
   const [newRecord, setNewRecord] = useState({
@@ -100,39 +101,8 @@ export default function HRDisciplinary() {
         };
       });
 
-      // Default mock fallback if DB table is empty
-      if (parsedRecords.length === 0 && empList.length > 0) {
-        empList.slice(0, 3).forEach((emp, i) => {
-          if (i === 0) {
-            parsedRecords.push({
-              id: 'REC-1001',
-              employeeId: emp.id,
-              employeeName: emp.name,
-              type: 'Disciplinary',
-              actionType: 'Written Warning',
-              reason: 'Repeated unexcused late arrivals beyond the 15-minute grace period.',
-              amountOrPenalty: 'Warning Record',
-              date: '2026-06-15',
-              issuedBy: 'Executive HR Management'
-            });
-          } else {
-            parsedRecords.push({
-              id: `REC-100${i + 1}`,
-              employeeId: emp.id,
-              employeeName: emp.name,
-              type: 'Reward',
-              actionType: i === 1 ? 'Cash Bonus' : 'Employee of the Month',
-              reason: i === 1 ? 'Exemplary dedication during quarterly audit closing.' : 'Recognized for top client feedback.',
-              amountOrPenalty: i === 1 ? '500 OMR' : 'Certificate',
-              date: '2026-06-25',
-              issuedBy: 'Executive HR Management'
-            });
-          }
-        });
-      }
 
       setRecords(parsedRecords);
-      localStorage.setItem('hr_disciplinary_cache', JSON.stringify(parsedRecords));
     } catch (err) {
       console.error('Error fetching disciplinary data:', err);
     } finally {
@@ -189,16 +159,15 @@ export default function HRDisciplinary() {
         .select()
         .single();
 
-      if (!error && data) {
-        tempRec.id = data.id;
-      }
-    } catch (err) {
-      console.warn('Direct hr_disciplinary DB insert notice:', err);
+      if (error || !data) throw new Error(error?.message || (isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+      tempRec.id = data.id;
+    } catch (err: any) {
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (err?.message || ''));
+      setSubmitting(false);
+      return;
     }
 
-    const nextRecords = [tempRec, ...records];
-    setRecords(nextRecords);
-    localStorage.setItem('hr_disciplinary_cache', JSON.stringify(nextRecords));
+    setRecords([tempRec, ...records]);
 
     setShowModal(false);
     setNewRecord(prev => ({
@@ -210,15 +179,12 @@ export default function HRDisciplinary() {
   };
 
   const handleDelete = async (id: string) => {
-    const updated = records.filter(r => r.id !== id);
-    setRecords(updated);
-    localStorage.setItem('hr_disciplinary_cache', JSON.stringify(updated));
-
-    try {
-      await supabase.from('hr_disciplinary').delete().eq('id', id);
-    } catch (err) {
-      console.warn('DB delete notice for hr_disciplinary:', err);
+    const { data, error } = await supabase.from('hr_disciplinary').delete().eq('id', id).select('id');
+    if (error || !data?.length) {
+      setActionError((isAr ? 'لم يتم الحذف: ' : 'Not deleted: ') + (error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.')));
+      return;
     }
+    setRecords(prev => prev.filter(r => r.id !== id));
   };
 
   const downloadDisciplinaryLetter = (rec: RecordItem) => {
@@ -336,6 +302,12 @@ export default function HRDisciplinary() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
+      {actionError && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700" role="alert">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="shrink-0 text-red-500 hover:text-red-700" aria-label="Close">✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>

@@ -180,7 +180,15 @@ export default function HRRecruitment() {
     try {
       await updateRecruitStatus(candidateId, { onboarding_tasks: updatedTasks });
     } catch (err: any) {
-      console.warn('Error updating task in database:', err);
+      // Not saved: put the tick back and say so
+      setCandidates(prev => prev.map(c => c.id === candidateId ? { ...c, onboarding_tasks: currentTasks } : c));
+      setSelectedCandidate(prev => (prev && prev.id === candidateId ? { ...prev, onboarding_tasks: currentTasks } : prev));
+      setNotification({
+        show: true,
+        title: isAr ? 'لم يتم الحفظ' : 'Not saved',
+        message: err?.message || (isAr ? 'تعذر حفظ التغيير.' : 'The change could not be saved.'),
+        type: 'error'
+      });
     }
   };
 
@@ -238,6 +246,7 @@ export default function HRRecruitment() {
       const targetRole = newHire.role === 'custom' ? newHire.customRole : newHire.role;
 
       let uploadedResumeUrl: string | null = null;
+      let cvUploadFailed = false;
       if (cvFile) {
         try {
           const fileExt = cvFile.name.split('.').pop();
@@ -266,7 +275,10 @@ export default function HRRecruitment() {
           if (edgeUpload?.success && edgeUpload?.url) {
             uploadedResumeUrl = edgeUpload.url;
           }
-        } catch { }
+          if (!uploadedResumeUrl) cvUploadFailed = true;
+        } catch {
+          cvUploadFailed = true;
+        }
       }
 
       const newId = crypto.randomUUID();
@@ -330,7 +342,12 @@ export default function HRRecruitment() {
         it_assets_ready: false
       });
 
-      setNotification({
+      setNotification(cvUploadFailed ? {
+        show: true,
+        title: isAr ? 'تم الحفظ، لكن السيرة الذاتية لم تُرفع' : 'Saved, but the CV was not uploaded',
+        message: isAr ? `تم حفظ "${cleanName}" لكن ملف السيرة الذاتية لم يُرفع. افتح الملف وأعد رفعه.` : `"${cleanName}" was saved, but the CV file did not upload. Open the file and upload it again.`,
+        type: 'error'
+      } : {
         show: true,
         title: isAr ? 'تم تسجيل الموظف بنجاح' : 'New Hire Dossier Registered',
         message: isAr

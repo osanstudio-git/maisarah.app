@@ -41,6 +41,7 @@ export default function HRTermination() {
   const [selectedTermId, setSelectedTermId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
   const [newTerm, setNewTerm] = useState({
@@ -112,25 +113,6 @@ export default function HRTermination() {
         };
       });
 
-      // Default mock fallback if empty
-      if (parsedTerminations.length === 0 && empList.length > 0) {
-        parsedTerminations.push({
-          id: 'TERM-1301',
-          employeeId: empList[0].id,
-          name: empList[0].name,
-          role: empList[0].role,
-          dept: empList[0].dept,
-          lastWorkingDay: '2026-07-15',
-          reason: 'Resignation',
-          eosBenefits: 1200,
-          tasks: [
-            { id: 't1', title: isAr ? 'استلام الحاسب المحمول وبطاقة الدخول' : 'Return Company Laptop, Monitors & Access Card', completed: true },
-            { id: 't2', title: isAr ? 'إلغاء تفعيل البريد والحسابات المؤسسية' : 'Deactivate Corporate Email & System Accounts', completed: false },
-            { id: 't3', title: isAr ? 'حساب واعتماد مستحقات نهاية الخدمة' : 'Calculate & Approve Final EOS Settlement Pay', completed: false },
-            { id: 't4', title: isAr ? 'إصدار شهادة الخبرة وبراءة الذمة' : 'Draft & Issue Certificate of Employment Experience', completed: false }
-          ]
-        });
-      }
 
       setTerminations(parsedTerminations);
       if (parsedTerminations.length > 0 && !selectedTermId) {
@@ -198,11 +180,12 @@ export default function HRTermination() {
         .select()
         .single();
 
-      if (!error && data) {
-        tempTerm.id = data.id;
-      }
-    } catch (err) {
-      console.warn('Direct hr_terminations DB insert notice:', err);
+      if (error || !data) throw new Error(error?.message || (isAr ? 'لم يُحفظ. قد لا تملك الصلاحية.' : 'Not saved. You may not have permission.'));
+      tempTerm.id = data.id;
+    } catch (err: any) {
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (err?.message || ''));
+      setSubmitting(false);
+      return;
     }
 
     const nextTerms = [tempTerm, ...terminations];
@@ -220,16 +203,18 @@ export default function HRTermination() {
       tsk.id === taskId ? { ...tsk, completed: !tsk.completed } : tsk
     );
 
+    const previous = terminations;
     setTerminations(prev => prev.map(t => t.id === termId ? { ...t, tasks: updatedTasks } : t));
-    localStorage.setItem('hr_terminations_cache', JSON.stringify(terminations));
 
-    try {
-      await supabase
-        .from('hr_terminations')
-        .update({ tasks: updatedTasks })
-        .eq('id', termId);
-    } catch (err) {
-      console.warn('DB update notice for hr_terminations tasks:', err);
+    const { data, error } = await supabase
+      .from('hr_terminations')
+      .update({ tasks: updatedTasks })
+      .eq('id', termId)
+      .select('id');
+
+    if (error || !data?.length) {
+      setTerminations(previous);
+      setActionError((isAr ? 'لم يتم الحفظ: ' : 'Not saved: ') + (error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.')));
     }
   };
 
@@ -325,6 +310,12 @@ We thank them for their service and wish them continuous success in their future
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
+      {actionError && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700" role="alert">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="shrink-0 text-red-500 hover:text-red-700" aria-label="Close">✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
