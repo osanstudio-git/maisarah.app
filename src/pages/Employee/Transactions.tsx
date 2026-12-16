@@ -13,7 +13,6 @@ import {
   AlertTriangle,
   PlayCircle,
   Calendar,
-  Building2,
   ChevronDown,
   Search,
   DollarSign,
@@ -27,8 +26,6 @@ import {
   Receipt,
   Filter,
   Check,
-  Kanban,
-  LayoutList,
   List,
   Edit,
   Ban,
@@ -45,6 +42,7 @@ import { canSeeWork } from '../../utils/myWorks';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import BillingCycleOptions from '../../components/common/BillingCycleOptions';
 import { cycleLabel, dsrPayment, paymentInfo } from '../../utils/billing';
+import { RowMenu, type MenuItem } from '../../components/crm/LeadParts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -462,13 +460,13 @@ export default function Transactions() {
   const finishButton = (task: ServiceTask, block = false) => {
     const reviewers = reviewersOf(task, team);
     const mine = reviewers.some(r => r.id === user?.id);
-    const shape = `flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black transition-colors cursor-pointer ${block ? 'w-full' : ''}`;
-    const approve = `${shape} bg-emerald-600 hover:bg-emerald-700 text-white`;
+    const shape = `inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${block ? 'w-full' : ''}`;
+    const approve = `${shape} border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50`;
     const complete = () => runReview(() => completeWork(reviewJob(task), team, isAr, user?.id), isAr ? 'تم إنجاز المهمة.' : 'Task completed.');
 
     if (task.status === 'under_review') {
       if (reviewers.length && !mine) {
-        return <span className={`${shape} bg-purple-50 text-purple-800 cursor-default`}>{isAr ? `بانتظار ${reviewers[0].name}` : `Waiting for ${reviewers[0].name}`}</span>;
+        return <span className={`${shape} border-purple-200 bg-purple-50 text-purple-800 cursor-default`}>{isAr ? `بانتظار ${reviewers[0].name}` : `Waiting for ${reviewers[0].name}`}</span>;
       }
       return (
         <button type="button" onClick={complete} className={approve}>
@@ -492,13 +490,78 @@ export default function Transactions() {
       <button
         type="button"
         onClick={() => runReview(() => sendForReview(reviewJob(task), team, isAr), isAr ? 'أرسلت إلى رئيس القسم.' : 'Sent to the department head.')}
-        className={`${shape} bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200`}
+        className={`${shape} border-purple-200 bg-purple-50 text-purple-800 hover:bg-purple-100`}
       >
         <Send size={13} />
         <span>{isAr ? 'إرسال للمراجعة' : 'Send for review'}</span>
       </button>
     );
   };
+
+  const outlineBtn = 'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
+
+  /** The "..." menu of a work */
+  const taskMenu = (task: ServiceTask): MenuItem[] => {
+    const items: MenuItem[] = [];
+    if (task.status === 'started' || task.status === 'ongoing') {
+      items.push({ key: 'pay', label: isAr ? 'تسجيل دفعة' : 'Log payment', icon: <Receipt size={13} />, onClick: () => setSelectedTaskForPayment(task) });
+    }
+    items.push({ key: 'edit', label: isAr ? 'تعديل' : 'Edit', icon: <Edit size={13} />, onClick: () => openEditTaskModal(task) });
+    items.push({ key: 'cancel', label: isAr ? 'إلغاء المهمة' : 'Cancel work', icon: <Ban size={13} />, onClick: () => handleCancelTaskService(task) });
+    return items;
+  };
+
+  /** The one button a work needs next */
+  const primaryAction = (task: ServiceTask) => {
+    if (task.status === 'pending') {
+      const starting = isProcessingAction === task.id;
+      return (
+        <button type="button" onClick={() => handleStartTask(task)} disabled={starting} className={outlineBtn}>
+          <PlayCircle size={13} />
+          {starting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start')}
+        </button>
+      );
+    }
+    if (task.status === 'started' || task.status === 'ongoing' || task.status === 'under_review') return finishButton(task);
+    if (task.status === 'completed') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
+          <CheckCircle2 size={14} />{isAr ? 'مكتملة' : 'Completed'}
+        </span>
+      );
+    }
+    return null;
+  };
+
+  const quarterButtons = (task: ServiceTask) => task.duration_type !== 'quarterly' ? null : (
+    <div className="mt-1.5 flex gap-1">
+      {(['q1', 'q2', 'q3', 'q4'] as const).map(q => {
+        const qVal = (task.quarterly_status as any)?.[q] || 'pending';
+        const cls = qVal === 'completed'
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          : qVal === 'ongoing'
+            ? 'border-blue-200 bg-blue-50 text-blue-700'
+            : 'border-gray-200 bg-white text-gray-500';
+        return (
+          <button
+            key={q}
+            type="button"
+            onClick={() => handleCycleQuarter(task, q)}
+            className={`cursor-pointer rounded border px-2 py-1 text-[10px] font-semibold uppercase ${cls}`}
+            title={isAr ? 'انقر لتبديل حالة الربع' : 'Click to cycle quarter status'}
+          >
+            {q.toUpperCase()}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const paymentBadge = (task: ServiceTask) => (
+    <span className={`inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${paymentInfo(task.payment_status).tone}`}>
+      {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
+    </span>
+  );
 
   // ── Create / Edit / Delete Unified Task & Service ─────────────────────────
   const openAddTaskModal = () => {
@@ -891,7 +954,7 @@ export default function Transactions() {
       {/* ── Header ──────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-gray-900">{isAr ? 'المهام والخدمات' : 'Tasks & Services'}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">{isAr ? 'المهام والخدمات' : 'Tasks & Services'}</h1>
           <p className="mt-0.5 text-sm font-medium text-gray-500">
             {isAr ? 'أعمالك ودفعاتك وحالة المراجعة في مكان واحد.' : 'Your works, payments and review status in one place.'}
           </p>
@@ -899,7 +962,7 @@ export default function Transactions() {
         <button
               type="button"
               onClick={openAddTaskModal}
-              className="flex items-center gap-2 px-5 py-3 bg-[#A11212] hover:bg-[#800e0e] text-white rounded-2xl text-xs font-black shadow-lg shadow-red-900/15 transition-colors cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#A11212] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#860e0e]"
             >
               <Plus size={16} />
               <span>{isAr ? 'إضافة خدمة / مهمة' : 'Add Task / Service'}</span>
@@ -918,13 +981,13 @@ export default function Transactions() {
                 type="button"
                 onClick={() => { setStatusFilter(on ? 'all' : col.key); setLimit(PAGE_SIZE); }}
                 aria-pressed={on}
-                className={`cursor-pointer rounded-2xl border bg-white p-4 text-start transition-all hover:shadow-md ${on ? 'border-[#A11212] ring-2 ring-[#A11212]/20' : 'border-gray-100'}`}
+                className={`cursor-pointer rounded-xl border bg-white p-4 text-start transition-colors hover:bg-gray-50 ${on ? 'border-[#A11212] ring-1 ring-[#A11212]/30' : 'border-gray-200'}`}
               >
-                <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-gray-500">
+                <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                   <span className={`h-2.5 w-2.5 rounded-full ${col.color}`} />
                   {isAr ? col.label_ar : col.label_en}
                 </span>
-                <span className="mt-1 block text-2xl font-black text-gray-900">{count}</span>
+                <span className="mt-1 block text-2xl font-semibold text-gray-900">{count}</span>
               </button>
             );
           })}
@@ -932,38 +995,35 @@ export default function Transactions() {
       )}
 
       {/* ── SEARCH AND VIEW ─────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full md:w-80">
-            <Search size={16} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={e => { setSearchTerm(e.target.value); setLimit(PAGE_SIZE); }}
-              placeholder={isAr ? 'بحث في المهام أو أسماء الشركات...' : 'Search tasks or clients...'}
-              className="w-full bg-white border border-gray-200 rounded-2xl ps-10 pe-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-            />
-          </div>
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-md sm:flex-1">
+          <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={e => { setSearchTerm(e.target.value); setLimit(PAGE_SIZE); }}
+            placeholder={isAr ? 'بحث في المهام أو أسماء الشركات...' : 'Search tasks or clients...'}
+            className="w-full rounded-lg border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm text-gray-900 outline-none focus:border-[#A11212]"
+          />
+        </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-gray-500">{filteredTasks.length} {isAr ? 'عمل' : 'works'}</span>
-          {/* View Mode Toggle */}
-            <div className="flex bg-gray-100 p-1 rounded-2xl border border-gray-200">
-              <button
-                onClick={() => setViewMode('kanban')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all ${viewMode === 'kanban' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}
-                title={isAr ? 'عرض الأعمدة (كانبان)' : 'Kanban Board View'}
-              >
-                <Kanban size={14} />
-                <span>{isAr ? 'كانبان' : 'Board'}</span>
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all ${viewMode === 'list' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}
-                title={isAr ? 'عرض القائمة / الجدول' : 'List View'}
-              >
-                <LayoutList size={14} />
-                <span>{isAr ? 'قائمة' : 'List'}</span>
-              </button>
-            </div>
+          <span className="text-xs font-medium text-gray-500">{filteredTasks.length} {isAr ? 'عمل' : 'works'}</span>
+          <div className="flex rounded-lg bg-gray-100 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${viewMode === 'kanban' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              {isAr ? 'لوحة' : 'Board'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${viewMode === 'list' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
+            >
+              {isAr ? 'قائمة' : 'List'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -976,181 +1036,67 @@ export default function Transactions() {
           </div>
         </div>
       ) : viewMode === 'list' ? (
-        /* ── LIST VIEW TABLE ────────────────────────────────────────── */
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-            <div className="flex items-center gap-2">
-              <Briefcase size={18} className="text-[#A11212]" />
-              <h3 className="font-black text-sm text-gray-900">
-                {isAr ? 'قائمة المهام والمعاملات المفتوحة' : 'Tasks & Deliverables Directory'}
-              </h3>
-            </div>
-            <span className="text-xs font-bold text-gray-500">
-              {filteredTasks.length} {isAr ? 'معاملة مسجلة' : 'tasks recorded'}
-            </span>
+        /* ── LIST VIEW ─────────────────────────────────────────────── */
+        filteredTasks.length === 0 ? (
+          <div className="rounded-xl border border-gray-200 bg-white px-6 py-14 text-center">
+            <Briefcase size={28} className="mx-auto mb-3 text-gray-300" />
+            <p className="text-sm font-medium text-gray-700">{isAr ? 'لا توجد مهام تطابق البحث' : 'No tasks match your search'}</p>
+            <p className="mt-1 text-xs text-gray-500">{isAr ? 'جرّب البحث باسم آخر أو أزل التصفية.' : 'Try another name, or clear the stage filter.'}</p>
           </div>
-
-          {filteredTasks.length === 0 ? (
-            <div className="h-48 flex flex-col items-center justify-center text-center p-6 text-gray-400">
-              <Briefcase size={32} className="opacity-20 mb-2" />
-              <p className="text-sm font-bold text-gray-600">
-                {isAr ? 'لا توجد مهام تطابق معايير البحث' : 'No tasks match current search criteria'}
-              </p>
-              <p className="text-xs text-gray-400 mt-1">
-                {isAr ? 'تأكد من اختيار المرحلة أو الأولوية المناسبة أو قم بإعادة ضبط الفلتر' : 'Try resetting your filter or searching for another client name'}
-              </p>
-            </div>
-          ) : (
-            <>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-start text-xs">
+              <table className="w-full min-w-[880px] text-sm">
                 <thead>
-                  <tr className="bg-gray-50/70 border-b border-gray-100 text-[11px] font-black uppercase text-gray-400 tracking-wider">
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'المعاملة والخدمة' : 'Task / Service'}</th>
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'العميل المستفيد' : 'Client Company'}</th>
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'المرحلة الحالية' : 'Stage / Status'}</th>
-                    <th className="py-3.5 px-5 text-start">{isAr ? 'الرسوم (ر.ع)' : 'Fee (OMR)'}</th>
-                    <th className="py-3.5 px-5 text-end">{isAr ? 'إجراءات الإنجاز' : 'Actions'}</th>
+                  <tr className="border-b border-gray-200 bg-gray-50 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                    <th className="px-5 py-3 text-start">{isAr ? 'العمل' : 'Work'}</th>
+                    <th className="px-5 py-3 text-start">{isAr ? 'العميل' : 'Client'}</th>
+                    <th className="px-5 py-3 text-start">{isAr ? 'الدورة' : 'Cycle'}</th>
+                    <th className="px-5 py-3 text-start">{isAr ? 'المرحلة' : 'Stage'}</th>
+                    <th className="px-5 py-3 text-start">{isAr ? 'الرسوم (ر.ع)' : 'Fee (OMR)'}</th>
+                    <th className="px-5 py-3 text-start">{isAr ? 'الدفع' : 'Payment'}</th>
+                    <th className="px-5 py-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {filteredTasks.slice(0, limit).map(task => {
-                    const isStarting = isProcessingAction === task.id;
-
                     const colInfo = COLUMNS.find(c => {
                       if (c.key === 'started') return task.status === 'started' || task.status === 'ongoing';
                       return c.key === task.status;
                     }) || COLUMNS[0];
-
                     return (
-                      <tr key={task.id} data-task-id={task.id} className={`hover:bg-gray-50/70 transition-colors group ${task.id === linkedTaskId ? 'bg-red-50' : ''}`}>
-                        {/* Title, Duration, Q1-Q4 & Desc */}
-                        <td className="py-4 px-5">
-                          <div className="space-y-1.5">
-                            <p className="font-black text-sm text-gray-900 group-hover:text-[#A11212] transition-colors">
-                              {task.title}
+                      <tr key={task.id} data-task-id={task.id} className={`transition-colors hover:bg-gray-50/60 ${task.id === linkedTaskId ? 'bg-red-50' : ''}`}>
+                        <td className="px-5 py-4 align-top">
+                          <p className="font-semibold text-gray-900">{task.title}</p>
+                          {task.description && <p className="mt-0.5 max-w-xs truncate text-xs text-gray-500">{task.description}</p>}
+                          {(task as any).review_note && task.status !== 'completed' && (
+                            <p className="mt-1 max-w-xs rounded bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                              {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
                             </p>
-                            {task.request_date && (
-                              <p className="text-[10px] font-bold text-gray-400">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</p>
-                            )}
-                            <span className={`inline-block font-bold px-1.5 py-0.5 rounded text-[10px] border ${paymentInfo(task.payment_status).tone}`}>
-                              {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
-                            </span>
-                            {task.duration_type === 'quarterly' && (
-                              <div className="flex items-center gap-1 flex-wrap">
-                                {(['q1', 'q2', 'q3', 'q4'] as const).map(q => {
-                                  const qVal = (task.quarterly_status as any)?.[q] || 'pending';
-                                  const cls = qVal === 'completed'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : qVal === 'ongoing'
-                                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                      : 'bg-gray-50 text-gray-500 border-gray-200';
-                                  return (
-                                    <button
-                                      key={q}
-                                      type="button"
-                                      onClick={() => handleCycleQuarter(task, q)}
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border cursor-pointer ${cls}`}
-                                      title={isAr ? 'انقر لتبديل حالة الربع' : 'Click to cycle quarter status'}
-                                    >
-                                      {q.toUpperCase()}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                            {(task as any).review_note && task.status !== 'completed' && (
-                              <p className="rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800">
-                                {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
-                              </p>
-                            )}
-                            {task.description && (
-                              <p className="text-[11px] text-gray-500 font-medium line-clamp-1 max-w-xs">
-                                {task.description}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Client */}
-                        <td className="py-4 px-5">
-                          {task.clients?.company_name ? (
-                            <div className="flex items-center gap-1.5 font-bold text-gray-800">
-                              <Building2 size={14} className="text-[#A11212] shrink-0" />
-                              <span className="truncate max-w-[150px]">{task.clients.company_name}</span>
-                            </div>
-                          ) : (
-                            <span className="text-gray-400 font-medium">{isAr ? 'بدون عميل محدد' : 'General Client'}</span>
                           )}
                         </td>
-
-                        {/* Status */}
-                        <td className="py-4 px-5">
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black ${colInfo.badgeCls}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${colInfo.color}`} />
+                        <td className="px-5 py-4 align-top">
+                          <p className="max-w-[200px] truncate text-gray-800">{task.clients?.company_name || '—'}</p>
+                          {task.request_date && (
+                            <p className="mt-0.5 text-[11px] text-gray-400">{isAr ? 'تواصل العميل: ' : 'Approached: '}{String(task.request_date).split('T')[0]}</p>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 align-top">
+                          <p className="text-gray-700">{task.duration_type ? cycleLabel(task.duration_type, isAr) : '—'}</p>
+                          {quarterButtons(task)}
+                        </td>
+                        <td className="px-5 py-4 align-top">
+                          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${colInfo.badgeCls}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${colInfo.color}`} />
                             {isAr ? colInfo.label_ar : colInfo.label_en}
                           </span>
                         </td>
-
-                        {/* Budget */}
-                        <td className="py-4 px-5">
-                          <span className="font-mono font-black text-gray-900 text-xs">
-                            {(task.budget || 0).toFixed(3)}
-                          </span>
-                        </td>
-
-                        {/* Actions */}
-                        <td className="py-4 px-5 text-end">
+                        <td className="px-5 py-4 align-top font-mono text-xs font-semibold text-gray-900">{(task.budget || 0).toFixed(3)}</td>
+                        <td className="px-5 py-4 align-top">{paymentBadge(task)}</td>
+                        <td className="px-5 py-4 align-top">
                           <div className="flex items-center justify-end gap-2">
-                            {task.status === 'pending' && (
-                              <button
-                                onClick={() => handleStartTask(task)}
-                                disabled={isStarting}
-                                className="flex items-center gap-1 bg-[#A11212] hover:bg-[#800e0e] text-white px-3 py-1.5 rounded-xl text-xs font-black transition-all shadow-xs disabled:opacity-50"
-                              >
-                                <PlayCircle size={13} />
-                                <span>{isStarting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start')}</span>
-                              </button>
-                            )}
-
-                            {(task.status === 'started' || task.status === 'ongoing') && (
-                              <>
-                                <button
-                                  onClick={() => setSelectedTaskForPayment(task)}
-                                  className="flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-black transition-colors"
-                                >
-                                  <Receipt size={13} />
-                                  <span>{isAr ? 'تسجيل دفعة' : 'Payment'}</span>
-                                </button>
-                                {finishButton(task)}
-                              </>
-                            )}
-
-                            {task.status === 'under_review' && finishButton(task)}
-
-                            {task.status === 'completed' && (
-                              <span className="flex items-center gap-1 text-emerald-600 font-black text-xs">
-                                <CheckCircle2 size={14} />
-                                {isAr ? 'مكتملة' : 'Completed'}
-                              </span>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => openEditTaskModal(task)}
-                              className="p-2.5 sm:p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                              title={isAr ? 'تعديل' : 'Edit'}
-                            >
-                              <Edit size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleCancelTaskService(task)}
-                              className="p-2.5 sm:p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                              title={isAr ? 'إلغاء المهمة' : 'Cancel work'}
-                            >
-                              <Ban size={14} />
-                            </button>
+                            {primaryAction(task)}
+                            <RowMenu items={taskMenu(task)} isAr={isAr} />
                           </div>
                         </td>
                       </tr>
@@ -1160,168 +1106,86 @@ export default function Transactions() {
               </table>
             </div>
             {filteredTasks.length > limit && (
-              <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
+              <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-lg border border-gray-200 bg-white px-5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
                 {isAr ? 'عرض المزيد' : 'Show more'} ({filteredTasks.length - limit})
               </button>
             )}
-            </>
-          )}
-        </div>
+          </div>
+        )
       ) : (
-        /* ── KANBAN BOARD VIEW ────────────────────────────────────────── */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        /* ── BOARD VIEW ────────────────────────────────────────────── */
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
           {COLUMNS.map(col => {
             const columnTasks = filteredTasks.filter(t => {
               if (col.key === 'started') return t.status === 'started' || t.status === 'ongoing';
               return t.status === col.key;
             });
+            const columnTotal = columnTasks.reduce((sum, t) => sum + (t.budget || 0), 0);
 
             return (
-              <div key={col.key} className="bg-gray-50/80 rounded-3xl p-4 border border-gray-100 flex flex-col min-h-[240px]">
-                {/* Column Title */}
-                <div className="flex items-center justify-between pb-3 mb-3 border-b border-gray-200/60">
+              <div key={col.key} className="overflow-hidden rounded-xl border border-gray-200 bg-gray-50/60">
+                <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3">
                   <div className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${col.color}`} />
-                    <h3 className="font-black text-xs text-gray-900 uppercase tracking-wider">
-                      {isAr ? col.label_ar : col.label_en}
-                    </h3>
+                    <span className={`h-2.5 w-2.5 rounded-full ${col.color}`} />
+                    <h3 className="text-sm font-semibold text-gray-900">{isAr ? col.label_ar : col.label_en}</h3>
+                    <span className="text-xs text-gray-400">{columnTasks.length}</span>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${col.badgeCls}`}>
-                    {columnTasks.length}
-                  </span>
+                  <span className="text-xs font-medium text-gray-500">OMR {columnTotal.toFixed(3)}</span>
                 </div>
 
-                {/* Task Cards */}
-                <div className="space-y-3 flex-1 overflow-y-auto max-h-[650px] scrollbar-hide">
+                <div className="max-h-[650px] space-y-3 overflow-y-auto p-3">
                   {columnTasks.length === 0 ? (
-                    <div className="h-36 flex flex-col items-center justify-center text-center p-4 border border-dashed border-gray-200 rounded-2xl bg-white/40">
-                      <Briefcase size={22} className="text-gray-300 mb-1" />
-                      <p className="text-xs font-bold text-gray-400">{isAr ? 'لا توجد مهام' : 'No tasks'}</p>
-                    </div>
+                    <p className="py-10 text-center text-xs text-gray-400">{isAr ? 'لا توجد أعمال هنا' : 'No works here'}</p>
                   ) : (
-                    columnTasks.slice(0, limit).map(task => {
-                        const isStarting = isProcessingAction === task.id;
-
-                      return (
-                        <div
-                          key={task.id}
-                          data-task-id={task.id}
-                          className={`bg-white rounded-2xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition-all border-s-4 ${col.borderAccent} space-y-3 ${task.id === linkedTaskId ? 'ring-2 ring-[#A11212]' : ''}`}
-                        >
-                          {/* Title & Priority */}
-                          <div className="flex items-start justify-between gap-2">
-                            <h4 className="font-black text-sm text-gray-900 leading-snug">
-                              {task.title}
-                              {task.request_date && <span className="block text-[10px] font-bold text-gray-400 mt-0.5">{isAr ? 'تواصل العميل:' : 'Client approached:'} {String(task.request_date).split('T')[0]}</span>}
-                            </h4>
-                            <div className="flex shrink-0 items-center">
-                              <button type="button" onClick={() => openEditTaskModal(task)} className="cursor-pointer rounded-lg p-2.5 sm:p-2 text-gray-400 hover:bg-blue-50 hover:text-blue-600" title={isAr ? 'تعديل' : 'Edit'} aria-label={isAr ? 'تعديل' : 'Edit'}><Edit size={14} /></button>
-                              <button type="button" onClick={() => handleCancelTaskService(task)} className="cursor-pointer rounded-lg p-2.5 sm:p-2 text-gray-400 hover:bg-red-50 hover:text-red-600" title={isAr ? 'إلغاء المهمة' : 'Cancel work'} aria-label={isAr ? 'إلغاء المهمة' : 'Cancel work'}><Ban size={14} /></button>
-                            </div>
+                    columnTasks.slice(0, limit).map(task => (
+                      <div
+                        key={task.id}
+                        data-task-id={task.id}
+                        className={`rounded-lg border border-gray-200 bg-white p-4 ${task.id === linkedTaskId ? 'ring-2 ring-[#A11212]' : ''}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4 className="truncate text-sm font-semibold text-gray-900" title={task.title}>{task.title}</h4>
+                            <p className="mt-0.5 truncate text-xs text-gray-500">{task.clients?.company_name || '—'}</p>
                           </div>
-                          {/* Client Name */}
-                          {task.clients?.company_name && (
-                            <div className="flex items-center gap-1.5 text-xs font-bold text-[#A11212] bg-[#A11212]/5 px-2.5 py-1 rounded-lg w-fit">
-                              <Building2 size={12} />
-                              <span className="truncate max-w-[170px]">{task.clients.company_name}</span>
-                            </div>
-                          )}
-
-                          {/* Description */}
-                          {task.description && (
-                            <p className="text-xs text-gray-500 font-medium line-clamp-2">
-                              {task.description}
-                            </p>
-                          )}
-
-                          {(task as any).review_note && task.status !== 'completed' && (
-                            <p className="rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800">
-                              {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
-                            </p>
-                          )}
-                          {/* Facts: fee, payment, cycle */}
-                          <dl className="grid grid-cols-3 gap-2 border-t border-gray-100 pt-3 text-start">
-                            <div>
-                              <dt className="text-[10px] font-bold text-gray-400">{isAr ? 'الرسوم' : 'Fee'}</dt>
-                              <dd className="mt-0.5 text-xs font-black text-gray-900">OMR {(task.budget || 0).toFixed(3)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-[10px] font-bold text-gray-400">{isAr ? 'الدفع' : 'Payment'}</dt>
-                              <dd className="mt-0.5">
-                                <span className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold ${paymentInfo(task.payment_status).tone}`}>
-                                  {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
-                                </span>
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-[10px] font-bold text-gray-400">{isAr ? 'الدورة' : 'Cycle'}</dt>
-                              <dd className="mt-0.5 text-xs font-bold text-gray-700">{task.duration_type ? cycleLabel(task.duration_type, isAr) : '—'}</dd>
-                            </div>
-                          </dl>
-
-                          {task.duration_type === 'quarterly' && (
-                            <div className="grid grid-cols-4 gap-1.5">
-                              {(['q1', 'q2', 'q3', 'q4'] as const).map(q => {
-                                const qVal = (task.quarterly_status as any)?.[q] || 'pending';
-                                const cls = qVal === 'completed'
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                  : qVal === 'ongoing'
-                                    ? 'border-blue-200 bg-blue-50 text-blue-700'
-                                    : 'border-gray-200 bg-gray-50 text-gray-500';
-                                return (
-                                  <button
-                                    key={q}
-                                    type="button"
-                                    onClick={() => handleCycleQuarter(task, q)}
-                                    className={`cursor-pointer rounded-lg border py-1.5 text-[10px] font-black uppercase ${cls}`}
-                                    title={isAr ? 'انقر لتبديل حالة الربع' : 'Click to cycle quarter status'}
-                                  >
-                                    {q.toUpperCase()}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-
-                          {/* Action Bar Based on Current Stage */}
-                          <div className="pt-2 border-t border-gray-100 flex flex-col gap-2">
-                            {/* If Pending -> Show Big "Start Work" Button */}
-                            {task.status === 'pending' && (
-                              <button
-                                onClick={() => handleStartTask(task)}
-                                disabled={isStarting}
-                                className="w-full flex items-center justify-center gap-2 bg-[#A11212] hover:bg-[#800e0e] text-white py-2 rounded-xl text-xs font-black transition-all shadow-xs disabled:opacity-50"
-                              >
-                                <PlayCircle size={14} />
-                                <span>{isStarting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start Work')}</span>
-                              </button>
-                            )}
-
-                            {/* If Started/In Progress -> Show Log Payment and Submit for Review */}
-                            {(task.status === 'started' || task.status === 'ongoing') && (
-                              <div className="flex gap-2">
-                                <button
-                                  onClick={() => setSelectedTaskForPayment(task)}
-                                  className="flex-1 flex items-center justify-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 py-1.5 rounded-xl text-[11px] font-black transition-colors"
-                                >
-                                  <Receipt size={13} />
-                                  <span>{isAr ? 'تسجيل دفعة' : 'Log Payment'}</span>
-                                </button>
-                                <div className="flex-1">{finishButton(task, true)}</div>
-                              </div>
-                            )}
-
-                            {/* If Under Review -> Option to complete */}
-                            {task.status === 'under_review' && finishButton(task, true)}
-                          </div>
+                          <RowMenu items={taskMenu(task)} isAr={isAr} />
                         </div>
-                      );
-                    })
+
+                        {(task as any).review_note && task.status !== 'completed' && (
+                          <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                            {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
+                          </p>
+                        )}
+
+                        <p className="mt-3 text-sm font-semibold text-gray-600">OMR {(task.budget || 0).toFixed(3)}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                          {paymentBadge(task)}
+                          <span>{task.duration_type ? cycleLabel(task.duration_type, isAr) : ''}</span>
+                        </div>
+                        {quarterButtons(task)}
+
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-gray-100 pt-3">
+                          {task.status === 'started' || task.status === 'ongoing' ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTaskForPayment(task)}
+                              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-gray-600 hover:text-[#A11212] hover:underline"
+                            >
+                              <Receipt size={12} />{isAr ? 'تسجيل دفعة' : 'Log payment'}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-gray-400">
+                              {task.request_date ? String(task.request_date).split('T')[0] : ''}
+                            </span>
+                          )}
+                          {primaryAction(task)}
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
                 {columnTasks.length > limit && (
-                  <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto my-4 block cursor-pointer rounded-xl border border-gray-200 bg-white px-5 py-2 text-xs font-black text-gray-700 hover:bg-gray-50">
+                  <button type="button" onClick={() => setLimit(l => l + PAGE_SIZE)} className="mx-auto mb-3 block cursor-pointer rounded-lg border border-gray-200 bg-white px-5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
                     {isAr ? 'عرض المزيد' : 'Show more'} ({columnTasks.length - limit})
                   </button>
                 )}
