@@ -25,7 +25,8 @@ export interface QuoteFormState {
   baseAmount: string;
   notes: string;
 }
-export interface QuoteLineItem { id: string; description: string; qty: number; rate: number }
+/** subs: parts included in this line. They are listed on the document, with no quantity or amount. */
+export interface QuoteLineItem { id: string; description: string; qty: number; rate: number; subs?: string[] }
 export interface PaymentSchedule { preset: '50_50' | 'full_advance' | 'completion' | 'custom'; advanceTerms: string; balanceTerms: string }
 
 export const DEFAULT_QUOTE_FORM: QuoteFormState = {
@@ -439,7 +440,8 @@ export default function QuotationStudioModal(props: Props) {
 
                 <div className="space-y-2">
                   {quoteLineItems.map((item, idx) => (
-                    <div key={item.id} className="flex items-center gap-2 bg-white p-2 rounded-md border border-slate-200">
+                    <div key={item.id} className="bg-white p-2 rounded-md border border-slate-200">
+                     <div className="flex items-center gap-2">
                       <input
                         type="text"
                         value={item.description}
@@ -486,6 +488,41 @@ export default function QuotationStudioModal(props: Props) {
                           <Trash2 size={14} />
                         </button>
                       )}
+                     </div>
+
+                     {/* Sub-items: parts included in this service. No quantity, no amount. */}
+                     <div className="mt-2 ms-3 space-y-1.5 border-s-2 border-slate-200 ps-3">
+                       {(item.subs || []).map((sub, subIdx) => (
+                         <div key={subIdx} className="flex items-center gap-2">
+                           <span className="text-slate-300">•</span>
+                           <input
+                             type="text"
+                             value={sub}
+                             onChange={(e) => {
+                               const val = e.target.value;
+                               setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, subs: (i.subs || []).map((x, xi) => xi === subIdx ? val : x) } : i));
+                             }}
+                             placeholder="Included item..."
+                             className="flex-1 bg-white border border-slate-200 text-slate-900 rounded-md px-2.5 py-1 text-xs outline-none focus:border-slate-700"
+                           />
+                           <button
+                             type="button"
+                             aria-label="Remove sub-item"
+                             onClick={() => setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, subs: (i.subs || []).filter((_, xi) => xi !== subIdx) } : i))}
+                             className="p-1 text-slate-400 hover:text-red-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                           >
+                             <Trash2 size={12} />
+                           </button>
+                         </div>
+                       ))}
+                       <button
+                         type="button"
+                         onClick={() => setQuoteLineItems(prev => prev.map(i => i.id === item.id ? { ...i, subs: [...(i.subs || []), ''] } : i))}
+                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#A11212] cursor-pointer"
+                       >
+                         <Plus size={11} /> Add sub-item
+                       </button>
+                     </div>
                     </div>
                   ))}
                 </div>
@@ -762,7 +799,14 @@ export default function QuotationStudioModal(props: Props) {
                         {quoteLineItems.map((line, idx) => (
                           <tr key={line.id} className="hover:bg-slate-50">
                             <td className="p-2 text-center font-bold text-slate-500">{idx + 1}</td>
-                            <td className="p-2 font-bold text-slate-800">{line.description}</td>
+                            <td className="p-2 font-bold text-slate-800">
+                              {line.description}
+                              {(line.subs || []).some(x => x.trim()) && (
+                                <ul className="mt-1 ms-4 list-disc space-y-0.5 text-[10px] font-medium text-slate-500">
+                                  {(line.subs || []).filter(x => x.trim()).map((x, xi) => <li key={xi}>{x}</li>)}
+                                </ul>
+                              )}
+                            </td>
                             {quoteShowQty && <td className="p-2 text-center font-medium">{line.qty}</td>}
                             <td className="p-2 text-end font-medium">{line.rate.toFixed(3)}</td>
                             <td className="p-2 text-end font-black text-slate-900">{(line.qty * line.rate).toFixed(3)}</td>
