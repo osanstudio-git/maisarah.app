@@ -138,7 +138,7 @@ export const AuditCockpit: React.FC = () => {
         }
       }
 
-      const rawServices = (servicesRes.data as any[]) || [];
+      const rawServices = ((servicesRes.data as any[]) || []).filter(s => s.status !== 'cancelled');
       const todayIso = new Date().toISOString().split('T')[0];
 
       const auditServices: AuditEngagement[] = rawServices

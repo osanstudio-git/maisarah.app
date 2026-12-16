@@ -230,7 +230,8 @@ const ClientDetail = ({
           isServiceMatchingDepartment(s.title, effectiveDeptId)
         );
       }
-      setServices(allServices);
+      // a cancelled work is not billed and not counted
+      setServices(allServices.filter(s => s.status !== 'cancelled'));
     } catch { /* silent */ }
     setLoading(false);
   }, [client.id, effectiveDeptId, isManager]);

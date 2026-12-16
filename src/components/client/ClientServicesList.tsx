@@ -59,7 +59,7 @@ export const ClientServicesList: React.FC<ClientServicesListProps> = ({ clientId
 
       const { data, error } = await query;
       if (error) throw error;
-      setServices(data || []);
+      setServices((data || []).filter((s: any) => s.status !== 'cancelled'));
     } catch (err: any) {
       console.error('Error fetching client services:', err.message);
     } finally {

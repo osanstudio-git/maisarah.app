@@ -383,7 +383,7 @@ export default function CRMPortal() {
 
       if (servicesRes.data) {
         for (const s of servicesRes.data) {
-          if (!s.client_id) continue;
+          if (!s.client_id || s.status === 'cancelled') continue;
           const dept = serviceDepartment(s.department_id);
           if (dept) {
             const dl = clientDeptMap.get(s.client_id) || [];

@@ -43,6 +43,8 @@ export interface LeadMetadata {
   call?: import('./callList').CallInfo;
   probability?: number;
   services?: string[];
+  /** Works created or connected when the lead was converted to a client */
+  work_ids?: string[];
   owner?: string;
   /** CRM person who already spoke to this lead and handed it to a sales person */
   /** From a call list */

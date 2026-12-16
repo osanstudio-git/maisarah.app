@@ -65,7 +65,7 @@ const ServiceTracker = () => {
 
       if (invoicesError) throw invoicesError;
 
-      setServices(servicesData || []);
+      setServices((servicesData || []).filter((s: any) => s.status !== 'cancelled'));
       setUnpaidInvoices(invoicesData || []);
     } catch (err) {
       console.error("Error fetching service tracker data:", err);

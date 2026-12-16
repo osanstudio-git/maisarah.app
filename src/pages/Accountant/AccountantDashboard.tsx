@@ -105,7 +105,7 @@ export default function AccountantDashboard() {
       ]);
 
       setInvoices((invRes.data as InvoiceRecord[]) || []);
-      setServices((srvRes.data as ServiceRecord[]) || []);
+      setServices(((srvRes.data as ServiceRecord[]) || []).filter(s => (s as any).status !== 'cancelled'));
       setDsrList(dsrCloud || getDSREntries());
       setNotifications(notifRes.data || []);
 

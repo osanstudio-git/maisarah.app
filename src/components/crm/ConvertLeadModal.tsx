@@ -148,10 +148,10 @@ export default function ConvertLeadModal({ lead, isAr, failure, onClose, onConfi
       return { key: plainService(head), tail: rest.join(' ').trim() + splitPeriod(title).quarter + splitPeriod(title).year };
     };
     const wanted = split(workTitle);
-    supabase.from('services').select('id, title, employee_id, status').eq('client_id', existing.id).neq('status', 'cancelled')
+    supabase.from('services').select('id, title, employee_id, status').eq('client_id', existing.id)
       .then(({ data }) => {
         if (!alive) return;
-        const rows = (data as any[]) || [];
+        const rows = ((data as any[]) || []).filter(w => w.status !== 'cancelled');
         const found = rows.find(w => w.title === workTitle)
           || rows.find(w => { const s = split(w.title || ''); return s.key === wanted.key && (!s.tail || !wanted.tail || s.tail === wanted.tail); });
         setDupWork(found || null);

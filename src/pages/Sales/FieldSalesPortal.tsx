@@ -12,6 +12,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { dayOf, readAll, thisMonth } from '../../utils/officeReport';
+import { wonValues } from '../../utils/wonValue';
 import { encodeLeadNotes, LEAD_STAGES, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
 import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT_IDS, useServiceList } from '../../utils/serviceCatalog';
 
@@ -154,6 +155,8 @@ export default function FieldSalesPortal() {
     }
     if (rows.error) setMessage({ ok: false, text: `Could not load leads: ${rows.error}` });
     else if (visitRows.error) setMessage({ ok: false, text: `Could not load visits: ${visitRows.error}` });
+    // a won lead whose work was cancelled is worth 0 now
+    const wonMap = await wonValues(rows.rows.map(r => ({ id: r.id, status: normalizeStage(r.status), converted_client_id: r.converted_client_id, estimated_value: Number(r.estimated_value || 0), work_ids: parseLeadNotes(r.notes).meta.work_ids })));
     setLeads(rows.rows.map(r => {
       const { userNotes, meta } = parseLeadNotes(r.notes);
       return {
@@ -163,7 +166,7 @@ export default function FieldSalesPortal() {
         phone: r.phone || '',
         email: r.email || '',
         service: r.interested_service || '',
-        value: Number(r.estimated_value || 0),
+        value: wonMap[r.id] ?? Number(r.estimated_value || 0),
         stage: normalizeStage(r.status),
         mine: !!user?.id && r.assigned_to === user.id,
         // the same field "My leads" goes by, so the name always agrees with the tab

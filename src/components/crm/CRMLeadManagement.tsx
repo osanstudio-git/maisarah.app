@@ -29,6 +29,8 @@ import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import ScopeSwitch from '../common/ScopeSwitch';
 import HandedOverLeads from './HandedOverLeads';
+import ConvertedLeads from './ConvertedLeads';
+import { wonValues } from '../../utils/wonValue';
 import { useMyScope } from '../../utils/myScope';
 import {
   type SalesStage,
@@ -137,7 +139,7 @@ export default function CRMLeadManagement() {
   const [quotationsMap, setQuotationsMap] = useState<Record<string, QuotationRecord>>({});
   const [loading, setLoading] = useState(true);
   // 'pipeline' and 'table' are the two views of the Leads tab
-  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'handed' | 'calls' | 'delivery' | 'recurring'>('pipeline');
+  const [activeTab, setActiveTab] = useState<'pipeline' | 'table' | 'converted' | 'handed' | 'calls' | 'delivery' | 'recurring'>('pipeline');
   // numbers sent to sales people that nobody has called yet or finished with
   // who sent / holds each number nobody has finished with (for the badge)
   const [waitingList, setWaitingList] = useState<{ by?: string; to?: string | null }[]>([]);
@@ -151,6 +153,15 @@ export default function CRMLeadManagement() {
 
   // B2B partner filter
   const [partnerFilter, setPartnerFilter] = useState('all');
+  // Period, sales person and source: they change the figures and the lists
+  const [period, setPeriod] = useState<'all' | 'month' | 'last_month' | 'quarter' | 'year' | 'custom'>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  // What each won lead is worth now (0 when its work was cancelled)
+  const [wonValueMap, setWonValueMap] = useState<Record<string, number>>({});
+  const lastWorkIdRef = useRef<string | null>(null);
   // Set by clicking the "Overdue follow-ups" card
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [registeredPartners, setRegisteredPartners] = useState<string[]>([]);
@@ -646,7 +657,7 @@ export default function CRMLeadManagement() {
       const { data: foundTask } = overrides?.work_action === 'new' ? { data: null }
         : overrides?.work_id
           ? await supabase.from('services').select('id, employee_id').eq('id', overrides.work_id).maybeSingle()
-          : await supabase.from('services').select('id, employee_id').eq('client_id', clientId).eq('title', finalTitle).neq('status', 'cancelled').limit(1).maybeSingle();
+          : await supabase.from('services').select('id, employee_id, status').eq('client_id', clientId).eq('title', finalTitle).limit(10).then(r => ({ data: ((r.data as any[]) || []).find(w => w.status !== 'cancelled') || null }));
       const existingTask = foundTask as { id: string; employee_id: string | null } | null;
 
       let createdServiceId: string | null = existingTask?.id || null;
@@ -691,6 +702,8 @@ export default function CRMLeadManagement() {
         if (serviceErr) throw serviceErr;
         createdServiceId = newService?.id || null;
       }
+
+      lastWorkIdRef.current = createdServiceId;
 
       // 4. Realtime Routing & Notification (Hierarchy Aware)
       const deptLabel = departmentName(serviceDepartment(finalDept) || finalDept, isAr);
@@ -798,6 +811,7 @@ export default function CRMLeadManagement() {
     if (!lead) return null;
     try {
       setConvertFailure('');
+      lastWorkIdRef.current = null;
       // No quotation is made here. If the lead has one, it is connected to the work and its amount is never changed.
       let quote: QuotationRecord | null = null;
       if (choice.quotation_id) {
@@ -825,6 +839,7 @@ export default function CRMLeadManagement() {
           notes: encodeLeadNotes(userNotes, {
             ...meta,
             closed_at: meta.closed_at || now,
+            work_ids: Array.from(new Set([...(meta.work_ids || []), ...(lastWorkIdRef.current ? [lastWorkIdRef.current] : [])])),
             activity_log: [{ id: `log-${Date.now()}`, timestamp: now, action: 'Converted to client', details: quote ? `Quotation ${quoteNumber} (OMR ${Number(quote.total_amount || 0).toFixed(3)})${differs ? ` — agreed fee OMR ${choice.fee.toFixed(3)}` : ''}` : 'No quotation', author: user?.user_metadata?.full_name || 'Staff' }, ...(meta.activity_log || [])],
           }),
         }).eq('id', lead.id);
@@ -1407,8 +1422,42 @@ export default function CRMLeadManagement() {
   const scopedLeads = useMemo(() => (mine ? leads.filter(isMyLead) : leads), [leads, mine, isMyLead]);
   const waitingCalls = mine ? waitingList.filter(w => w.by === user?.id || w.to === user?.id).length : waitingList.length;
 
+  // Won leads are dated by when they were converted, the others by when they were added
+  const dayOfLead = (l: CRMLead) => {
+    const stamp = l.status === 'won' ? (l.converted_at || l.closed_at || l.updated_at || l.created_at) : l.created_at;
+    const d = new Date(stamp);
+    return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const range = useMemo(() => {
+    const n = new Date(); const y = n.getFullYear(); const m = n.getMonth();
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (period === 'month') return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
+    if (period === 'last_month') return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+    if (period === 'quarter') { const q = Math.floor(m / 3) * 3; return [iso(new Date(y, q, 1)), iso(new Date(y, q + 3, 0))]; }
+    if (period === 'year') return [`${y}-01-01`, `${y}-12-31`];
+    if (period === 'custom') return [fromDate, toDate];
+    return ['', ''];
+  }, [period, fromDate, toDate]);
+  const viewLeads = useMemo(() => scopedLeads.filter(l => {
+    const d = dayOfLead(l);
+    if (range[0] && d < range[0]) return false;
+    if (range[1] && d > range[1]) return false;
+    if (ownerFilter !== 'all' && l.owner !== ownerFilter) return false;
+    if (sourceFilter !== 'all' && (l.source || '') !== sourceFilter) return false;
+    return true;
+  }), [scopedLeads, range, ownerFilter, sourceFilter]);
+  const convertedLeads = useMemo(() => viewLeads.filter(l => l.status === 'won'), [viewLeads]);
+  const ownerOptions = useMemo(() => Array.from(new Set(scopedLeads.map(l => l.owner).filter(Boolean))).sort(), [scopedLeads]);
+  const sourceOptions = useMemo(() => Array.from(new Set(scopedLeads.map(l => l.source).filter(Boolean))).sort(), [scopedLeads]);
+  useEffect(() => {
+    let alive = true;
+    wonValues(leads.map(l => ({ id: l.id, status: l.status, converted_client_id: l.converted_client_id, estimated_value: Number(l.estimated_value) || 0, work_ids: parseLeadNotes(l.notes).meta.work_ids })))
+      .then(map => { if (alive) setWonValueMap(map); });
+    return () => { alive = false; };
+  }, [leads]);
+
   const filteredLeads = useMemo(() => {
-    return scopedLeads.filter(l => {
+    return viewLeads.filter(l => {
       const q = deferredQuery.toLowerCase();
       const matchesQuery = !deferredQuery ||
         l.contact_name.toLowerCase().includes(q) ||
@@ -1429,18 +1478,18 @@ export default function CRMLeadManagement() {
 
       return matchesQuery && matchesDept && matchesPartner && !movedToClient;
     });
-  }, [scopedLeads, deferredQuery, departmentFilter, partnerFilter]);
+  }, [viewLeads, deferredQuery, departmentFilter, partnerFilter]);
 
   // ── Stats Summary with Weighted Forecast & Win Rate ───────────────────────
   const stats = useMemo(() => {
-    const total = scopedLeads.length;
-    const newCount = scopedLeads.filter(l => l.status === 'new').length;
-    const wonCount = scopedLeads.filter(l => l.status === 'won').length;
-    const lostCount = scopedLeads.filter(l => l.status === 'lost').length;
-    const openLeads = scopedLeads.filter(l => l.status !== 'won' && l.status !== 'lost');
+    const total = viewLeads.length;
+    const newCount = viewLeads.filter(l => l.status === 'new').length;
+    const wonCount = viewLeads.filter(l => l.status === 'won').length;
+    const lostCount = viewLeads.filter(l => l.status === 'lost').length;
+    const openLeads = viewLeads.filter(l => l.status !== 'won' && l.status !== 'lost');
 
     const totalOpenPipeline = openLeads.reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
-    const wonTotalValue = scopedLeads.filter(l => l.status === 'won').reduce((acc, l) => acc + (Number(l.estimated_value) || 0), 0);
+    const wonTotalValue = viewLeads.filter(l => l.status === 'won').reduce((acc, l) => acc + (wonValueMap[l.id] ?? (Number(l.estimated_value) || 0)), 0);
 
     const closedCount = wonCount + lostCount;
     const winRate = closedCount > 0 ? Math.round((wonCount / closedCount) * 100) : (total > 0 ? Math.round((wonCount / total) * 100) : 0);
@@ -1459,7 +1508,7 @@ export default function CRMLeadManagement() {
       overdueFollowups,
       tbdCount
     };
-  }, [scopedLeads]);
+  }, [viewLeads, wonValueMap]);
 
   // Leads a CRM person handed to sales (Mine = the ones I handed over)
   const handedLeads = useMemo(
@@ -1590,6 +1639,7 @@ export default function CRMLeadManagement() {
       <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
         {([
           { id: 'pipeline', label: isAr ? 'الصفقات' : 'Leads', count: scopedLeads.length },
+          { id: 'converted', label: isAr ? 'المحوّلة' : 'Converted', count: convertedLeads.length },
           { id: 'handed', label: isAr ? 'المسلّمة' : 'Handed over', count: handedLeads.length },
           { id: 'calls', label: isAr ? 'مكالمات المبيعات' : 'Sales calls', count: waitingCalls },
           { id: 'delivery', label: isAr ? 'التنفيذ والمدفوعات' : 'Delivery & payments', count: stats.wonCount },
@@ -1613,6 +1663,41 @@ export default function CRMLeadManagement() {
       </div>
 
       {activeTab === 'calls' && <SalesCalls isAr={isAr} mineOnly={mine} />}
+
+      {/* ── Period, sales person and source ─────────────────────────────── */}
+      {(activeTab === 'pipeline' || activeTab === 'table' || activeTab === 'converted') && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select value={period} onChange={e => setPeriod(e.target.value as typeof period)} aria-label={isAr ? 'الفترة' : 'Period'} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 font-medium text-gray-700 outline-none focus:border-[#A11212]">
+            <option value="all">{isAr ? 'كل الفترات' : 'All time'}</option>
+            <option value="month">{isAr ? 'هذا الشهر' : 'This month'}</option>
+            <option value="last_month">{isAr ? 'الشهر الماضي' : 'Last month'}</option>
+            <option value="quarter">{isAr ? 'هذا الربع' : 'This quarter'}</option>
+            <option value="year">{isAr ? 'هذه السنة' : 'This year'}</option>
+            <option value="custom">{isAr ? 'فترة مخصصة' : 'Custom range'}</option>
+          </select>
+          {period === 'custom' && (
+            <>
+              <input type="date" value={fromDate} max={toDate || undefined} onChange={e => setFromDate(e.target.value)} aria-label={isAr ? 'من' : 'From'} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 font-medium text-gray-700 outline-none focus:border-[#A11212]" />
+              <input type="date" value={toDate} min={fromDate || undefined} onChange={e => setToDate(e.target.value)} aria-label={isAr ? 'إلى' : 'To'} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 font-medium text-gray-700 outline-none focus:border-[#A11212]" />
+            </>
+          )}
+          <select value={ownerFilter} onChange={e => setOwnerFilter(e.target.value)} aria-label={isAr ? 'مندوب المبيعات' : 'Sales person'} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 font-medium text-gray-700 outline-none focus:border-[#A11212]">
+            <option value="all">{isAr ? 'كل المسؤولين' : 'All sales people'}</option>
+            {ownerOptions.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+          <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} aria-label={isAr ? 'المصدر' : 'Source'} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 font-medium text-gray-700 outline-none focus:border-[#A11212]">
+            <option value="all">{isAr ? 'كل المصادر' : 'All sources'}</option>
+            {sourceOptions.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+          {(period !== 'all' || ownerFilter !== 'all' || sourceFilter !== 'all') && (
+            <button type="button" className="cursor-pointer font-bold text-[#A11212]" onClick={() => { setPeriod('all'); setFromDate(''); setToDate(''); setOwnerFilter('all'); setSourceFilter('all'); }}>{isAr ? 'مسح الفلاتر' : 'Clear filters'}</button>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'converted' && (
+        <ConvertedLeads leads={convertedLeads} values={wonValueMap} isAr={isAr} onOpenClient={id => navigate(`/crm/clients/${id}`)} onConvert={handleDirectConvertLead} />
+      )}
 
       {/* ── Pipeline figures (the other tabs have their own) ───────────── */}
       {(activeTab === 'pipeline' || activeTab === 'table') && (

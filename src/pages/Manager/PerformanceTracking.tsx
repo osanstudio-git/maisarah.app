@@ -144,7 +144,7 @@ const PerformanceTracking = ({ employee, onBack }: Props) => {
           .order('created_at', { ascending: false });
 
         // Map the data to handle the fact that Supabase returns 'clients' as an array
-        const formattedTasks = (serviceData || []).map((s: any) => ({
+        const formattedTasks = (serviceData || []).filter((s: any) => s.status !== 'cancelled').map((s: any) => ({
           ...s,
           clients: Array.isArray(s.clients) ? s.clients[0] : s.clients
         }));
