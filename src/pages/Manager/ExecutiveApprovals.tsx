@@ -73,9 +73,8 @@ export default function ExecutiveApprovals() {
   const [saving, setSaving] = useState('');
 
   const load = useCallback(async () => {
-    const [leave, req, bal, prof, hr] = await Promise.all([
+    const [leave, bal, prof, hr] = await Promise.all([
       supabase.from('hr_leave_requests').select('*').order('created_at', { ascending: false }),
-      supabase.from('hr_requests').select('*').order('created_at', { ascending: false }),
       supabase.from('hr_leave_balances').select('*'),
       supabase.from('profiles').select('id, full_name, email'),
       supabase.from('hr_employees').select('*'),
@@ -94,10 +93,9 @@ export default function ExecutiveApprovals() {
 
     // Keep what is already on screen when a reload fails
     if (!leave.error) setLeaves((leave.data as LeaveRow[]) || []);
-    if (!req.error) setRequests((req.data as RequestRow[]) || []);
     setBalances((bal.data as Balance[]) || []);
     setPeople(map);
-    setLoadError((leave.error || req.error || prof.error)?.message || '');
+    setLoadError((leave.error || prof.error)?.message || '');
     setLoading(false);
   }, []);
 
@@ -109,7 +107,7 @@ export default function ExecutiveApprovals() {
       timer = setTimeout(() => void load(), 500);
     };
     const channel = supabase.channel('manager-approvals-live');
-    ['hr_leave_requests', 'hr_requests', 'hr_leave_balances', 'profiles']
+    ['hr_leave_requests', 'hr_leave_balances', 'profiles']
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
     channel.subscribe();
     return () => {
@@ -235,7 +233,6 @@ export default function ExecutiveApprovals() {
         <select aria-label={L('Type', 'النوع')} value={kind} onChange={e => setKind(e.target.value as Kind)} className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#A11212] cursor-pointer">
           <option value="all">{L('All types', 'كل الأنواع')}</option>
           <option value="leave">{L('Leave', 'الإجازات')}</option>
-          <option value="request">{L('Staff requests', 'طلبات الموظفين')}</option>
         </select>
       </div>
 

@@ -33,10 +33,6 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       if (role === 'manager') return '/manager/approvals';
       if (role === 'hr') return '/hr/leave';
       return '/employee/hr?tab=overview';
-    case 'hr_requests':
-      if (role === 'manager') return '/manager/approvals';
-      if (role === 'hr') return '/hr/requests';
-      return '/employee/hr?tab=overview';
     default:
       // older work notices had no table
       if (n.type === 'job_assigned') return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : null;

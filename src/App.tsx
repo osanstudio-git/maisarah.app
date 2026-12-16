@@ -186,7 +186,6 @@ function App() {
               <Route path="/hr/employees" element={<HRWorkspace />} />
               <Route path="/hr/attendance" element={<HRWorkspace />} />
               <Route path="/hr/leave" element={<HRWorkspace />} />
-              <Route path="/hr/requests" element={<HRWorkspace />} />
               <Route path="/hr/payroll" element={<HRWorkspace />} />
               <Route path="/hr/performance" element={<HRWorkspace />} />
               <Route path="/hr/contracts" element={<HRWorkspace />} />

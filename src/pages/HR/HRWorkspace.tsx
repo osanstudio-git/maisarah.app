@@ -4,7 +4,6 @@ import HRDashboard from './HRDashboard';
 import HREmployees from './HREmployees';
 import HRAttendance from './HRAttendance';
 import HRLeave from './HRLeave';
-import HRRequests from './HRRequests';
 import HRPayroll from './HRPayroll';
 import HRPerformance from './HRPerformance';
 import HRContracts from './HRContracts';
@@ -32,7 +31,6 @@ const HRWorkspace = () => {
         {has('/employees') ? <HREmployees />
           : has('/attendance') ? <HRAttendance />
           : has('/leave') ? <HRLeave />
-          : has('/requests') ? <HRRequests />
           : has('/payroll') ? <HRPayroll />
           : has('/performance') ? <HRPerformance />
           : has('/contracts') ? <HRContracts />

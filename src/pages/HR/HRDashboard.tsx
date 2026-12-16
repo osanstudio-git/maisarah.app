@@ -29,7 +29,7 @@ export default function HRDashboard() {
 
   const [loading, setLoading] = useState(true);
   const [errors, setErrors] = useState<string[]>([]);
-  const [stats, setStats] = useState({ total: 0, present: 0, late: 0, onLeave: 0, absent: 0, pendingLeave: 0, pendingRequests: 0 });
+  const [stats, setStats] = useState({ total: 0, present: 0, late: 0, onLeave: 0, absent: 0, pendingLeave: 0 });
   const [attention, setAttention] = useState<Attention[]>([]);
   const [depts, setDepts] = useState<DeptCount[]>([]);
   const [occasions, setOccasions] = useState<Occasion[]>([]);
@@ -50,12 +50,11 @@ export default function HRDashboard() {
       }
     };
 
-    const [profiles, hrEmployees, attendance, leaves, requests, recruits, reviews, docs, contracts] = await Promise.all([
+    const [profiles, hrEmployees, attendance, leaves, recruits, reviews, docs, contracts] = await Promise.all([
       ask(t('Staff', 'الموظفون'), supabase.from('profiles').select('id, full_name, email, role, department_id')),
       ask(t('HR files', 'ملفات الموارد البشرية'), supabase.from('hr_employees').select('*')),
       ask(t('Attendance', 'الحضور'), supabase.from('hr_attendance').select('status, break_duration').eq('work_date', today)),
       ask(t('Leave requests', 'طلبات الإجازة'), supabase.from('hr_leave_requests').select('id, employee_id, hr_approval, start_date, end_date').or(`hr_approval.eq.Pending,end_date.gte.${today}`)),
-      ask(t('Online requests', 'الطلبات الإلكترونية'), supabase.from('hr_requests').select('id, status')),
       ask(t('Recruitment', 'التوظيف'), supabase.from('hr_recruits').select('id, stage')),
       ask(t('Reviews', 'التقييمات'), supabase.from('hr_performance').select('employee_id').gte('review_date', `${new Date().getFullYear()}-01-01`)),
       ask(t('Documents', 'الوثائق'), supabase.from('hr_documents').select('employee_id, doc_type, doc_name, expiry_date')),
@@ -79,7 +78,6 @@ export default function HRDashboard() {
     const present = attendance.filter((a: any) => a.status === 'Present' || a.status === 'Late');
     const onLeave = leaves.filter((l: any) => l.hr_approval === 'Approved' && today >= l.start_date && today <= l.end_date);
     const pendingLeave = leaves.filter((l: any) => l.hr_approval === 'Pending');
-    const pendingRequests = requests.filter((r: any) => r.status === 'Pending');
     const absent = Math.max(0, staff.length - present.length - onLeave.length);
     setStats({
       total: staff.length,
@@ -88,7 +86,6 @@ export default function HRDashboard() {
       onLeave: onLeave.length,
       absent,
       pendingLeave: pendingLeave.length,
-      pendingRequests: pendingRequests.length,
     });
 
     // Departments
@@ -105,7 +102,6 @@ export default function HRDashboard() {
     const soonStr = iso(soon);
     const items: Attention[] = [];
     if (pendingLeave.length) items.push({ key: 'leave', tone: 'urgent', text: t(`${pendingLeave.length} leave request(s) waiting for HR approval`, `${pendingLeave.length} طلب إجازة بانتظار الاعتماد`), to: '/hr/leave' });
-    if (pendingRequests.length) items.push({ key: 'requests', tone: 'urgent', text: t(`${pendingRequests.length} online request(s) waiting`, `${pendingRequests.length} طلب إلكتروني بانتظار الإجراء`), to: '/hr/requests' });
     const longBreaks = attendance.filter((a: any) => Number(a.break_duration || 0) > 60).length;
     if (longBreaks) items.push({ key: 'breaks', tone: 'warning', text: t(`${longBreaks} employee(s) went over the 60-minute break today`, `${longBreaks} موظف تجاوزوا حد الاستراحة (60 دقيقة) اليوم`), to: '/hr/attendance' });
     docs.filter((d: any) => d.expiry_date && d.expiry_date <= soonStr).sort((a: any, b: any) => a.expiry_date.localeCompare(b.expiry_date)).slice(0, 4).forEach((d: any, i: number) => {
@@ -149,7 +145,7 @@ export default function HRDashboard() {
     load();
     const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(load, 700); };
     const channel = supabase.channel('hr_dashboard_realtime');
-    ['profiles', 'hr_employees', 'hr_attendance', 'hr_leave_requests', 'hr_requests', 'hr_contracts', 'hr_documents']
+    ['profiles', 'hr_employees', 'hr_attendance', 'hr_leave_requests', 'hr_contracts', 'hr_documents']
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, soon));
     channel.subscribe();
     return () => { clearTimeout(timer.current); supabase.removeChannel(channel); };
@@ -161,7 +157,6 @@ export default function HRDashboard() {
     { label: t('On leave', 'في إجازة'), value: stats.onLeave, to: '/hr/leave' },
     { label: t('Absent / not marked', 'غائب / لم يسجل'), value: stats.absent, to: '/hr/attendance', alert: stats.absent > 0 },
     { label: t('Leave requests', 'طلبات الإجازة'), value: stats.pendingLeave, note: t('waiting', 'بالانتظار'), to: '/hr/leave', alert: stats.pendingLeave > 0 },
-    { label: t('Online requests', 'الطلبات الإلكترونية'), value: stats.pendingRequests, note: t('waiting', 'بالانتظار'), to: '/hr/requests', alert: stats.pendingRequests > 0 },
   ];
   const marked = stats.present + stats.onLeave + stats.absent || 1;
 
