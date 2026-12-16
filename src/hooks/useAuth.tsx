@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import type { Session, User } from '@supabase/supabase-js';
 
@@ -33,7 +33,14 @@ const AuthContext = createContext<AuthContextType>({
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const [authUser, setUser] = useState<User | null>(null);
+  // The name saved on the profile. HR can change it while the person is signed in, and the
+  // name inside the login data would stay old until the next sign-in.
+  const [profileName, setProfileName] = useState<string | null>(null);
+  const user = useMemo<User | null>(
+    () => (authUser && profileName ? { ...authUser, user_metadata: { ...authUser.user_metadata, full_name: profileName } } : authUser),
+    [authUser, profileName],
+  );
   
   // Initialize role and department from localStorage if available to prevent UI flashes
   const [role, setRole] = useState<string | null>(() => localStorage.getItem('app_user_role'));
@@ -211,6 +218,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         ? profileSec ?? metaSec
         : Array.from(new Set([...metaSec, ...cachedSec]));
 
+      setProfileName(profileData?.full_name?.trim() || null);
+
       if (profileData) {
         const extra: string[] = Array.isArray(profileData.extra_departments) ? profileData.extra_departments : [];
         setExtraDepartments(extra);
@@ -276,6 +285,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     window.location.href = targetPath;
   };
 
+  // Follow the person's own profile row, so a name changed by HR shows straight away
+  const authUserId = authUser?.id;
+  useEffect(() => {
+    if (!authUserId) return;
+    const channel = supabase
+      .channel(`my-profile-${authUserId}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${authUserId}` }, payload => {
+        const next = (payload.new as { full_name?: string | null })?.full_name;
+        setProfileName(next?.trim() || null);
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [authUserId]);
+
   const signOut = async () => {
     try {
       await supabase.auth.signOut();
@@ -288,6 +311,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.removeItem('app_user_dept');
       localStorage.removeItem('app_user_extra_depts');
       setExtraDepartments([]);
+      setProfileName(null);
       setSession(null);
       setUser(null);
       setRole(null);

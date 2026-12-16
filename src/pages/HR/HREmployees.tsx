@@ -609,8 +609,13 @@ export default function HREmployees() {
     if (!selectedEmp) return;
     try {
       setSavingProfile(true);
-      const { error: dbErr } = await supabase.from('hr_employees').update({
-        full_name: profileEditForm.name,
+      const newName = profileEditForm.name.trim();
+      if (!newName) {
+        setNotification({ show: true, title: isAr ? 'الاسم مطلوب' : 'Name is required', message: isAr ? 'اكتب اسم الموظف.' : 'Please type the employee name.', type: 'error' });
+        return;
+      }
+      const { data: savedRows, error: dbErr } = await supabase.from('hr_employees').update({
+        full_name: newName,
         role: profileEditForm.role,
         email: profileEditForm.email,
         phone: profileEditForm.phone,
@@ -630,16 +635,29 @@ export default function HREmployees() {
           relation: profileEditForm.emergencyRelation,
           phone: profileEditForm.emergencyPhone
         }
-      }).eq('id', selectedEmp.id);
+      }).eq('id', selectedEmp.id).select('id');
 
-      if (dbErr) console.warn('hr_employees profile update notice:', dbErr);
+      // Say so when the HR record was not saved, instead of showing success
+      if (dbErr || !savedRows?.length) {
+        setNotification({
+          show: true,
+          title: isAr ? 'لم يتم الحفظ' : 'Not saved',
+          message: dbErr?.message || (isAr ? 'لم تسمح قاعدة البيانات بهذا التعديل.' : 'The database did not allow this change.'),
+          type: 'error'
+        });
+        return;
+      }
 
-      try {
-        await supabase.from('profiles').update({
-          full_name: profileEditForm.name,
-          phone: profileEditForm.phone
-        }).eq('id', selectedEmp.id);
-      } catch { }
+      // The login profile carries the name shown in the employee's own portal
+      let loginNote = '';
+      const byId = await supabase.from('profiles').update({ full_name: newName, phone: profileEditForm.phone }).eq('id', selectedEmp.id).select('id');
+      if (byId.error) {
+        loginNote = byId.error.message;
+      } else if (!byId.data?.length && profileEditForm.email) {
+        // the HR record id can differ from the login id: match by email
+        const byEmail = await supabase.from('profiles').update({ full_name: newName, phone: profileEditForm.phone }).ilike('email', profileEditForm.email.trim()).select('id');
+        if (byEmail.error) loginNote = byEmail.error.message;
+      }
 
       const updatedEmployees = employees.map(emp => {
         if (emp.id === selectedEmp.id) {
@@ -676,9 +694,9 @@ export default function HREmployees() {
       setIsEditingProfile(false);
       setNotification({
         show: true,
-        title: isAr ? 'تم تحديث الملف الشخصي' : 'Profile Updated Successfully',
-        message: isAr ? 'تم حفظ التعديلات على البيانات الشخصية ومعلومات الاتصال بنجاح.' : 'Personal details and contact information have been saved.',
-        type: 'success'
+        title: loginNote ? (isAr ? 'حُفظ ملف الموارد فقط' : 'HR record saved, login name not updated') : (isAr ? 'تم تحديث الملف الشخصي' : 'Profile Updated Successfully'),
+        message: loginNote ? (isAr ? 'لم يتحدث اسم الدخول: ' : 'The name shown in the employee portal was not updated: ') + loginNote : (isAr ? 'تم حفظ التعديلات على البيانات الشخصية ومعلومات الاتصال بنجاح.' : 'Personal details and contact information have been saved.'),
+        type: loginNote ? 'error' : 'success'
       });
     } catch (err) {
       console.error('Error saving profile:', err);
