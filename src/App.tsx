@@ -221,7 +221,7 @@ function App() {
               <Route path="/crm/documents" element={<DocumentVault />} />
             </Route>
 
-            {/* Field Sales Portal Routes */}
+            {/* Sales Portal Routes */}
             <Route element={<ProtectedRoute allowedRoles={['sales', 'crm', 'manager', 'employee']} />}>
               <Route path="/sales/:view?" element={<FieldSalesPortal />} />
             </Route>

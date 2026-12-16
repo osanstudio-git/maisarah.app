@@ -58,8 +58,8 @@ const SOURCE_NAMES: Record<string, [string, string]> = {
   phone: ['Phone inquiry', 'استفسار هاتفي'],
   campaign: ['Marketing campaign', 'حملة تسويقية'],
   social: ['Social media', 'وسائل التواصل'],
-  'field sales': ['Field sales', 'المبيعات الميدانية'],
-  sales: ['Field sales', 'المبيعات الميدانية'],
+  'field sales': ['Sales', 'المبيعات'],
+  sales: ['Sales', 'المبيعات'],
   whatsapp: ['WhatsApp', 'واتساب'],
   b2b: ['B2B partner', 'شريك B2B'],
 };

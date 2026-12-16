@@ -104,7 +104,8 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
       ];
     case 'sales':
       return [
-        { title: L('Field Sales', 'المبيعات الميدانية'), icon: Target, path: '/sales' },
+        { title: L('Dashboard', 'لوحة القيادة'), icon: Home, path: '/sales' },
+        { title: L('Sales Leads & Calls', 'فرص ومكالمات المبيعات'), icon: Target, path: '/sales/leads' },
         { title: isAr ? 'خط تأهيل وإدارة الفرص' : 'Lead Pipeline & Intake', icon: Layers, path: '/crm/leads' },
         { title: isAr ? 'العملاء وشركاء B2B' : 'Clients & B2B Hub', icon: Building2, path: '/crm/clients' },
         { title: isAr ? 'استوديو عروض الأسعار' : 'Quotations Studio', icon: FileText, path: '/crm/quotations' },
