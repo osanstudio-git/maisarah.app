@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { ServiceSelect } from '../common/ServicePicker';
 import PeriodGrid from '../common/PeriodGrid';
 import { DEPARTMENTS } from '../../config/departments';
-import { departmentOfService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
+import { departmentOfService, plainService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { taxServiceKind } from '../../utils/taxPeriod';
 import { needsPeriod, periodText, quarterKey } from '../../utils/workPeriod';
@@ -17,7 +17,9 @@ export interface ConvertChoice {
   request_date: string;
   existing_client_id: string | 'new';
   /** When the same work already exists for the client */
-  work_action?: 'connect' | 'reassign';
+  work_action?: 'connect' | 'reassign' | 'new';
+  /** The work found for the same service */
+  work_id?: string;
   /** The lead's quotation, connected to the work */
   quotation_id?: string;
 }
@@ -68,9 +70,9 @@ export default function ConvertLeadModal({ lead, isAr, failure, onClose, onConfi
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [doneClientId, setDoneClientId] = useState<string | null>(null);
-  const [dupWork, setDupWork] = useState<{ id: string; employee_id: string | null; status: string } | null>(null);
+  const [dupWork, setDupWork] = useState<{ id: string; title: string; employee_id: string | null; status: string } | null>(null);
   const [quote, setQuote] = useState<{ id: string; quote_number: string; total_amount: number; status: string } | null>(null);
-  const [workAction, setWorkAction] = useState<'connect' | 'reassign'>('connect');
+  const [workAction, setWorkAction] = useState<'connect' | 'reassign' | 'new'>('connect');
 
   useEffect(() => { loadStaff().then(setStaff).catch(() => setStaff([])); }, []);
 
@@ -109,8 +111,20 @@ export default function ConvertLeadModal({ lead, isAr, failure, onClose, onConfi
   useEffect(() => {
     if (!existing || !useExisting || !service.trim()) { setDupWork(null); return; }
     let alive = true;
-    supabase.from('services').select('id, employee_id, status').eq('client_id', existing.id).eq('title', workTitle).neq('status', 'cancelled').limit(1)
-      .then(({ data }) => { if (alive) setDupWork((data && data[0]) as any || null); });
+    // The same service counts as the same work, whatever year or period the title carries.
+    // Two different periods (2025 and 2026) are different works.
+    const split = (title: string) => {
+      const [head, ...rest] = splitPeriod(title).base.split(/\s[—–]\s/);
+      return { key: plainService(head), tail: rest.join(' ').trim() + splitPeriod(title).quarter + splitPeriod(title).year };
+    };
+    const wanted = split(workTitle);
+    supabase.from('services').select('id, title, employee_id, status').eq('client_id', existing.id).neq('status', 'cancelled')
+      .then(({ data }) => {
+        if (!alive) return;
+        const found = ((data as any[]) || []).find(w => w.title === workTitle)
+          || ((data as any[]) || []).find(w => { const s = split(w.title || ''); return s.key === wanted.key && (!s.tail || !wanted.tail || s.tail === wanted.tail); });
+        setDupWork(found || null);
+      });
     return () => { alive = false; };
   }, [existing, useExisting, workTitle, service]);
 
@@ -134,6 +148,7 @@ export default function ConvertLeadModal({ lead, isAr, failure, onClose, onConfi
         request_date: requestDate || today,
         existing_client_id: existing && useExisting ? existing.id : 'new',
         work_action: dupWork ? workAction : undefined,
+        work_id: dupWork && workAction !== 'new' ? dupWork.id : undefined,
         quotation_id: quote?.id,
       });
       if (id) setDoneClientId(id);
@@ -201,10 +216,11 @@ export default function ConvertLeadModal({ lead, isAr, failure, onClose, onConfi
 
             {dupWork && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5 font-semibold text-amber-900">
-                <p className="font-black">{t('This work already exists for this client', 'هذا العمل موجود بالفعل لهذا العميل')}: {workTitle}</p>
+                <p className="font-black">{t('A similar work already exists for this client', 'يوجد عمل مشابه لهذا العميل')}: {dupWork.title}</p>
                 <p>{t('Employee', 'الموظف')}: {staff.find(s => s.id === dupWork.employee_id)?.name || t('Not assigned', 'غير مسند')} · {t('Status', 'الحالة')}: {dupWork.status}</p>
                 <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={workAction === 'connect'} onChange={() => setWorkAction('connect')} />{t('Connect this lead to that work (no duplicate, employee stays)', 'ربط الفرصة بذلك العمل (بدون تكرار ويبقى الموظف)')}</label>
                 <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={workAction === 'reassign'} onChange={() => setWorkAction('reassign')} />{t('Give that work to the employee chosen below', 'إسناد ذلك العمل للموظف المختار أدناه')}</label>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={workAction === 'new'} onChange={() => setWorkAction('new')} />{t('Create a separate new work (for example another period)', 'إنشاء عمل جديد منفصل (مثلاً لفترة أخرى)')}</label>
               </div>
             )}
 

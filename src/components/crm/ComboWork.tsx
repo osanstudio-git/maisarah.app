@@ -108,6 +108,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   const [search, setSearch] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyWork, setBusyWork] = useState('');
+  const [cancelFor, setCancelFor] = useState('');
   const [showDone, setShowDone] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -138,6 +139,21 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     if (register?.error) setMessage({ ok: false, text: `Could not load payments: ${register.error.message}` });
     setLines(register?.data || []);
   }, [lock]);
+
+  /** Hides a work from lists and counts. Works with payment lines must be cancelled by a manager. */
+  const cancelWork = async (work: any, lineCount: number) => {
+    if (lineCount > 0) { setCancelFor(''); setMessage({ ok: false, text: t('This work has payment lines. Ask a manager to cancel it.', 'لهذا العمل دفعات. اطلب من المدير إلغاءه.') }); return; }
+    setBusyWork(work.id);
+    const { data, error } = await supabase.from('services').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', work.id).select('id');
+    setBusyWork('');
+    setCancelFor('');
+    if (error || !data?.length) {
+      setMessage({ ok: false, text: error ? (/cancelled|enum/i.test(error.message) ? t('The database cannot cancel works yet. Run add_work_statuses.sql in Supabase.', 'قاعدة البيانات لا تدعم الإلغاء بعد. شغّل add_work_statuses.sql.') : error.message) : t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.') });
+      return;
+    }
+    setMessage({ ok: true, text: t('Work cancelled.', 'تم إلغاء العمل.') });
+    await loadClient(clientId);
+  };
 
   useEffect(() => {
     setRows([emptyRow(lock)]);
@@ -680,6 +696,14 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                         >
                           {paying ? t('Close', 'إغلاق') : t('Add payment', 'إضافة دفعة')}
                         </button>
+                        {!done && (cancelFor === work.id ? (
+                          <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold">
+                            <button type="button" className="rounded-lg border border-gray-200 px-2 py-1.5 cursor-pointer" onClick={() => setCancelFor('')}>{t('No', 'لا')}</button>
+                            <button type="button" disabled={busyWork === work.id} className="rounded-lg bg-[#A11212] px-2 py-1.5 text-white cursor-pointer disabled:opacity-50" onClick={() => cancelWork(work, money.lines)}>{t('Yes, cancel', 'نعم، إلغاء')}</button>
+                          </span>
+                        ) : (
+                          <button type="button" className="shrink-0 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer" onClick={() => setCancelFor(work.id)}>{t('Cancel work', 'إلغاء العمل')}</button>
+                        ))}
                       </div>
                       {paying && pay && (
                         <form onSubmit={e => savePayment(e, work)} className="col-span-full grid grid-cols-2 gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-5">

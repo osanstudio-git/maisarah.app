@@ -107,6 +107,7 @@ export default function FieldSalesPortal() {
   const [works, setWorks] = useState<any[]>([]);
   const [quoteById, setQuoteById] = useState<Record<string, any>>({});
   const [workId, setWorkId] = useState('');
+  const [cancelAsk, setCancelAsk] = useState(false);
   const [workFilter, setWorkFilter] = useState<'open' | 'done' | 'all'>('open');
   const [detailId, setDetailId] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -252,6 +253,15 @@ export default function FieldSalesPortal() {
     values.notes = encodeLeadNotes(userNotes, meta);
     const { data, error } = await supabase.from('crm_leads').update(values).eq('id', l.id).select('id');
     return error?.message || (data?.length ? '' : t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.'));
+  };
+
+  /** Cancels a work (it is hidden from lists and counts, never deleted). Refused when money is recorded on it. */
+  const cancelWork = async (w: any): Promise<string> => {
+    const lines = await supabase.from('dsr_entries').select('id', { count: 'exact', head: true }).eq('service_id', w.id);
+    if (!lines.error && (lines.count || 0) > 0) return t('This work has payment lines in the Sales Register. Ask a manager to cancel it.', 'لهذا العمل دفعات في سجل المبيعات. اطلب من المدير إلغاءه.');
+    const { data, error } = await supabase.from('services').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', w.id).select('id');
+    if (error) return /cancelled|enum/i.test(error.message) ? t('The database cannot cancel works yet. Run add_work_statuses.sql in Supabase.', 'قاعدة البيانات لا تدعم الإلغاء بعد. شغّل add_work_statuses.sql.') : error.message;
+    return data?.length ? '' : t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.');
   };
 
   const run = async (task: () => Promise<string>, done: string) => {
@@ -889,7 +899,7 @@ export default function FieldSalesPortal() {
       )}
 
       {workShown && (
-        <Modal title={workShown.title} isAr={isAr} onClose={() => setWorkId('')}>
+        <Modal title={workShown.title} isAr={isAr} onClose={() => { setWorkId(''); setCancelAsk(false); }}>
           <dl className="grid gap-x-3 gap-y-1.5 text-xs sm:grid-cols-[8.5rem_minmax(0,1fr)]">
             {([
               [t('Client', 'العميل'), workShown.client_label],
@@ -908,6 +918,19 @@ export default function FieldSalesPortal() {
               <React.Fragment key={k}><dt className="font-bold text-gray-400">{k}</dt><dd className="min-w-0 break-words font-medium text-gray-900">{v}</dd></React.Fragment>
             ))}
           </dl>
+          {!workDone(workShown.status) && (
+            <div className="mt-4 border-t border-gray-100 pt-3">
+              {cancelAsk ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-gray-700">
+                  <span>{t('Cancel this work? It is hidden, not deleted.', 'إلغاء هذا العمل؟ سيتم إخفاؤه وليس حذفه.')}</span>
+                  <button type="button" className={BUTTON} onClick={() => setCancelAsk(false)}>{t('No', 'لا')}</button>
+                  <button type="button" className={PRIMARY} disabled={busy} onClick={async () => { if (await run(() => cancelWork(workShown), t('Work cancelled.', 'تم إلغاء العمل.'))) { setCancelAsk(false); setWorkId(''); } }}>{t('Yes, cancel work', 'نعم، إلغاء العمل')}</button>
+                </div>
+              ) : (
+                <button type="button" className={BUTTON} onClick={() => setCancelAsk(true)}>{t('Cancel work', 'إلغاء العمل')}</button>
+              )}
+            </div>
+          )}
         </Modal>
       )}
 

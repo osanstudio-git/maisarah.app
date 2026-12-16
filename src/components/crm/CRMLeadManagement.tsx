@@ -547,7 +547,8 @@ export default function CRMLeadManagement() {
       employee_id?: string;
       request_date?: string;
       existing_client_id?: string | 'new';
-      work_action?: 'connect' | 'reassign';
+      work_action?: 'connect' | 'reassign' | 'new';
+      work_id?: string;
     }
   ): Promise<string | null> => {
     const finalTitle = overrides?.title || quote?.title || lead.interested_service;
@@ -629,14 +630,12 @@ export default function CRMLeadManagement() {
         }
       }
 
-      const { data: existingTask } = await supabase
-        .from('services')
-        .select('id, employee_id')
-        .eq('client_id', clientId)
-        .eq('title', finalTitle)
-        .neq('status', 'cancelled')
-        .limit(1)
-        .maybeSingle();
+      // The work found by the window (same service, maybe another title), or one with exactly this title
+      const { data: foundTask } = overrides?.work_action === 'new' ? { data: null }
+        : overrides?.work_id
+          ? await supabase.from('services').select('id, employee_id').eq('id', overrides.work_id).maybeSingle()
+          : await supabase.from('services').select('id, employee_id').eq('client_id', clientId).eq('title', finalTitle).neq('status', 'cancelled').limit(1).maybeSingle();
+      const existingTask = foundTask as { id: string; employee_id: string | null } | null;
 
       let createdServiceId: string | null = existingTask?.id || null;
       // The same work is already there: connect to it, or hand it to the employee chosen now
@@ -801,6 +800,7 @@ export default function CRMLeadManagement() {
         request_date: choice.request_date,
         existing_client_id: choice.existing_client_id,
         work_action: choice.work_action,
+        work_id: choice.work_id,
       });
       if (clientId) {
         const quoteNumber = quote ? (quote as any).quote_number : '';
