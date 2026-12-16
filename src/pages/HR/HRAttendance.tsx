@@ -51,7 +51,7 @@ const daysOf = (month: string) => {
 async function loadData(month: string): Promise<Data> {
   const days = daysOf(month);
   const [profiles, hr, logs, leave, holidays, schedules] = await Promise.all([
-    supabase.from('profiles').select('*'),
+    supabase.from('profiles').select('id, full_name, email, role, department_id'),
     supabase.from('hr_employees').select('*'),
     supabase.from('hr_attendance').select('*').gte('work_date', days[0]).lte('work_date', days[days.length - 1]),
     supabase.from('hr_leave_requests').select('*').lte('start_date', days[days.length - 1]).gte('end_date', days[0]),

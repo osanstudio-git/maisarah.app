@@ -1132,7 +1132,7 @@ export default function HRRecruitment() {
                       type="file"
                       accept=".pdf,.doc,.docx"
                       onChange={e => setCVFile(e.target.files ? e.target.files[0] : null)}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-black file:bg-[#A11212] file:text-white"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-600 file:me-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-black file:bg-[#A11212] file:text-white"
                     />
                   </div>
                 </div>

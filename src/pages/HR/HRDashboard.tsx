@@ -87,7 +87,7 @@ export default function HRDashboard() {
         { data: reviews },
         { data: hrDocs }
       ] = await Promise.all([
-        supabase.from('profiles').select('id, full_name, email, role, department_id, department'),
+        supabase.from('profiles').select('id, full_name, email, role, department_id'),
         supabase.from('hr_employees').select('id, full_name, role, dept'),
         supabase.from('hr_attendance').select('status, break_duration').eq('work_date', todayStr),
         supabase.from('hr_leave_requests').select('id, employee_id, type, days, start_date, end_date, hr_approval, created_at').or(`hr_approval.eq.Pending,end_date.gte.${todayStr}`),
@@ -102,7 +102,7 @@ export default function HRDashboard() {
         empMap.set(p.id, {
           id: p.id,
           name: p.full_name || p.email?.split('@')[0] || 'Staff Member',
-          dept: p.department_id || p.department || 'Audit',
+          dept: p.department_id || 'Audit',
           role: p.role || 'Employee'
         });
       });

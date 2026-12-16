@@ -66,7 +66,7 @@ export default function HRDocuments() {
 
   const load = useCallback(async () => {
     const [profiles, hr, docs] = await Promise.all([
-      supabase.from('profiles').select('*'),
+      supabase.from('profiles').select('id, full_name, email, role'),
       supabase.from('hr_employees').select('id, full_name'),
       supabase.from('hr_documents').select('*').order('created_at', { ascending: false }),
     ]);

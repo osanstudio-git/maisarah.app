@@ -5,6 +5,7 @@ import {
   BarChart3, FileText, Download, TrendingUp, Calendar, Users, DollarSign, Clock, ShieldAlert, Award, Loader2
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import { getDepartmentById } from '../../config/departments';
 
 interface ReportCategory {
   id: string;
@@ -25,76 +26,93 @@ export default function HRReports() {
 
   // Live Metrics Aggregates
   const [metrics, setMetrics] = useState({
-    totalEmployees: 42,
-    presentToday: 38,
-    attendanceRate: '92.5%',
-    totalPayrollDisbursed: '4,400 OMR',
-    avgLeaveBalance: '24 Days',
-    activeRecruits: 5,
-    deptRatios: [
-      { name: 'Audit', count: 12, pct: 40 },
-      { name: 'Tax & VAT', count: 9, pct: 30 },
-      { name: 'Accounting', count: 8, pct: 25 },
-      { name: 'Management & Support', count: 5, pct: 5 }
-    ]
+    totalEmployees: 0,
+    presentToday: 0,
+    attendanceLogged: 0,
+    attendanceRate: '—',
+    totalPayrollDisbursed: '—',
+    salariesOnFile: 0,
+    avgLeaveBalance: '—',
+    balancesCount: 0,
+    activeRecruits: 0,
+    deptRatios: [] as { name: string; count: number; pct: number }[]
   });
 
   const fetchReportMetrics = useCallback(async () => {
     try {
       setLoading(true);
 
-      const [
-        { data: profiles },
-        { data: hrEmployees },
-        { data: attLogs },
-        { data: leaveBalances },
-        { data: recruits }
-      ] = await Promise.all([
-        supabase.from('profiles').select('*'),
-        supabase.from('hr_employees').select('id, basic_salary, allowances, dept'),
-        supabase.from('hr_attendance').select('*'),
-        supabase.from('hr_leave_balances').select('annual, sick'),
+      const todayStr = new Date().toISOString().split('T')[0];
+      const [profilesRes, hrRes, attRes, balRes, recRes] = await Promise.all([
+        supabase.from('profiles').select('id, email, role, department_id'),
+        supabase.from('hr_employees').select('id, email, status, dept, basic_salary, allowances'),
+        supabase.from('hr_attendance').select('status').eq('work_date', todayStr),
+        supabase.from('hr_leave_balances').select('annual'),
         supabase.from('hr_recruits').select('id, stage')
       ]);
-
-      const staffCount = (profiles || []).filter(p => p.role !== 'client').length || 42;
-      const presentLogs = (attLogs || []).filter((a: any) => a.status === 'Present' || a.status === 'Late');
-      const attRate = staffCount > 0 ? `${Math.round((presentLogs.length / staffCount) * 100)}%` : '94.2%';
-
-      let totalSal = 0;
-      (hrEmployees || []).forEach((h: any) => {
-        const basic = Number(h.basic_salary || 1000);
-        const allow = h.allowances || { transport: 150, housing: 250, other: 50 };
-        totalSal += basic + Number(allow.transport || 0) + Number(allow.housing || 0) + Number(allow.other || 0);
-      });
-      if (totalSal === 0) totalSal = 4850;
-
-      let avgLeave = 24;
-      if (leaveBalances && leaveBalances.length > 0) {
-        const sumAnnual = leaveBalances.reduce((acc: number, b: any) => acc + Number(b.annual || 0), 0);
-        avgLeave = Math.round(sumAnnual / leaveBalances.length);
+      if (profilesRes.error || hrRes.error || attRes.error || balRes.error || recRes.error) {
+        throw new Error((profilesRes.error || hrRes.error || attRes.error || balRes.error || recRes.error)!.message);
       }
+      const profiles = profilesRes.data || [];
+      const hrEmployees = hrRes.data || [];
+      const attLogs = attRes.data || [];
+      const leaveBalances = balRes.data || [];
+      const recruits = recRes.data || [];
+
+      // Staff = people with a login (not clients, not revoked) plus HR files without a login yet, minus candidates waiting for placement
+      const staff = new Map<string, { dept: string }>();
+      profiles.filter((p: any) => p.role !== 'client' && p.role !== 'terminated').forEach((p: any) => staff.set(p.id, { dept: p.department_id || '' }));
+      hrEmployees.forEach((h: any) => {
+        if (h.status === 'pending_placement' || h.status === 'terminated' || staff.has(h.id)) return;
+        staff.set(h.id, { dept: h.dept || '' });
+      });
+      const staffCount = staff.size;
+
+      const presentCount = attLogs.filter((a: any) => a.status === 'Present' || a.status === 'Late').length;
+      const attRate = attLogs.length > 0 && staffCount > 0 ? `${Math.round((presentCount / staffCount) * 100)}%` : '—';
+
+      // Monthly salary bill from salaries actually recorded (nothing is assumed for people without one)
+      let totalSal = 0;
+      let salariesOnFile = 0;
+      hrEmployees.forEach((h: any) => {
+        if (!staff.has(h.id) || !Number(h.basic_salary)) return;
+        const allow = h.allowances || {};
+        totalSal += Number(h.basic_salary) + Number(allow.transport || 0) + Number(allow.housing || 0) + Number(allow.other || 0);
+        salariesOnFile += 1;
+      });
+
+      const avgLeave = leaveBalances.length > 0
+        ? `${Math.round(leaveBalances.reduce((acc: number, b: any) => acc + Number(b.annual || 0), 0) / leaveBalances.length)} Days`
+        : '—';
+
+      const counts = new Map<string, number>();
+      staff.forEach(({ dept }) => {
+        const cfg = getDepartmentById(dept);
+        const name = cfg ? ((isAr ? (cfg.name_ar || cfg.nameAr) : null) || cfg.name) : (dept ? dept.replace(/_/g, ' ') : (isAr ? 'غير محدد' : 'Not set'));
+        counts.set(name, (counts.get(name) || 0) + 1);
+      });
+      const deptRatios = [...counts.entries()]
+        .map(([name, count]) => ({ name, count, pct: staffCount ? Math.round((count / staffCount) * 100) : 0 }))
+        .sort((a, b) => b.count - a.count);
 
       setMetrics({
         totalEmployees: staffCount,
-        presentToday: presentLogs.length || 38,
+        presentToday: presentCount,
+        attendanceLogged: attLogs.length,
         attendanceRate: attRate,
-        totalPayrollDisbursed: `${totalSal.toLocaleString()} OMR`,
-        avgLeaveBalance: `${avgLeave} Days`,
-        activeRecruits: (recruits || []).length || 5,
-        deptRatios: [
-          { name: 'Audit', count: Math.round(staffCount * 0.38), pct: 38 },
-          { name: 'Tax & VAT', count: Math.round(staffCount * 0.28), pct: 28 },
-          { name: 'Bookkeeping', count: Math.round(staffCount * 0.22), pct: 22 },
-          { name: 'Management & Support', count: Math.round(staffCount * 0.12), pct: 12 }
-        ]
+        totalPayrollDisbursed: salariesOnFile ? `${totalSal.toLocaleString()} OMR` : '—',
+        salariesOnFile,
+        avgLeaveBalance: avgLeave,
+        balancesCount: leaveBalances.length,
+        activeRecruits: recruits.filter((r: any) => ['cv_received', 'shortlisted', 'interview_scheduled', 'interview_done'].includes(r.stage)).length,
+        deptRatios
       });
     } catch (err) {
       console.error('Error fetching report metrics:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAr]);
 
   useEffect(() => {
     fetchReportMetrics();
@@ -106,8 +124,8 @@ export default function HRReports() {
       name: isAr ? 'تقرير الحضور والانصراف والغياب' : 'Attendance & Absenteeism Audit',
       description: isAr ? 'سجل تفصيلي لنسب الغياب، التأخير، وساعات العمل الكلية' : 'Overview of corporate attendance rates, total hours worked, and late logs.',
       icon: <Clock className="text-[#A11212]" size={20} />,
-      metric: `${metrics.attendanceRate} Attendance Rate`,
-      trend: '+1.8% vs Last Month',
+      metric: `${metrics.attendanceRate} Attendance Rate Today`,
+      trend: metrics.attendanceLogged ? `${metrics.presentToday} of ${metrics.totalEmployees} present today` : 'No attendance recorded today',
       category: 'attendance'
     },
     {
@@ -115,8 +133,8 @@ export default function HRReports() {
       name: isAr ? 'بيان الرواتب والموازنة الشهرية' : 'Payroll Budget & Disbursal Report',
       description: isAr ? 'تفاصيل الرواتب المصروفة، البدلات، الخصومات وموازنات الأقسام' : 'Summary of basic salary packages, housing/transport allowances, and deductions.',
       icon: <DollarSign className="text-green-700" size={20} />,
-      metric: `${metrics.totalPayrollDisbursed} Total Disbursed`,
-      trend: 'Within Allocated Budget',
+      metric: `${metrics.totalPayrollDisbursed} Monthly Salary Bill`,
+      trend: `${metrics.salariesOnFile} of ${metrics.totalEmployees} staff have a salary on file`,
       category: 'payroll'
     },
     {
@@ -125,7 +143,7 @@ export default function HRReports() {
       description: isAr ? 'مستويات استهلاك الإجازات السنوية والمرضية للموظفين' : 'Analysis of annual leave utilization and sick leave wage schedules.',
       icon: <Calendar className="text-blue-700" size={20} />,
       metric: `${metrics.avgLeaveBalance} Avg. Annual Balance`,
-      trend: 'Healthy Utilization Curve',
+      trend: `${metrics.balancesCount} leave balances recorded`,
       category: 'leave'
     },
     {
@@ -134,7 +152,7 @@ export default function HRReports() {
       description: isAr ? 'بيانات التعيينات الجديدة ونسب الاستقالات وإنهاء الخدمة' : 'Metrics outlining hiring velocity, open roles, and department transfers.',
       icon: <Users className="text-amber-700" size={20} />,
       metric: `${metrics.totalEmployees} Active Staff Members`,
-      trend: `${metrics.activeRecruits} New Hires in pipeline`,
+      trend: `${metrics.activeRecruits} candidates in the hiring pipeline`,
       category: 'headcount'
     }
   ];
@@ -144,7 +162,7 @@ export default function HRReports() {
       ['Metric Name', 'Value', 'Status'],
       ['Report Title', report.name, 'Generated'],
       ['Primary Metric', report.metric, 'Active'],
-      ['Trend Variance', report.trend, 'Verified'],
+      ['Details', report.trend, 'Live'],
       ['Total Active Workforce', metrics.totalEmployees.toString(), 'Operational'],
       ['Export Date', new Date().toISOString(), 'Completed']
     ];
@@ -206,7 +224,7 @@ export default function HRReports() {
     doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
     doc.setFontSize(9);
     doc.text(`Primary Metric Result: ${report.metric}`, 20, y + 18);
-    doc.text(`Variance / Monthly Trend: ${report.trend}`, 20, y + 25);
+    doc.text(`Details: ${report.trend}`, 20, y + 25);
 
     y += 48;
     doc.setFont('Helvetica', 'bold');
@@ -314,7 +332,7 @@ export default function HRReports() {
                 </div>
                 <div className="bg-gray-50 p-4 rounded-xl space-y-1 border border-gray-100">
                   <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">
-                    {isAr ? 'مؤشر التباين والتطور' : 'Monthly Variance Trend'}
+                    {isAr ? 'التفاصيل' : 'Details'}
                   </p>
                   <p className="text-lg font-black text-green-700">{selectedReport.trend}</p>
                 </div>
@@ -326,6 +344,9 @@ export default function HRReports() {
                   {isAr ? 'نسب الكادر بين الأقسام' : 'Corporate Workforce Ratios'}
                 </h5>
                 <div className="space-y-3 pt-1">
+                  {metrics.deptRatios.length === 0 && (
+                    <p className="text-[10px] font-bold text-gray-400">{loading ? '…' : (isAr ? 'لا توجد بيانات.' : 'No staff data yet.')}</p>
+                  )}
                   {metrics.deptRatios.map((d, i) => (
                     <div key={d.name}>
                       <div className="flex justify-between text-[10px] font-bold text-gray-500 mb-1">

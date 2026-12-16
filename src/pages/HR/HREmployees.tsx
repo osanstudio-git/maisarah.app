@@ -1630,13 +1630,13 @@ export default function HREmployees() {
           <div className="col-span-2">
             <label className="block text-[8px] font-black text-gray-400 uppercase mb-1">Search Directory</label>
             <div className="relative">
-              <Search size={14} className={`absolute ${isAr ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 text-gray-400`} />
+              <Search size={14} className={`absolute start-3 top-1/2 -translate-y-1/2 text-gray-400`} />
               <input
                 type="text"
                 placeholder="Search dossier records..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full bg-gray-50 border border-gray-200 rounded-xl py-2 ${isAr ? 'pr-9 pl-3' : 'pl-9 pr-3'} text-xs font-bold outline-none focus:border-[#A11212] transition-all`}
+                className={`w-full bg-gray-50 border border-gray-200 rounded-xl py-2 ps-9 pe-3 text-xs font-bold outline-none focus:border-[#A11212] transition-all`}
               />
             </div>
           </div>
@@ -1710,7 +1710,7 @@ export default function HREmployees() {
         <div className="flex flex-col lg:flex-row gap-6 min-h-[600px]">
           {/* Left list */}
           <div className="w-full lg:w-1/3 bg-white rounded-2xl border border-gray-100 p-4 flex flex-col shadow-sm">
-            <div className="flex-1 overflow-y-auto space-y-2 max-h-[700px] no-scrollbar">
+            <div className="flex-1 overflow-y-auto space-y-2 max-h-[320px] lg:max-h-[700px] no-scrollbar">
               {filteredEmployees.map((emp, index) => (
                 <button
                   key={emp.id}

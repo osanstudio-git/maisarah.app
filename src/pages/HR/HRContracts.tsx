@@ -55,7 +55,7 @@ export default function HRContracts() {
       setLoading(true);
 
       const [{ data: profData }, { data: hrData }, { data: conData }] = await Promise.all([
-        supabase.from('profiles').select('*'),
+        supabase.from('profiles').select('id, full_name, email, role, department_id'),
         supabase.from('hr_employees').select('id, full_name, email, role, dept, joined_date'),
         supabase.from('hr_contracts').select('*').order('created_at', { ascending: false })
       ]);
@@ -66,7 +66,7 @@ export default function HRContracts() {
           id: p.id,
           name: p.full_name || p.email?.split('@')[0] || 'Staff Member',
           role: p.role || 'Employee',
-          dept: p.department_id || p.department || 'General'
+          dept: p.department_id || 'General'
         });
       });
 

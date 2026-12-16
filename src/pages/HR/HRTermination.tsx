@@ -57,7 +57,7 @@ export default function HRTermination() {
       setLoading(true);
 
       const [{ data: profData }, { data: hrData }, { data: termData }] = await Promise.all([
-        supabase.from('profiles').select('*'),
+        supabase.from('profiles').select('id, full_name, email, role, department_id'),
         supabase.from('hr_employees').select('id, full_name, email, role, dept'),
         supabase.from('hr_terminations').select('*').order('created_at', { ascending: false })
       ]);
@@ -68,7 +68,7 @@ export default function HRTermination() {
           id: p.id,
           name: p.full_name || p.email?.split('@')[0] || 'Staff Member',
           role: p.role || 'Employee',
-          dept: p.department_id || p.department || 'General'
+          dept: p.department_id || 'General'
         });
       });
 
