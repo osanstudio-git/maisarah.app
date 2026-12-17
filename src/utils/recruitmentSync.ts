@@ -1,12 +1,17 @@
 import { supabase } from '../lib/supabaseClient';
 
+/*
+ * Candidates and new hires (table hr_recruits). The database is the only source: nothing is kept in the browser.
+ * Fields that have no column of their own (ID numbers, nationality, ...) are kept inside onboarding_tasks.dossier.
+ */
+
 export interface RecruitCandidate {
   id: string;
   name: string;
   role: string;
   dept: string;
   stage: 'cv_received' | 'shortlisted' | 'interview_scheduled' | 'interview_done' | 'offered' | 'on_hold' | 'rejected';
-  score: number;
+  score?: number;
   email: string;
   personal_email?: string;
   phone: string;
@@ -22,6 +27,10 @@ export interface RecruitCandidate {
   supervisor?: string;
   basic_salary?: number;
   accommodation_status?: string;
+  allowances?: { transport: number; housing: number; other: number };
+  education?: any[];
+  experience?: any[];
+  emergency_contact?: { name: string; relation: string; phone: string };
   resume_name?: string;
   resume_url?: string;
   employment_type?: 'Experienced' | 'Trainee' | 'Worker';
@@ -36,263 +45,120 @@ export interface RecruitCandidate {
   created_at?: string;
 }
 
-const STORAGE_KEY = 'maisarah_hr_recruits_v1';
-
-export const DEFAULT_OFFERED_RECRUITS: RecruitCandidate[] = [];
-
-let syncBroadcastChannel: BroadcastChannel | null = null;
-try {
-  if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-    syncBroadcastChannel = new BroadcastChannel('maisarah_sync_channel');
-    syncBroadcastChannel.onmessage = (msg) => {
-      if (msg.data?.type === 'recruits_updated') {
-        window.dispatchEvent(new CustomEvent('maisarah_recruits_updated'));
-      }
-    };
-  }
-} catch { }
-
-export function getLocalRecruits(): RecruitCandidate[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw !== null) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch (e) {
-    console.warn('Failed to read local recruits:', e);
-  }
-  saveLocalRecruits(DEFAULT_OFFERED_RECRUITS);
-  return DEFAULT_OFFERED_RECRUITS;
-}
-
-export function saveLocalRecruits(recruits: RecruitCandidate[], shouldDispatch: boolean = true) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(recruits));
-    if (shouldDispatch) {
-      window.dispatchEvent(new CustomEvent('maisarah_recruits_updated'));
-      if (syncBroadcastChannel) {
-        syncBroadcastChannel.postMessage({ type: 'recruits_updated' });
-      }
-    }
-  } catch (e) {
-    console.warn('Failed to save local recruits:', e);
-  }
-}
-
-export function deleteLocalRecruit(idOrEmail: string) {
-  try {
-    const current = getLocalRecruits();
-    const cleanTarget = (idOrEmail || '').trim().toLowerCase();
-    const filtered = current.filter(r =>
-      r.id !== idOrEmail &&
-      r.name?.toLowerCase() !== cleanTarget &&
-      r.email?.toLowerCase() !== cleanTarget
-    );
-    saveLocalRecruits(filtered);
-  } catch (e) {
-    console.warn('Failed to delete local recruit:', e);
-  }
-}
-
-export function upsertLocalRecruit(candidate: RecruitCandidate) {
-  const current = getLocalRecruits();
-  const index = current.findIndex(c => c.id === candidate.id || (c.email && c.email.toLowerCase() === candidate.email.toLowerCase()));
-
-  let updated: RecruitCandidate[];
-  if (index >= 0) {
-    updated = [...current];
-    updated[index] = { ...updated[index], ...candidate };
-  } else {
-    updated = [candidate, ...current];
-  }
-
-  saveLocalRecruits(updated);
-  return updated;
-}
-
 /** Sanitize placement_status to only what Postgres check constraint allows */
 function sanitizePlacementStatus(status?: string | null): 'pending_placement' | 'placed' | null {
   if (status === 'pending_placement' || status === 'placed') return status;
   return null;
 }
 
-function getDeletedBlacklist(): string[] {
-  try {
-    const raw = localStorage.getItem('maisarah_deleted_employees');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {}
-  return [];
+/** Puts the dossier fields back at the top level of a database row */
+export function unpackRecruit(item: any): RecruitCandidate {
+  const dossier = item.onboarding_tasks?.dossier || {};
+  return {
+    ...item,
+    personal_email: item.personal_email || dossier.personal_email || item.email || '',
+    id_type: item.id_type || dossier.id_type || (item.passport_no || dossier.passport_no ? 'passport' : 'civil_id'),
+    civil_id: item.civil_id || dossier.civil_id || '',
+    passport_no: item.passport_no || dossier.passport_no || '',
+    residency_no: item.residency_no || dossier.residency_no || '',
+    nationality: item.nationality || dossier.nationality || '',
+    dob: item.dob || dossier.dob || '',
+    gender: item.gender || dossier.gender || '',
+    marital_status: item.marital_status || dossier.marital_status || '',
+    supervisor: item.supervisor || dossier.supervisor || '',
+    basic_salary: item.basic_salary !== undefined && item.basic_salary !== null ? item.basic_salary : (dossier.basic_salary || 0),
+    accommodation_status: item.accommodation_status || dossier.accommodation_status || '',
+    company_phone: item.company_phone || dossier.company_phone || '',
+    allowances: item.allowances || dossier.allowances || { transport: 0, housing: 0, other: 0 },
+    education: item.education || dossier.education || [],
+    experience: item.experience || dossier.experience || [],
+    emergency_contact: item.emergency_contact || dossier.emergency_contact || { name: '', relation: 'Parent', phone: '' },
+  };
 }
 
-export function isRecruitDeleted(id?: string, email?: string, name?: string): boolean {
-  const list = getDeletedBlacklist();
-  if (list.length === 0) return false;
-
-  const idLower = (id || '').trim().toLowerCase();
-  const emailLower = (email || '').trim().toLowerCase();
-  const nameLower = (name || '').trim().toLowerCase();
-
-  return list.some(d => {
-    const dLower = d.trim().toLowerCase();
-    return (idLower && dLower === idLower) ||
-           (emailLower && dLower === emailLower) ||
-           (nameLower && dLower === nameLower);
-  });
-}
-
-/**
- * Sync all recruits from Supabase DB (trying direct table read first, then edge function fallback).
- * Falls back to localStorage if the DB is unreachable.
- */
+/** Reads every recruit from the database. Throws with the reason when it cannot. */
 export async function syncRecruitsFromSupabase(): Promise<RecruitCandidate[]> {
-  const localRecruits = getLocalRecruits();
-  const mergedMap = new Map<string, RecruitCandidate>();
-
-  // 1. Seed with local recruits first so unsynced data is never lost
-  localRecruits.forEach(r => {
-    const key = (r.id || r.email || '').toLowerCase().trim();
-    if (key) mergedMap.set(key, r);
-  });
-
-  try {
-    let rawRecruits: any[] | null = null;
-
-    // 2. Direct table read first (instant, reliable, no cold start)
-    try {
-      const { data, error } = await supabase
-        .from('hr_recruits')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!error && Array.isArray(data)) {
-        rawRecruits = data;
-      } else if (error) {
-        console.warn('Direct hr_recruits select error:', error.message);
-      }
-    } catch (e) {
-      console.warn('Direct hr_recruits select notice:', e);
-    }
-
-    // 3. Edge function fallback if direct table failed
-    if (rawRecruits === null) {
-      try {
-        const edgeRes = await invokeEdgeFunctionWithTimeout('manage-auth', {
-          action: 'get_recruits'
-        }, 3000);
-        if (!edgeRes.error && edgeRes.data?.success && Array.isArray(edgeRes.data.data)) {
-          rawRecruits = edgeRes.data.data;
-        }
-      } catch (e) {
-        console.warn('Edge function get_recruits notice:', e);
-      }
-    }
-
-    if (Array.isArray(rawRecruits)) {
-      // The database answered, so it is the truth. Drop local copies it no longer has.
-      mergedMap.clear();
-      // Unpack dossier metadata directly from Supabase
-      rawRecruits.forEach(item => {
-        const dossier = item.onboarding_tasks?.dossier || {};
-        const cleanItem: RecruitCandidate = {
-          ...item,
-          personal_email: item.personal_email || dossier.personal_email || item.email || '',
-          id_type: item.id_type || dossier.id_type || (item.passport_no ? 'passport' : 'civil_id'),
-          civil_id: item.civil_id || dossier.civil_id || '',
-          passport_no: item.passport_no || dossier.passport_no || '',
-          residency_no: item.residency_no || dossier.residency_no || '',
-          nationality: item.nationality || dossier.nationality || 'Omani',
-          dob: item.dob || dossier.dob || '',
-          gender: item.gender || dossier.gender || 'Male',
-          marital_status: item.marital_status || dossier.marital_status || 'Single',
-          supervisor: item.supervisor || dossier.supervisor || '',
-          basic_salary: item.basic_salary !== undefined ? item.basic_salary : (dossier.basic_salary || 0),
-          accommodation_status: item.accommodation_status || dossier.accommodation_status || '',
-          company_phone: item.company_phone || dossier.company_phone || '',
-          allowances: item.allowances || dossier.allowances || { transport: 0, housing: 0, other: 0 },
-          education: item.education || dossier.education || [],
-          experience: item.experience || dossier.experience || [],
-          emergency_contact: item.emergency_contact || dossier.emergency_contact || { name: '', relation: 'Parent', phone: '' }
-        };
-        const key = (cleanItem.id || cleanItem.email || '').toLowerCase().trim();
-        if (key) mergedMap.set(key, cleanItem);
-      });
-    }
-  } catch (e) {
-    console.warn('Supabase recruits fetch notice, using local storage:', e);
+  const { data, error } = await supabase.from('hr_recruits').select('*').order('created_at', { ascending: false });
+  if (error) {
+    const edgeRes = await invokeEdgeFunctionWithTimeout('manage-auth', { action: 'get_recruits' }, 5000);
+    if (!edgeRes.error && edgeRes.data?.success && Array.isArray(edgeRes.data.data)) return edgeRes.data.data.map(unpackRecruit);
+    throw new Error(error.message);
   }
-
-  const finalRecruits = Array.from(mergedMap.values());
-  saveLocalRecruits(finalRecruits, false);
-  return finalRecruits;
+  return (data || []).map(unpackRecruit);
 }
 
-function sanitizeRecruitForDb(candidate: any): any {
-  // Guaranteed base schema columns of hr_recruits in Supabase
-  const baseKeys = [
-    'id', 'name', 'email', 'phone', 'role', 'dept',
-    'stage', 'score', 'resume_name', 'resume_url',
-    'employment_type', 'placement_status', 'created_at'
-  ];
+/** Builds the row that is written to the database (only the columns that exist) */
+function buildRow(candidate: any): any {
+  const row: any = {
+    id: candidate.id || crypto.randomUUID(),
+    name: (candidate.name || '').trim(),
+    email: (candidate.email || '').trim(),
+    phone: candidate.phone || '',
+    role: candidate.role || '',
+    dept: candidate.dept || '',
+    stage: candidate.stage || 'cv_received',
+    employment_type: candidate.employment_type || 'Experienced',
+    placement_status: sanitizePlacementStatus(candidate.placement_status),
+    created_at: candidate.created_at || new Date().toISOString(),
+  };
+  if (typeof candidate.score === 'number') row.score = candidate.score;
+  if (candidate.resume_name !== undefined) row.resume_name = candidate.resume_name;
+  if (candidate.resume_url !== undefined) row.resume_url = candidate.resume_url;
 
-  const sanitized: any = {};
-  for (const key of baseKeys) {
-    if (key in candidate && candidate[key] !== undefined) {
-      sanitized[key] = candidate[key];
-    }
-  }
-
-  // Ensure mandatory NOT NULL columns have valid defaults
-  sanitized.id = candidate.id || crypto.randomUUID();
-  sanitized.name = candidate.name || 'Unnamed Candidate';
-  sanitized.email = candidate.email || '';
-  sanitized.phone = candidate.phone || '';
-  sanitized.role = candidate.role || 'Pending Assignment';
-  sanitized.dept = candidate.dept || 'Pending Department';
-  sanitized.stage = candidate.stage || 'offered';
-  sanitized.score = typeof candidate.score === 'number' ? candidate.score : 90;
-  sanitized.employment_type = candidate.employment_type || 'Experienced';
-  sanitized.placement_status = sanitizePlacementStatus(candidate.placement_status) || 'pending_placement';
-  sanitized.created_at = candidate.created_at || new Date().toISOString();
-
-  // Preserve all extra dossier fields safely inside the JSONB onboarding_tasks column
-  const baseTasks = typeof candidate.onboarding_tasks === 'object' && candidate.onboarding_tasks !== null
+  const tasks = typeof candidate.onboarding_tasks === 'object' && candidate.onboarding_tasks !== null
     ? { ...candidate.onboarding_tasks }
     : { contract_signed: false, bank_details_submitted: false, documents_uploaded: false, it_assets_ready: false };
-
-  baseTasks.dossier = {
-    personal_email: candidate.personal_email || candidate.email || '',
-    id_type: candidate.id_type || (candidate.passport_no ? 'passport' : 'civil_id'),
-    civil_id: candidate.civil_id || '',
-    passport_no: candidate.passport_no || '',
-    residency_no: candidate.residency_no || '',
-    nationality: candidate.nationality || 'Omani',
-    dob: candidate.dob || null,
-    gender: candidate.gender || 'Male',
-    marital_status: candidate.marital_status || 'Single',
-    supervisor: candidate.supervisor || '',
-    basic_salary: Number(candidate.basic_salary || 0),
-    accommodation_status: candidate.accommodation_status || candidate.accommodationStatus || '',
-    company_phone: candidate.company_phone || '',
-    allowances: candidate.allowances || { transport: 0, housing: 0, other: 0 },
-    education: candidate.education || [],
-    experience: candidate.experience || [],
-    emergency_contact: candidate.emergency_contact || { name: '', relation: 'Parent', phone: '' }
+  const old = tasks.dossier || {};
+  const pick = (key: string, fallback: any = '') => (candidate[key] !== undefined && candidate[key] !== null ? candidate[key] : (old[key] !== undefined ? old[key] : fallback));
+  tasks.dossier = {
+    personal_email: pick('personal_email', candidate.email || ''),
+    id_type: pick('id_type', candidate.passport_no ? 'passport' : 'civil_id'),
+    civil_id: pick('civil_id'),
+    passport_no: pick('passport_no'),
+    residency_no: pick('residency_no'),
+    nationality: pick('nationality'),
+    dob: pick('dob', null) || null,
+    gender: pick('gender'),
+    marital_status: pick('marital_status'),
+    supervisor: pick('supervisor'),
+    basic_salary: Number(pick('basic_salary', 0) || 0),
+    accommodation_status: pick('accommodation_status'),
+    company_phone: pick('company_phone'),
+    allowances: pick('allowances', { transport: 0, housing: 0, other: 0 }),
+    education: pick('education', []),
+    experience: pick('experience', []),
+    emergency_contact: pick('emergency_contact', { name: '', relation: 'Parent', phone: '' }),
   };
+  row.onboarding_tasks = tasks;
+  return row;
+}
 
-  sanitized.onboarding_tasks = baseTasks;
-  return sanitized;
+/** Adds a new recruit. Throws when the database did not accept it (never overwrites an existing one). */
+export async function insertRecruit(candidate: RecruitCandidate): Promise<RecruitCandidate> {
+  const row = buildRow(candidate);
+  const { data, error } = await supabase.from('hr_recruits').insert(row).select().maybeSingle();
+  if (!error && data) return unpackRecruit(data);
+  if (error?.code === '23505') throw new Error('This email is already registered.');
+
+  // The server function can write when direct writes are refused
+  const edgeRes = await invokeEdgeFunctionWithTimeout('manage-auth', { action: 'upsert_recruit', recruit: row }, 8000);
+  if (!edgeRes.error && edgeRes.data?.success && edgeRes.data?.data) return unpackRecruit(edgeRes.data.data);
+  throw new Error(error?.message || edgeRes.data?.error || 'The database did not save this record. You may not have permission.');
 }
 
 /**
- * Save a recruit to the database. Throws if the database did not accept it,
- * so the page can show a real error instead of a false "saved".
+ * Save a recruit to the database (insert or update by email, then id).
+ * Used by Employee Files. Throws if the database did not accept it.
  */
 export async function upsertRecruitToDatabase(candidate: RecruitCandidate): Promise<RecruitCandidate> {
-  const sanitized = sanitizeRecruitForDb(candidate);
+  const sanitized = buildRow({
+    ...candidate,
+    name: candidate.name || 'Unnamed Candidate',
+    role: candidate.role || 'Pending Assignment',
+    dept: candidate.dept || 'Pending Department',
+    stage: candidate.stage || 'offered',
+    placement_status: candidate.placement_status || 'pending_placement',
+  });
   let lastError = '';
 
   for (const onConflict of ['email', 'id']) {
@@ -302,30 +168,16 @@ export async function upsertRecruitToDatabase(candidate: RecruitCandidate): Prom
         .upsert(sanitized, { onConflict })
         .select()
         .maybeSingle();
-      if (!error && data) {
-        upsertLocalRecruit(data);
-        return data;
-      }
+      if (!error && data) return unpackRecruit(data);
       if (error) lastError = error.message;
     } catch (e: any) {
       lastError = e?.message || String(e);
     }
   }
 
-  // Fallback: the server function
-  try {
-    const edgeRes = await invokeEdgeFunctionWithTimeout('manage-auth', {
-      action: 'upsert_recruit',
-      recruit: sanitized
-    }, 5000);
-    if (!edgeRes.error && edgeRes.data?.success && edgeRes.data?.data) {
-      upsertLocalRecruit(edgeRes.data.data);
-      return edgeRes.data.data;
-    }
-    if (edgeRes.data?.error) lastError = edgeRes.data.error;
-  } catch (e: any) {
-    lastError = e?.message || lastError;
-  }
+  const edgeRes = await invokeEdgeFunctionWithTimeout('manage-auth', { action: 'upsert_recruit', recruit: sanitized }, 5000);
+  if (!edgeRes.error && edgeRes.data?.success && edgeRes.data?.data) return unpackRecruit(edgeRes.data.data);
+  if (edgeRes.data?.error) lastError = edgeRes.data.error;
 
   throw new Error(lastError || 'The database did not save this record. You may not have permission.');
 }
@@ -351,10 +203,7 @@ export async function invokeEdgeFunctionWithTimeout(
   }
 }
 
-/**
- * Delete a recruit. The database goes first; the local copy is removed only after it worked.
- * Throws if the record could not be deleted.
- */
+/** Delete a recruit. Throws if the record could not be deleted. */
 export async function deleteRecruitFromDatabase(idOrEmail: string) {
   const { data, error } = await supabase
     .from('hr_recruits')
@@ -375,15 +224,11 @@ export async function deleteRecruitFromDatabase(idOrEmail: string) {
       .from('hr_recruits').select('id').or(`id.eq.${idOrEmail},email.eq.${idOrEmail}`).limit(1);
     if (still?.length) throw new Error('Not deleted. You may not have permission.');
   }
-  deleteLocalRecruit(idOrEmail);
 }
 
-/**
- * Update a recruit's fields. The database goes first; the local copy changes only after it worked.
- * Throws if the update was not saved.
- */
+/** Update a recruit's fields. Throws if the update was not saved. */
 export async function updateRecruitStatus(id: string, updates: Partial<RecruitCandidate>) {
-  const sanitizedUpdates = { ...updates };
+  const sanitizedUpdates: any = { ...updates };
   if ('placement_status' in sanitizedUpdates) {
     sanitizedUpdates.placement_status = sanitizePlacementStatus(sanitizedUpdates.placement_status);
   }
@@ -402,7 +247,4 @@ export async function updateRecruitStatus(id: string, updates: Partial<RecruitCa
       throw new Error(error?.message || 'Not saved. You may not have permission.');
     }
   }
-
-  const current = getLocalRecruits();
-  saveLocalRecruits(current.map(c => (c.id === id ? { ...c, ...updates } : c)));
 }
