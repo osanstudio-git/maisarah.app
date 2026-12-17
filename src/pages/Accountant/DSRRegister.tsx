@@ -36,6 +36,7 @@ import { matchStaff, useStaffList, type StaffMember } from '../../utils/staffLis
 import { MatrixTable } from '../../components/dsr/MatrixTable';
 import { departmentOfSale, guessDepartmentFromService } from '../../utils/dsrDepartment';
 import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
+import { daysSince, OLD_DAYS } from '../../utils/workAge';
 
 const PAGE_SIZE = 50;
 /** Stops the partner of a saved client being filled into a record that is only being edited */
@@ -114,6 +115,7 @@ export default function DSRRegister() {
   const [verificationFilter, setVerificationFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
   const [partnerFilter, setPartnerFilter] = useState('all');
+  const [overdueOnly, setOverdueOnly] = useState(false);
 
   // Date Filter State
   const [datePreset, setDatePreset] = useState<'all' | 'today' | 'yesterday' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'custom'>('all');
@@ -348,7 +350,10 @@ export default function DSRRegister() {
         }
       }
 
-      return matchSearch && matchEmp && matchStatus && matchInvoice && matchVerification && matchSvc && matchPartner && matchDate;
+      // Not fully paid and more than 30 days old
+      const matchOverdue = !overdueOnly || (e.status !== 'Paid' && daysSince(e.date) > OLD_DAYS);
+
+      return matchSearch && matchEmp && matchStatus && matchInvoice && matchVerification && matchSvc && matchPartner && matchDate && matchOverdue;
     });
   }, [
     entries,
@@ -360,6 +365,7 @@ export default function DSRRegister() {
     invoiceFilter,
     verificationFilter,
     serviceFilter,
+    overdueOnly,
     datePreset,
     customStartDate,
     customEndDate,
@@ -674,7 +680,7 @@ export default function DSRRegister() {
   /* ── Pages ── */
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, employeeFilter, statusFilter, invoiceFilter, verificationFilter, serviceFilter, partnerFilter, datePreset, customStartDate, customEndDate, dateFieldTarget]);
+  }, [searchTerm, employeeFilter, statusFilter, invoiceFilter, verificationFilter, serviceFilter, partnerFilter, overdueOnly, datePreset, customStartDate, customEndDate, dateFieldTarget]);
   const pageCount = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageRows = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -931,6 +937,52 @@ export default function DSRRegister() {
       {/* ── VIEW 1: DETAILED DSR REGISTRAR TABLE ── */}
       {activeDSRView === 'table' && (
         <>
+          {/* Quick filters: one tap for the lists an accountant checks every day */}
+          {(() => {
+            const none = { status: 'all', verification: 'all', invoice: 'all', overdue: false };
+            const quick: { id: string; label: string; set: typeof none; count: number }[] = [
+              { id: 'all', label: isAr ? 'الكل' : 'All', set: none, count: entries.length },
+              { id: 'unpaid', label: isAr ? 'غير مدفوع' : 'Unpaid', set: { ...none, status: 'Unpaid' }, count: entries.filter(e => e.status === 'Unpaid').length },
+              { id: 'partial', label: isAr ? 'مدفوع جزئياً' : 'Partly paid', set: { ...none, status: 'Partial' }, count: entries.filter(e => e.status === 'Partial').length },
+              { id: 'overdue', label: isAr ? `متأخر أكثر من ${OLD_DAYS} يوماً` : `Overdue over ${OLD_DAYS} days`, set: { ...none, overdue: true }, count: entries.filter(e => e.status !== 'Paid' && daysSince(e.date) > OLD_DAYS).length },
+              { id: 'unverified', label: isAr ? 'بانتظار الاعتماد' : 'Not verified', set: { ...none, verification: 'unverified' }, count: entries.filter(e => !e.verified_by_accountant).length },
+              { id: 'noinvoice', label: isAr ? 'مدفوع بلا فاتورة Tally' : 'Paid, no Tally invoice', set: { ...none, status: 'Paid', invoice: 'false' }, count: entries.filter(e => e.status === 'Paid' && !e.invoice_issued).length },
+            ];
+            const current = { status: statusFilter, verification: verificationFilter, invoice: invoiceFilter, overdue: overdueOnly };
+            const isOn = (q: (typeof quick)[number]) => JSON.stringify(q.set) === JSON.stringify(current);
+            const anyFilter = searchTerm || employeeFilter !== 'all' || statusFilter !== 'all' || invoiceFilter !== 'all' || verificationFilter !== 'all' || serviceFilter !== 'all' || partnerFilter !== 'all' || overdueOnly || datePreset !== 'all';
+            const clearAll = () => {
+              setSearchTerm(''); setEmployeeFilter('all'); setStatusFilter('all'); setInvoiceFilter('all'); setVerificationFilter('all');
+              setServiceFilter('all'); setPartnerFilter('all'); setOverdueOnly(false); setDatePreset('all'); setCustomStartDate(''); setCustomEndDate(''); setDateFieldTarget('date');
+            };
+            return (
+              <div className="flex flex-wrap items-center gap-2">
+                {quick.map(q => (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => { setStatusFilter(q.set.status); setVerificationFilter(q.set.verification); setInvoiceFilter(q.set.invoice); setOverdueOnly(q.set.overdue); }}
+                    className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition sm:min-h-8 ${isOn(q) ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-[#A11212] hover:text-[#A11212]'}`}
+                  >
+                    {q.label}
+                    <span className={`rounded-full px-1.5 text-xs ${isOn(q) ? 'bg-white/20' : 'bg-gray-100 text-gray-500'}`}>{q.count}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setDatePreset(datePreset === 'this_month' ? 'all' : 'this_month')}
+                  className={`inline-flex min-h-10 cursor-pointer items-center rounded-full border px-3.5 text-xs font-bold transition sm:min-h-8 ${datePreset === 'this_month' ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-[#A11212] hover:text-[#A11212]'}`}
+                >
+                  {isAr ? 'هذا الشهر' : 'This month'}
+                </button>
+                <span className="ms-auto flex items-center gap-3 text-xs text-gray-500">
+                  {isAr ? `يعرض ${filteredEntries.length} من ${entries.length}` : `Showing ${filteredEntries.length} of ${entries.length}`}
+                  {anyFilter && <button type="button" onClick={clearAll} className="min-h-10 cursor-pointer font-bold text-[#A11212] sm:min-h-0">{isAr ? 'مسح الفلاتر' : 'Clear filters'}</button>}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* Filters Bar */}
           <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-wrap items-center gap-3">
         {/* Search */}
@@ -1090,6 +1142,7 @@ export default function DSRRegister() {
             setVerificationFilter('all');
             setServiceFilter('all');
             setPartnerFilter('all');
+            setOverdueOnly(false);
             setDatePreset('all');
             setCustomStartDate('');
             setCustomEndDate('');

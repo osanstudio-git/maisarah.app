@@ -7,6 +7,7 @@ import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabaseClient';
 import { dsrCollectedAmount, dsrCollectedDate, dsrOwedAmount, fetchDSREntriesShared, type DSREntry } from '../../utils/dsrSync';
 import { Money } from '../../components/common/Money';
+import { daysSince, OLD_DAYS } from '../../utils/workAge';
 import { MessageBar, StatusBadge } from '../../components/common/uiParts';
 
 /**
@@ -23,7 +24,7 @@ interface ClientRow {
   key: string; name: string; sold: number; received: number; owed: number; lastPaid: string; lines: Line[];
   withoutInvoice: number;
 }
-type Filter = 'all' | 'owing' | 'settled';
+type Filter = 'all' | 'owing' | 'overdue' | 'noinvoice' | 'settled';
 type Sort = 'owed' | 'received' | 'name';
 
 const CARD = 'rounded-xl border border-gray-200 bg-white';
@@ -93,10 +94,17 @@ export default function ClientPayments() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, isAr]);
 
+  // A client is overdue when a line is still not fully paid after 30 days
+  const matches = (r: (typeof rows)[number], f: Filter) =>
+    f === 'owing' ? r.owed > 0
+      : f === 'overdue' ? r.lines.some(l => l.owed > 0 && daysSince(l.date) > OLD_DAYS)
+      : f === 'noinvoice' ? r.withoutInvoice > 0
+      : f === 'settled' ? r.owed <= 0 : true;
+
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows
-      .filter(r => (!q || r.name.toLowerCase().includes(q)) && (filter === 'all' || (filter === 'owing' ? r.owed > 0 : r.owed <= 0)))
+      .filter(r => (!q || r.name.toLowerCase().includes(q)) && (filter === 'all' || matches(r, filter)))
       .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'received' ? b.received - a.received : b.owed - a.owed || a.name.localeCompare(b.name));
   }, [rows, search, filter, sort]);
 
@@ -141,6 +149,8 @@ export default function ClientPayments() {
   const filters: [Filter, string, number][] = [
     ['all', L('All', 'الكل'), rows.length],
     ['owing', L('Owing', 'عليهم مبالغ'), owingCount],
+    ['overdue', L(`Overdue over ${OLD_DAYS} days`, `متأخرون أكثر من ${OLD_DAYS} يوماً`), rows.filter(r => matches(r, 'overdue')).length],
+    ['noinvoice', L('Paid, no Tally invoice', 'مدفوع بلا فاتورة Tally'), rows.filter(r => matches(r, 'noinvoice')).length],
     ['settled', L('Settled', 'مسددون'), rows.length - owingCount],
   ];
   const figures = [
@@ -193,6 +203,10 @@ export default function ClientPayments() {
                 <Search size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input value={search} onChange={e => setSearch(e.target.value)} placeholder={L('Search client', 'ابحث عن عميل')} className="w-full rounded-lg border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm outline-none focus:border-[#A11212] sm:w-64" />
               </label>
+              {(search || filter !== 'all') && (
+                <button type="button" onClick={() => { setSearch(''); setFilter('all'); }} className="min-h-10 cursor-pointer text-xs font-bold text-[#A11212] sm:min-h-0">{L('Clear filters', 'مسح الفلاتر')}</button>
+              )}
+              <span className="text-xs text-gray-500">{L(`Showing ${shown.length} of ${rows.length}`, `يعرض ${shown.length} من ${rows.length}`)}</span>
               <select aria-label={L('Sort', 'ترتيب')} value={sort} onChange={e => setSort(e.target.value as Sort)} className={SELECT}>
                 <option value="owed">{L('Most owed first', 'الأكثر استحقاقاً')}</option>
                 <option value="received">{L('Most received first', 'الأكثر تحصيلاً')}</option>
