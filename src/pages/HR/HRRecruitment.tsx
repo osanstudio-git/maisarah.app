@@ -529,20 +529,23 @@ export default function HRRecruitment() {
                   {onbShown.map(c => {
                     const n = doneCount(c);
                     return (
-                      <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={() => setDetailId(c.id)} className="cursor-pointer text-sm font-medium text-gray-900 hover:underline">{c.name}</button>
-                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${isPlaced(c) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{isPlaced(c) ? L('Placed', 'تم التسكين') : L('Waiting for manager', 'بانتظار المدير')}</span>
-                            <span className="text-xs text-gray-500">{c.role}{c.dept ? ` · ${deptName(c.dept)}` : ''}{c.employment_type ? ` · ${c.employment_type}` : ''}</span>
-                          </div>
-                          <p className="text-xs text-gray-400">{c.personal_email || c.email}{c.phone ? ` · ${c.phone}` : ''}{idNumber(c) ? ` · ${idNumber(c)}` : ''} · {formatDay(c.created_at, isAr)}</p>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <div className="flex items-center gap-2">
-                              <div className="h-1.5 w-24 overflow-hidden rounded-full bg-gray-100"><div className={`h-full ${n === 4 ? 'bg-emerald-500' : 'bg-[#A11212]'}`} style={{ width: `${(n / 4) * 100}%` }} /></div>
-                              <span className="text-xs text-gray-500">{n}/4</span>
+                      <li key={c.id} className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-sm font-semibold text-gray-600">{(c.name || '?').trim().charAt(0).toUpperCase()}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button type="button" onClick={() => setDetailId(c.id)} className="cursor-pointer text-sm font-semibold text-gray-900 hover:underline">{c.name}</button>
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${isPlaced(c) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{isPlaced(c) ? L('Placed', 'تم التسكين') : L('Waiting for manager', 'بانتظار المدير')}</span>
                             </div>
-                            {renderChecklist(c)}
+                            <p className="mt-0.5 text-sm text-gray-600">{c.role}{c.dept ? ` · ${deptName(c.dept)}` : ''}{c.employment_type ? ` · ${c.employment_type}` : ''}</p>
+                            <p className="mt-0.5 text-xs text-gray-400">{c.personal_email || c.email}{c.phone ? ` · ${c.phone}` : ''}{idNumber(c) ? ` · ${idNumber(c)}` : ''} · {L('Registered', 'سُجّل')} {formatDay(c.created_at, isAr)}</p>
+                            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 w-28 overflow-hidden rounded-full bg-gray-100"><div className={`h-full ${n === 4 ? 'bg-emerald-500' : 'bg-[#A11212]'}`} style={{ width: `${(n / 4) * 100}%` }} /></div>
+                                <span className="text-xs font-medium text-gray-600">{n}/4</span>
+                              </div>
+                              {renderChecklist(c)}
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -561,44 +564,60 @@ export default function HRRecruitment() {
       )}
 
       {detail && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={() => setDetailId('')}>
-          <aside onClick={e => e.stopPropagation()} className="h-full w-full max-w-md overflow-y-auto bg-white p-5" dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">{detail.name}</h3>
-                <p className="text-sm text-gray-500">{detail.role}{detail.dept ? ` · ${deptName(detail.dept)}` : ''}</p>
-                <span className="mt-2 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">
-                  {isPlaced(detail) ? L('Placed', 'تم التسكين') : columnLabel(columnOf(detail) || 'cv_received')}
-                </span>
+        <div className="fixed inset-0 z-[70] flex justify-end bg-black/40" onClick={() => setDetailId('')}>
+          <aside onClick={e => e.stopPropagation()} className="flex h-full w-full max-w-md flex-col bg-white shadow-xl" dir={isAr ? 'rtl' : 'ltr'}>
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#A11212]/10 text-base font-semibold text-[#A11212]">{(detail.name || '?').trim().charAt(0).toUpperCase()}</span>
+                <div className="min-w-0">
+                  <h3 className="truncate text-lg font-semibold text-gray-900">{detail.name}</h3>
+                  <p className="truncate text-sm text-gray-500">{detail.role}{detail.dept ? ` · ${deptName(detail.dept)}` : ''}</p>
+                  <span className={`mt-1.5 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${isPlaced(detail) ? 'bg-emerald-50 text-emerald-700' : isWaiting(detail) ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>
+                    {isPlaced(detail) ? L('Placed', 'تم التسكين') : isWaiting(detail) ? L('Waiting for manager', 'بانتظار المدير') : columnLabel(columnOf(detail) || 'cv_received')}
+                  </span>
+                </div>
               </div>
-              <button type="button" aria-label={L('Close', 'إغلاق')} onClick={() => setDetailId('')} className="cursor-pointer text-gray-400"><X size={18} /></button>
+              <button type="button" aria-label={L('Close', 'إغلاق')} onClick={() => setDetailId('')} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"><X size={18} /></button>
             </div>
 
-            <dl className="mt-5 divide-y divide-gray-100 text-sm">
-              {dossierRows(detail).map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-4 py-2"><dt className="text-gray-500">{k}</dt><dd className="text-end font-medium text-gray-900">{v || <span className="font-normal text-gray-400">{L('Not added', 'غير مضاف')}</span>}</dd></div>
-              ))}
-            </dl>
+            <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+              <section>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{L('Personal details', 'البيانات الشخصية')}</p>
+                <dl className="divide-y divide-gray-100 rounded-xl border border-gray-200 px-4 text-sm">
+                  {dossierRows(detail).map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-4 py-2.5"><dt className="shrink-0 text-gray-500">{k}</dt><dd className="min-w-0 break-words text-end font-medium text-gray-900">{v || <span className="font-normal text-gray-400">{L('Not added', 'غير مضاف')}</span>}</dd></div>
+                  ))}
+                </dl>
+              </section>
 
-            <div className="mt-5">
-              <p className="mb-2 text-sm font-medium text-gray-900">{L('CV', 'السيرة الذاتية')}</p>
-              {detail.resume_url ? (
-                <button type="button" onClick={() => openCv(detail)} className={`${control} text-xs`}>{L('Open', 'فتح')} {detail.resume_name || L('CV', 'السيرة الذاتية')}</button>
-              ) : <p className="text-sm text-gray-400">{L('No CV attached. Use "Edit details" to add one.', 'لا توجد سيرة ذاتية. استخدم "تعديل البيانات" لإضافتها.')}</p>}
+              <section>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{L('CV', 'السيرة الذاتية')}</p>
+                <div className="rounded-xl border border-gray-200 p-4">
+                  {detail.resume_url ? (
+                    <button type="button" onClick={() => openCv(detail)} className={`${control} text-xs`}>{L('Open', 'فتح')} {detail.resume_name || L('CV', 'السيرة الذاتية')}</button>
+                  ) : <p className="text-sm text-gray-400">{L('No CV attached. Use "Edit details" to add one.', 'لا توجد سيرة ذاتية. استخدم "تعديل البيانات" لإضافتها.')}</p>}
+                </div>
+              </section>
+
+              {(isPlaced(detail) || isWaiting(detail)) && (
+                <section>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{L('Onboarding', 'التهيئة')}</p>
+                  <div className="rounded-xl border border-gray-200 p-4">
+                    <div className="mb-3 flex items-center gap-3">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100"><div className={`h-full ${doneCount(detail) === 4 ? 'bg-emerald-500' : 'bg-[#A11212]'}`} style={{ width: `${(doneCount(detail) / 4) * 100}%` }} /></div>
+                      <span className="text-xs font-medium text-gray-600">{doneCount(detail)}/4</span>
+                    </div>
+                    {renderChecklist(detail)}
+                    <p className="mt-3 text-xs text-gray-400">{L('Contract and documents tick by themselves when they exist in HR records for this person.', 'العقد والمستندات تُؤشَّر تلقائياً عند وجودها في سجلات الموارد البشرية لهذا الشخص.')}</p>
+                  </div>
+                </section>
+              )}
             </div>
 
-            {(isPlaced(detail) || isWaiting(detail)) && (
-              <div className="mt-5">
-                <p className="mb-2 text-sm font-medium text-gray-900">{L('Onboarding', 'التهيئة')} <span className="text-gray-400">{doneCount(detail)}/4</span></p>
-                {renderChecklist(detail)}
-                <p className="mt-2 text-xs text-gray-400">{L('Contract and documents tick by themselves when they exist in HR records for this person.', 'العقد والمستندات تُؤشَّر تلقائياً عند وجودها في سجلات الموارد البشرية لهذا الشخص.')}</p>
-              </div>
-            )}
-
-            <div className="mt-6 flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 border-t border-gray-100 px-5 py-3">
               <button type="button" onClick={() => { const c = detail; setDetailId(''); openEdit(c); }} className={control}>{L('Edit details', 'تعديل البيانات')}</button>
-              {!isPlaced(detail) && !isWaiting(detail) && <button type="button" onClick={() => moveTo(detail, 'offered')} className="cursor-pointer rounded-lg bg-[#A11212] px-3 py-2 text-sm font-medium text-white">{L('Send to manager', 'إرسال إلى المدير')}</button>}
-              <button type="button" onClick={() => askDelete(detail)} className="cursor-pointer rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">{L('Delete', 'حذف')}</button>
+              {!isPlaced(detail) && !isWaiting(detail) && <button type="button" onClick={() => moveTo(detail, 'offered')} className="cursor-pointer rounded-lg bg-[#A11212] px-3 py-2 text-sm font-medium text-white hover:bg-[#800e0e]">{L('Send to manager', 'إرسال إلى المدير')}</button>}
+              <button type="button" onClick={() => askDelete(detail)} className="ms-auto cursor-pointer rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">{L('Delete', 'حذف')}</button>
             </div>
           </aside>
         </div>
