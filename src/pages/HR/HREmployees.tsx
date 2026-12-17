@@ -1171,7 +1171,7 @@ export default function HREmployees() {
                         )}
                       </>
                     ) : (
-                      <span className="rounded-lg border border-amber-200/60 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{L('Protected account', 'حساب محمي')}</span>
+                      <span className="rounded-lg border border-amber-200/60 bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">{L('Protected account', 'حساب محمي')}</span>
                     )}
                 />
               </>
@@ -1276,7 +1276,7 @@ export default function HREmployees() {
                   </div>
                   <div>
                     <p className="text-xs font-black text-gray-900">{isAr ? 'تسجيل موظف جديد' : 'New Employee Registration'}</p>
-                    <p className="text-[9px] text-gray-500 font-bold leading-tight mt-0.5">
+                    <p className="text-xs text-gray-500 font-bold leading-tight mt-0.5">
                       {isAr
                         ? 'سيتم إدراج الموظف في قائمة التعيينات الجديدة لدى المدير التنفيذي لاعتماد القسم والمسمى والراتب'
                         : 'Dossier will be automatically queued in Manager Placements for role & department setup.'}
@@ -1284,14 +1284,14 @@ export default function HREmployees() {
                   </div>
                   <div className="ml-auto flex items-center gap-1.5 text-[#A11212] bg-white border border-red-100 rounded-lg px-2.5 py-1 shadow-sm">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#A11212] animate-pulse"></span>
-                    <span className="text-[9px] font-black uppercase tracking-wide">{isAr ? 'نشط' : 'Active'}</span>
+                    <span className="text-xs font-black uppercase tracking-wide">{isAr ? 'نشط' : 'Active'}</span>
                   </div>
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'الاسم الكامل *' : 'Full Name *'}
                   </label>
                   <input
@@ -1305,10 +1305,10 @@ export default function HREmployees() {
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest">
                       {isAr ? 'البريد الشخصي (اختياري)' : 'Personal Email (Optional)'}
                     </label>
-                    <span className="text-[9px] font-bold text-gray-400">
+                    <span className="text-xs font-bold text-gray-400">
                       {isAr ? 'البريد المؤسسي يحدده المدير' : 'Corporate email set by Manager'}
                     </span>
                   </div>
@@ -1326,7 +1326,7 @@ export default function HREmployees() {
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'الرقم المدني' : 'Civil ID Number'}
                   </label>
                   <input
@@ -1338,7 +1338,7 @@ export default function HREmployees() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'رقم جواز السفر' : 'Passport Number'}
                   </label>
                   <input
@@ -1350,7 +1350,7 @@ export default function HREmployees() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'رقم الإقامة' : 'Residency Number'}
                   </label>
                   <input
@@ -1365,7 +1365,7 @@ export default function HREmployees() {
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'الهاتف الشخصي' : 'Personal Phone Number'}
                   </label>
                   <input
@@ -1377,7 +1377,7 @@ export default function HREmployees() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'هاتف العمل' : 'Company Phone Number'}
                   </label>
                   <input
@@ -1389,7 +1389,7 @@ export default function HREmployees() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'حالة السكن' : 'Accommodation Status'}
                   </label>
                   <select
@@ -1413,12 +1413,12 @@ export default function HREmployees() {
               </div>
 
               <div className="border-t border-gray-100 pt-4 space-y-3">
-                <h4 className="text-[10px] font-black text-[#A11212] uppercase tracking-wider">
+                <h4 className="text-xs font-black text-[#A11212] uppercase tracking-wider">
                   {isAr ? 'بيانات جهة الاتصال في حالات الطوارئ' : 'Emergency Contact (Parent/Family Info)'}
                 </h4>
                 <div className="grid grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                       {isAr ? 'اسم جهة الاتصال' : 'Contact Name'}
                     </label>
                     <input
@@ -1430,7 +1430,7 @@ export default function HREmployees() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                       {isAr ? 'صلة القرابة' : 'Relation'}
                     </label>
                     <select
@@ -1445,7 +1445,7 @@ export default function HREmployees() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                       {isAr ? 'هاتف الطوارئ' : 'Emergency Phone'}
                     </label>
                     <input
@@ -1461,7 +1461,7 @@ export default function HREmployees() {
 
               <div className="grid grid-cols-4 gap-4 border-t border-gray-100 pt-4">
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'الجنسية' : 'Nationality'}
                   </label>
                   <input
@@ -1470,7 +1470,7 @@ export default function HREmployees() {
                     onChange={(e) => setFormData({ ...formData, nationality: e.target.value })}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold outline-none focus:border-[#A11212]"
                   />
-                  <div className="mt-1 flex flex-col text-[8px] text-gray-500 font-bold leading-normal">
+                  <div className="mt-1 flex flex-col text-xs text-gray-500 font-bold leading-normal">
                     <span>
                       {isAr ? 'نظام العمل: ' : 'Schedule: '}
                       <span className="text-[#A11212]">
@@ -1489,7 +1489,7 @@ export default function HREmployees() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'الجنس' : 'Gender'}
                   </label>
                   <select
@@ -1502,7 +1502,7 @@ export default function HREmployees() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'الحالة الاجتماعية' : 'Marital Status'}
                   </label>
                   <select
@@ -1515,7 +1515,7 @@ export default function HREmployees() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">
+                  <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">
                     {isAr ? 'تاريخ الميلاد' : 'DOB'}
                   </label>
                   <input
@@ -1531,7 +1531,7 @@ export default function HREmployees() {
               <div className="grid grid-cols-1 gap-4 border-t border-gray-100 pt-4">
                 <div className="flex items-center gap-2 bg-amber-50 border border-amber-100 rounded-xl px-4 py-2.5">
                   <span className="text-xs">ℹ️</span>
-                  <p className="text-[9px] font-bold text-amber-700">
+                  <p className="text-xs font-bold text-amber-700">
                     {isAr
                       ? 'سيتم تعيين القسم والمسمى الوظيفي والمشرف والراتب من قِبل المدير التنفيذي عند مراجعة الملف'
                       : 'Department, role, supervisor & salary will be assigned by the Executive Manager upon review.'}
@@ -1541,12 +1541,12 @@ export default function HREmployees() {
 
               {/* Academic Qualifications Section */}
               <div className="border-t border-gray-100 pt-4 space-y-3">
-                <h4 className="text-[10px] font-black text-[#A11212] uppercase tracking-wider">
+                <h4 className="text-xs font-black text-[#A11212] uppercase tracking-wider">
                   {isAr ? 'المؤهلات العلمية' : 'Academic Qualifications'}
                 </h4>
                 <div className="grid grid-cols-4 gap-4">
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Degree</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Degree</label>
                     <input
                       type="text"
                       placeholder="Bachelor, Master, etc."
@@ -1556,7 +1556,7 @@ export default function HREmployees() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Field of Study</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Field of Study</label>
                     <input
                       type="text"
                       placeholder="Accounting, Computer Sci, etc."
@@ -1566,7 +1566,7 @@ export default function HREmployees() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Institution</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Institution</label>
                     <input
                       type="text"
                       placeholder="Sultan Qaboos University"
@@ -1576,7 +1576,7 @@ export default function HREmployees() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Graduation Year</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Graduation Year</label>
                     <input
                       type="text"
                       placeholder="2020"
@@ -1590,12 +1590,12 @@ export default function HREmployees() {
 
               {/* Work Experience Section */}
               <div className="border-t border-gray-100 pt-4 space-y-3">
-                <h4 className="text-[10px] font-black text-[#A11212] uppercase tracking-wider">
+                <h4 className="text-xs font-black text-[#A11212] uppercase tracking-wider">
                   {isAr ? 'الخبرات العملية السابقة' : 'Previous Work Experience'}
                 </h4>
                 <div className="grid grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Previous Job Title</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Previous Job Title</label>
                     <input
                       type="text"
                       placeholder="Tax Auditor, Accountant, etc."
@@ -1605,7 +1605,7 @@ export default function HREmployees() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Company Name</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Company Name</label>
                     <input
                       type="text"
                       placeholder="EY Oman, Deloitte, etc."
@@ -1615,7 +1615,7 @@ export default function HREmployees() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Duration</label>
+                    <label className="block text-xs font-black text-gray-400 uppercase tracking-widest mb-1.5">Duration</label>
                     <input
                       type="text"
                       placeholder="3 Years, 6 Months, etc."
@@ -1629,13 +1629,13 @@ export default function HREmployees() {
 
               {/* Uploading Files Section */}
               <div className="border-t border-gray-100 pt-4 space-y-3">
-                <h4 className="text-[10px] font-black text-[#A11212] uppercase tracking-wider">
+                <h4 className="text-xs font-black text-[#A11212] uppercase tracking-wider">
                   {isAr ? 'إرفاق المستندات والشهادات' : 'Attach Scans & File Certificates'}
                 </h4>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                   <div className="bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300 flex flex-col items-center justify-center text-center cursor-pointer relative hover:bg-gray-100 transition-colors">
                     <UploadCloud size={20} className="text-gray-400 mb-1" />
-                    <span className="text-[9px] font-black text-gray-500 uppercase">Passport Copy Scan</span>
+                    <span className="text-xs font-black text-gray-500 uppercase">Passport Copy Scan</span>
                     <input
                       type="file"
                       onChange={(e) => handleFileChange(e, 'Passport Copy')}
@@ -1645,7 +1645,7 @@ export default function HREmployees() {
 
                   <div className="bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300 flex flex-col items-center justify-center text-center cursor-pointer relative hover:bg-gray-100 transition-colors">
                     <UploadCloud size={20} className="text-gray-400 mb-1" />
-                    <span className="text-[9px] font-black text-gray-500 uppercase">Civil ID Scan</span>
+                    <span className="text-xs font-black text-gray-500 uppercase">Civil ID Scan</span>
                     <input
                       type="file"
                       onChange={(e) => handleFileChange(e, 'Civil ID Card')}
@@ -1655,7 +1655,7 @@ export default function HREmployees() {
 
                   <div className="bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300 flex flex-col items-center justify-center text-center cursor-pointer relative hover:bg-gray-100 transition-colors">
                     <UploadCloud size={20} className="text-gray-400 mb-1" />
-                    <span className="text-[9px] font-black text-gray-500 uppercase">Residency Permit Scan</span>
+                    <span className="text-xs font-black text-gray-500 uppercase">Residency Permit Scan</span>
                     <input
                       type="file"
                       onChange={(e) => handleFileChange(e, 'Residency Permit')}
@@ -1665,7 +1665,7 @@ export default function HREmployees() {
 
                   <div className="bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300 flex flex-col items-center justify-center text-center cursor-pointer relative hover:bg-gray-100 transition-colors">
                     <UploadCloud size={20} className="text-gray-400 mb-1" />
-                    <span className="text-[9px] font-black text-gray-500 uppercase">Employment Contract</span>
+                    <span className="text-xs font-black text-gray-500 uppercase">Employment Contract</span>
                     <input
                       type="file"
                       onChange={(e) => handleFileChange(e, 'Employment Contract')}
@@ -1675,7 +1675,7 @@ export default function HREmployees() {
 
                   <div className="bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300 flex flex-col items-center justify-center text-center cursor-pointer relative hover:bg-gray-100 transition-colors">
                     <UploadCloud size={20} className="text-gray-400 mb-1" />
-                    <span className="text-[9px] font-black text-gray-500 uppercase">Academic Certificate</span>
+                    <span className="text-xs font-black text-gray-500 uppercase">Academic Certificate</span>
                     <input
                       type="file"
                       onChange={(e) => handleFileChange(e, 'Academic Certificate')}
@@ -1685,7 +1685,7 @@ export default function HREmployees() {
 
                   <div className="bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300 flex flex-col items-center justify-center text-center cursor-pointer relative hover:bg-gray-100 transition-colors">
                     <UploadCloud size={20} className="text-gray-400 mb-1" />
-                    <span className="text-[9px] font-black text-gray-500 uppercase">Experience Certificate</span>
+                    <span className="text-xs font-black text-gray-500 uppercase">Experience Certificate</span>
                     <input
                       type="file"
                       onChange={(e) => handleFileChange(e, 'Experience Certificate')}
@@ -1696,12 +1696,12 @@ export default function HREmployees() {
 
                 {formData.uploadedFiles.length > 0 && (
                   <div className="space-y-1.5 pt-2">
-                    <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Selected Attachments</p>
+                    <p className="text-xs font-black text-gray-400 uppercase tracking-widest">Selected Attachments</p>
                     {formData.uploadedFiles.map((file, idx) => (
                       <div key={idx} className="flex justify-between items-center bg-gray-50 px-3 py-2 rounded-lg border border-gray-150">
                         <div className="flex flex-col">
-                          <span className="text-[10px] font-bold text-gray-700">{file.name}</span>
-                          <span className="text-[8px] text-gray-400 font-bold uppercase">{file.type}</span>
+                          <span className="text-xs font-bold text-gray-700">{file.name}</span>
+                          <span className="text-xs text-gray-400 font-bold uppercase">{file.type}</span>
                         </div>
                         <div className="flex gap-2">
                           {file.file && (
@@ -1711,7 +1711,7 @@ export default function HREmployees() {
                                 const url = URL.createObjectURL(file.file!);
                                 window.open(url, '_blank');
                               }}
-                              className="text-[9px] bg-blue-50 text-blue-700 font-black uppercase px-2.5 py-1 rounded border border-blue-100 hover:bg-blue-100 transition-colors cursor-pointer"
+                              className="text-xs bg-blue-50 text-blue-700 font-black uppercase px-2.5 py-1 rounded border border-blue-100 hover:bg-blue-100 transition-colors cursor-pointer"
                             >
                               View
                             </button>
@@ -1724,7 +1724,7 @@ export default function HREmployees() {
                                 uploadedFiles: prev.uploadedFiles.filter((_, i) => i !== idx)
                               }));
                             }}
-                            className="text-[9px] bg-red-50 text-red-700 font-black uppercase px-2.5 py-1 rounded border border-red-100 hover:bg-red-100 transition-colors cursor-pointer"
+                            className="text-xs bg-red-50 text-red-700 font-black uppercase px-2.5 py-1 rounded border border-red-100 hover:bg-red-100 transition-colors cursor-pointer"
                           >
                             Remove
                           </button>
@@ -1794,18 +1794,18 @@ export default function HREmployees() {
               {/* Employee Summary Card */}
               <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-4 space-y-3">
                 <div className="flex justify-between items-center pb-2 border-b border-gray-200">
-                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'اسم الموظف' : 'Full Name'}</span>
+                  <span className="text-xs font-black text-gray-400 uppercase tracking-wider">{isAr ? 'اسم الموظف' : 'Full Name'}</span>
                   <span className="text-xs font-black text-gray-900">{createdCredentials.name}</span>
                 </div>
                 <div className="flex justify-between items-center pb-2 border-b border-gray-200">
-                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'المسمى والفرع' : 'Role & Department'}</span>
+                  <span className="text-xs font-black text-gray-400 uppercase tracking-wider">{isAr ? 'المسمى والفرع' : 'Role & Department'}</span>
                   <span className="text-xs font-black text-[#A11212]">{createdCredentials.role} • {createdCredentials.dept}</span>
                 </div>
 
                 {/* Email address with copy */}
                 <div className="flex justify-between items-center pt-1">
                   <div>
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'البريد المؤسسي' : 'Corporate Email'}</p>
+                    <p className="text-xs font-black text-gray-400 uppercase tracking-wider">{isAr ? 'البريد المؤسسي' : 'Corporate Email'}</p>
                     <p className="text-xs font-mono font-bold text-gray-800 mt-0.5">{createdCredentials.email}</p>
                   </div>
                   <button
@@ -1814,14 +1814,14 @@ export default function HREmployees() {
                     className="p-2 bg-white hover:bg-gray-100 text-gray-600 rounded-xl border border-gray-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     {copiedField === 'email' ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
-                    <span className="text-[10px]">{copiedField === 'email' ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ' : 'Copy')}</span>
+                    <span className="text-xs">{copiedField === 'email' ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ' : 'Copy')}</span>
                   </button>
                 </div>
 
                 {/* Password with copy */}
                 <div className="flex justify-between items-center pt-2 border-t border-gray-200">
                   <div>
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">{isAr ? 'كلمة المرور المؤقتة' : 'Temporary Password'}</p>
+                    <p className="text-xs font-black text-gray-400 uppercase tracking-wider">{isAr ? 'كلمة المرور المؤقتة' : 'Temporary Password'}</p>
                     <p className="text-xs font-mono font-black text-[#A11212] mt-0.5 tracking-wider bg-red-50 px-2 py-0.5 rounded border border-red-100 inline-block">
                       {createdCredentials.password}
                     </p>
@@ -1832,7 +1832,7 @@ export default function HREmployees() {
                     className="p-2 bg-white hover:bg-gray-100 text-gray-600 rounded-xl border border-gray-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     {copiedField === 'password' ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
-                    <span className="text-[10px]">{copiedField === 'password' ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ' : 'Copy')}</span>
+                    <span className="text-xs">{copiedField === 'password' ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ' : 'Copy')}</span>
                   </button>
                 </div>
               </div>

@@ -434,7 +434,18 @@ export default function HRReports() {
               {t.rows.length === 0 ? (
                 <p className="py-10 text-center text-sm text-gray-400">{b(t.empty)}</p>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                <ul className="divide-y divide-gray-100 md:hidden">
+                  {t.rows.map((r, ri) => (
+                    <li key={ri} className="px-4 py-3 text-sm">
+                      <p className="font-medium text-gray-900">{r[0]}</p>
+                      <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs text-gray-600">
+                        {r.slice(1).map((v, i) => <span key={i}>{b(t.cols[i + 1])}: <b className="text-gray-800">{v}</b></span>)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="bg-gray-50 text-xs text-gray-500">
@@ -450,6 +461,7 @@ export default function HRReports() {
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </section>
           ))}

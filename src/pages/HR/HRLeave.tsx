@@ -1,6 +1,6 @@
 import { hrConfirm } from '../../components/common/confirm';
 import { FigureStrip, MessageBar, RowMenu, UnderlineTabs } from '../../components/common/uiParts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Check, Download, Loader2, Plus, Search, X } from 'lucide-react';
@@ -51,19 +51,24 @@ export default function HRLeave() {
   const [history, setHistory] = useState<Person | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [limit, setLimit] = useState(50);
+  const probed = useRef(false);
 
   const load = useCallback(async () => {
     try {
       const [staff, leave, balance] = await Promise.all([
         loadEmployees(),
-        supabase.from('hr_leave_requests').select('*').order('start_date', { ascending: false }),
+        supabase.from('hr_leave_requests').select('*').gte('end_date', addDays(today(), -730)).order('start_date', { ascending: false }),
         supabase.from('hr_leave_balances').select('*'),
       ]);
       const failed = leave.error || balance.error;
       if (failed) throw new Error(failed.message);
       // The set_at column only exists after leave_setup.sql has been run
-      const probe = await supabase.from('hr_leave_balances').select('set_at').limit(1);
-      setSetupNeeded(!!probe.error && /set_at/.test(probe.error.message));
+      if (!probed.current) {
+        const probe = await supabase.from('hr_leave_balances').select('set_at').limit(1);
+        setSetupNeeded(!!probe.error && /set_at/.test(probe.error.message));
+        probed.current = true;
+      }
       setPeople(staff.people);
       setLeaves((leave.data as LeaveRow[]) || []);
       setBalances((balance.data as BalanceRow[]) || []);
@@ -90,6 +95,8 @@ export default function HRLeave() {
       supabase.removeChannel(channel);
     };
   }, [load]);
+
+  useEffect(() => { setLimit(50); }, [filter, search, tab]);
 
   /* ── Lookups ───────────────────────────────────────────────────── */
 
@@ -436,7 +443,7 @@ export default function HRLeave() {
       {tab === 'requests' && (
         <div className={card}>
           <ul className="divide-y divide-gray-100 md:hidden">
-            {shown.map(l => {
+            {shown.slice(0, limit).map(l => {
               const state = leaveState(l);
               const why = state === 'rejected' ? l.hr_note || l.decision_note : '';
               return (
@@ -469,7 +476,7 @@ export default function HRLeave() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {shown.map(l => {
+              {shown.slice(0, limit).map(l => {
                 const state = leaveState(l);
                 const why = state === 'rejected' ? l.hr_note || l.decision_note : '';
                 return (
@@ -495,6 +502,11 @@ export default function HRLeave() {
             </tbody>
           </table>
           </div>
+          {shown.length > limit && (
+            <div className="border-t border-gray-100 p-3 text-center">
+              <button type="button" onClick={() => setLimit(n => n + 50)} className={`${plainButton} w-full sm:w-auto`}>{L(`Show more (${shown.length - limit} left)`, `عرض المزيد (${shown.length - limit} متبقية)`)}</button>
+            </div>
+          )}
         </div>
       )}
 

@@ -83,7 +83,7 @@ export default function HRPayroll() {
 
   const load = useCallback(async () => {
     const [staff, runs] = await Promise.all([
-      supabase.from('hr_employees').select('*'),
+      supabase.from('hr_employees').select('id, email, full_name, civil_id, passport_no, role, dept, status, basic_salary, allowances'),
       supabase.from('hr_payroll_runs').select('*').eq('month', month),
     ]);
     const problems: string[] = [];
@@ -135,12 +135,14 @@ export default function HRPayroll() {
   useEffect(() => {
     setLoading(true);
     load();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => { clearTimeout(timer); timer = setTimeout(() => load(), 600); };
     const channel = supabase
       .channel('payroll_live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_payroll_runs' }, () => load())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_employees' }, () => load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_payroll_runs' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hr_employees' }, refresh)
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { clearTimeout(timer); supabase.removeChannel(channel); };
   }, [load]);
 
   // Last months of the person being edited
@@ -384,6 +386,43 @@ export default function HRPayroll() {
   const head = 'px-3 py-2.5 font-medium';
   const editable = !!editing && canEdit && !editing.row.paid;
 
+  const rowActions = (r: Row, noSalary: boolean) => (
+                        <div className="relative flex items-center justify-end gap-2 whitespace-nowrap">
+                          {busyId === r.employeeId && <Loader2 size={14} className="animate-spin text-gray-400" />}
+                          {canEdit && !r.paid && !noSalary && (
+                            <>
+                              <button type="button" disabled={!!busyId} onClick={() => setEditing({ row: r, values: { overtime: r.overtime, bonus: r.bonus, deductions: r.deductions, note: r.notes } })} className={`${control} px-2.5 py-2.5 text-xs sm:py-1.5`}>{L('Edit', 'تعديل')}</button>
+                              <button type="button" disabled={!!busyId} onClick={() => markPaid(r)} className="cursor-pointer rounded-lg bg-[#A11212] px-2.5 py-2.5 text-xs sm:py-1.5 font-medium text-white hover:bg-[#800e0e] disabled:opacity-50">{L('Mark paid', 'تسجيل الدفع')}</button>
+                            </>
+                          )}
+                          {r.paid && (
+                            <button type="button" onClick={() => downloadPayslip(r)} className={`${control} flex items-center gap-1 px-2 py-2.5 text-xs sm:py-1.5`}>
+                              <FileText size={13} /> {L('Payslip', 'قسيمة')}
+                            </button>
+                          )}
+                          {(r.paid || noSalary === false) && (
+                            <button type="button" aria-label={L('More', 'المزيد')} onClick={() => setMenuId(menuId === r.employeeId ? '' : r.employeeId)} className="cursor-pointer flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 sm:h-8 sm:w-8">
+                              <MoreHorizontal size={15} />
+                            </button>
+                          )}
+                          {menuId === r.employeeId && (
+                            <>
+                              <div className="fixed inset-0 z-10" onClick={() => setMenuId('')} />
+                              <div className="absolute end-0 top-full z-20 mt-1 w-44 rounded-lg border border-gray-200 bg-white py-1 text-start text-sm shadow-lg">
+                                <button type="button" onClick={() => { setMenuId(''); setEditing({ row: r, values: { overtime: r.overtime, bonus: r.bonus, deductions: r.deductions, note: r.notes } }); }} className="block w-full cursor-pointer px-3 py-2 text-start text-gray-700 hover:bg-gray-50">
+                                  {L('Details and history', 'التفاصيل والسجل')}
+                                </button>
+                                {canEdit && r.paid && (
+                                  <button type="button" disabled={!!busyId} onClick={() => undoPaid(r)} className="block w-full cursor-pointer px-3 py-2 text-start text-red-700 hover:bg-red-50">
+                                    {L('Undo paid', 'التراجع عن الدفع')}
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+  );
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -481,7 +520,38 @@ export default function HRPayroll() {
             </div>
           </div>
 
-          <section className={`${card} overflow-x-auto p-3`}>
+          <section className={`${card} p-3`}>
+            <ul className="divide-y divide-gray-100 md:hidden">
+              {shown.map(r => {
+                const noSalary = !r.paid && r.basic <= 0;
+                return (
+                  <li key={r.employeeId} className="space-y-2 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium text-gray-900">{r.name}</p>
+                        <p className="text-xs text-gray-500">{[r.role, r.dept].filter(Boolean).join(' · ')}</p>
+                        {r.notes && <p className="mt-0.5 truncate text-xs italic text-gray-400">{r.notes}</p>}
+                      </div>
+                      <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${r.paid ? 'bg-emerald-50 text-emerald-700' : noSalary ? 'bg-gray-100 text-gray-500' : 'bg-amber-50 text-amber-700'}`}>
+                        {r.paid ? L('Paid', 'مدفوع') : noSalary ? L('Salary missing', 'الراتب غير محفوظ') : L('Not paid', 'غير مدفوع')}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-gray-600">
+                      <span>{L('Basic', 'الأساسي')}: <b className="text-gray-800">{omr(r.basic)}</b></span>
+                      <span>{L('Allowances', 'البدلات')}: <b className="text-gray-800">{omr(r.housing + r.transport + r.other)}</b></span>
+                      <span>{L('Overtime + bonus', 'إضافي ومكافأة')}: <b className="text-gray-800">{omr(r.overtime + r.bonus)}</b></span>
+                      <span>{L('Deductions', 'الخصومات')}: <b className="text-gray-800">{omr(r.deductions)}</b></span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-gray-900">{L('Net', 'الصافي')}: {noSalary ? '-' : omr(r.net)} {r.paidOn && <span className="text-xs font-normal text-gray-400">· {r.paidOn}</span>}</p>
+                      {rowActions(r, noSalary)}
+                    </div>
+                  </li>
+                );
+              })}
+              {!shown.length && <li className="px-3 py-10 text-center text-gray-400">{rows.length ? L('No staff match these filters.', 'لا يوجد موظفون مطابقون.') : L('No staff records yet.', 'لا توجد سجلات موظفين بعد.')}</li>}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[860px] text-sm">
               <thead className="bg-gray-50 text-xs text-gray-500">
                 <tr>
@@ -517,40 +587,7 @@ export default function HRPayroll() {
                         {r.paidOn && <p className="mt-0.5 text-xs text-gray-400">{r.paidOn}</p>}
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="relative flex items-center justify-end gap-2 whitespace-nowrap">
-                          {busyId === r.employeeId && <Loader2 size={14} className="animate-spin text-gray-400" />}
-                          {canEdit && !r.paid && !noSalary && (
-                            <>
-                              <button type="button" disabled={!!busyId} onClick={() => setEditing({ row: r, values: { overtime: r.overtime, bonus: r.bonus, deductions: r.deductions, note: r.notes } })} className={`${control} px-2.5 py-1.5 text-xs`}>{L('Edit', 'تعديل')}</button>
-                              <button type="button" disabled={!!busyId} onClick={() => markPaid(r)} className="cursor-pointer rounded-lg bg-[#A11212] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#800e0e] disabled:opacity-50">{L('Mark paid', 'تسجيل الدفع')}</button>
-                            </>
-                          )}
-                          {r.paid && (
-                            <button type="button" onClick={() => downloadPayslip(r)} className={`${control} flex items-center gap-1 px-2 py-1.5 text-xs`}>
-                              <FileText size={13} /> {L('Payslip', 'قسيمة')}
-                            </button>
-                          )}
-                          {(r.paid || noSalary === false) && (
-                            <button type="button" aria-label={L('More', 'المزيد')} onClick={() => setMenuId(menuId === r.employeeId ? '' : r.employeeId)} className="cursor-pointer rounded-lg border border-gray-200 p-1.5 text-gray-500 hover:bg-gray-50">
-                              <MoreHorizontal size={15} />
-                            </button>
-                          )}
-                          {menuId === r.employeeId && (
-                            <>
-                              <div className="fixed inset-0 z-10" onClick={() => setMenuId('')} />
-                              <div className="absolute end-0 top-full z-20 mt-1 w-44 rounded-lg border border-gray-200 bg-white py-1 text-start text-sm shadow-lg">
-                                <button type="button" onClick={() => { setMenuId(''); setEditing({ row: r, values: { overtime: r.overtime, bonus: r.bonus, deductions: r.deductions, note: r.notes } }); }} className="block w-full cursor-pointer px-3 py-2 text-start text-gray-700 hover:bg-gray-50">
-                                  {L('Details and history', 'التفاصيل والسجل')}
-                                </button>
-                                {canEdit && r.paid && (
-                                  <button type="button" disabled={!!busyId} onClick={() => undoPaid(r)} className="block w-full cursor-pointer px-3 py-2 text-start text-red-700 hover:bg-red-50">
-                                    {L('Undo paid', 'التراجع عن الدفع')}
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
+                        {rowActions(r, noSalary)}
                       </td>
                     </tr>
                   );
@@ -560,6 +597,7 @@ export default function HRPayroll() {
                 )}
               </tbody>
             </table>
+            </div>
           </section>
         </>
       )}

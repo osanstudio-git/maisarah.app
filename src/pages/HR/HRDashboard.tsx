@@ -77,7 +77,7 @@ export default function HRDashboard() {
 
     const [profiles, hrEmployees, attendance, leaves, recruits, docs, contracts, payroll] = await Promise.all([
       ask(t('Staff', 'الموظفون'), supabase.from('profiles').select('id, full_name, email, role, department_id')),
-      ask(t('HR files', 'ملفات الموارد البشرية'), supabase.from('hr_employees').select('*')),
+      ask(t('HR files', 'ملفات الموارد البشرية'), supabase.from('hr_employees').select('id, full_name, email, status, dept, joined_date, nationality')),
       ask(t('Attendance', 'الحضور'), supabase.from('hr_attendance').select('employee_id, status, break_duration').eq('work_date', today)),
       ask(t('Leave requests', 'طلبات الإجازة'), supabase.from('hr_leave_requests').select('id, employee_id, type, days, hr_approval, start_date, end_date').or(`hr_approval.eq.Pending,end_date.gte.${today}`)),
       ask(t('Recruitment', 'التوظيف'), supabase.from('hr_recruits').select('id, stage, placement_status')),
@@ -366,7 +366,16 @@ export default function HRDashboard() {
               {pending.length === 0 ? (
                 <p className="px-4 py-8 text-center text-xs font-medium text-gray-400">{t('No leave requests are waiting.', 'لا توجد طلبات إجازة بالانتظار.')}</p>
               ) : (
-                <table className="w-full text-xs">
+                <>
+                <ul className="divide-y divide-gray-100 md:hidden">
+                  {pending.map(p => (
+                    <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                      <div className="min-w-0"><p className="font-medium text-gray-900">{p.name}</p><p className="text-xs text-gray-500">{p.type} · {p.from} → {p.to}</p></div>
+                      <span className="shrink-0 font-semibold text-gray-900">{p.days ? t(`${p.days} d`, `${p.days} يوم`) : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+                <table className="hidden w-full text-xs md:table">
                   <thead><tr className="border-b border-gray-100 text-gray-400"><th className="px-4 py-2 text-start font-medium">{t('Employee', 'الموظف')}</th><th className="px-2 py-2 text-start font-medium">{t('Type', 'النوع')}</th><th className="px-2 py-2 text-start font-medium">{t('Dates', 'التواريخ')}</th><th className="px-4 py-2 text-end font-medium">{t('Days', 'أيام')}</th></tr></thead>
                   <tbody className="divide-y divide-gray-100">
                     {pending.map(p => (
@@ -379,6 +388,7 @@ export default function HRDashboard() {
                     ))}
                   </tbody>
                 </table>
+                </>
               )}
             </div>
 
@@ -387,7 +397,18 @@ export default function HRDashboard() {
               {expiring.length === 0 ? (
                 <p className="px-4 py-8 text-center text-xs font-medium text-gray-400">{t('Nothing expires in the next 30 days.', 'لا شيء ينتهي خلال 30 يوماً.')}</p>
               ) : (
-                <table className="w-full text-xs">
+                <>
+                <ul className="divide-y divide-gray-100 md:hidden">
+                  {expiring.map(e => (
+                    <li key={e.key} className="flex cursor-pointer items-start justify-between gap-3 px-4 py-3 text-sm" onClick={() => navigate(e.to)}>
+                      <div className="min-w-0"><p className="font-medium text-gray-900">{e.name}</p><p className="text-xs text-gray-500">{e.item} · {e.date}</p></div>
+                      <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${e.left < 0 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}>
+                        {e.left < 0 ? t(`Expired ${-e.left}d ago`, `منتهية منذ ${-e.left} يوم`) : e.left === 0 ? t('Today', 'اليوم') : t(`${e.left} days`, `${e.left} يوم`)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <table className="hidden w-full text-xs md:table">
                   <thead><tr className="border-b border-gray-100 text-gray-400"><th className="px-4 py-2 text-start font-medium">{t('Employee', 'الموظف')}</th><th className="px-2 py-2 text-start font-medium">{t('Item', 'البند')}</th><th className="px-2 py-2 text-start font-medium">{t('Date', 'التاريخ')}</th><th className="px-4 py-2 text-end font-medium">{t('Status', 'الحالة')}</th></tr></thead>
                   <tbody className="divide-y divide-gray-100">
                     {expiring.map(e => (
@@ -404,6 +425,7 @@ export default function HRDashboard() {
                     ))}
                   </tbody>
                 </table>
+                </>
               )}
             </div>
           </div>
