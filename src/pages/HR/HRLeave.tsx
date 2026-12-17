@@ -1,8 +1,9 @@
 import { hrConfirm } from '../../components/common/confirm';
+import { FigureStrip, MessageBar, RowMenu, UnderlineTabs } from '../../components/common/uiParts';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Check, Download, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { Check, Download, Loader2, Plus, Search, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
@@ -19,7 +20,7 @@ type Filter = 'open' | LeaveState | 'all';
 const card = 'rounded-xl border border-gray-200 bg-white';
 const th = 'px-4 py-2 text-start font-medium';
 const td = 'px-4 py-3 align-top';
-const smallButton = 'cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40';
+const smallButton = 'cursor-pointer rounded-lg border px-3 py-2.5 sm:py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40';
 
 const addDays = (date: string, count: number) => new Date(Date.parse(date) + count * 86_400_000).toISOString().slice(0, 10);
 
@@ -308,12 +309,12 @@ export default function HRLeave() {
     return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#A11212]" /></div>;
   }
 
-  const tiles = [
-    [L('On leave today', 'في إجازة اليوم'), awayToday.length],
-    [L('Waiting for manager', 'بانتظار المدير'), count('waiting')],
-    [L('Waiting for HR', 'بانتظار الموارد البشرية'), count('with_hr')],
-    [L('Starting in 30 days', 'تبدأ خلال ٣٠ يوماً'), comingSoon.length],
-  ] as const;
+  const figures = [
+    { label: L('On leave today', 'في إجازة اليوم'), value: awayToday.length },
+    { label: L('Waiting for manager', 'بانتظار المدير'), value: count('waiting') },
+    { label: L('Waiting for HR', 'بانتظار الموارد البشرية'), value: count('with_hr'), alert: isHr && count('with_hr') > 0 },
+    { label: L('Starting in 30 days', 'تبدأ خلال ٣٠ يوماً'), value: comingSoon.length },
+  ];
 
   const left = (value: number | null) => value === null
     ? <span className="text-gray-400">{L('Not set', 'غير محدد')}</span>
@@ -330,11 +331,41 @@ export default function HRLeave() {
   const addKind = adding ? balanceKind(adding.type) : null;
   const addHave = adding && addKind ? daysLeft(personOf(adding.employeeId), addKind) : null;
 
+  const balanceMenu = (p: Person) => (
+    <RowMenu label={L('More', 'المزيد')} items={[
+      { label: L('Set balance', 'تحديد الرصيد'), onClick: () => { setFormError(''); setEditing({ person: p, annual: String(daysLeft(p, 'annual') ?? ''), sick: String(daysLeft(p, 'sick') ?? '') }); }, hidden: !isHr || setupNeeded },
+      { label: L('See leave history', 'عرض سجل الإجازات'), onClick: () => setHistory(p) },
+    ]} />
+  );
+
+  /** Confirm and Refuse stay in sight; Undo and Delete wait in the "..." menu */
+  const requestActions = (l: LeaveRow, state: LeaveState) => {
+    const hrDecided = ['approved', 'rejected'].includes((l.hr_approval || '').toLowerCase());
+    return (
+      <>
+        {state === 'with_hr' && (
+          <button type="button" disabled={setupNeeded || saving} onClick={() => openDecision(l, 'Approved')} className={`${smallButton} border-[#A11212] bg-[#A11212] text-white`}>
+            <span className="flex items-center gap-1"><Check size={13} /> {L('Confirm', 'تأكيد')}</span>
+          </button>
+        )}
+        {(state === 'with_hr' || state === 'waiting') && (
+          <button type="button" disabled={setupNeeded || saving} onClick={() => openDecision(l, 'Rejected')} className={`${smallButton} border-gray-200 text-gray-700`}>
+            <span className="flex items-center gap-1"><X size={13} /> {L('Refuse', 'رفض')}</span>
+          </button>
+        )}
+        <RowMenu label={L('More', 'المزيد')} items={[
+          { label: L('Undo decision', 'تراجع عن القرار'), onClick: () => void undo(l), hidden: !hrDecided || setupNeeded || saving },
+          { label: L('Delete', 'حذف'), onClick: () => void remove(l), danger: true },
+        ]} />
+      </>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">{L('Leave', 'الإجازات')}</h1>
+          <h1 className="text-xl font-semibold text-gray-900">{L('Leave', 'الإجازات')}</h1>
           <p className="text-sm text-gray-500">
             {isHr
               ? L('The manager approves first, then you confirm here.', 'يوافق المدير أولاً ثم تؤكد من هنا.')
@@ -376,27 +407,12 @@ export default function HRLeave() {
             'بقيت خطوة إعداد: شغّل leave_setup.sql في Supabase. حتى ذلك لا يمكن تأكيد الإجازات أو حفظ الأرصدة.')}
         </p>
       )}
-      {notice && (
-        <p role="status" className={`rounded-lg p-3 text-sm font-medium ${notice.bad ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>{notice.text}</p>
-      )}
+      {notice && <MessageBar tone={notice.bad ? 'error' : 'success'} onClose={() => setNotice(null)}>{notice.text}</MessageBar>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {tiles.map(([label, value]) => (
-          <div key={label} className={`${card} p-4`}>
-            <p className="text-xs text-gray-500">{label}</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{value}</p>
-          </div>
-        ))}
-      </div>
+      <FigureStrip figures={figures} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-lg bg-gray-100 p-1">
-          {([['requests', L('Requests', 'الطلبات')], ['balances', L('Balances', 'الأرصدة')], ['away', L('Who is away', 'من في إجازة')]] as const).map(([id, label]) => (
-            <button key={id} type="button" onClick={() => setTab(id)} className={`cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium ${tab === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <UnderlineTabs tabs={[['requests', L('Requests', 'الطلبات'), leaves.length], ['balances', L('Balances', 'الأرصدة'), staff.length], ['away', L('Who is away', 'من في إجازة'), upcoming.length]] as [Tab, string, number][]} value={tab} onChange={setTab} />
         {tab !== 'away' && (
           <div className="flex flex-wrap gap-2">
             <div className="relative w-56">
@@ -418,7 +434,29 @@ export default function HRLeave() {
       </div>
 
       {tab === 'requests' && (
-        <div className={`${card} overflow-x-auto`}>
+        <div className={card}>
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {shown.map(l => {
+              const state = leaveState(l);
+              const why = state === 'rejected' ? l.hr_note || l.decision_note : '';
+              return (
+                <li key={l.id} className="space-y-2 px-4 py-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-gray-900">{nameOf(l.employee_id)}</p>
+                      <p className="text-xs text-gray-600">{leaveTypeName(l.type || 'Annual Leave', isAr)} · {range(l)} · {daysText(Number(l.days || 0))}</p>
+                    </div>
+                    {badge(state)}
+                  </div>
+                  {l.notes && <p className="text-xs text-gray-500">{l.notes}</p>}
+                  {why && <p className="text-xs text-red-700">{L('Reason: ', 'السبب: ')}{why}</p>}
+                  {isHr && <div className="flex flex-wrap items-center gap-2">{requestActions(l, state)}</div>}
+                </li>
+              );
+            })}
+            {!shown.length && <li className="px-4 py-10 text-center text-gray-400">{L('No leave to show here.', 'لا توجد إجازات هنا.')}</li>}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-gray-50 text-xs text-gray-500">
               <tr>
@@ -433,7 +471,6 @@ export default function HRLeave() {
             <tbody className="divide-y divide-gray-100">
               {shown.map(l => {
                 const state = leaveState(l);
-                const hrDecided = ['approved', 'rejected'].includes((l.hr_approval || '').toLowerCase());
                 const why = state === 'rejected' ? l.hr_note || l.decision_note : '';
                 return (
                   <tr key={l.id}>
@@ -447,28 +484,7 @@ export default function HRLeave() {
                     <td className={td}>{Number(l.days || 0)}</td>
                     <td className={td}>{badge(state)}</td>
                     <td className={td}>
-                      {isHr && (
-                        <div className="flex justify-end gap-2">
-                          {state === 'with_hr' && (
-                            <button type="button" disabled={setupNeeded || saving} onClick={() => openDecision(l, 'Approved')} className={`${smallButton} border-[#A11212] bg-[#A11212] text-white`}>
-                              <span className="flex items-center gap-1"><Check size={13} /> {L('Confirm', 'تأكيد')}</span>
-                            </button>
-                          )}
-                          {(state === 'with_hr' || state === 'waiting') && (
-                            <button type="button" disabled={setupNeeded || saving} onClick={() => openDecision(l, 'Rejected')} className={`${smallButton} border-gray-200 text-gray-700`}>
-                              <span className="flex items-center gap-1"><X size={13} /> {L('Refuse', 'رفض')}</span>
-                            </button>
-                          )}
-                          {hrDecided && (
-                            <button type="button" disabled={setupNeeded || saving} onClick={() => undo(l)} className={`${smallButton} border-gray-200 text-gray-700`}>
-                              <span className="flex items-center gap-1"><RotateCcw size={13} /> {L('Undo', 'تراجع')}</span>
-                            </button>
-                          )}
-                          <button type="button" onClick={() => remove(l)} aria-label={L('Delete', 'حذف')} title={L('Delete', 'حذف')} className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-700">
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      )}
+                      {isHr && <div className="flex items-center justify-end gap-2">{requestActions(l, state)}</div>}
                     </td>
                   </tr>
                 );
@@ -478,11 +494,27 @@ export default function HRLeave() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
       {tab === 'balances' && (
-        <div className={`${card} overflow-x-auto`}>
+        <div className={card}>
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {shownStaff.map(p => (
+              <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-900">{p.name}</p>
+                  <p className="text-xs text-gray-500">{p.department}</p>
+                  <p className="mt-1 text-xs text-gray-600">{L('Annual', 'سنوية')}: {left(daysLeft(p, 'annual'))} · {L('Sick', 'مرضية')}: {left(daysLeft(p, 'sick'))}</p>
+                  <p className="text-xs text-gray-500">{L('Taken this year', 'المأخوذ هذا العام')}: {daysText(takenThisYear(p, () => true))}</p>
+                </div>
+                {balanceMenu(p)}
+              </li>
+            ))}
+            {!shownStaff.length && <li className="px-4 py-10 text-center text-gray-400">{L('No staff found.', 'لا يوجد موظفون.')}</li>}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-gray-50 text-xs text-gray-500">
               <tr>
@@ -504,16 +536,7 @@ export default function HRLeave() {
                   <td className={td}>{left(daysLeft(p, 'sick'))}</td>
                   <td className={td}>{daysText(takenThisYear(p, () => true))}</td>
                   <td className={`${td} text-end`}>
-                    {isHr && (
-                      <button
-                        type="button"
-                        disabled={setupNeeded}
-                        onClick={() => { setFormError(''); setEditing({ person: p, annual: String(daysLeft(p, 'annual') ?? ''), sick: String(daysLeft(p, 'sick') ?? '') }); }}
-                        className={`${smallButton} border-gray-200 text-gray-700`}
-                      >
-                        <span className="flex items-center gap-1"><Pencil size={13} /> {L('Set balance', 'تحديد الرصيد')}</span>
-                      </button>
-                    )}
+                    {balanceMenu(p)}
                   </td>
                 </tr>
               ))}
@@ -522,6 +545,7 @@ export default function HRLeave() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

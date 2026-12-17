@@ -15,6 +15,7 @@ import { upsertRecruitToDatabase, deleteRecruitFromDatabase, syncRecruitsFromSup
 import { debounce } from '../../utils/debounce';
 import { getAllDepartments, getDepartmentById, getJobPositionsByDepartment } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
+import { FigureStrip, RowMenu, StatusBadge } from '../../components/common/uiParts';
 import { edgeError } from '../../utils/edgeError';
 import EmployeeFileDetail, { missingFields, type FileEmployee as Employee, type FileDocument } from './EmployeeFileDetail';
 
@@ -1009,44 +1010,50 @@ export default function HREmployees() {
     return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
   })();
 
+  const rowMenu = (emp: Employee) => (
+    <RowMenu label={L('Actions', 'إجراءات')} items={[
+      { label: L('View file', 'عرض الملف'), onClick: () => { setSelectedEmpId(emp.id); setViewMode('split'); } },
+      { label: L('Edit', 'تعديل'), onClick: () => { setSelectedEmpId(emp.id); setViewMode('split'); setEditFor(emp.id); } },
+      { label: L('Delete file', 'حذف الملف'), onClick: () => handleDelete(emp.id), danger: true },
+    ]} />
+  );
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-black text-gray-900">{L('Employee Files', 'ملفات الموظفين')}</h1>
-          <p className="text-xs font-medium text-gray-500">{L('Register staff, keep their documents and details', 'تسجيل الموظفين وحفظ مستنداتهم وبياناتهم')}</p>
+          <h1 className="text-xl font-semibold text-gray-900">{L('Employee Files', 'ملفات الموظفين')}</h1>
+          <p className="text-sm text-gray-500">{L('Register staff, keep their documents and details', 'تسجيل الموظفين وحفظ مستنداتهم وبياناتهم')}</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex rounded-md bg-gray-100 p-0.5">
             {([['split', L('Split', 'مقسم')], ['table', L('Table', 'جدول')]] as const).map(([id, label]) => (
               <button key={id} type="button" onClick={() => setViewMode(id)}
-                className={`cursor-pointer rounded px-3 py-1.5 text-xs font-bold ${viewMode === id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}>{label}</button>
+                className={`cursor-pointer rounded px-3 py-2.5 text-xs font-bold sm:py-1.5 ${viewMode === id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-900'}`}>{label}</button>
             ))}
           </div>
-          <button type="button" onClick={handleOpenAddModal} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#8a0f0f] cursor-pointer">
+          <button type="button" onClick={handleOpenAddModal} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#8a0f0f] cursor-pointer sm:py-2">
             <Plus size={14} />{L('Add employee', 'إضافة موظف')}
           </button>
         </div>
       </div>
 
       {/* Figures: each one filters the list */}
-      <div className="grid grid-cols-2 divide-x divide-y rounded-xl border border-gray-200 bg-white rtl:divide-x-reverse md:grid-cols-5 md:divide-y-0">
-        {([
-          ['all', L('Employees', 'الموظفون'), employees.length, false],
-          ['all', L('Active', 'نشط'), countActive, false],
-          ['pending', L('Pending placement', 'بانتظار التسكين'), countPending, countPending > 0],
-          ['missing', L('Missing information', 'بيانات ناقصة'), countMissing, countMissing > 0],
-          ['expiring', L('Documents expiring', 'وثائق تنتهي'), countExpiring, countExpiring > 0],
-        ] as ['all' | 'pending' | 'missing' | 'expiring', string, number, boolean][]).map(([id, label, value, alert]) => (
-          <button key={label} type="button" onClick={() => setStatusFilter(id === statusFilter ? 'all' : id)}
-            className={`px-4 py-3 text-start hover:bg-gray-50 cursor-pointer ${id !== 'all' && statusFilter === id ? 'bg-red-50/50' : ''}`}>
-            <span className="block text-xs text-gray-500">{label}</span>
-            <span className={`mt-1 block text-lg font-semibold ${alert ? 'text-[#A11212]' : 'text-gray-900'}`}>{value}</span>
-          </button>
-        ))}
-      </div>
+      <FigureStrip figures={([
+        ['all', L('Employees', 'الموظفون'), employees.length, false],
+        ['all', L('Active', 'نشط'), countActive, false],
+        ['pending', L('Pending placement', 'بانتظار التسكين'), countPending, countPending > 0],
+        ['missing', L('Missing information', 'بيانات ناقصة'), countMissing, countMissing > 0],
+        ['expiring', L('Documents expiring', 'وثائق تنتهي'), countExpiring, countExpiring > 0],
+      ] as ['all' | 'pending' | 'missing' | 'expiring', string, number, boolean][]).map(([id, label, value, alert]) => ({
+        label,
+        value,
+        alert,
+        active: id !== 'all' && statusFilter === id,
+        onClick: () => setStatusFilter(id === statusFilter ? 'all' : id),
+      }))} />
 
       {/* Search and filters */}
       <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3">
@@ -1094,7 +1101,7 @@ export default function HREmployees() {
         /* Split view: directory list on left, detail view on right */
         <div className="flex flex-col lg:flex-row gap-6 min-h-[600px]">
           {/* Left list */}
-          <div className="w-full lg:w-1/3 bg-white rounded-2xl border border-gray-100 p-4 flex flex-col shadow-sm">
+          <div className="w-full lg:w-1/3 bg-white rounded-xl border border-gray-200 p-4 flex flex-col">
             <div className="flex-1 overflow-y-auto space-y-2 max-h-[320px] lg:max-h-[700px] no-scrollbar">
               {filteredEmployees.map((emp) => (
                 <button
@@ -1124,13 +1131,13 @@ export default function HREmployees() {
                 </button>
               ))}
               {filteredEmployees.length === 0 && (
-                <p className="text-center text-xs text-gray-400 py-8">No employees match filters.</p>
+                <p className="text-center text-sm text-gray-400 py-8">{L('No employees match the filters.', 'لا يوجد موظفون مطابقون.')}</p>
               )}
             </div>
           </div>
 
           {/* Right detail view */}
-          <div className="flex-1 bg-white rounded-2xl border border-gray-100 p-6 shadow-sm flex flex-col">
+          <div className="flex-1 bg-white rounded-xl border border-gray-200 p-4 sm:p-6 flex flex-col">
             {selectedEmp ? (
               <>
                 <EmployeeFileDetail
@@ -1170,7 +1177,7 @@ export default function HREmployees() {
               </>
             ) : (
               <div className="h-full flex items-center justify-center text-gray-400">
-                Select an employee file to display the dossier.
+                {L('Choose an employee to see the file.', 'اختر موظفاً لعرض ملفه.')}
               </div>
             )}
           </div>
@@ -1178,10 +1185,29 @@ export default function HREmployees() {
       ) : (
         /* Table view */
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {filteredEmployees.map(emp => (
+              <li key={emp.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                <button type="button" className="min-w-0 flex-1 cursor-pointer text-start" onClick={() => { setSelectedEmpId(emp.id); setViewMode('split'); }}>
+                  <span className="block text-sm font-medium text-gray-900">{emp.name}</span>
+                  <span className="block text-xs text-gray-500">{emp.role}{emp.dept ? ` · ${emp.dept}` : ''}</span>
+                  <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {emp.status === 'pending_placement'
+                      ? <StatusBadge tone="amber">{L('Pending', 'قيد الاعتماد')}</StatusBadge>
+                      : <StatusBadge tone="green">{L('Active', 'نشط')}</StatusBadge>}
+                    {missingOf(emp).length > 0 && <StatusBadge tone="amber">{L('Incomplete', 'ناقص')}</StatusBadge>}
+                    {expiringOf(emp) > 0 && <StatusBadge tone="red">{L('Document expiring', 'وثيقة تنتهي')}</StatusBadge>}
+                  </span>
+                </button>
+                {rowMenu(emp)}
+              </li>
+            ))}
+            {filteredEmployees.length === 0 && <li className="p-8 text-center text-sm text-gray-400">{L('No employees match the filters.', 'لا يوجد موظفون مطابقون.')}</li>}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full border-collapse text-start">
               <thead>
-                <tr className="border-b border-gray-200 bg-gray-50 text-xs font-bold text-gray-500">
+                <tr className="border-b border-gray-200 bg-gray-50 text-xs font-medium text-gray-500">
                   <th className="p-3 text-start">{L('Employee', 'الموظف')}</th>
                   <th className="p-3 text-start">{L('Department', 'القسم')}</th>
                   <th className="p-3 text-start">{L('Category', 'التصنيف')}</th>
@@ -1206,28 +1232,15 @@ export default function HREmployees() {
                     <td className="p-3 text-xs text-gray-500">{emp.joinedDate || '—'}</td>
                     <td className="p-3 text-xs">
                       {emp.status === 'pending_placement'
-                        ? <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-800">{L('Pending', 'قيد الاعتماد')}</span>
-                        : <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">{L('Active', 'نشط')}</span>}
-                      {missingOf(emp).length > 0 && <span className="ms-1.5 text-[11px] text-amber-700">{L('incomplete', 'ناقص')}</span>}
+                        ? <StatusBadge tone="amber">{L('Pending', 'قيد الاعتماد')}</StatusBadge>
+                        : <StatusBadge tone="green">{L('Active', 'نشط')}</StatusBadge>}
+                      {missingOf(emp).length > 0 && <span className="ms-1.5"><StatusBadge tone="amber">{L('Incomplete', 'ناقص')}</StatusBadge></span>}
                     </td>
-                    <td className="relative p-3 text-end">
-                      <button type="button" aria-label={L('Actions', 'إجراءات')} aria-expanded={menuId === emp.id} onClick={() => setMenuId(menuId === emp.id ? '' : emp.id)}
-                        className="rounded-lg border border-gray-200 bg-white p-1.5 text-gray-600 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer"><MoreHorizontal size={14} /></button>
-                      {menuId === emp.id && (
-                        <>
-                          <button type="button" aria-label={L('Close menu', 'إغلاق')} className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuId('')} />
-                          <div className="absolute end-3 top-full z-20 w-44 rounded-lg border border-gray-200 bg-white py-1 text-start shadow-lg">
-                            <button type="button" className="block w-full px-3 py-2 text-start text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer" onClick={() => { setMenuId(''); setSelectedEmpId(emp.id); setViewMode('split'); }}>{L('View file', 'عرض الملف')}</button>
-                            <button type="button" className="block w-full px-3 py-2 text-start text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer" onClick={() => { setMenuId(''); setSelectedEmpId(emp.id); setViewMode('split'); setEditFor(emp.id); }}>{L('Edit', 'تعديل')}</button>
-                            <button type="button" className="block w-full px-3 py-2 text-start text-xs font-bold text-red-700 hover:bg-red-50 cursor-pointer" onClick={() => { setMenuId(''); handleDelete(emp.id); }}>{L('Delete file', 'حذف الملف')}</button>
-                          </div>
-                        </>
-                      )}
-                    </td>
+                    <td className="p-3 text-end">{rowMenu(emp)}</td>
                   </tr>
                 ))}
                 {filteredEmployees.length === 0 && (
-                  <tr><td colSpan={7} className="p-8 text-center text-xs text-gray-400">{L('No employees match the filters.', 'لا يوجد موظفون مطابقون.')}</td></tr>
+                  <tr><td colSpan={7} className="p-8 text-center text-sm text-gray-400">{L('No employees match the filters.', 'لا يوجد موظفون مطابقون.')}</td></tr>
                 )}
               </tbody>
             </table>

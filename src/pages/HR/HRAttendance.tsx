@@ -1,8 +1,9 @@
 import { hrConfirm } from '../../components/common/confirm';
+import { FigureStrip, MessageBar, RowMenu, UnderlineTabs } from '../../components/common/uiParts';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as XLSX from 'xlsx';
-import { AlertTriangle, CalendarOff, CheckCircle2, Clock, Download, Search, Trash2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Download, Search, Trash2, X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { getDepartmentById } from '../../config/departments';
@@ -216,14 +217,21 @@ export default function HRAttendance() {
   const dayRows = ready ? people.map(p => ({ p, r: resultOf(p, date) })) : [];
   const count = (...states: DayState[]) => dayRows.filter(x => states.includes(x.r.state)).length;
   const shownRows = dayRows.filter(x => only === 'all' || x.r.state === only || (only === 'present' && x.r.state === 'late'));
-  const tiles: { key: DayState; label: string; value: number; icon: typeof Clock }[] = [
-    { key: 'present', label: L('Present', 'حاضر'), value: count('present', 'late'), icon: CheckCircle2 },
-    { key: 'late', label: L('Late', 'متأخر'), value: count('late'), icon: AlertTriangle },
-    date === today && count('waiting')
-      ? { key: 'waiting', label: L('Not in yet', 'لم يسجل بعد'), value: count('waiting'), icon: Clock }
-      : { key: 'absent', label: L('Absent', 'غائب'), value: count('absent'), icon: XCircle },
-    { key: 'leave', label: L('On leave', 'في إجازة'), value: count('leave'), icon: CalendarOff },
-  ];
+  const third = date === today && count('waiting')
+    ? { key: 'waiting' as DayState, label: L('Not in yet', 'لم يسجل بعد'), value: count('waiting') }
+    : { key: 'absent' as DayState, label: L('Absent', 'غائب'), value: count('absent') };
+  const figures = [
+    { key: 'present' as DayState, label: L('Present', 'حاضر'), value: count('present', 'late') },
+    { key: 'late' as DayState, label: L('Late', 'متأخر'), value: count('late'), alert: count('late') > 0 },
+    { ...third, alert: third.key === 'absent' && third.value > 0 },
+    { key: 'leave' as DayState, label: L('On leave', 'في إجازة'), value: count('leave') },
+  ].map(x => ({
+    label: x.label,
+    value: ready ? x.value : '…',
+    alert: x.alert,
+    active: only === x.key,
+    onClick: () => setOnly(only === x.key ? 'all' : x.key),
+  }));
 
   /* ── Monthly ── */
   const monthDays = daysOf(month).filter(d => d <= today);
@@ -241,6 +249,13 @@ export default function HRAttendance() {
     };
   };
   const summaries = ready && tab === 'monthly' ? people.map(p => ({ p, s: summaryOf(p) })) : [];
+  const total = (key: 'present' | 'late' | 'absent' | 'leave') => summaries.reduce((a, x) => a + x.s[key], 0);
+  const monthFigures = [
+    { label: L('Present days', 'أيام الحضور'), value: ready ? total('present') : '…' },
+    { label: L('Late days', 'أيام التأخر'), value: ready ? total('late') : '…', alert: total('late') > 0 },
+    { label: L('Absent days', 'أيام الغياب'), value: ready ? total('absent') : '…', alert: total('absent') > 0 },
+    { label: L('Leave days', 'أيام الإجازة'), value: ready ? total('leave') : '…' },
+  ];
 
   const download = () => {
     const book = XLSX.utils.book_new();
@@ -300,10 +315,18 @@ export default function HRAttendance() {
     </td>
   );
 
+  const emptyText = ready ? L('No employees found.', 'لا يوجد موظفون.') : loadError ? '—' : L('Loading…', 'جارٍ التحميل…');
+  const rowMenu = (p: Person) => (
+    <RowMenu label={L('More', 'المزيد')} items={[
+      { label: L('Edit this day', 'تعديل هذا اليوم'), onClick: () => setEditing(p), hidden: !canEdit || tab !== 'daily' },
+      { label: L('See the month', 'عرض أيام الشهر'), onClick: () => setDetail(p) },
+    ]} />
+  );
+
   return (
-    <div dir={isAr ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5">
+    <div dir={isAr ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5 pb-12">
       <div>
-        <h1 className="text-2xl font-semibold text-gray-900">{L('Attendance', 'الحضور')}</h1>
+        <h1 className="text-xl font-semibold text-gray-900">{L('Attendance', 'الحضور')}</h1>
         <p className="text-sm text-gray-500">
           {canEdit ? L('Check-ins from the employee portal', 'تسجيلات الحضور من بوابة الموظف') : L('Check-ins from the employee portal. Only HR can change them.', 'تسجيلات الحضور من بوابة الموظف. التعديل للموارد البشرية فقط.')}
         </p>
@@ -316,40 +339,33 @@ export default function HRAttendance() {
           <button type="button" className={plainButton} onClick={() => void load()}>{L('Try again', 'إعادة المحاولة')}</button>
         </div>
       )}
-      {message && (
-        <div role={message.ok ? 'status' : 'alert'} className={`flex items-center justify-between gap-3 rounded-lg p-3 text-sm ${message.ok ? 'bg-gray-100 text-gray-800' : 'bg-red-50 text-red-700'}`}>
-          {message.text}
-          <button type="button" aria-label={L('Dismiss', 'إخفاء')} className="cursor-pointer" onClick={() => setMessage(null)}><X size={15} /></button>
-        </div>
-      )}
+      {message && <MessageBar tone={message.ok ? 'success' : 'error'} onClose={() => setMessage(null)} closeLabel={L('Dismiss', 'إخفاء')}>{message.text}</MessageBar>}
 
-      <div className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1 sm:w-fit">
-        {tabs.map(t => (
-          <button key={t.key} type="button" onClick={() => { setTab(t.key); setMessage(null); }} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${tab === t.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {tab === 'daily' || tab === 'monthly' ? <FigureStrip figures={tab === 'daily' ? figures : monthFigures} /> : null}
+
+      <UnderlineTabs tabs={tabs.map(t => [t.key, t.label] as [Tab, string])} value={tab} onChange={key => { setTab(key); setMessage(null); }} />
 
       {tab === 'daily' && (
         <>
-          <div className={`${card} grid gap-3 p-4 sm:grid-cols-4`}>
-            {tiles.map(t => (
-              <button key={t.key} type="button" onClick={() => setOnly(only === t.key ? 'all' : t.key)} className={`cursor-pointer rounded-lg bg-gray-50 p-3 text-start ${only === t.key ? 'ring-2 ring-[#A11212]' : ''}`}>
-                <span className="flex items-center gap-2 text-xs font-medium text-gray-500">
-                  <span className="rounded-md bg-white p-1.5 text-[#A11212]"><t.icon size={14} /></span>
-                  {t.label}
-                </span>
-                <span className="mt-2 block text-2xl font-semibold text-gray-900">{ready ? t.value : '…'}</span>
-              </button>
-            ))}
-          </div>
           <div className={card}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
               <input type="date" className={input} value={date} max={today} onChange={e => { if (e.target.value) setDate(e.target.value); setOnly('all'); }} />
               {searchBox}
             </div>
-            <div className="overflow-x-auto">
+            <ul className="divide-y divide-gray-100 md:hidden">
+              {shownRows.map(({ p, r }) => (
+                <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900">{p.name}</p>
+                    {p.department && <p className="text-xs text-gray-500">{p.department}</p>}
+                    <p className="mt-1 text-xs text-gray-600" dir="ltr">{r.checkIn || '—'} – {checkOutText(r)} · {hoursText(r.workedMins)}</p>
+                  </div>
+                  <div className="flex flex-col items-end gap-2">{badge(r)}{rowMenu(p)}</div>
+                </li>
+              ))}
+              {!shownRows.length && <li className="px-4 py-10 text-center text-sm text-gray-500">{emptyText}</li>}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-xs text-gray-500">
                   <tr>
@@ -358,7 +374,7 @@ export default function HRAttendance() {
                     <th className={th}>{L('Check out', 'الانصراف')}</th>
                     <th className={th}>{L('Hours', 'الساعات')}</th>
                     <th className={th}>{L('Status', 'الحالة')}</th>
-                    {canEdit && <th className="px-4 py-3" />}
+                    <th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -369,14 +385,10 @@ export default function HRAttendance() {
                       <td className="px-4 py-3 text-gray-700" dir="ltr">{checkOutText(r)}</td>
                       <td className="px-4 py-3 text-gray-700" dir="ltr">{hoursText(r.workedMins)}</td>
                       <td className="px-4 py-3">{badge(r)}</td>
-                      {canEdit && (
-                        <td className="px-4 py-3 text-end">
-                          <button type="button" className={plainButton} onClick={() => setEditing(p)}>{L('Edit', 'تعديل')}</button>
-                        </td>
-                      )}
+                      <td className="px-4 py-3 text-end">{rowMenu(p)}</td>
                     </tr>
                   ))}
-                  {!shownRows.length && empty(canEdit ? 6 : 5)}
+                  {!shownRows.length && empty(6)}
                 </tbody>
               </table>
             </div>
@@ -395,7 +407,20 @@ export default function HRAttendance() {
               <Download size={15} /> {L('Download Excel', 'تنزيل Excel')}
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {summaries.map(({ p, s }) => (
+              <li key={p.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                <button type="button" onClick={() => setDetail(p)} className="min-w-0 flex-1 cursor-pointer text-start">
+                  <span className="block font-medium text-gray-900">{p.name}</span>
+                  {p.department && <span className="block text-xs text-gray-500">{p.department}</span>}
+                  <span className="mt-1 block text-xs text-gray-600">{L('Present', 'حاضر')} {s.present} · {L('Late', 'متأخر')} {s.late} · <span className={s.absent ? 'font-medium text-red-600' : ''}>{L('Absent', 'غائب')} {s.absent}</span> · {L('Leave', 'إجازة')} {s.leave}</span>
+                  <span className="block text-xs text-gray-500" dir="ltr">{hoursText(s.workedMins)}</span>
+                </button>
+              </li>
+            ))}
+            {!summaries.length && <li className="px-4 py-10 text-center text-sm text-gray-500">{emptyText}</li>}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-xs text-gray-500">
                 <tr>
@@ -695,7 +720,7 @@ function Holidays({ holidays, isAr, canEdit, onMessage, onSaved }: {
                 type="button"
                 aria-label={L('Remove holiday', 'حذف العطلة')}
                 disabled={busy}
-                className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600 sm:h-8 sm:w-8"
                 onClick={async () => { if (await hrConfirm({ message: L(`Remove "${h.nameEn}"?`, `حذف "${h.nameAr}"؟`), confirmText: L('Remove', 'حذف'), tone: 'danger' })) void run(deleteHoliday(h.id), L('Holiday removed.', 'تم حذف العطلة.')); }}
               >
                 <Trash2 size={15} />
