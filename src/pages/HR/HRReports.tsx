@@ -1,376 +1,461 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../../lib/supabaseClient';
-import {
-  BarChart3, FileText, Download, TrendingUp, Calendar, Users, DollarSign, Clock, ShieldAlert, Award, Loader2
-} from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import { supabase } from '../../lib/supabaseClient';
+import { useAuth } from '../../hooks/useAuth';
 import { getDepartmentById } from '../../config/departments';
+import { DEFAULT_EXPAT_SCHEDULE, DEFAULT_OMANI_SCHEDULE, resolveEmployeeCategory, type DaySchedule } from '../../utils/workScheduleConfig';
 
-interface ReportCategory {
-  id: string;
-  name: string;
-  description: string;
-  icon: React.ReactNode;
-  metric: string;
-  trend: string;
-  category: 'attendance' | 'payroll' | 'leave' | 'headcount';
+/*
+ * HR reports. Every number and every table row comes from the real records.
+ * Attendance, payroll and leave are for the chosen month (leave taken is for that year). Workforce is for that year.
+ * CSV holds the real rows. PDF is English only (the PDF font has no Arabic).
+ */
+
+type B = [string, string];
+type Cell = string | number;
+interface Table { title: B; cols: B[]; rows: Cell[][]; right?: number[]; empty: B }
+interface Report { figures: { label: B; value: Cell; note: B }[]; tables: Table[]; note?: B }
+type Tab = 'attendance' | 'payroll' | 'leave' | 'workforce' | 'expiry';
+interface Person {
+  id: string; ids: Set<string>; name: string; dept: string; nationality: string; joined: string;
+  terminated: boolean; waiting: boolean; manager: boolean;
 }
+
+const lower = (s?: string | null) => (s || '').trim().toLowerCase();
+const pad = (n: number) => String(n).padStart(2, '0');
+const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const n3 = (x: number) => x.toFixed(3);
+const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+const daysBetween = (a: string, b: string) => Math.round((new Date(`${b}T00:00:00`).getTime() - new Date(`${a}T00:00:00`).getTime()) / 86400000);
+const approvedLeave = (l: any) => lower(l.manager_approval) !== 'rejected' && lower(l.hr_approval) !== 'rejected' && (lower(l.hr_approval) === 'approved' || lower(l.status) === 'approved');
 
 export default function HRReports() {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = useCallback((en: string, ar: string) => (isAr ? ar : en), [isAr]);
+  const b = (p: B) => (isAr ? p[1] : p[0]);
+  const { user } = useAuth();
+  const myName = (user?.user_metadata?.full_name as string) || user?.email || '';
 
-  const [selectedReportId, setSelectedReportId] = useState<string>('rep-1');
+  const today = ymd(new Date());
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [tab, setTab] = useState<Tab>('attendance');
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [raw, setRaw] = useState<any>(null);
+  const firstLoad = useRef(true);
 
-  // Live Metrics Aggregates
-  const [metrics, setMetrics] = useState({
-    totalEmployees: 0,
-    presentToday: 0,
-    attendanceLogged: 0,
-    attendanceRate: '—',
-    totalPayrollDisbursed: '—',
-    salariesOnFile: 0,
-    avgLeaveBalance: '—',
-    balancesCount: 0,
-    activeRecruits: 0,
-    deptRatios: [] as { name: string; count: number; pct: number }[]
-  });
+  const load = useCallback(async () => {
+    setFetching(true);
+    const [y, m] = month.split('-').map(Number);
+    const first = `${month}-01`;
+    const last = ymd(new Date(y, m, 0));
+    const yearStart = `${y}-01-01`;
+    const yearEnd = `${y}-12-31`;
+    const payrollMonth = new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    const names = ['Accounts', 'Employees', 'Attendance', 'Work hours', 'Holidays', 'Leave requests', 'Leave balances', 'Payroll', 'Terminations', 'Hiring', 'Documents', 'Contracts'];
+    const results = await Promise.all([
+      supabase.from('profiles').select('id, email, role, department_id, full_name'),
+      supabase.from('hr_employees').select('id, email, full_name, status, dept, nationality, joined_date'),
+      supabase.from('hr_attendance').select('employee_id, work_date, status').gte('work_date', first).lte('work_date', last),
+      supabase.from('hr_work_schedules').select('id, category, schedule_json'),
+      supabase.from('hr_holidays').select('start_date, end_date, target_category'),
+      supabase.from('hr_leave_requests').select('*').lte('start_date', yearEnd).gte('end_date', yearStart),
+      supabase.from('hr_leave_balances').select('*'),
+      supabase.from('hr_payroll_runs').select('*').eq('month', payrollMonth),
+      supabase.from('hr_terminations').select('employee_id, last_working_day, reason'),
+      supabase.from('hr_recruits').select('id, stage, placement_status'),
+      supabase.from('hr_documents').select('employee_id, doc_name, doc_type, expiry_date'),
+      supabase.from('hr_contracts').select('employee_id, type, end_date, status'),
+    ]);
+    const issues: string[] = [];
+    results.forEach((r, i) => { if (r.error) issues.push(`${L(names[i], ['الحسابات', 'الموظفون', 'الحضور', 'ساعات العمل', 'العطلات', 'طلبات الإجازة', 'أرصدة الإجازات', 'الرواتب', 'إنهاء الخدمة', 'التوظيف', 'المستندات', 'العقود'][i])}: ${r.error.message}`); });
+    const d = (i: number) => (results[i].error ? [] : (results[i].data as any[]) || []);
+    setRaw({
+      profiles: d(0), hr: d(1), attendance: d(2), schedules: d(3), holidays: d(4), leave: d(5), balances: d(6),
+      payroll: d(7), terminations: d(8), recruits: d(9), documents: d(10), contracts: d(11), payrollMonth,
+    });
+    setProblems(issues);
+    setFetching(false);
+    if (firstLoad.current) { firstLoad.current = false; setLoading(false); }
+  }, [month, L]);
 
-  const fetchReportMetrics = useCallback(async () => {
-    try {
-      setLoading(true);
+  useEffect(() => { load(); }, [load]);
 
-      const todayStr = new Date().toISOString().split('T')[0];
-      const [profilesRes, hrRes, attRes, balRes, recRes] = await Promise.all([
-        supabase.from('profiles').select('id, email, role, department_id'),
-        supabase.from('hr_employees').select('id, email, status, dept, basic_salary, allowances'),
-        supabase.from('hr_attendance').select('status').eq('work_date', todayStr),
-        supabase.from('hr_leave_balances').select('annual'),
-        supabase.from('hr_recruits').select('id, stage')
-      ]);
-      if (profilesRes.error || hrRes.error || attRes.error || balRes.error || recRes.error) {
-        throw new Error((profilesRes.error || hrRes.error || attRes.error || balRes.error || recRes.error)!.message);
+  const deptLabel = useCallback((dept: string) => {
+    const cfg = getDepartmentById(dept);
+    if (cfg) return (isAr ? (cfg.name_ar || cfg.nameAr) : null) || cfg.name;
+    return dept ? dept.replace(/_/g, ' ') : L('Not set', 'غير محدد');
+  }, [isAr, L]);
+
+  /* ── People ── */
+  const people = useMemo<Person[]>(() => {
+    if (!raw) return [];
+    const profiles: any[] = raw.profiles.filter((p: any) => p.role !== 'client');
+    const records: any[] = raw.hr;
+    const used = new Set<string>();
+    const out: Person[] = [];
+    const make = (profile: any | null, mine: any[]): Person => {
+      const hr = mine[0] || null;
+      const ids = new Set<string>([...(profile ? [profile.id] : []), ...mine.map(m => m.id)]);
+      return {
+        id: profile?.id || hr.id, ids,
+        name: (hr?.full_name || profile?.full_name || profile?.email?.split('@')[0] || '').trim() || L('Staff member', 'موظف'),
+        dept: hr?.dept || profile?.department_id || '', nationality: hr?.nationality || '', joined: hr?.joined_date || '',
+        terminated: profile?.role === 'terminated' || mine.some(m => lower(m.status) === 'terminated'),
+        waiting: mine.length > 0 && mine.every(m => lower(m.status) === 'pending_placement'),
+        manager: profile?.role === 'manager',
+      };
+    };
+    for (const p of profiles) {
+      const mine = records.filter(r => r.id === p.id || (r.email && lower(r.email) === lower(p.email)));
+      mine.forEach(m => used.add(m.id));
+      out.push(make(p, mine));
+    }
+    const clientEmails = new Set(raw.profiles.filter((p: any) => p.role === 'client').map((p: any) => lower(p.email)));
+    for (const r of records) if (!used.has(r.id) && !clientEmails.has(lower(r.email))) out.push(make(null, [r]));
+    return out;
+  }, [raw, L]);
+
+  const staff = useMemo(() => people.filter(p => !p.terminated && !p.waiting), [people]);
+  const personById = useMemo(() => { const m = new Map<string, Person>(); people.forEach(p => p.ids.forEach(i => m.set(i, p))); return m; }, [people]);
+
+  /* ── Reports ── */
+  const report = useMemo<Report | null>(() => {
+    if (!raw) return null;
+    const [y, m] = month.split('-').map(Number);
+    const year = String(y);
+    const sorted = (list: Person[]) => [...list].sort((a, c) => a.name.localeCompare(c.name));
+
+    if (tab === 'attendance') {
+      const sched = (cat: string) => ((raw.schedules.find((r: any) => r.id === cat || r.category === cat)?.schedule_json as DaySchedule[] | undefined) || (cat === 'Omani' ? DEFAULT_OMANI_SCHEDULE : DEFAULT_EXPAT_SCHEDULE));
+      const schedules: Record<string, DaySchedule[]> = { Omani: sched('Omani'), Expat: sched('Expat') };
+      const lastDay = Math.min(new Date(y, m, 0).getDate(), month === today.slice(0, 7) ? Number(today.slice(8)) : 31);
+      const future = month > today.slice(0, 7);
+      const logs = new Map<string, string>();
+      raw.attendance.forEach((a: any) => { const p = personById.get(a.employee_id); if (p) logs.set(`${p.id}|${a.work_date}`, lower(a.status)); });
+      const leaves = raw.leave.filter(approvedLeave);
+      const rows: Cell[][] = [];
+      let sumPresent = 0, sumExpected = 0, sumLate = 0, sumAbsent = 0;
+      for (const p of sorted(staff.filter(x => !x.manager))) {
+        const cat = resolveEmployeeCategory({ nationality: p.nationality });
+        let expected = 0, present = 0, late = 0, absent = 0, onLeave = 0;
+        for (let day = 1; day <= (future ? 0 : lastDay); day++) {
+          const date = `${month}-${pad(day)}`;
+          if (p.joined && date < p.joined) continue;
+          const rule = schedules[cat].find(s => s.dayOfWeek === new Date(y, m - 1, day).getDay());
+          if (!rule || rule.isOffDay) continue;
+          if (raw.holidays.some((h: any) => date >= h.start_date && date <= (h.end_date || h.start_date) && (!h.target_category || h.target_category === 'All' || h.target_category === cat))) continue;
+          if (leaves.some((l: any) => personById.get(l.employee_id) === p && date >= l.start_date && date <= l.end_date)) { onLeave++; continue; }
+          expected++;
+          const status = logs.get(`${p.id}|${date}`);
+          if (status === 'present' || status === 'late') { present++; if (status === 'late') late++; }
+          else absent++;
+        }
+        sumPresent += present; sumExpected += expected; sumLate += late; sumAbsent += absent;
+        rows.push([p.name, deptLabel(p.dept), expected, present, late, absent, onLeave, pct(present, expected)]);
       }
-      const profiles = profilesRes.data || [];
-      const hrEmployees = hrRes.data || [];
-      const attLogs = attRes.data || [];
-      const leaveBalances = balRes.data || [];
-      const recruits = recRes.data || [];
-
-      // Staff = people with a login (not clients, not revoked) plus HR files without a login yet, minus candidates waiting for placement
-      const staff = new Map<string, { dept: string }>();
-      profiles.filter((p: any) => p.role !== 'client' && p.role !== 'terminated').forEach((p: any) => staff.set(p.id, { dept: p.department_id || '' }));
-      hrEmployees.forEach((h: any) => {
-        if (h.status === 'pending_placement' || h.status === 'terminated' || staff.has(h.id)) return;
-        staff.set(h.id, { dept: h.dept || '' });
-      });
-      const staffCount = staff.size;
-
-      const presentCount = attLogs.filter((a: any) => a.status === 'Present' || a.status === 'Late').length;
-      const attRate = attLogs.length > 0 && staffCount > 0 ? `${Math.round((presentCount / staffCount) * 100)}%` : '—';
-
-      // Monthly salary bill from salaries actually recorded (nothing is assumed for people without one)
-      let totalSal = 0;
-      let salariesOnFile = 0;
-      hrEmployees.forEach((h: any) => {
-        if (!staff.has(h.id) || !Number(h.basic_salary)) return;
-        const allow = h.allowances || {};
-        totalSal += Number(h.basic_salary) + Number(allow.transport || 0) + Number(allow.housing || 0) + Number(allow.other || 0);
-        salariesOnFile += 1;
-      });
-
-      const avgLeave = leaveBalances.length > 0
-        ? `${Math.round(leaveBalances.reduce((acc: number, b: any) => acc + Number(b.annual || 0), 0) / leaveBalances.length)} Days`
-        : '—';
-
-      const counts = new Map<string, number>();
-      staff.forEach(({ dept }) => {
-        const cfg = getDepartmentById(dept);
-        const name = cfg ? ((isAr ? (cfg.name_ar || cfg.nameAr) : null) || cfg.name) : (dept ? dept.replace(/_/g, ' ') : (isAr ? 'غير محدد' : 'Not set'));
-        counts.set(name, (counts.get(name) || 0) + 1);
-      });
-      const deptRatios = [...counts.entries()]
-        .map(([name, count]) => ({ name, count, pct: staffCount ? Math.round((count / staffCount) * 100) : 0 }))
-        .sort((a, b) => b.count - a.count);
-
-      setMetrics({
-        totalEmployees: staffCount,
-        presentToday: presentCount,
-        attendanceLogged: attLogs.length,
-        attendanceRate: attRate,
-        totalPayrollDisbursed: salariesOnFile ? `${totalSal.toLocaleString()} OMR` : '—',
-        salariesOnFile,
-        avgLeaveBalance: avgLeave,
-        balancesCount: leaveBalances.length,
-        activeRecruits: recruits.filter((r: any) => ['cv_received', 'shortlisted', 'interview_scheduled', 'interview_done'].includes(r.stage)).length,
-        deptRatios
-      });
-    } catch (err) {
-      console.error('Error fetching report metrics:', err);
-    } finally {
-      setLoading(false);
+      return {
+        figures: [
+          { label: ['Attendance rate', 'نسبة الحضور'], value: pct(sumPresent, sumExpected), note: ['Present days / working days', 'أيام الحضور / أيام العمل'] },
+          { label: ['Late days', 'أيام التأخير'], value: sumLate, note: ['All staff', 'كل الموظفين'] },
+          { label: ['Absent days', 'أيام الغياب'], value: sumAbsent, note: ['No check-in, no leave', 'بلا حضور وبلا إجازة'] },
+          { label: ['Staff counted', 'الموظفون'], value: rows.length, note: ['Managers are not counted', 'لا يشمل المديرين'] },
+        ],
+        tables: [{
+          title: ['Attendance by employee', 'الحضور حسب الموظف'],
+          cols: [['Employee', 'الموظف'], ['Department', 'القسم'], ['Working days', 'أيام العمل'], ['Present', 'حضور'], ['Late', 'تأخير'], ['Absent', 'غياب'], ['On leave', 'إجازة'], ['Rate', 'النسبة']],
+          rows, right: [2, 3, 4, 5, 6, 7], empty: ['No working days to count for this month yet.', 'لا توجد أيام عمل لاحتسابها لهذا الشهر بعد.'],
+        }],
+        note: ['Absent = a working day with no check-in and no approved leave. Weekends, holidays and days before joining are not counted.', 'الغياب = يوم عمل بدون تسجيل حضور وبدون إجازة معتمدة. لا تُحتسب العطل الأسبوعية والرسمية والأيام قبل الانضمام.'],
+      };
     }
-  }, [isAr]);
 
-  useEffect(() => {
-    fetchReportMetrics();
-  }, [fetchReportMetrics]);
-
-  const REPORTS: ReportCategory[] = [
-    {
-      id: 'rep-1',
-      name: isAr ? 'تقرير الحضور والانصراف والغياب' : 'Attendance & Absenteeism Audit',
-      description: isAr ? 'سجل تفصيلي لنسب الغياب، التأخير، وساعات العمل الكلية' : 'Overview of corporate attendance rates, total hours worked, and late logs.',
-      icon: <Clock className="text-[#A11212]" size={20} />,
-      metric: `${metrics.attendanceRate} Attendance Rate Today`,
-      trend: metrics.attendanceLogged ? `${metrics.presentToday} of ${metrics.totalEmployees} present today` : 'No attendance recorded today',
-      category: 'attendance'
-    },
-    {
-      id: 'rep-2',
-      name: isAr ? 'بيان الرواتب والموازنة الشهرية' : 'Payroll Budget & Disbursal Report',
-      description: isAr ? 'تفاصيل الرواتب المصروفة، البدلات، الخصومات وموازنات الأقسام' : 'Summary of basic salary packages, housing/transport allowances, and deductions.',
-      icon: <DollarSign className="text-green-700" size={20} />,
-      metric: `${metrics.totalPayrollDisbursed} Monthly Salary Bill`,
-      trend: `${metrics.salariesOnFile} of ${metrics.totalEmployees} staff have a salary on file`,
-      category: 'payroll'
-    },
-    {
-      id: 'rep-3',
-      name: isAr ? 'رصد أرصدة واستخدام الإجازات' : 'Leave Balance & Utilization Tracker',
-      description: isAr ? 'مستويات استهلاك الإجازات السنوية والمرضية للموظفين' : 'Analysis of annual leave utilization and sick leave wage schedules.',
-      icon: <Calendar className="text-blue-700" size={20} />,
-      metric: `${metrics.avgLeaveBalance} Avg. Annual Balance`,
-      trend: `${metrics.balancesCount} leave balances recorded`,
-      category: 'leave'
-    },
-    {
-      id: 'rep-4',
-      name: isAr ? 'الدوران الوظيفي وحجم الكادر' : 'Workforce Headcount & Pipeline Report',
-      description: isAr ? 'بيانات التعيينات الجديدة ونسب الاستقالات وإنهاء الخدمة' : 'Metrics outlining hiring velocity, open roles, and department transfers.',
-      icon: <Users className="text-amber-700" size={20} />,
-      metric: `${metrics.totalEmployees} Active Staff Members`,
-      trend: `${metrics.activeRecruits} candidates in the hiring pipeline`,
-      category: 'headcount'
+    if (tab === 'payroll') {
+      const runs: any[] = raw.payroll;
+      let net = 0, paid = 0, unpaid = 0, paidN = 0;
+      const byDept = new Map<string, { n: number; net: number }>();
+      const rows: Cell[][] = runs.map(r => {
+        const p = personById.get(r.employee_id);
+        const allow = Number(r.housing_allowance || 0) + Number(r.transport_allowance || 0) + Number(r.other_allowance || 0);
+        const extra = Number(r.bonuses || 0) + Number(r.incentives || 0);
+        const amount = Number(r.net_salary || 0);
+        const isPaid = lower(r.status) === 'paid';
+        net += amount; if (isPaid) { paid += amount; paidN++; } else unpaid += amount;
+        const dept = deptLabel(p?.dept || '');
+        const cur = byDept.get(dept) || { n: 0, net: 0 };
+        byDept.set(dept, { n: cur.n + 1, net: cur.net + amount });
+        return [p?.name || L('Unknown staff', 'موظف غير معروف'), dept, n3(Number(r.basic_salary || 0)), n3(allow), n3(Number(r.overtime || 0)), n3(extra), n3(Number(r.deductions || 0)), n3(amount), isPaid ? L('Paid', 'مدفوع') : L('Not paid', 'غير مدفوع')];
+      }).sort((a, c) => String(a[0]).localeCompare(String(c[0])));
+      return {
+        figures: [
+          { label: ['Total net pay', 'إجمالي صافي الرواتب'], value: `${n3(net)}`, note: ['OMR', 'ر.ع'] },
+          { label: ['Paid', 'مدفوع'], value: `${n3(paid)}`, note: [`${paidN} of ${runs.length} staff`, `${paidN} من ${runs.length} موظف`] },
+          { label: ['Not paid yet', 'غير مدفوع بعد'], value: `${n3(unpaid)}`, note: ['OMR', 'ر.ع'] },
+          { label: ['Payroll records', 'سجلات الرواتب'], value: runs.length, note: [`${staff.length} active staff`, `${staff.length} موظف نشط`] },
+        ],
+        tables: [
+          {
+            title: ['Payroll by employee (OMR)', 'الرواتب حسب الموظف (ر.ع)'],
+            cols: [['Employee', 'الموظف'], ['Department', 'القسم'], ['Basic', 'الأساسي'], ['Allowances', 'البدلات'], ['Overtime', 'الإضافي'], ['Bonus', 'المكافآت'], ['Deductions', 'الخصومات'], ['Net', 'الصافي'], ['Status', 'الحالة']],
+            rows, right: [2, 3, 4, 5, 6, 7], empty: [`No payroll records for ${raw.payrollMonth}. Create them on the Payroll page.`, `لا توجد سجلات رواتب لشهر ${raw.payrollMonth}. أنشئها من صفحة الرواتب.`],
+          },
+          {
+            title: ['Net pay by department (OMR)', 'صافي الرواتب حسب القسم (ر.ع)'],
+            cols: [['Department', 'القسم'], ['Staff', 'الموظفون'], ['Net pay', 'الصافي']],
+            rows: [...byDept.entries()].sort((a, c) => c[1].net - a[1].net).map(([k, v]) => [k, v.n, n3(v.net)]), right: [1, 2], empty: ['No data.', 'لا توجد بيانات.'],
+          },
+        ],
+      };
     }
+
+    if (tab === 'leave') {
+      const taken = new Map<string, { annual: number; sick: number; other: number }>();
+      let waiting = 0, totalTaken = 0;
+      raw.leave.forEach((l: any) => {
+        if (!String(l.start_date).startsWith(year)) return;
+        const p = personById.get(l.employee_id);
+        if (!p) return;
+        if (lower(l.status) === 'pending' && lower(l.hr_approval) !== 'approved' && lower(l.hr_approval) !== 'rejected' && lower(l.manager_approval) !== 'rejected') waiting++;
+        if (!approvedLeave(l)) return;
+        const days = Number(l.days || 0);
+        const cur = taken.get(p.id) || { annual: 0, sick: 0, other: 0 };
+        if (/annual/i.test(l.type || '')) cur.annual += days; else if (/sick/i.test(l.type || '')) cur.sick += days; else cur.other += days;
+        taken.set(p.id, cur); totalTaken += days;
+      });
+      let balSum = 0, balN = 0;
+      const rows: Cell[][] = sorted(staff).map(p => {
+        const bal = raw.balances.find((x: any) => personById.get(x.employee_id) === p);
+        const t = taken.get(p.id) || { annual: 0, sick: 0, other: 0 };
+        if (bal) { balSum += Number(bal.annual || 0); balN++; }
+        return [p.name, deptLabel(p.dept), bal ? Number(bal.annual ?? 0) : '—', bal ? Number(bal.sick ?? 0) : '—', t.annual, t.sick, t.other];
+      });
+      return {
+        figures: [
+          { label: ['Average annual balance', 'متوسط الرصيد السنوي'], value: balN ? `${(balSum / balN).toFixed(1)}` : '—', note: ['Days left, staff with a balance', 'أيام متبقية، للموظفين ذوي الرصيد'] },
+          { label: [`Leave taken in ${year}`, `الإجازات المأخوذة في ${year}`], value: totalTaken, note: ['Approved days', 'أيام معتمدة'] },
+          { label: ['Waiting for approval', 'بانتظار الاعتماد'], value: waiting, note: [`Requests in ${year}`, `طلبات ${year}`] },
+          { label: ['Staff with no balance', 'بلا رصيد مسجل'], value: rows.length - balN, note: ['Set it in Leave Management', 'حدده من إدارة الإجازات'] },
+        ],
+        tables: [{
+          title: [`Leave balances and leave taken in ${year}`, `أرصدة الإجازات والمأخوذ في ${year}`],
+          cols: [['Employee', 'الموظف'], ['Department', 'القسم'], ['Annual left', 'السنوية المتبقية'], ['Sick left', 'المرضية المتبقية'], ['Annual taken', 'سنوية مأخوذة'], ['Sick taken', 'مرضية مأخوذة'], ['Other taken', 'أخرى مأخوذة']],
+          rows, right: [2, 3, 4, 5, 6], empty: ['No staff found.', 'لا يوجد موظفون.'],
+        }],
+      };
+    }
+
+    if (tab === 'workforce') {
+      const dept = new Map<string, number>();
+      const nat = new Map<string, number>();
+      staff.forEach(p => {
+        const dn = deptLabel(p.dept); dept.set(dn, (dept.get(dn) || 0) + 1);
+        const nn = p.nationality || L('Not set', 'غير محدد'); nat.set(nn, (nat.get(nn) || 0) + 1);
+      });
+      const known = staff.filter(p => p.nationality);
+      const omani = known.filter(p => resolveEmployeeCategory({ nationality: p.nationality }) === 'Omani').length;
+      const joined = sorted(staff.filter(p => p.joined.startsWith(year)));
+      const left = raw.terminations.filter((t: any) => String(t.last_working_day || '').startsWith(year) && personById.get(t.employee_id)?.terminated);
+      const pipeline = raw.recruits.filter((r: any) => r.placement_status !== 'placed' && ['cv_received', 'shortlisted', 'interview_scheduled', 'interview_done'].includes(r.stage)).length;
+      const share = (map: Map<string, number>): Cell[][] => [...map.entries()].sort((a, c) => c[1] - a[1]).map(([k, v]) => [k, v, pct(v, staff.length)]);
+      return {
+        figures: [
+          { label: ['Active staff', 'الموظفون النشطون'], value: staff.length, note: ['Not including waiting hires', 'بدون المعينين بالانتظار'] },
+          { label: ['Omani share', 'نسبة العمانيين'], value: pct(omani, known.length), note: [`${omani} of ${known.length} with nationality set`, `${omani} من ${known.length} (الجنسية محددة)`] },
+          { label: [`Joined in ${year}`, `انضموا في ${year}`], value: joined.length, note: [`Left: ${left.length}`, `غادروا: ${left.length}`] },
+          { label: ['In hiring pipeline', 'في مسار التوظيف'], value: pipeline, note: ['CV, shortlist, interview', 'سيرة، قائمة، مقابلة'] },
+        ],
+        tables: [
+          { title: ['Staff by department', 'الموظفون حسب القسم'], cols: [['Department', 'القسم'], ['Staff', 'العدد'], ['Share', 'النسبة']], rows: share(dept), right: [1, 2], empty: ['No staff.', 'لا يوجد موظفون.'] },
+          { title: ['Staff by nationality', 'الموظفون حسب الجنسية'], cols: [['Nationality', 'الجنسية'], ['Staff', 'العدد'], ['Share', 'النسبة']], rows: share(nat), right: [1, 2], empty: ['No staff.', 'لا يوجد موظفون.'] },
+          { title: [`Joined in ${year}`, `انضموا في ${year}`], cols: [['Employee', 'الموظف'], ['Department', 'القسم'], ['Joined', 'تاريخ الانضمام']], rows: joined.map(p => [p.name, deptLabel(p.dept), p.joined]), empty: ['Nobody joined this year.', 'لم ينضم أحد هذا العام.'] },
+          {
+            title: [`Left in ${year}`, `غادروا في ${year}`], cols: [['Employee', 'الموظف'], ['Department', 'القسم'], ['Last day', 'آخر يوم'], ['Reason', 'السبب']],
+            rows: left.map((t: any) => { const p = personById.get(t.employee_id)!; return [p.name, deptLabel(p.dept), t.last_working_day, t.reason]; }), empty: ['Nobody left this year.', 'لم يغادر أحد هذا العام.'],
+          },
+        ],
+      };
+    }
+
+    // Expiring documents and contracts
+    const limit = ymd(new Date(Date.now() + 60 * 86400000));
+    const items: { name: string; dept: string; item: string; date: string }[] = [];
+    raw.documents.forEach((d: any) => {
+      const p = personById.get(d.employee_id);
+      if (p && !p.terminated && d.expiry_date && d.expiry_date <= limit) items.push({ name: p.name, dept: deptLabel(p.dept), item: d.doc_name || d.doc_type || L('Document', 'مستند'), date: d.expiry_date });
+    });
+    raw.contracts.forEach((c: any) => {
+      const p = personById.get(c.employee_id);
+      if (p && !p.terminated && c.end_date && c.end_date <= limit && !['Renewed', 'Terminated'].includes(c.status)) items.push({ name: p.name, dept: deptLabel(p.dept), item: `${L('Contract', 'عقد')}${c.type ? ` (${c.type})` : ''}`, date: c.end_date });
+    });
+    items.sort((a, c) => a.date.localeCompare(c.date));
+    const left = (date: string) => daysBetween(today, date);
+    return {
+      figures: [
+        { label: ['Already expired', 'منتهية بالفعل'], value: items.filter(i => left(i.date) < 0).length, note: ['Needs action now', 'تحتاج إجراءً الآن'] },
+        { label: ['Within 30 days', 'خلال 30 يوماً'], value: items.filter(i => left(i.date) >= 0 && left(i.date) <= 30).length, note: ['Starting today', 'من اليوم'] },
+        { label: ['Within 60 days', 'خلال 60 يوماً'], value: items.filter(i => left(i.date) > 30).length, note: ['31 to 60 days', 'من 31 إلى 60 يوماً'] },
+        { label: ['Total items', 'الإجمالي'], value: items.length, note: ['Documents and contracts', 'مستندات وعقود'] },
+      ],
+      tables: [{
+        title: ['Expiring in the next 60 days (and already expired)', 'تنتهي خلال 60 يوماً (والمنتهية)'],
+        cols: [['Employee', 'الموظف'], ['Department', 'القسم'], ['Item', 'البند'], ['Expires', 'تاريخ الانتهاء'], ['Days', 'الأيام']],
+        rows: items.map(i => [i.name, i.dept, i.item, i.date, left(i.date) < 0 ? (isAr ? `منتهٍ منذ ${-left(i.date)}` : `${-left(i.date)} overdue`) : (isAr ? `باقي ${left(i.date)}` : `${left(i.date)} left`)]),
+        empty: ['Nothing expires in the next 60 days.', 'لا شيء ينتهي خلال 60 يوماً.'],
+      }],
+      note: ['Taken from the HR Documents and Contracts pages.', 'مأخوذة من صفحتي المستندات والعقود.'],
+    };
+  }, [raw, tab, month, staff, personById, deptLabel, today, isAr, L]);
+
+  const tabs: [Tab, string][] = [
+    ['attendance', L('Attendance', 'الحضور')], ['payroll', L('Payroll', 'الرواتب')], ['leave', L('Leave', 'الإجازات')],
+    ['workforce', L('Workforce', 'القوى العاملة')], ['expiry', L('Expiring documents', 'المستندات المنتهية')],
   ];
+  const tabTitle = (t: Tab) => ({ attendance: 'Attendance report', payroll: 'Payroll report', leave: 'Leave report', workforce: 'Workforce report', expiry: 'Expiring documents and contracts' }[t]);
+  const period = tab === 'expiry' ? `As of ${today}` : tab === 'workforce' ? `Year ${month.slice(0, 4)}` : tab === 'leave' ? `Balances today, leave taken in ${month.slice(0, 4)}` : month;
 
-  const handleExportCSV = (report: ReportCategory) => {
-    const rows = [
-      ['Metric Name', 'Value', 'Status'],
-      ['Report Title', report.name, 'Generated'],
-      ['Primary Metric', report.metric, 'Active'],
-      ['Details', report.trend, 'Live'],
-      ['Total Active Workforce', metrics.totalEmployees.toString(), 'Operational'],
-      ['Export Date', new Date().toISOString(), 'Completed']
-    ];
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + rows.map(e => e.map(x => `"${x}"`).join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
+  /* ── Export ── */
+  const exportCsv = () => {
+    if (!report) return;
+    const esc = (v: Cell) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines: string[] = [esc(`${tabTitle(tab)} - ${period}`), ''];
+    report.figures.forEach(f => lines.push([esc(b(f.label)), esc(f.value)].join(',')));
+    report.tables.forEach(t => {
+      lines.push('', esc(b(t.title)), t.cols.map(c => esc(b(c))).join(','));
+      t.rows.forEach(r => lines.push(r.map(esc).join(',')));
+    });
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Maisarah_${report.id}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
+    link.href = URL.createObjectURL(blob);
+    link.download = `HR_${tab}_${month}.csv`;
     link.click();
-    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
   };
 
-  const handleExportPDF = (report: ReportCategory) => {
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const brandRed = [161, 18, 18];
-    const charcoal = [26, 26, 26];
-    const grayText = [110, 110, 110];
-
-    // Top Accent
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.rect(0, 0, 210, 8, 'F');
-
-    doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(20);
-    doc.text('MAISARAH GROUP HR INTELLIGENCE', 14, 24);
-
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.text(`Official Executive Report | Generated on ${new Date().toLocaleString()}`, 14, 30);
-
-    doc.setDrawColor(220, 220, 220);
-    doc.line(14, 34, 196, 34);
-
-    let y = 48;
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.text(report.name.toUpperCase(), 14, y);
-
-    y += 8;
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.text(report.description, 14, y);
-
-    y += 16;
-    doc.setFillColor(248, 248, 248);
-    doc.roundedRect(14, y, 182, 35, 3, 3, 'FD');
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
-    doc.text('KEY EXECUTIVE BENCHMARKS:', 20, y + 10);
-
-    doc.setTextColor(charcoal[0], charcoal[1], charcoal[2]);
+  const exportPdf = () => {
+    if (!report) return;
+    const widest = Math.max(...report.tables.map(t => t.cols.length));
+    const doc = new jsPDF({ orientation: widest > 6 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth();
+    const H = doc.internal.pageSize.getHeight();
+    const usable = W - 28;
+    let y = 0;
+    const header = () => {
+      doc.setFillColor(161, 18, 18); doc.rect(0, 0, W, 6, 'F');
+      doc.setTextColor(161, 18, 18); doc.setFont('Helvetica', 'bold'); doc.setFontSize(16); doc.text('MAISARAH GROUP', 14, 17);
+      doc.setTextColor(26, 26, 26); doc.setFontSize(12); doc.text(tabTitle(tab), 14, 24);
+      doc.setTextColor(110, 110, 110); doc.setFont('Helvetica', 'normal'); doc.setFontSize(8);
+      doc.text(`${period} | Generated ${today}${myName ? ` by ${myName}` : ''}`, 14, 29);
+      y = 36;
+    };
+    const room = (h: number) => { if (y + h > H - 14) { doc.addPage(); header(); } };
+    header();
     doc.setFontSize(9);
-    doc.text(`Primary Metric Result: ${report.metric}`, 20, y + 18);
-    doc.text(`Details: ${report.trend}`, 20, y + 25);
-
-    y += 48;
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text('Departmental Workforce Distribution Breakdown:', 14, y);
-
-    y += 8;
-    metrics.deptRatios.forEach(d => {
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.text(`• ${d.name}: ${d.count} Staff Members (${d.pct}%)`, 20, y);
+    report.figures.forEach(f => { room(6); doc.setTextColor(110, 110, 110); doc.text(f.label[0], 14, y); doc.setTextColor(26, 26, 26); doc.setFont('Helvetica', 'bold'); doc.text(String(f.value), 70, y); doc.setFont('Helvetica', 'normal'); y += 5.5; });
+    y += 3;
+    report.tables.forEach(t => {
+      room(20);
+      doc.setFont('Helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(161, 18, 18); doc.text(t.title[0], 14, y); y += 6;
+      if (!t.rows.length) { doc.setFont('Helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 110, 110); doc.text(t.empty[0], 14, y); y += 8; return; }
+      const w = usable / t.cols.length;
+      const drawHead = () => {
+        doc.setFillColor(243, 243, 243); doc.rect(14, y - 4, usable, 6, 'F');
+        doc.setFont('Helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(26, 26, 26);
+        t.cols.forEach((c, i) => doc.text(c[0], t.right?.includes(i) ? 14 + w * (i + 1) - 1.5 : 14 + w * i + 1.5, y, { align: t.right?.includes(i) ? 'right' : 'left' }));
+        y += 5;
+      };
+      drawHead();
+      doc.setFont('Helvetica', 'normal'); doc.setTextColor(50, 50, 50);
+      t.rows.forEach(r => {
+        if (y + 6 > H - 14) { doc.addPage(); header(); drawHead(); doc.setFont('Helvetica', 'normal'); doc.setTextColor(50, 50, 50); }
+        r.forEach((v, i) => {
+          const text = String(doc.splitTextToSize(String(v), w - 3)[0] ?? '');
+          doc.text(text, t.right?.includes(i) ? 14 + w * (i + 1) - 1.5 : 14 + w * i + 1.5, y, { align: t.right?.includes(i) ? 'right' : 'left' });
+        });
+        doc.setDrawColor(235, 235, 235); doc.line(14, y + 1.8, 14 + usable, y + 1.8);
+        y += 5.5;
+      });
       y += 6;
     });
-
-    y += 20;
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(grayText[0], grayText[1], grayText[2]);
-    doc.text('Certified by Maisarah Group HR Executive Operations Portal.', 105, 275, { align: 'center' });
-
-    doc.save(`Maisarah_Report_${report.id}.pdf`);
+    if (report.note) { room(8); doc.setFontSize(7.5); doc.setTextColor(110, 110, 110); doc.text(doc.splitTextToSize(report.note[0], usable), 14, y); }
+    doc.save(`HR_${tab}_${month}.pdf`);
   };
 
-  const selectedReport = REPORTS.find(r => r.id === selectedReportId) || REPORTS[0];
+  const card = 'rounded-xl border border-gray-200 bg-white';
+  const control = 'cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 outline-none';
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Header */}
-      <div>
-        <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-          <BarChart3 className="text-[#A11212]" size={24} />
-          {isAr ? 'مركز التقارير والتحليلات الحية' : 'HR Reports & Intelligence'}
-        </h2>
-        <p className="text-xs text-gray-500 font-bold">
-          {isAr ? 'استخراج وتصدير تقارير الحضور والرواتب والموازنة بتنسيقات PDF و CSV' : 'Compile and export live metrics concerning attendance, budgets, and workforce audits'}
-        </p>
-      </div>
-
-      {/* Main Grid */}
-      <div className="flex flex-col lg:flex-row gap-6 min-h-[500px]">
-        {/* Left Side: Report Categories list */}
-        <div className="w-full lg:w-1/3 bg-white rounded-2xl border border-gray-100 p-4 space-y-2 shadow-sm">
-          <h3 className="text-xs font-black text-gray-500 uppercase tracking-widest px-1 mb-3">
-            {isAr ? 'التقارير المتاحة' : 'Available Reports'}
-          </h3>
-          <div className="space-y-2">
-            {REPORTS.map(rep => (
-              <button
-                key={rep.id}
-                onClick={() => setSelectedReportId(rep.id)}
-                className={`w-full p-4 rounded-xl flex items-start gap-3 border transition-all text-start ${
-                  selectedReportId === rep.id
-                    ? 'bg-[#A11212]/5 border-[#A11212] shadow-xs'
-                    : 'bg-white border-gray-100 hover:bg-gray-50'
-                }`}
-              >
-                <div className="w-10 h-10 bg-gray-50 rounded-lg flex items-center justify-center flex-shrink-0 border border-gray-100">
-                  {rep.icon}
-                </div>
-                <div>
-                  <h4 className="font-black text-xs text-gray-900">{rep.name}</h4>
-                  <p className="text-[9px] text-gray-500 font-medium mt-0.5">{rep.metric}</p>
-                </div>
-              </button>
-            ))}
-          </div>
+    <div className="mx-auto max-w-7xl space-y-5 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">{L('HR Reports', 'تقارير الموارد البشرية')}</h1>
+          <p className="text-sm text-gray-500">{L('Real figures and tables from the HR records. Export them to Excel (CSV) or PDF.', 'أرقام وجداول حقيقية من سجلات الموارد البشرية. صدّرها إلى Excel (CSV) أو PDF.')}</p>
         </div>
-
-        {/* Right Side: Preview & Export Panel */}
-        <div className="flex-1 bg-white rounded-2xl border border-gray-100 p-6 shadow-sm flex flex-col justify-between">
-          <div className="space-y-6">
-            <div className="flex justify-between items-start pb-6 border-b border-gray-100 flex-wrap gap-4">
-              <div>
-                <h3 className="font-black text-sm text-gray-900">{selectedReport.name}</h3>
-                <p className="text-[10px] text-gray-500 font-bold mt-1">{selectedReport.description}</p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handleExportCSV(selectedReport)}
-                  className="bg-gray-50 border border-gray-200 text-gray-700 hover:text-[#A11212] hover:border-[#A11212] text-[10px] font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1 transition-colors"
-                >
-                  <Download size={14} /> Export CSV
-                </button>
-                <button
-                  onClick={() => handleExportPDF(selectedReport)}
-                  className="bg-gray-900 text-white text-[10px] font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl flex items-center gap-1 hover:bg-gray-800 transition-colors"
-                >
-                  <FileText size={14} /> Export PDF
-                </button>
-              </div>
-            </div>
-
-            {/* Data Visualization Summary */}
-            <div className="space-y-4">
-              <h4 className="text-[10px] font-black text-[#A11212] uppercase tracking-wider">
-                {isAr ? 'أبرز مؤشرات التقرير' : 'Report Highlights Summary'}
-              </h4>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-gray-50 p-4 rounded-xl space-y-1 border border-gray-100">
-                  <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">
-                    {isAr ? 'المعيار الأساسي المباشر' : 'Current Period Benchmark'}
-                  </p>
-                  <p className="text-lg font-black text-gray-900">{selectedReport.metric}</p>
-                </div>
-                <div className="bg-gray-50 p-4 rounded-xl space-y-1 border border-gray-100">
-                  <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">
-                    {isAr ? 'التفاصيل' : 'Details'}
-                  </p>
-                  <p className="text-lg font-black text-green-700">{selectedReport.trend}</p>
-                </div>
-              </div>
-
-              {/* Department breakdown graph */}
-              <div className="border border-gray-100 rounded-xl p-5 space-y-3">
-                <h5 className="text-[10px] font-black text-gray-700 uppercase tracking-widest">
-                  {isAr ? 'نسب الكادر بين الأقسام' : 'Corporate Workforce Ratios'}
-                </h5>
-                <div className="space-y-3 pt-1">
-                  {metrics.deptRatios.length === 0 && (
-                    <p className="text-[10px] font-bold text-gray-400">{loading ? '…' : (isAr ? 'لا توجد بيانات.' : 'No staff data yet.')}</p>
-                  )}
-                  {metrics.deptRatios.map((d, i) => (
-                    <div key={d.name}>
-                      <div className="flex justify-between text-[10px] font-bold text-gray-500 mb-1">
-                        <span>{d.name}</span>
-                        <span>{d.count} ({d.pct}%)</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-700"
-                          style={{
-                            width: `${d.pct}%`,
-                            backgroundColor: i === 0 ? '#A11212' : i === 1 ? '#1a56db' : i === 2 ? '#057a55' : '#64748b'
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {fetching && !loading && <Loader2 size={16} className="animate-spin text-gray-400" />}
+          {tab !== 'expiry' && (
+            <input type="month" aria-label={L('Month', 'الشهر')} value={month} max={today.slice(0, 7)} onChange={e => e.target.value && setMonth(e.target.value)} className={control} />
+          )}
+          <button type="button" onClick={exportCsv} disabled={!report} className={`${control} disabled:opacity-40`}>{L('Export CSV', 'تصدير CSV')}</button>
+          <button type="button" onClick={exportPdf} disabled={!report} className="cursor-pointer rounded-lg bg-[#A11212] px-4 py-2 text-sm font-medium text-white hover:bg-[#800e0e] disabled:opacity-40">{L('Export PDF', 'تصدير PDF')}</button>
         </div>
       </div>
+
+      {problems.length > 0 && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{L('Could not load', 'تعذر تحميل')}: {problems.join(' | ')}</p>}
+
+      <div className="flex flex-wrap items-center gap-1 border-b border-gray-200">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setTab(id)} className={`-mb-px cursor-pointer border-b-2 px-3 py-2 text-sm font-medium ${tab === id ? 'border-[#A11212] text-[#A11212]' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{label}</button>
+        ))}
+      </div>
+
+      {loading || !report ? (
+        <div className="flex justify-center py-24 text-gray-400"><Loader2 className="animate-spin" size={28} /></div>
+      ) : (
+        <>
+          <section className={`${card} p-4`}>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:divide-x lg:divide-gray-100 rtl:lg:divide-x-reverse">
+              {report.figures.map(f => (
+                <div key={f.label[0]} className="lg:px-4 first:lg:ps-0">
+                  <p className="text-sm text-gray-500">{b(f.label)}</p>
+                  <p className="mt-1 text-2xl font-semibold text-gray-900">{f.value}</p>
+                  <p className="text-xs text-gray-500">{b(f.note)}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {report.tables.map(t => (
+            <section key={t.title[0]} className={card}>
+              <h2 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-900">{b(t.title)} <span className="font-normal text-gray-400">· {t.rows.length}</span></h2>
+              {t.rows.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-400">{b(t.empty)}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-gray-50 text-xs text-gray-500">
+                        {t.cols.map((c, i) => <th key={c[0]} className={`px-4 py-2 font-medium ${t.right?.includes(i) ? 'text-end' : 'text-start'}`}>{b(c)}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {t.rows.map((r, ri) => (
+                        <tr key={ri} className="hover:bg-gray-50">
+                          {r.map((v, i) => <td key={i} className={`whitespace-nowrap px-4 py-2 ${i === 0 ? 'font-medium text-gray-900' : 'text-gray-700'} ${t.right?.includes(i) ? 'text-end tabular-nums' : 'text-start'}`}>{v}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          ))}
+          {report.note && <p className="text-xs text-gray-500">{b(report.note)}</p>}
+        </>
+      )}
     </div>
   );
 }
