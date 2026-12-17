@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Plus, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { getDepartmentById } from '../../config/departments';
 import { supabase } from '../../lib/supabaseClient';
 import { resolveEmployeeCategory } from '../../utils/workScheduleConfig';
@@ -25,7 +25,8 @@ interface Pipeline { cv: number; shortlisted: number; interview: number; offered
 
 const CARD = 'rounded-xl border border-gray-200 bg-white';
 const BUTTON = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 hover:border-[#A11212] hover:text-[#A11212] cursor-pointer disabled:opacity-50';
-const PRIMARY = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#8a0f0f] cursor-pointer';
+const SLICES = ['#A11212', '#E0883A', '#2F6FB5', '#2E9E6B', '#7A5BB5', '#D4A72C', '#C2557A', '#5B8A99', '#8B6B4A'];
+const GREY = '#D1D5DB';
 const LINK = 'cursor-pointer text-xs font-bold text-[#A11212] hover:underline';
 
 const EMPTY: Stats = {
@@ -262,7 +263,6 @@ export default function HRDashboard() {
         </div>
         <div className="flex gap-2">
           <button type="button" className={BUTTON} onClick={() => { setLoading(true); load(); }} aria-label={t('Refresh', 'تحديث')}><RefreshCw size={13} className={loading ? 'animate-spin' : ''} />{t('Refresh', 'تحديث')}</button>
-          <button type="button" className={PRIMARY} onClick={() => navigate('/hr/employees')}><Plus size={14} />{t('Add employee', 'إضافة موظف')}</button>
         </div>
       </div>
 
@@ -315,18 +315,48 @@ export default function HRDashboard() {
 
             <div className={CARD}>
               {header(t('Staff by department', 'الموظفون حسب القسم'), '/hr/employees')}
-              <div className="space-y-3 p-4">
-                {depts.length === 0 && <p className="py-4 text-center text-xs font-medium text-gray-400">{t('No staff yet.', 'لا يوجد موظفون.')}</p>}
-                {depts.map(d => (
-                  <div key={d.key || 'none'}>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className="font-medium text-gray-700">{d.name}</span>
-                      <span className="font-bold text-gray-900">{d.count}</span>
+              {depts.length === 0 ? (
+                <p className="py-10 text-center text-xs font-medium text-gray-400">{t('No staff yet.', 'لا يوجد موظفون.')}</p>
+              ) : (
+                <div className="p-4">
+                  <div className="flex items-center gap-4">
+                    <div className="relative h-32 w-32 shrink-0">
+                      <svg viewBox="0 0 36 36" className="h-32 w-32 -rotate-90" role="img" aria-label={t('Staff by department', 'الموظفون حسب القسم')}>
+                        <circle cx="18" cy="18" r="14" fill="none" stroke="#F3F4F6" strokeWidth="5" />
+                        {(() => {
+                          const C = 2 * Math.PI * 14;
+                          let used = 0;
+                          return depts.map((d, i) => {
+                            const len = (d.count / (stats.total || 1)) * C;
+                            const el = <circle key={d.key || 'none'} cx="18" cy="18" r="14" fill="none" stroke={d.key ? SLICES[i % SLICES.length] : GREY} strokeWidth="5" strokeDasharray={`${Math.max(len - 0.6, 0)} ${C}`} strokeDashoffset={-used} />;
+                            used += len;
+                            return el;
+                          });
+                        })()}
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="text-2xl font-semibold text-gray-900">{stats.total}</span>
+                        <span className="text-[11px] text-gray-500">{t('staff', 'موظف')}</span>
+                      </div>
                     </div>
-                    <div className="h-1.5 rounded-full bg-gray-100"><div className="h-1.5 rounded-full bg-[#A11212]" style={{ width: `${Math.min((d.count / (stats.total || 1)) * 100, 100)}%` }} /></div>
+                    <div className="min-w-0 flex-1 space-y-1 text-xs">
+                      <p className="text-gray-500">{t(`${depts.length} departments`, `${depts.length} أقسام`)}</p>
+                      <p className="truncate font-semibold text-gray-900">{t('Largest', 'الأكبر')}: {depts[0].name}</p>
+                      <p className="text-gray-500">{depts[0].count} {t('people', 'أشخاص')} · {Math.round((depts[0].count / (stats.total || 1)) * 100)}%</p>
+                    </div>
                   </div>
-                ))}
-              </div>
+                  <ul className="mt-4 divide-y divide-gray-100 text-xs">
+                    {depts.map((d, i) => (
+                      <li key={d.key || 'none'} className="flex items-center gap-2 py-2">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: d.key ? SLICES[i % SLICES.length] : GREY }} />
+                        <span className="min-w-0 flex-1 truncate text-gray-700">{d.name}</span>
+                        <span className="w-9 text-end text-gray-400">{Math.round((d.count / (stats.total || 1)) * 100)}%</span>
+                        <span className="w-6 text-end font-semibold text-gray-900">{d.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
 
