@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { Check, Download, Loader2, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Ban, Check, Download, Loader2, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import ComboWork from '../../components/crm/ComboWork';
 import { Modal } from '../../components/manager/ClientForm';
+import { hrConfirm } from '../../components/common/confirm';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { logActivity } from '../../lib/activityLogger';
@@ -277,12 +278,31 @@ export default function DepartmentHeadWorkspace() {
     if (ok) setEditing(null);
   };
 
-  const remove = (w: any) => {
-    if (!window.confirm(`${t('Delete this work?', 'حذف هذا العمل؟')}\n${w.title} — ${clientName(w.clients)}`)) return;
+  // A work is cancelled, not deleted: the record stays for Accounts and cancelled works never count
+  const cancelWork = async (w: any) => {
+    const ok = await hrConfirm({
+      title: t('Cancel this work?', 'إلغاء هذا العمل؟'),
+      message: `${w.title} — ${clientName(w.clients)}\n${t('It will leave the lists and stop counting. The record is kept.', 'سيختفي من القوائم ولن يحسب. يبقى السجل محفوظاً.')}`,
+      confirmText: t('Cancel work', 'إلغاء العمل'),
+      cancelText: t('Keep it', 'إبقاؤه'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     run(w.id, async () => {
-      const { data: gone, error } = await supabase.from('services').delete().eq('id', w.id).select('id');
-      return error?.message || (gone?.length ? '' : t('Not deleted. You may not have permission.', 'لم يتم الحذف. قد لا تملك الصلاحية.'));
-    }, t('Deleted.', 'تم الحذف.'));
+      const { data: saved, error } = await supabase.from('services')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', w.id).select('id');
+      if (error) return error.message;
+      if (!saved?.length) return t('Not cancelled. You may not have permission.', 'لم يتم الإلغاء. قد لا تملك الصلاحية.');
+      if (w.employee_id && w.employee_id !== user?.id) {
+        await sendWorkNotices([{
+          recipientId: w.employee_id,
+          serviceId: w.id,
+          title: t('A work was cancelled', 'تم إلغاء عمل'),
+          message: [w.title, clientName(w.clients)].filter(Boolean).join(' — '),
+        }]);
+      }
+      return '';
+    }, t('Cancelled.', 'تم الإلغاء.'));
   };
 
   const decideLeave = (leave: Leave, decision: 'Approved' | 'Rejected') =>
@@ -330,7 +350,7 @@ export default function DepartmentHeadWorkspace() {
         </>
       )}
       <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => edit(w)} aria-label={t('Edit', 'تعديل')}><Pencil size={13} /></button>
-      <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => remove(w)} aria-label={t('Delete', 'حذف')}><Trash2 size={13} /></button>
+      <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => cancelWork(w)} aria-label={t('Cancel work', 'إلغاء العمل')} title={t('Cancel work', 'إلغاء العمل')}><Ban size={13} /></button>
     </>
   );
 

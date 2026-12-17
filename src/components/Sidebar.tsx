@@ -4,6 +4,7 @@ import { ChevronDown, LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
+import { countWaitingReview } from '../utils/headBadge';
 import { APPROVAL_TABLES, countPendingApprovals } from '../utils/pendingApprovals';
 import { CHATS_READ_EVENT, countUnreadMessages } from '../utils/unreadMessages';
 import { getMenuItems, type MenuItem } from './navigation';
@@ -20,11 +21,12 @@ const readOpen = (): Record<string, boolean> => {
 
 const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: () => void }) => {
   const { t, i18n } = useTranslation();
-  const { role, signOut } = useAuth();
+  const { role, user, signOut } = useAuth();
   const isAr = i18n.language === 'ar';
   const location = useLocation();
   const [waiting, setWaiting] = useState(0);
   const [unread, setUnread] = useState(0);
+  const [reviewing, setReviewing] = useState(0);
   const [open, setOpen] = useState<Record<string, boolean>>(readOpen);
 
   // Number beside Approvals for the manager, kept up to date
@@ -41,6 +43,25 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
       supabase.removeChannel(channel);
     };
   }, [role, location.pathname]);
+
+  // Number beside Department works for a department head: works waiting for their review
+  useEffect(() => {
+    if (role !== 'department_head' || !user?.id) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => void countWaitingReview(user.id).then(count => { if (alive) setReviewing(count); });
+    const later = () => { clearTimeout(timer); timer = setTimeout(load, 600); };
+    load();
+    const channel = supabase
+      .channel('sidebar-review')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, later)
+      .subscribe();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [role, user?.id]);
 
   // Number beside Messages for the manager: unread chat messages
   useEffect(() => {
@@ -64,7 +85,8 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
   }, [role, location.pathname]);
 
   const items = getMenuItems(role, isAr, t, waiting)
-    .map(item => (item.path === '/manager/messages' ? { ...item, badge: unread } : item));
+    .map(item => (item.path === '/manager/messages' ? { ...item, badge: unread }
+      : item.path === '/hod/works' ? { ...item, badge: reviewing } : item));
 
   // Group the items under their section headings
   const groups: { title: string; items: MenuItem[] }[] = [];
