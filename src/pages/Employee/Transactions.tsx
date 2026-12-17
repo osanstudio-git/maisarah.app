@@ -29,12 +29,14 @@ import {
   List,
   Edit,
   Ban,
-  Plus
+  Plus,
+  RotateCcw,
+  Undo2
 } from 'lucide-react';
-import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry } from '../../utils/dsrSync';
+import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry, dsrCollectedAmount } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { departmentOfJob, loadStaff, type StaffMember } from '../../utils/assignWork';
-import { completeWork, reviewersOf, sendForReview } from '../../utils/workReview';
+import { completeWork, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { debounce } from '../../utils/debounce';
@@ -75,6 +77,10 @@ export interface ServiceTask {
     email?: string | null;
     phone?: string | null;
   } | null;
+  /** money already received for this work, from the Sales Register */
+  paid_amount?: number;
+  /** the work already has a line in the Sales Register */
+  has_dsr?: boolean;
   invoices?: Array<{
     id: string;
     invoice_number: string;
@@ -188,6 +194,23 @@ export default function Transactions() {
   const [selectedTaskForPayment, setSelectedTaskForPayment] = useState<ServiceTask | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState<string | null>(null);
 
+  // Confirmation before a status change
+  interface Confirm {
+    title: string;
+    lines: string[];
+    warn?: string;
+    label: string;
+    danger?: boolean;
+    askNote?: boolean;
+    alt?: { label: string; run: () => void };
+    run: (note: string) => Promise<string>;
+  }
+  const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
+  const [confirmNote, setConfirmNote] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [payError, setPayError] = useState('');
+  const [extraOk, setExtraOk] = useState(false);
+
   // Payment Form State
   const [paymentData, setPaymentData] = useState({
     amount: '',
@@ -256,6 +279,22 @@ export default function Transactions() {
       const rawServices = servicesRes.data || [];
       const rawInvoices = invoicesRes.data || [];
 
+      // money already received, from the Sales Register (read in small groups so the list is never cut off)
+      const serviceIds = (rawServices as any[]).map(s => s.id).filter(Boolean);
+      const paidMap = new Map<string, number>();
+      const inRegister = new Set<string>();
+      for (let i = 0; i < serviceIds.length; i += 100) {
+        const { data: lines, error: linesErr } = await supabase
+          .from('dsr_entries')
+          .select('service_id, status, amount, paid_amount')
+          .in('service_id', serviceIds.slice(i, i + 100));
+        if (linesErr) { console.warn('Sales Register lines not read:', linesErr.message); continue; }
+        (lines || []).forEach((l: any) => {
+          inRegister.add(l.service_id);
+          paidMap.set(l.service_id, +((paidMap.get(l.service_id) || 0) + dsrCollectedAmount(l)).toFixed(3));
+        });
+      }
+
       // Map invoices by service_id
       const invoicesMap = new Map<string, any[]>();
       rawInvoices.forEach((inv: any) => {
@@ -284,7 +323,9 @@ export default function Transactions() {
             clients: Array.isArray(task.clients)
               ? (task.clients[0] || null)
               : (task.clients || null),
-            invoices: invoicesMap.get(task.id) || []
+            invoices: invoicesMap.get(task.id) || [],
+            paid_amount: paidMap.get(task.id) || 0,
+            has_dsr: inRegister.has(task.id),
           };
         });
 
@@ -312,6 +353,12 @@ export default function Transactions() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'invoices' },
+        reload
+      )
+      // a payment changed in the Sales Register shows here too
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'dsr_entries' },
         reload
       )
       .subscribe();
@@ -449,12 +496,158 @@ export default function Transactions() {
     return { ...task, clients: client };
   };
 
-  const runReview = async (action: () => Promise<string>, done: string) => {
-    const error = await action();
-    setNotification(error
-      ? { show: true, title: isAr ? 'خطأ' : 'Error', message: error, type: 'error' }
-      : { show: true, title: isAr ? 'تم الحفظ' : 'Saved', message: done, type: 'success' });
-    fetchTasks();
+  // ── Status changes always ask first ───────────────────────────────────────
+  const L2 = (en: string, ar: string) => (isAr ? ar : en);
+  const money3 = (n: number) => (Number(n) || 0).toFixed(3);
+  const feeOf = (task: ServiceTask) => Number(task.charge_amount) || Number(task.budget) || 0;
+  const repeatsOf = (task: ServiceTask) => ['monthly', 'quarterly', 'half_yearly', 'annual', 'yearly', 'recurring'].includes(task.duration_type || '');
+  const balanceOf = (task: ServiceTask) => Math.max(0, +(feeOf(task) - (task.paid_amount || 0)).toFixed(3));
+  const workLine = (task: ServiceTask) => [task.title, task.clients?.company_name].filter(Boolean).join(' — ');
+
+  const ask = (box: Confirm) => { setConfirmNote(''); setConfirmBox(box); };
+
+  const submitConfirm = async () => {
+    if (!confirmBox) return;
+    setConfirming(true);
+    const done = (confirmBox as any).done as string;
+    const error = await confirmBox.run(confirmNote.trim());
+    setConfirming(false);
+    setConfirmBox(null);
+    if (error) setNotification({ show: true, title: L2('Not saved', 'لم يتم الحفظ'), message: error, type: 'error' });
+    else if (done) setNotification({ show: true, title: L2('Saved', 'تم الحفظ'), message: done, type: 'success' });
+    void fetchTasks(true);
+  };
+
+  /** Makes sure the work has a line in the Sales Register. Returns true when a line was added. */
+  const ensureRegisterLine = (task: ServiceTask): boolean => {
+    if (task.has_dsr) return false;
+    const fee = feeOf(task);
+    addDSREntry({
+      id: `dsr-task-${task.id}`,
+      date: new Date().toISOString().split('T')[0],
+      payment_date: '',
+      payment_method: '',
+      employee_name: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member',
+      employee_id: user?.id,
+      department_id: effectiveDeptId,
+      service: task.title,
+      company_name: task.clients?.company_name || 'Valued Client',
+      client_id: task.client_id || undefined,
+      cr_number: (task.clients as any)?.cr_number || '',
+      amount: fee,
+      gov_fee: Number(task.gov_fee) || 0,
+      ...dsrPayment(task.payment_status, fee),
+      payment_terms: task.duration_type === 'split_50' ? 'Advance Payment' : 'Full Upfront',
+      accountant_note: `Added when the work was completed: ${task.title}`,
+      invoice_issued: false,
+    });
+    void supabase.from('notifications').insert([{
+      sender_id: user?.id || null,
+      recipient_role: 'accountant',
+      service_id: task.id,
+      title: L2('Completed work added to the Sales Register', 'عمل مكتمل أضيف إلى سجل المبيعات'),
+      message: L2(`"${task.title}" was completed and added to the Sales Register (OMR ${money3(fee)}).`, `تم إنجاز "${task.title}" وإضافته إلى سجل المبيعات (${money3(fee)} ر.ع).`),
+      type: 'task_completed',
+    }]);
+    return true;
+  };
+
+  const askStart = (task: ServiceTask) => ask({
+    title: L2('Start this work?', 'بدء هذا العمل؟'),
+    lines: [
+      workLine(task),
+      L2('It moves to In Progress. A draft invoice and an unpaid line in the Sales Register are created for the accountant, if they are not there already.', 'سينتقل إلى قيد التنفيذ. تُنشأ مسودة فاتورة وسطر غير مدفوع في سجل المبيعات للمحاسب إن لم يكونا موجودين.'),
+    ],
+    label: L2('Start work', 'بدء العمل'),
+    run: async () => { await handleStartTask(task); return ''; },
+    done: '',
+  } as Confirm);
+
+  const askSendForReview = (task: ServiceTask) => ask({
+    title: L2('Send for review?', 'إرسال للمراجعة؟'),
+    lines: [workLine(task), L2('The department head will check it and either approve it or send it back with a note.', 'سيراجعه رئيس القسم ويعتمده أو يعيده مع ملاحظة.')],
+    label: L2('Send for review', 'إرسال للمراجعة'),
+    run: async () => sendForReview(reviewJob(task), team, isAr),
+    done: L2('Sent to the department head.', 'أرسلت إلى رئيس القسم.'),
+  } as Confirm);
+
+  const askComplete = (task: ServiceTask, approving: boolean) => {
+    const owing = balanceOf(task);
+    const unpaid = owing > 0 && feeOf(task) > 0 && !repeatsOf(task);
+    ask({
+      title: approving ? L2('Approve and complete?', 'اعتماد وإنجاز؟') : L2('Mark as completed?', 'تأكيد الإنجاز؟'),
+      lines: [
+        workLine(task),
+        `${L2('Fee', 'الرسوم')}: OMR ${money3(feeOf(task))}  ·  ${L2('Paid', 'المدفوع')}: OMR ${money3(task.paid_amount || 0)}  ·  ${L2('Left', 'المتبقي')}: OMR ${money3(owing)}`,
+        task.has_dsr
+          ? L2('It is already in the Sales Register. Nothing new is added there.', 'موجود بالفعل في سجل المبيعات. لن يضاف شيء جديد.')
+          : L2('It is not in the Sales Register yet. A line is added now for the accountant.', 'غير موجود في سجل المبيعات. سيضاف سطر الآن للمحاسب.'),
+      ],
+      warn: unpaid ? L2(`OMR ${money3(owing)} is not paid yet. You can complete it and log the payment later.`, `لم يُدفع ${money3(owing)} ر.ع بعد. يمكنك الإنجاز وتسجيل الدفعة لاحقاً.`) : undefined,
+      alt: unpaid ? { label: L2('Log payment first', 'سجّل الدفعة أولاً'), run: () => { setConfirmBox(null); openPayment(task); } } : undefined,
+      label: approving ? L2('Approve and complete', 'اعتماد وإنجاز') : L2('Complete', 'إنجاز'),
+      run: async () => {
+        const error = await completeWork(reviewJob(task), team, isAr, user?.id);
+        if (error) return error;
+        ensureRegisterLine(task);
+        return '';
+      },
+      done: L2('Work completed.', 'تم إنجاز العمل.'),
+    } as Confirm);
+  };
+
+  const askSendBack = (task: ServiceTask) => ask({
+    title: L2('Send back for changes?', 'إعادة للتعديل؟'),
+    lines: [workLine(task), L2('It goes back to In Progress. Add a note so the employee knows what to fix.', 'سيعود إلى قيد التنفيذ. أضف ملاحظة ليعرف الموظف ما يجب تعديله.')],
+    askNote: true,
+    label: L2('Send back', 'إعادة'),
+    run: async (note: string) => sendBack(reviewJob(task), note, isAr),
+    done: L2('Sent back to the employee.', 'أعيد إلى الموظف.'),
+  } as Confirm);
+
+  const askMoveBack = (task: ServiceTask) => ask({
+    title: L2('Move back to In Progress?', 'إرجاع إلى قيد التنفيذ؟'),
+    lines: [workLine(task), L2('It leaves review and goes back to In Progress.', 'سيخرج من المراجعة ويعود إلى قيد التنفيذ.')],
+    label: L2('Move back', 'إرجاع'),
+    run: async () => saveWork(task.id, { status: 'ongoing' }),
+    done: L2('Moved back to In Progress.', 'أُعيد إلى قيد التنفيذ.'),
+  } as Confirm);
+
+  const askReopen = (task: ServiceTask) => ask({
+    title: L2('Reopen this work?', 'إعادة فتح هذا العمل؟'),
+    lines: [workLine(task), L2('It goes back to In Progress. Payments already logged and the Sales Register stay as they are.', 'سيعود إلى قيد التنفيذ. تبقى الدفعات وسجل المبيعات كما هي.')],
+    label: L2('Reopen', 'إعادة فتح'),
+    run: async () => saveWork(task.id, { status: 'ongoing', completed_at: null }),
+    done: L2('Work reopened.', 'أعيد فتح العمل.'),
+  } as Confirm);
+
+  const askCancel = (task: ServiceTask) => ask({
+    title: L2('Cancel this work?', 'إلغاء هذا العمل؟'),
+    lines: [
+      workLine(task),
+      L2('The record is kept but it is removed from the board and from totals.', 'يبقى السجل محفوظاً لكنه يزال من اللوحة والإجماليات.'),
+      ...((task.paid_amount || 0) > 0 ? [L2(`OMR ${money3(task.paid_amount || 0)} was already logged for this work. It stays in the Sales Register.`, `سُجل ${money3(task.paid_amount || 0)} ر.ع لهذا العمل. يبقى في سجل المبيعات.`)] : []),
+    ],
+    label: L2('Cancel work', 'إلغاء العمل'),
+    danger: true,
+    run: async () => { await handleCancelTaskService(task); return ''; },
+    done: '',
+  } as Confirm);
+
+  const openPayment = (task: ServiceTask) => {
+    const fee = feeOf(task);
+    const owing = balanceOf(task);
+    setPaymentData({
+      amount: repeatsOf(task) ? (fee ? String(fee) : '') : owing > 0 ? String(owing) : '',
+      gov_fee: '',
+      payment_method: 'Bank transfer',
+      payment_reference: '',
+      payment_date: getLocalTodayDate(),
+      notes: '',
+    });
+    setPayError('');
+    setExtraOk(false);
+    setSelectedTaskForPayment(task);
   };
 
   const finishButton = (task: ServiceTask, block = false) => {
@@ -462,17 +655,24 @@ export default function Transactions() {
     const mine = reviewers.some(r => r.id === user?.id);
     const shape = `inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${block ? 'w-full' : ''}`;
     const approve = `${shape} border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50`;
-    const complete = () => runReview(() => completeWork(reviewJob(task), team, isAr, user?.id), isAr ? 'تم إنجاز المهمة.' : 'Task completed.');
 
     if (task.status === 'under_review') {
       if (reviewers.length && !mine) {
         return <span className={`${shape} border-purple-200 bg-purple-50 text-purple-800 cursor-default`}>{isAr ? `بانتظار ${reviewers[0].name}` : `Waiting for ${reviewers[0].name}`}</span>;
       }
       return (
-        <button type="button" onClick={complete} className={approve}>
-          <CheckCircle2 size={13} />
-          <span>{isAr ? 'اعتماد الإنجاز' : 'Complete'}</span>
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {reviewers.length > 0 && (
+            <button type="button" onClick={() => askSendBack(task)} className={`${shape} border-amber-300 bg-white text-amber-800 hover:bg-amber-50`}>
+              <Undo2 size={13} />
+              <span>{isAr ? 'إعادة للتعديل' : 'Send back'}</span>
+            </button>
+          )}
+          <button type="button" onClick={() => askComplete(task, true)} className={approve}>
+            <CheckCircle2 size={13} />
+            <span>{isAr ? 'اعتماد الإنجاز' : 'Approve'}</span>
+          </button>
+        </div>
       );
     }
     if (!reviewers.length) {
@@ -480,7 +680,7 @@ export default function Transactions() {
       const headsOwn = team.some(s => s.id === task.employee_id && s.headOf.includes(departmentOfJob(reviewJob(task))));
       if (headsOwn && task.employee_id !== user?.id && role !== 'manager') return null;
       return (
-        <button type="button" onClick={complete} className={approve}>
+        <button type="button" onClick={() => askComplete(task, false)} className={approve}>
           <CheckCircle2 size={13} />
           <span>{isAr ? 'إنجاز' : 'Complete'}</span>
         </button>
@@ -489,7 +689,7 @@ export default function Transactions() {
     return (
       <button
         type="button"
-        onClick={() => runReview(() => sendForReview(reviewJob(task), team, isAr), isAr ? 'أرسلت إلى رئيس القسم.' : 'Sent to the department head.')}
+        onClick={() => askSendForReview(task)}
         className={`${shape} border-purple-200 bg-purple-50 text-purple-800 hover:bg-purple-100`}
       >
         <Send size={13} />
@@ -503,11 +703,17 @@ export default function Transactions() {
   /** The "..." menu of a work */
   const taskMenu = (task: ServiceTask): MenuItem[] => {
     const items: MenuItem[] = [];
-    if (task.status === 'started' || task.status === 'ongoing') {
-      items.push({ key: 'pay', label: isAr ? 'تسجيل دفعة' : 'Log payment', icon: <Receipt size={13} />, onClick: () => setSelectedTaskForPayment(task) });
+    const reviewers = reviewersOf(task, team);
+    const mine = reviewers.some(r => r.id === user?.id);
+    items.push({ key: 'pay', label: isAr ? 'تسجيل دفعة' : 'Log payment', icon: <Receipt size={13} />, onClick: () => openPayment(task) });
+    if (task.status === 'under_review' && !mine) {
+      items.push({ key: 'back', label: isAr ? 'إرجاع إلى قيد التنفيذ' : 'Move back to In Progress', icon: <Undo2 size={13} />, onClick: () => askMoveBack(task) });
+    }
+    if (task.status === 'completed') {
+      items.push({ key: 'reopen', label: isAr ? 'إعادة فتح العمل' : 'Reopen work', icon: <RotateCcw size={13} />, onClick: () => askReopen(task) });
     }
     items.push({ key: 'edit', label: isAr ? 'تعديل' : 'Edit', icon: <Edit size={13} />, onClick: () => openEditTaskModal(task) });
-    items.push({ key: 'cancel', label: isAr ? 'إلغاء المهمة' : 'Cancel work', icon: <Ban size={13} />, onClick: () => handleCancelTaskService(task) });
+    items.push({ key: 'cancel', label: isAr ? 'إلغاء المهمة' : 'Cancel work', icon: <Ban size={13} />, onClick: () => askCancel(task) });
     return items;
   };
 
@@ -516,7 +722,7 @@ export default function Transactions() {
     if (task.status === 'pending') {
       const starting = isProcessingAction === task.id;
       return (
-        <button type="button" onClick={() => handleStartTask(task)} disabled={starting} className={outlineBtn}>
+        <button type="button" onClick={() => askStart(task)} disabled={starting} className={outlineBtn}>
           <PlayCircle size={13} />
           {starting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start')}
         </button>
@@ -558,9 +764,17 @@ export default function Transactions() {
   );
 
   const paymentBadge = (task: ServiceTask) => (
-    <span className={`inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${paymentInfo(task.payment_status).tone}`}>
-      {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
-    </span>
+    <>
+      <span className={`inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${paymentInfo(task.payment_status).tone}`}>
+        {isAr ? paymentInfo(task.payment_status).ar : paymentInfo(task.payment_status).en}
+      </span>
+      {(task.paid_amount || 0) > 0 && (
+        <span className="text-[11px] text-gray-500">
+          {isAr ? `مدفوع ${money3(task.paid_amount || 0)}` : `Paid ${money3(task.paid_amount || 0)}`}
+          {balanceOf(task) > 0 && !repeatsOf(task) ? (isAr ? ` · متبقي ${money3(balanceOf(task))}` : ` · Left ${money3(balanceOf(task))}`) : ''}
+        </span>
+      )}
+    </>
   );
 
   // ── Create / Edit / Delete Unified Task & Service ─────────────────────────
@@ -751,9 +965,6 @@ export default function Transactions() {
 
   // Staff cancel a work, they do not delete it: the record stays for Accounts.
   const handleCancelTaskService = async (task: ServiceTask) => {
-    if (!window.confirm(isAr ? `هل تريد إلغاء "${task.title}"؟ سيبقى السجل محفوظاً.` : `Cancel "${task.title}"? The record is kept.`)) {
-      return;
-    }
     try {
       const { data, error } = await supabase.from('services').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', task.id).select('id');
       if (error) throw error;
@@ -798,14 +1009,14 @@ export default function Transactions() {
     e.preventDefault();
     if (!selectedTaskForPayment) return;
 
+    setPayError('');
     const amountPaid = Number(paymentData.amount);
     if (!amountPaid || amountPaid <= 0) {
-      setNotification({
-        show: true,
-        title: isAr ? 'مبلغ غير صالح' : 'Invalid Amount',
-        message: isAr ? 'يرجى إدخال مبلغ صحيح للدفعة.' : 'Please enter a valid payment amount.',
-        type: 'error'
-      });
+      setPayError(isAr ? 'يرجى إدخال مبلغ صحيح للدفعة.' : 'Please enter a valid payment amount.');
+      return;
+    }
+    if (!repeatsOf(selectedTaskForPayment) && feeOf(selectedTaskForPayment) > 0 && balanceOf(selectedTaskForPayment) === 0 && !extraOk) {
+      setPayError(isAr ? 'هذا العمل مدفوع بالكامل. ضع علامة على إضافة دفعة أخرى للمتابعة.' : 'This work is already fully paid. Tick the box to add another payment.');
       return;
     }
 
@@ -821,7 +1032,8 @@ export default function Transactions() {
       const staffName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member';
 
       // 1. The Sales Register first: it is the record of money, and the accountant checks it there
-      const saved = await recordWorkPayment({
+      const timeout = new Promise<{ error?: string; cancelled?: boolean; remaining?: number }>(resolve => setTimeout(() => resolve({ error: isAr ? 'استغرق الحفظ وقتاً طويلاً. تحقق من سجل المبيعات قبل المحاولة مرة أخرى، فقد تكون الدفعة حُفظت.' : 'Saving is taking too long. Check the Sales Register before trying again: the payment may have been saved.' }), 30000));
+      const saved = await Promise.race([timeout, recordWorkPayment({
         service_id: task.id,
         amount: amountPaid,
         gov_fee: Number(paymentData.gov_fee || 0),
@@ -840,10 +1052,8 @@ export default function Transactions() {
       }, {
         fee: Number(task.charge_amount) || Number(task.budget) || 0,
         repeats: ['monthly', 'quarterly', 'half_yearly', 'annual', 'yearly', 'recurring'].includes(task.duration_type || ''),
-        confirmExtra: received => window.confirm(isAr
-          ? `هذا العمل مسجل كمدفوع بالكامل (${received.toFixed(3)} ر.ع). هل تضيف دفعة أخرى؟`
-          : `This work is already fully paid (OMR ${received.toFixed(3)}). Add another payment?`),
-      });
+        confirmExtra: () => extraOk,
+      })]);
       if (saved.cancelled) return;
       if (saved.error) throw new Error(saved.error);
 
@@ -910,12 +1120,7 @@ export default function Transactions() {
         type: rcpErr ? 'error' : 'success'
       });
     } catch (err: any) {
-      setNotification({
-        show: true,
-        title: isAr ? 'خطأ في تسجيل الدفعة' : 'Payment Logging Error',
-        message: err.message || 'Could not record receipt',
-        type: 'error'
-      });
+      setPayError(err.message || (isAr ? 'تعذر تسجيل الدفعة.' : 'Could not record the payment.'));
     } finally {
       setIsProcessingAction(null);
     }
@@ -1165,19 +1370,13 @@ export default function Transactions() {
                         {quarterButtons(task)}
 
                         <div className="mt-3 flex items-center justify-between gap-2 border-t border-gray-100 pt-3">
-                          {task.status === 'started' || task.status === 'ongoing' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedTaskForPayment(task)}
-                              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-gray-600 hover:text-[#A11212] hover:underline"
-                            >
-                              <Receipt size={12} />{isAr ? 'تسجيل دفعة' : 'Log payment'}
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-gray-400">
-                              {task.request_date ? String(task.request_date).split('T')[0] : ''}
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openPayment(task)}
+                            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-gray-600 hover:text-[#A11212] hover:underline"
+                          >
+                            <Receipt size={12} />{isAr ? 'تسجيل دفعة' : 'Log payment'}
+                          </button>
                           {primaryAction(task)}
                         </div>
                       </div>
@@ -1195,149 +1394,169 @@ export default function Transactions() {
         </div>
       )}
 
-      {/* ── MODAL: LOG PAYMENT ───────────────────────────────────── */}
-      {selectedTaskForPayment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 overflow-hidden" dir={isAr ? 'rtl' : 'ltr'}>
-            {/* Modal Header */}
-            <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black">
-                  <Receipt size={20} />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-gray-900">
-                    {isAr ? 'تسجيل دفعة / تحصيل نقد' : 'Log Client Payment'}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium">
-                    {selectedTaskForPayment.title}
-                  </p>
-                </div>
-              </div>
+      {/* ── MODAL: CONFIRM A STATUS CHANGE ───────────────────────── */}
+      {confirmBox && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-2xl" dir={isAr ? 'rtl' : 'ltr'}>
+            <h3 className="text-base font-semibold text-gray-900">{confirmBox.title}</h3>
+            <div className="space-y-1.5 text-sm text-gray-600">
+              {confirmBox.lines.map((line, i) => <p key={i} className={i === 0 ? 'font-medium text-gray-900' : ''}>{line}</p>)}
+            </div>
+            {confirmBox.warn && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{confirmBox.warn}</p>}
+            {confirmBox.askNote && (
+              <textarea
+                rows={3}
+                value={confirmNote}
+                onChange={e => setConfirmNote(e.target.value)}
+                placeholder={isAr ? 'ما الذي يجب تعديله؟' : 'What needs to change?'}
+                className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#A11212]"
+              />
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setConfirmBox(null)} disabled={confirming} className="flex-1 cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{isAr ? 'إلغاء' : 'Cancel'}</button>
+              {confirmBox.alt && (
+                <button type="button" onClick={confirmBox.alt.run} disabled={confirming} className="flex-1 cursor-pointer rounded-lg border border-[#A11212] bg-white px-3 py-2 text-sm font-medium text-[#A11212] hover:bg-red-50">{confirmBox.alt.label}</button>
+              )}
               <button
-                onClick={() => setSelectedTaskForPayment(null)}
-                className="p-2 hover:bg-gray-200 rounded-full transition-colors text-gray-400"
+                type="button"
+                onClick={submitConfirm}
+                disabled={confirming}
+                className={`flex-1 cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-50 ${confirmBox.danger ? 'bg-red-700 hover:bg-red-800' : 'bg-[#A11212] hover:bg-[#800e0e]'}`}
               >
-                <X size={18} />
+                {confirming ? (isAr ? 'يرجى الانتظار...' : 'Please wait...') : confirmBox.label}
               </button>
             </div>
+          </div>
+        </div>
+      )}
 
-            {/* Modal Form */}
-            <form onSubmit={handlePaymentSubmit} className="p-6 space-y-4">
-              <div className="bg-emerald-50/60 p-3 rounded-2xl border border-emerald-100 text-xs text-emerald-950 font-bold flex items-center justify-between">
-                <span>{isAr ? 'العميل المستفيد:' : 'Client:'} {selectedTaskForPayment.clients?.company_name || 'N/A'}</span>
-                <span>{isAr ? 'الميزانية:' : 'Budget:'} OMR {(selectedTaskForPayment.budget || 0).toFixed(3)}</span>
+      {/* ── MODAL: LOG PAYMENT ───────────────────────────────────── */}
+      {selectedTaskForPayment && (() => {
+        const task = selectedTaskForPayment;
+        const fee = feeOf(task);
+        const paid = task.paid_amount || 0;
+        const owing = balanceOf(task);
+        const repeats = repeatsOf(task);
+        const amount = parseFloat(paymentData.amount) || 0;
+        const fullyPaid = !repeats && fee > 0 && owing === 0;
+        const after = Math.max(0, +(owing - amount).toFixed(3));
+        const busy = isProcessingAction === task.id;
+        const fieldCls = 'mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-[#A11212]';
+        const labelCls = 'block text-xs font-medium text-gray-600';
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4">
+            <div className="max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white shadow-2xl" dir={isAr ? 'rtl' : 'ltr'}>
+              <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-gray-900">{isAr ? 'تسجيل دفعة' : 'Log payment'}</h3>
+                  <p className="truncate text-sm text-gray-500">{workLine(task)}</p>
+                </div>
+                <button type="button" aria-label={isAr ? 'إغلاق' : 'Close'} onClick={() => setSelectedTaskForPayment(null)} className="cursor-pointer rounded-full p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'المبلغ المحصل (ر.ع) *' : 'Amount Paid (OMR) *'}
+              <form onSubmit={handlePaymentSubmit} className="space-y-4 px-5 py-4">
+                {repeats ? (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
+                    <p className="text-xs text-gray-500">{isAr ? 'الرسوم لكل فترة' : 'Fee for each period'}</p>
+                    <p className="font-semibold text-gray-900">OMR {money3(fee)}</p>
+                    <p className="mt-1 text-xs text-gray-500">{isAr ? 'العمل المتكرر تُدفع كل فترة على حدة.' : 'A repeating work is paid again each period.'}</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 divide-x divide-gray-200 rounded-lg border border-gray-200 bg-gray-50 py-3 text-center rtl:divide-x-reverse">
+                    <div><p className="text-xs text-gray-500">{isAr ? 'الرسوم' : 'Fee'}</p><p className="text-sm font-semibold text-gray-900">{money3(fee)}</p></div>
+                    <div><p className="text-xs text-gray-500">{isAr ? 'المدفوع' : 'Paid so far'}</p><p className="text-sm font-semibold text-gray-900">{money3(paid)}</p></div>
+                    <div><p className="text-xs text-gray-500">{isAr ? 'المتبقي' : 'Left to pay'}</p><p className={`text-sm font-semibold ${owing > 0 ? 'text-[#A11212]' : 'text-emerald-700'}`}>{money3(owing)}</p></div>
+                  </div>
+                )}
+
+                {fullyPaid && (
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    <input type="checkbox" checked={extraOk} onChange={e => setExtraOk(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#A11212]" />
+                    <span>{isAr ? 'هذا العمل مدفوع بالكامل. أريد إضافة دفعة أخرى.' : 'This work is already fully paid. I want to add another payment.'}</span>
                   </label>
+                )}
+
+                <div>
+                  <label className={labelCls}>{isAr ? 'المبلغ المستلم (ر.ع) *' : 'Amount received (OMR) *'}</label>
                   <NumericInput
                     step="0.001"
                     min="0"
                     required
-                    value={parseFloat(paymentData.amount) || 0}
+                    value={amount}
                     onValueChange={val => setPaymentData({ ...paymentData, amount: val > 0 ? String(val) : '' })}
                     placeholder="0.000"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                    className={fieldCls}
                   />
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    {!repeats && owing > 0 && amount !== owing ? (
+                      <button type="button" onClick={() => setPaymentData({ ...paymentData, amount: String(owing) })} className="cursor-pointer font-medium text-[#A11212] underline">
+                        {isAr ? `دفع كامل المتبقي (${money3(owing)})` : `Pay the full balance (${money3(owing)})`}
+                      </button>
+                    ) : <span />}
+                    {!repeats && amount > 0 && owing > 0 && (
+                      amount > owing
+                        ? <span className="text-amber-700">{isAr ? 'أكثر من المتبقي.' : 'More than the balance.'}</span>
+                        : after === 0
+                          ? <span className="text-emerald-700">{isAr ? 'سيصبح مدفوعاً بالكامل.' : 'Fully paid after this.'}</span>
+                          : <span className="text-gray-500">{isAr ? `المتبقي بعدها: ${money3(after)}` : `Left after this: ${money3(after)}`}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>{isAr ? 'طريقة الدفع *' : 'Payment method *'}</label>
+                    <select value={paymentData.payment_method} onChange={e => setPaymentData({ ...paymentData, payment_method: e.target.value as any })} className={`${fieldCls} cursor-pointer`}>
+                      <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
+                      <option value="POS">{isAr ? 'نقطة بيع (POS)' : 'POS card'}</option>
+                      <option value="Mobile Payment">{isAr ? 'دفع عبر الهاتف' : 'Mobile payment'}</option>
+                      <option value="Cash">{isAr ? 'نقداً' : 'Cash'}</option>
+                      <option value="Cheque">{isAr ? 'شيك' : 'Cheque'}</option>
+                      <option value="Online">{isAr ? 'بوابة إلكترونية' : 'Online'}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelCls}>{isAr ? 'تاريخ الدفعة' : 'Payment date'}</label>
+                    <input type="date" value={paymentData.payment_date} onChange={e => setPaymentData({ ...paymentData, payment_date: e.target.value })} className={fieldCls} />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'الرسوم الحكومية (إن وجدت)' : 'Government Fees (OMR)'}
-                  </label>
+                  <label className={labelCls}>{isAr ? 'رقم الإيصال أو المرجع' : 'Slip or reference number'}</label>
+                  <input type="text" value={paymentData.payment_reference} onChange={e => setPaymentData({ ...paymentData, payment_reference: e.target.value })} placeholder={isAr ? 'مثال: رقم التحويل أو الشيك' : 'e.g. transfer number, POS slip, cheque number'} className={fieldCls} />
+                </div>
+
+                <div>
+                  <label className={labelCls}>{isAr ? 'الرسوم الحكومية المدفوعة (اختياري)' : 'Government fees paid (optional)'}</label>
                   <NumericInput
                     step="0.001"
                     min="0"
                     value={parseFloat(paymentData.gov_fee) || 0}
                     onValueChange={val => setPaymentData({ ...paymentData, gov_fee: val > 0 ? String(val) : '' })}
                     placeholder="0.000"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
+                    className={fieldCls}
                   />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'طريقة الدفع *' : 'Payment Method *'}
-                  </label>
-                  <select
-                    value={paymentData.payment_method}
-                    onChange={e => setPaymentData({ ...paymentData, payment_method: e.target.value as any })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                  >
-                    <option value="Bank transfer">{isAr ? 'تحويل بنكي' : 'Bank Transfer'}</option>
-                    <option value="POS">{isAr ? 'نقطة بيع (POS)' : 'POS Card'}</option>
-                    <option value="Mobile Payment">{isAr ? 'دفع عبر الهاتف' : 'Mobile Payment'}</option>
-                    <option value="Cash">{isAr ? 'نقداً (Cash)' : 'Cash'}</option>
-                    <option value="Cheque">{isAr ? 'شيك' : 'Cheque'}</option>
-                    <option value="Online">{isAr ? 'بوابة إلكترونية' : 'Online'}</option>
-                  </select>
+                  <p className="mt-1 text-xs text-gray-400">{isAr ? 'الجزء من المبلغ الذي دُفع للجهة الحكومية. يُخصم عند حساب الربح.' : 'The part of this amount that was paid to the government. It is taken off when profit is worked out.'}</p>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                    {isAr ? 'تاريخ الدفعة' : 'Payment Date'}
-                  </label>
-                  <input
-                    type="date"
-                    value={paymentData.payment_date}
-                    onChange={e => setPaymentData({ ...paymentData, payment_date: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                  />
+                  <label className={labelCls}>{isAr ? 'ملاحظات (اختياري)' : 'Note (optional)'}</label>
+                  <textarea rows={2} value={paymentData.notes} onChange={e => setPaymentData({ ...paymentData, notes: e.target.value })} className={`${fieldCls} resize-none`} />
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                  {isAr ? 'رقم الإيصال البنكي / المرجع' : 'Payment / Bank Slip Reference'}
-                </label>
-                <input
-                  type="text"
-                  value={paymentData.payment_reference}
-                  onChange={e => setPaymentData({ ...paymentData, payment_reference: e.target.value })}
-                  placeholder={isAr ? 'مثال: TRX-88219482 أو رقم الشيك' : 'e.g. Bank slip reference, POS ref'}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                />
-              </div>
+                {payError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{payError}</p>}
 
-              <div>
-                <label className="block text-[11px] font-black text-gray-600 uppercase mb-1">
-                  {isAr ? 'ملاحظات المحاسبة' : 'Notes / Remarks'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={paymentData.notes}
-                  onChange={e => setPaymentData({ ...paymentData, notes: e.target.value })}
-                  placeholder={isAr ? 'أي ملاحظات إضافية...' : 'Optional notes...'}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]"
-                />
-              </div>
-
-              <div className="flex gap-3 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setSelectedTaskForPayment(null)}
-                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 py-3 rounded-xl font-black text-xs uppercase"
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isProcessingAction === selectedTaskForPayment.id}
-                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black text-xs uppercase transition-all shadow-md shadow-emerald-600/20 disabled:opacity-50"
-                >
-                  {isProcessingAction === selectedTaskForPayment.id ? (isAr ? 'جاري التسجيل...' : 'Logging...') : (isAr ? 'حفظ الدفعة' : 'Save payment')}
-                </button>
-              </div>
-            </form>
+                <div className="flex gap-2 border-t border-gray-100 pt-4">
+                  <button type="button" onClick={() => setSelectedTaskForPayment(null)} disabled={busy} className="flex-1 cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{isAr ? 'إلغاء' : 'Cancel'}</button>
+                  <button type="submit" disabled={busy} className="flex-1 cursor-pointer rounded-lg bg-[#A11212] px-3 py-2 text-sm font-medium text-white hover:bg-[#800e0e] disabled:opacity-50">
+                    {busy ? (isAr ? 'جارٍ الحفظ...' : 'Saving...') : (isAr ? 'حفظ الدفعة' : 'Save payment')}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── MODAL: ADD / EDIT UNIFIED TASK & SERVICE ─────────────────────── */}
       {isTaskModalOpen && (
