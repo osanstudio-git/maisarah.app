@@ -128,11 +128,10 @@ const EmployeeDashboard = () => {
       const myDepartments = [effectiveDeptId, ...(extraDepartments ?? []).map(d => normalizeDepartmentId(d))];
       const since = new Date(Date.now() - 60 * 86400000).toISOString();
 
-      const [servicesRes, invoicesRes, annRes, dsr] = await Promise.all([
+      const [servicesRes, annRes, dsr] = await Promise.all([
         supabase
           .from('services')
           .select('id, title, status, employee_id, department_id, client_id, created_at, updated_at, clients(company_name, is_archived)'),
-        supabase.from('invoices').select('service_id'),
         supabase
           .from('announcements')
           .select('id, title, content, created_at, target_role')
@@ -144,9 +143,9 @@ const EmployeeDashboard = () => {
       ]);
 
       if (servicesRes.error) throw servicesRes.error;
-      // works that already have an invoice (if invoices cannot be read, none are counted as missing)
-      const invoiced = new Set<string>(((invoicesRes.data as any[]) || []).map(i => i.service_id).filter(Boolean));
-      const invoicesKnown = !invoicesRes.error;
+      // works whose Tally invoice is ticked as issued in the Sales Register (when it cannot be read, none are counted as missing)
+      const invoiced = new Set<string>((dsr || []).filter(e => e.invoice_issued && e.service_id).map(e => e.service_id as string));
+      const invoicesKnown = !!dsr;
 
       // Same rule as the Tasks page; "Mine" narrows it to works given to me
       const works: DashWork[] = ((servicesRes.data as any[]) || [])
@@ -233,7 +232,7 @@ const EmployeeDashboard = () => {
     { label: isAr ? 'متوسط أيام الإنجاز' : 'Average days to finish', value: s.avgDays === null ? '—' : `${s.avgDays}`, sub: isAr ? `من ${s.completedTotal} عمل منجز` : `from ${s.completedTotal} completed`, hint: s.avgDays === null },
     { label: isAr ? 'أقدم عمل مفتوح' : 'Oldest open work', value: s.oldest ? `${s.oldest.days} ${isAr ? 'يوم' : 'd'}` : '—', sub: s.oldest?.title || (isAr ? 'لا توجد أعمال مفتوحة' : 'No open works'), hint: !s.oldest },
     { label: isAr ? 'مفتوحة أكثر من 30 يوماً' : 'Open over 30 days', value: `${s.oldCount}`, sub: s.oldCount ? (isAr ? 'تحتاج متابعة' : 'Need a look') : (isAr ? 'لا شيء متأخر' : 'Nothing old'), hint: s.oldCount === 0 },
-    { label: isAr ? 'منجزة بدون فاتورة' : 'Completed, no invoice', value: `${s.notInvoiced}`, sub: s.notInvoiced ? (isAr ? 'لم تصدر فاتورتها بعد' : 'Invoice not issued yet') : (isAr ? 'الكل مفوتر' : 'All invoiced'), hint: s.notInvoiced === 0 },
+    { label: isAr ? 'منجزة بدون فاتورة Tally' : 'Completed, no Tally invoice', value: `${s.notInvoiced}`, sub: s.notInvoiced ? (isAr ? 'علّم "فاتورة صادرة" في سجل المبيعات' : 'Tick "Invoice issued" in the Sales Register') : (isAr ? 'الكل مفوتر' : 'All invoiced'), hint: s.notInvoiced === 0 },
   ] : [];
 
   const maxType = s?.byType[0]?.count || 1;

@@ -1288,8 +1288,8 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       await supabase.from('notifications').insert([{
         role: 'accountant',
-        type: 'invoice_ready',
-        title: 'Quotation Approved — Ready to Invoice',
+        type: 'general',
+        title: 'Quotation Approved — added to the Sales Register',
         message: `Quotation for "${quotation.clientName}" approved. Amount: OMR ${quotation.budget.toFixed(3)}.`,
         ref_id: quotation.id,
         ref_table: 'quotations',
@@ -2621,7 +2621,6 @@ This will add the client (if not already registered), a job task and an unpaid D
           { id: 'pending', en: 'Pending', ar: 'قيد الانتظار', count: ofType.filter(q => filterMatch(q, 'pending')).length },
           { id: 'draft', en: 'Drafts', ar: 'المسودات', count: ofType.filter(q => isDraftQ(q)).length },
           { id: 'approved', en: 'Approved', ar: 'معتمد', count: ofType.filter(q => filterMatch(q, 'approved')).length },
-          { id: 'invoiced', en: 'Invoiced', ar: 'مفوتر', count: ofType.filter(q => filterMatch(q, 'invoiced')).length },
         ];
 
         const docs: { kind: 'engagement' | 'bookkeeping' | 'invoice' | 'receipt'; en: string; ar: string }[] = [
@@ -2664,7 +2663,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         const kpis = [
           { en: 'Total quotations', ar: 'إجمالي عروض الأسعار', value: String(quotations.filter(q => !isDraftQ(q)).length), tone: 'text-gray-900' },
           { en: 'Pending', ar: 'بانتظار الموافقة', value: String(pendingCount), tone: 'text-amber-600' },
-          { en: 'Approved / invoiced', ar: 'معتمدة / مفوترة', value: String(approvedCount), tone: 'text-green-600' },
+          { en: 'Approved', ar: 'معتمدة', value: String(approvedCount), tone: 'text-green-600' },
           { en: 'Pipeline value', ar: 'قيمة العروض', value: `OMR ${fmt(pipelineValue)}`, tone: 'text-[#A11212]' },
         ];
 

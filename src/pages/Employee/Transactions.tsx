@@ -81,12 +81,6 @@ export interface ServiceTask {
   paid_amount?: number;
   /** the work already has a line in the Sales Register */
   has_dsr?: boolean;
-  invoices?: Array<{
-    id: string;
-    invoice_number: string;
-    status: string;
-    amount: number;
-  }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -242,8 +236,8 @@ export default function Transactions() {
   const fetchTasks = useCallback(async (silent = false) => {
     if (silent !== true) setLoading(true);
     try {
-      // 1. Fetch services, invoices, and active clients in parallel
-      const [servicesRes, invoicesRes, clientsRes] = await Promise.all([
+      // 1. Fetch services and active clients in parallel
+      const [servicesRes, clientsRes] = await Promise.all([
         supabase
           .from('services')
           .select(`
@@ -258,9 +252,6 @@ export default function Transactions() {
             )
           `)
           .order('created_at', { ascending: false }),
-        supabase
-          .from('invoices')
-          .select('id, invoice_number, status, amount, service_id, client_id'),
         supabase
           .from('clients')
           .select('id, company_name, cr_number')
@@ -277,7 +268,6 @@ export default function Transactions() {
       }
 
       const rawServices = servicesRes.data || [];
-      const rawInvoices = invoicesRes.data || [];
 
       // money already received, from the Sales Register (read in small groups so the list is never cut off)
       const serviceIds = (rawServices as any[]).map(s => s.id).filter(Boolean);
@@ -294,16 +284,6 @@ export default function Transactions() {
           paidMap.set(l.service_id, +((paidMap.get(l.service_id) || 0) + dsrCollectedAmount(l)).toFixed(3));
         });
       }
-
-      // Map invoices by service_id
-      const invoicesMap = new Map<string, any[]>();
-      rawInvoices.forEach((inv: any) => {
-        if (inv.service_id) {
-          const list = invoicesMap.get(inv.service_id) || [];
-          list.push(inv);
-          invoicesMap.set(inv.service_id, list);
-        }
-      });
 
       const formattedTasks: ServiceTask[] = (rawServices as any[])
         .filter((task: any) => {
@@ -323,7 +303,6 @@ export default function Transactions() {
             clients: Array.isArray(task.clients)
               ? (task.clients[0] || null)
               : (task.clients || null),
-            invoices: invoicesMap.get(task.id) || [],
             paid_amount: paidMap.get(task.id) || 0,
             has_dsr: inRegister.has(task.id),
           };
@@ -342,17 +321,12 @@ export default function Transactions() {
     // one save fires several events: reload once, without the spinner
     const reload = debounce(() => { void fetchTasks(true); }, 700);
 
-    // Supabase Realtime Subscription for Task Updates & Invoices
+    // Supabase Realtime Subscription for Task Updates
     const channel = supabase
       .channel('employee-tasks-live-channel')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'services' },
-        reload
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'invoices' },
         reload
       )
       // a payment changed in the Sales Register shows here too
@@ -398,35 +372,9 @@ export default function Transactions() {
 
       if (serviceErr) throw serviceErr;
 
-      // Step B: Idempotent Draft Invoice Generation (Check if invoice exists first)
-      const { data: existingInvoices } = await supabase
-        .from('invoices')
-        .select('id, invoice_number')
-        .eq('service_id', task.id);
-
-      let invoiceNumber = '';
-      if (!existingInvoices || existingInvoices.length === 0) {
-        const generatedInvNumber = `INV-${Date.now().toString().slice(-6)}`;
-        invoiceNumber = generatedInvNumber;
-        const invoiceBudget = Number(task.charge_amount) || Number(task.budget) || 0;
-
-        const { error: invErr } = await supabase
-          .from('invoices')
-          .insert([{
-            invoice_number: generatedInvNumber,
-            service_id: task.id,
-            client_id: task.client_id,
-            created_by: user?.id || null,
-            amount: invoiceBudget,
-            tax_amount: 0, // no VAT
-            total_amount: invoiceBudget,
-            // invoice_status only allows paid, unpaid or overdue
-            status: task.payment_status === 'paid' ? 'paid' : 'unpaid',
-            due_date: task.due_date || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
-            notes: `Auto-generated draft invoice upon work start for task: "${task.title}"`
-          }]);
-
-        if (invErr) console.warn('Draft invoice creation notice:', invErr.message);
+      // Step B: the sale line for the Sales Register (below) and a note to the accountant
+      {
+        const feeAmount = Number(task.charge_amount) || Number(task.budget) || 0;
 
         // Step C: Push Realtime Notification to Accounts Team
         const { error: notifErr } = await supabase
@@ -435,10 +383,10 @@ export default function Transactions() {
             sender_id: user?.id || null,
             recipient_role: 'accountant',
             service_id: task.id,
-            title: isAr ? 'بدء مهمة جديدة - مسودة فاتورة وسجل DSR جاهز' : 'New Task Started - Draft Invoice & DSR Ready',
+            title: isAr ? 'بدء مهمة جديدة - سطر في سجل المبيعات' : 'New work started - Sales Register line added',
             message: isAr
-              ? `قام الموظف ببدء العمل على المهمة "${task.title}". تم إنشاء مسودة فاتورة وقيد DSR بقيمة ${invoiceBudget.toFixed(3)} ر.ع.`
-              : `Work started on task "${task.title}". Draft invoice ${generatedInvNumber} & DSR entry (OMR ${invoiceBudget.toFixed(3)}) synced to Accounts.`,
+              ? `قام الموظف ببدء العمل على المهمة "${task.title}". تم إضافة قيد في سجل المبيعات بقيمة ${feeAmount.toFixed(3)} ر.ع.`
+              : `Work started on task "${task.title}". A Sales Register line (OMR ${feeAmount.toFixed(3)}) was added.`,
             type: 'task_started'
           }]);
         if (notifErr) console.warn('Notification notice:', notifErr);
@@ -449,7 +397,7 @@ export default function Transactions() {
           id: `dsr-task-${task.id}`,
           date: new Date().toISOString().split('T')[0],
           // The employee fills in how it was paid; nothing is assumed for unpaid work
-          payment_date: dsrPayment(task.payment_status, invoiceBudget).paid_amount > 0 ? new Date().toISOString().split('T')[0] : '',
+          payment_date: dsrPayment(task.payment_status, feeAmount).paid_amount > 0 ? new Date().toISOString().split('T')[0] : '',
           payment_method: '',
           employee_name: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member',
           employee_id: user?.id,
@@ -458,13 +406,12 @@ export default function Transactions() {
           company_name: task.clients?.company_name || 'Valued Client',
           client_id: task.client_id || undefined,
           cr_number: (task.clients as any)?.cr_number || '',
-          amount: invoiceBudget,
+          amount: feeAmount,
           gov_fee: Number(task.gov_fee) || 0,
-          ...dsrPayment(task.payment_status, invoiceBudget),
+          ...dsrPayment(task.payment_status, feeAmount),
           payment_terms: task.duration_type === 'split_50' ? 'Advance Payment' : 'Full Upfront',
           accountant_note: `Auto-created on task start: ${task.title}`,
           invoice_issued: false,
-          invoice_number: invoiceNumber || undefined,
         });
       }
 
@@ -473,7 +420,7 @@ export default function Transactions() {
         title: isAr ? 'تم بدء المهمة ومزامنة DSR بنجاح' : 'Work Started & DSR Synced',
         message: isAr
           ? `تم تحديث حالة المهمة، وقيد المعاملة تلقائياً في سجل DSR وإرسال إشعار للمحاسبة.`
-          : `Task is In Progress. DSR entry & draft invoice automatically created for Accounts.`,
+          : `Task is In Progress. A Sales Register line was added for Accounts.`,
         type: 'success'
       });
     } catch (err: any) {
@@ -556,7 +503,7 @@ export default function Transactions() {
     title: L2('Start this work?', 'بدء هذا العمل؟'),
     lines: [
       workLine(task),
-      L2('It moves to In Progress. A draft invoice and an unpaid line in the Sales Register are created for the accountant, if they are not there already.', 'سينتقل إلى قيد التنفيذ. تُنشأ مسودة فاتورة وسطر غير مدفوع في سجل المبيعات للمحاسب إن لم يكونا موجودين.'),
+      L2('It moves to In Progress. An unpaid line in the Sales Register is added for the accountant, if there is none yet.', 'سينتقل إلى قيد التنفيذ. يُضاف سطر غير مدفوع في سجل المبيعات للمحاسب إن لم يكن موجوداً.'),
     ],
     label: L2('Start work', 'بدء العمل'),
     run: async () => { await handleStartTask(task); return ''; },
@@ -1004,7 +951,7 @@ export default function Transactions() {
     }
   };
 
-  // ── Payment Logging Handler (register first, then the receipt) ───────────────
+  // ── Payment Logging Handler (the Sales Register is the record) ───────────────
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTaskForPayment) return;
@@ -1022,11 +969,6 @@ export default function Transactions() {
 
     setIsProcessingAction(selectedTaskForPayment.id);
     try {
-      const generatedReceiptNo = `REC-${Date.now().toString().slice(-6)}`;
-      const linkedInvoiceId = selectedTaskForPayment.invoices && selectedTaskForPayment.invoices.length > 0
-        ? selectedTaskForPayment.invoices[0].id
-        : null;
-
       const task = selectedTaskForPayment;
       const paidOn = paymentData.payment_date || getLocalTodayDate();
       const staffName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Staff Member';
@@ -1040,7 +982,6 @@ export default function Transactions() {
         payment_date: paidOn,
         payment_method: paymentData.payment_method as any,
         payment_reference: paymentData.payment_reference || undefined,
-        receipt_number: generatedReceiptNo,
         employee_name: staffName,
         employee_id: user?.id,
         department_id: effectiveDeptId,
@@ -1048,7 +989,7 @@ export default function Transactions() {
         company_name: task.clients?.company_name || 'Valued Client',
         client_id: task.client_id || undefined,
         cr_number: (task.clients as any)?.cr_number || '',
-        accountant_note: paymentData.notes || `Payment logged (${generatedReceiptNo}) for ${task.title}`,
+        accountant_note: paymentData.notes || `Payment logged for ${task.title}`,
       }, {
         fee: Number(task.charge_amount) || Number(task.budget) || 0,
         repeats: ['monthly', 'quarterly', 'half_yearly', 'annual', 'yearly', 'recurring'].includes(task.duration_type || ''),
@@ -1057,43 +998,16 @@ export default function Transactions() {
       if (saved.cancelled) return;
       if (saved.error) throw new Error(saved.error);
 
-      // 2. The receipt, shown to the client. No second check: the register is where it is verified
-      const { error: rcpErr } = await supabase
-        .from('receipts')
-        .insert([{
-          receipt_number: generatedReceiptNo,
-          invoice_id: linkedInvoiceId,
-          service_id: task.id,
-          client_id: task.client_id,
-          collected_by: user?.id || null,
-          amount_paid: amountPaid,
-          gov_fee: Number(paymentData.gov_fee || 0),
-          payment_method: paymentData.payment_method,
-          payment_reference: paymentData.payment_reference || '',
-          payment_date: paidOn,
-          status: 'verified',
-          notes: paymentData.notes || `Payment collected for ${task.title}`
-        }]);
-      if (rcpErr) console.warn('Receipt not saved:', rcpErr.message);
-      else if (linkedInvoiceId) {
-        const { error: invErr } = await supabase
-          .from('invoices')
-          .update({ status: saved.remaining ? 'partially_paid' : 'paid' })
-          .eq('id', linkedInvoiceId);
-        if (invErr) console.warn('Invoice status not updated:', invErr.message);
-      }
-
       const { error: notifErr } = await supabase
         .from('notifications')
         .insert([{
           sender_id: user?.id || null,
           recipient_role: 'accountant',
           service_id: task.id,
-          receipt_id: null,
           title: isAr ? 'دفعة جديدة في سجل المبيعات' : 'New payment in the Sales Register',
           message: isAr
-            ? `دفعة بقيمة ${amountPaid.toFixed(3)} ر.ع للعمل "${task.title}" (${generatedReceiptNo}).`
-            : `OMR ${amountPaid.toFixed(3)} received for "${task.title}" (${generatedReceiptNo}).`,
+            ? `دفعة بقيمة ${amountPaid.toFixed(3)} ر.ع للعمل "${task.title}".`
+            : `OMR ${amountPaid.toFixed(3)} received for "${task.title}".`,
           type: 'payment_logged'
         }]);
       if (notifErr) console.warn('Payment notification notice:', notifErr);
@@ -1112,12 +1026,10 @@ export default function Transactions() {
       setNotification({
         show: true,
         title: isAr ? 'تم تسجيل الدفعة' : 'Payment saved',
-        message: rcpErr
-          ? (isAr ? 'تم الحفظ في سجل المبيعات، لكن لم يحفظ الإيصال.' : 'Saved in the Sales Register, but the receipt was not saved.')
-          : saved.remaining
-            ? (isAr ? `${generatedReceiptNo}. المتبقي ${saved.remaining.toFixed(3)} ر.ع` : `${generatedReceiptNo}. Still to collect: OMR ${saved.remaining.toFixed(3)}`)
-            : (isAr ? `${generatedReceiptNo}. مدفوع بالكامل.` : `${generatedReceiptNo}. Fully paid.`),
-        type: rcpErr ? 'error' : 'success'
+        message: saved.remaining
+          ? (isAr ? `المتبقي ${saved.remaining.toFixed(3)} ر.ع` : `Still to collect: OMR ${saved.remaining.toFixed(3)}`)
+          : (isAr ? 'مدفوع بالكامل.' : 'Fully paid.'),
+        type: 'success'
       });
     } catch (err: any) {
       setPayError(err.message || (isAr ? 'تعذر تسجيل الدفعة.' : 'Could not record the payment.'));

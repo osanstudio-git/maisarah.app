@@ -1370,3 +1370,14 @@ export function fetchDSREntriesShared(options: { force?: boolean; maxAgeMs?: num
 if (typeof window !== 'undefined') {
   window.addEventListener('maisarah_dsr_updated', () => { sharedDSRLoad = null; });
 }
+
+/** What a client still owes on one Sales Register line (0 when it is fully paid) */
+export function dsrOwedAmount(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'remaining_balance' | 'total_agreed_amount'>): number {
+  if (d.status === 'Unpaid') return Math.max(0, Number(d.amount) || 0);
+  if (d.status === 'Partial') {
+    const left = Number(d.remaining_balance);
+    if (Number.isFinite(left) && left > 0) return left;
+    return Math.max(0, (Number(d.total_agreed_amount) || 0) - dsrCollectedAmount(d));
+  }
+  return 0;
+}

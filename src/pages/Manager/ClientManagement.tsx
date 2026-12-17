@@ -38,15 +38,6 @@ interface Work {
   job_documents?: JobDocument[] | null;
 }
 
-interface Invoice {
-  id: string;
-  client_id: string | null;
-  amount?: number | null;
-  total_amount?: number | null;
-  status?: string | null;
-  due_date?: string | null;
-}
-
 type TypeFilter = 'any' | 'company' | 'individual';
 type Show = 'all' | 'open' | 'unpaid' | 'incomplete';
 type Sort = 'name' | 'newest' | 'activity' | 'open' | 'balance' | 'received';
@@ -73,7 +64,6 @@ export default function ClientManagement() {
   const [clients, setClients] = useState<Client[]>([]);
   const [works, setWorks] = useState<Work[]>([]);
   const [entries, setEntries] = useState<DSREntry[]>([]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [partners, setPartners] = useState<B2BPartner[]>([]);
   const [view, setView] = useState<'clients' | 'partners'>('clients');
@@ -101,10 +91,9 @@ export default function ClientManagement() {
 
   const load = useCallback(async () => {
     try {
-      const [cl, svc, inv, team, dsr, b2b] = await Promise.all([
+      const [cl, svc, team, dsr, b2b] = await Promise.all([
         supabase.from('clients').select('*').order('created_at', { ascending: false }),
         supabase.from('services').select('*').order('created_at', { ascending: false }),
-        supabase.from('invoices').select('*'),
         loadStaff(),
         fetchCloudDSREntries(),
         supabase.from('b2b_partners').select('*').order('name'),
@@ -112,7 +101,6 @@ export default function ClientManagement() {
       // Keep what is already on screen when a reload fails
       if (!cl.error) setClients((cl.data as Client[]) || []);
       if (!svc.error) setWorks(((svc.data as Work[]) || []).filter(w => w.status !== 'cancelled'));
-      setInvoices((inv.data as Invoice[]) || []);
       setStaff(team);
       setEntries(dsr || []);
       if (!b2b.error) setPartners(((b2b.data as B2BPartner[]) || []).filter(p => !p.id?.startsWith('b2b-0')));
@@ -132,7 +120,7 @@ export default function ClientManagement() {
       timer = setTimeout(() => void load(), 600);
     };
     const channel = supabase.channel('manager-clients-live');
-    ['clients', 'services', 'invoices', 'dsr_entries', 'profiles', 'b2b_partners']
+    ['clients', 'services', 'dsr_entries', 'profiles', 'b2b_partners']
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
     channel.subscribe();
     window.addEventListener('maisarah_dsr_updated', refresh);
@@ -323,13 +311,12 @@ export default function ClientManagement() {
   };
 
   const remove = async (c: Client, sales: DSREntry[], mine: Work[]) => {
-    const hasHistory = invoices.some(i => i.client_id === c.id)
-      || mine.some(w => w.status === 'completed')
+    const hasHistory = mine.some(w => w.status === 'completed')
       || sales.some(d => d.status === 'Paid' || d.status === 'Partial' || d.verified_by_accountant);
     if (hasHistory) {
       window.alert(L(
-        'This client has invoices, completed works or payments, so it cannot be deleted. It stays archived.',
-        'لهذا العميل فواتير أو أعمال منجزة أو مدفوعات، لذلك لا يمكن حذفه ويبقى مؤرشفاً.',
+        'This client has completed works or payments, so it cannot be deleted. It stays archived.',
+        'لهذا العميل أعمال منجزة أو مدفوعات، لذلك لا يمكن حذفه ويبقى مؤرشفاً.',
       ));
       return;
     }
@@ -546,7 +533,6 @@ export default function ClientManagement() {
 
       {selected && (() => {
         const c = selected.client;
-        const bills = invoices.filter(i => i.client_id === c.id);
         const detail = (label: string, value?: string | null) => (
           <div>
             <p className="text-xs text-gray-500">{label}</p>
@@ -668,19 +654,6 @@ export default function ClientManagement() {
                           ))}
                         </tbody>
                       </table>
-                    )}
-                    {bills.length > 0 && (
-                      <div>
-                        <h3 className="mb-1 text-xs font-medium text-gray-500">{L('Invoices on file', 'الفواتير المسجلة')}</h3>
-                        <ul className="divide-y divide-gray-100">
-                          {bills.map(i => (
-                            <li key={i.id} className="flex justify-between gap-3 py-2 text-sm">
-                              <span className="text-gray-600">{shortDate(i.due_date)} · {i.status || '—'}</span>
-                              <span className="font-medium text-gray-900">{omr(Number(i.amount || i.total_amount || 0))} OMR</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
                     )}
                   </>
                 )}

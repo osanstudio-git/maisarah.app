@@ -149,7 +149,7 @@ export const ClientDashboard = () => {
     { id: 'home', labelEn: 'Home Feed', labelAr: 'الرئيسية', icon: Home },
     ...(isFullClient ? [
       { id: 'services', labelEn: 'Services', labelAr: 'خدماتي', icon: Briefcase },
-      { id: 'billing', labelEn: 'Billing', labelAr: 'الفواتير والمالية', icon: CreditCard },
+      { id: 'billing', labelEn: 'Payments', labelAr: 'المدفوعات', icon: CreditCard },
     ] : [
       { id: 'services', labelEn: 'Services Catalog', labelAr: 'دليل الخدمات', icon: Briefcase },
     ]),
@@ -436,10 +436,10 @@ export const ClientDashboard = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-xl font-black text-gray-900 tracking-tight">
-                      {isAr ? 'الفواتير وسندات القبض' : 'Invoices & Receipts'}
+                      {isAr ? 'المدفوعات' : 'Payments'}
                     </h3>
                     <p className="text-xs text-gray-500 font-medium mt-0.5">
-                      {isAr ? 'السجل المالي المعتمد لضريبة القيمة المضافة 5%' : 'VAT compliant tax invoices and confirmed payment receipts'}
+                      {isAr ? 'أعمالك وحالة الدفع لكل منها' : 'Your works and whether each one is paid'}
                     </p>
                   </div>
                 </div>

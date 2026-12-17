@@ -28,7 +28,7 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       if (role === 'manager') return '/manager/clients';
       return null;
     case 'quotations':
-      return role === 'crm' || role === 'sales' ? '/crm/quotations' : role === 'accountant' ? '/accountant/invoices' : null;
+      return role === 'crm' || role === 'sales' ? '/crm/quotations' : role === 'accountant' ? '/accountant/dsr' : null;
     case 'hr_leave_requests':
       if (role === 'manager') return '/manager/approvals';
       if (role === 'hr') return '/hr/leave';

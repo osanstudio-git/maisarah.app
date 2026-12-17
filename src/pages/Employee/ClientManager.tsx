@@ -116,15 +116,6 @@ interface Client {
   common_documents?: CompanyDocument[] | null;
 }
 
-interface Invoice {
-  id: string;
-  invoice_number: string;
-  amount: number;
-  status: string;
-  due_date: string;
-  created_at: string;
-}
-
 interface Service {
   id: string;
   title: string;
@@ -187,7 +178,6 @@ const ClientDetail = ({
   effectiveDeptId: string;
   isManager: boolean;
 }) => {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'tasks' | 'documents' | 'checklist' | 'profile'>('tasks');
@@ -218,11 +208,9 @@ const ClientDetail = ({
   const loadClientData = useCallback(async () => {
     setLoading(true);
     try {
-      const [invRes, svcRes] = await Promise.all([
-        supabase.from('invoices').select('id, invoice_number, amount, status, due_date, created_at').eq('client_id', client.id).order('created_at', { ascending: false }),
+      const [svcRes] = await Promise.all([
         supabase.from('services').select('id, title, status, description, created_at, due_date, employee_id, department_id, charge_amount, budget, duration_type, quarterly_status, payment_status, activities, profiles:employee_id(full_name)').eq('client_id', client.id).order('created_at', { ascending: false }),
       ]);
-      setInvoices((invRes.data as Invoice[]) || []);
       let allServices = (svcRes.data as any[]) || [];
       if (!isManager && effectiveDeptId) {
         allServices = allServices.filter(s =>
@@ -337,11 +325,9 @@ const ClientDetail = ({
   };
 
   // Real financial calculations
-  const totalBilled = services.reduce((sum, s) => sum + (Number(s.charge_amount) || Number(s.budget) || 0), 0) +
-    invoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
-  const paidInvoices = invoices.filter(i => i.status === 'paid').reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const totalBilled = services.reduce((sum, s) => sum + (Number(s.charge_amount) || Number(s.budget) || 0), 0);
   const paidJobs = services.filter(s => s.payment_status === 'paid').reduce((s, j) => s + (Number(j.charge_amount) || Number(j.budget) || 0), 0);
-  const totalPaid = paidInvoices + paidJobs;
+  const totalPaid = paidJobs;
   const totalUnpaid = Math.max(0, totalBilled - totalPaid);
   const activeServices = services.filter(s => s.status === 'ongoing' || s.status === 'started').length;
 

@@ -56,17 +56,10 @@ const ServiceTracker = () => {
 
       if (servicesError) throw servicesError;
 
-      // 2. Fetch Client's Unpaid Invoices
-      const { data: invoicesData, error: invoicesError } = await supabase
-        .from('invoices')
-        .select('*')
-        .eq('client_id', user?.id)
-        .in('status', ['unpaid', 'overdue']);
-
-      if (invoicesError) throw invoicesError;
-
-      setServices((servicesData || []).filter((s: any) => s.status !== 'cancelled'));
-      setUnpaidInvoices(invoicesData || []);
+      const open = (servicesData || []).filter((s: any) => s.status !== 'cancelled');
+      setServices(open);
+      // works with a fee that is not fully paid yet
+      setUnpaidInvoices(open.filter((s: any) => s.payment_status !== 'paid' && (Number(s.charge_amount) || Number(s.budget) || 0) > 0));
     } catch (err) {
       console.error("Error fetching service tracker data:", err);
     } finally {
@@ -78,8 +71,7 @@ const ServiceTracker = () => {
     s.title?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  // Check if a service has a corresponding unpaid invoice (simplified matching for demo)
-  // In a real app, you might have a direct FK, but here we can check if there are ANY unpaid invoices for this client
+  // works whose payment is still due
   const hasUnpaidInvoice = unpaidInvoices.length > 0;
 
   return (
@@ -108,12 +100,9 @@ const ServiceTracker = () => {
             </div>
             <div>
               <p className="text-sm font-black text-amber-900 uppercase tracking-tight">{isAr ? 'دفعات مستحقة' : 'Outstanding Payments'}</p>
-              <p className="text-xs text-amber-700">{isAr ? `لديك ${unpaidInvoices.length} فواتير غير مدفوعة` : `You have ${unpaidInvoices.length} unpaid invoices`}</p>
+              <p className="text-xs text-amber-700">{isAr ? `لديك ${unpaidInvoices.length} أعمال بانتظار الدفع` : `You have ${unpaidInvoices.length} work(s) waiting for payment`}</p>
             </div>
           </div>
-          <button className="bg-amber-600 text-white text-[10px] font-black uppercase tracking-widest px-4 py-2 rounded-xl hover:bg-amber-700 transition-colors whitespace-nowrap">
-            {isAr ? 'دفع الكل' : 'Pay All'}
-          </button>
         </div>
       )}
 

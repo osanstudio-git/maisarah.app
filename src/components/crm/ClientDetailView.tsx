@@ -83,8 +83,6 @@ export default function ClientDetailView({
   const [loading, setLoading] = useState(true);
   const [raw, setRaw] = useState<any>(null);
   const [works, setWorks] = useState<any[]>([]);
-  const [invoices, setInvoices] = useState<any[]>([]);
-  const [receipts, setReceipts] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<any[]>([]);
   const [loadNotes, setLoadNotes] = useState<string[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
@@ -98,24 +96,18 @@ export default function ClientDetailView({
     setLoading(true);
     (async () => {
       const notes: string[] = [];
-      const [rawRes, worksRes, invRes, rcptRes, quoteRes, looseQuoteRes] = await Promise.all([
+      const [rawRes, worksRes, quoteRes, looseQuoteRes] = await Promise.all([
         supabase.from('clients').select('*').eq('id', client.id).maybeSingle(),
         supabase.from('services').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
-        supabase.from('invoices').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
-        supabase.from('receipts').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
         supabase.from('quotations').select('*').eq('client_id', client.id).order('created_at', { ascending: false }),
         // older quotes saved without a client link are matched by name below
         supabase.from('quotations').select('*').is('client_id', null).order('created_at', { ascending: false }).limit(1000),
       ]);
       if (cancelled) return;
       if (worksRes.error) notes.push(`Works: ${worksRes.error.message}`);
-      if (invRes.error) notes.push(`Invoices: ${invRes.error.message}`);
-      if (rcptRes.error) notes.push(`Receipts: ${rcptRes.error.message}`);
       if (quoteRes.error || looseQuoteRes.error) notes.push(`Quotations: ${(quoteRes.error || looseQuoteRes.error)!.message}`);
       setRaw(rawRes.data || null);
       setWorks(worksRes.data || []);
-      setInvoices(invRes.data || []);
-      setReceipts(rcptRes.data || []);
       setQuotes([...(quoteRes.data || []), ...(looseQuoteRes.data || [])].filter((q: any) => quoteBelongsToClient(q, { id: client.id, company_name: client.companyName || client.name || '' })));
       setLoadNotes(notes);
       setLoading(false);
@@ -126,10 +118,12 @@ export default function ClientDetailView({
   const stats = useMemo(() => {
     const activeWorks = works.filter(w => !['completed', 'cancelled'].includes(w.status)).length;
     const completedWorks = works.filter(w => w.status === 'completed').length;
-    const invoiced = invoices.filter(i => i.status !== 'cancelled').reduce((s, i) => s + (Number(i.total_amount ?? i.amount) || 0), 0);
-    const collected = receipts.filter(r => r.status === 'verified').reduce((s, r) => s + (Number(r.amount_paid) || 0), 0);
-    return { activeWorks, completedWorks, invoiced, collected, outstanding: Math.max(0, invoiced - collected) };
-  }, [works, invoices, receipts]);
+    const fee = (w: any) => Number(w.charge_amount) || Number(w.budget) || 0;
+    const live = works.filter(w => w.status !== 'cancelled');
+    const worksValue = live.reduce((s, w) => s + fee(w), 0);
+    const dueWorks = live.filter(w => w.payment_status !== 'paid' && fee(w) > 0);
+    return { activeWorks, completedWorks, worksValue, dueCount: dueWorks.length, dueValue: dueWorks.reduce((s, w) => s + fee(w), 0) };
+  }, [works]);
 
   // Departments of the client's works; before any work exists, the account owner's department
   const departmentText = useMemo(() => {
@@ -153,7 +147,7 @@ export default function ClientDetailView({
   const tabs: { id: TabId; en: string; ar: string; icon: React.ReactNode; count?: number }[] = [
     { id: 'overview', en: 'Overview', ar: 'نظرة عامة', icon: <Info size={14} /> },
     { id: 'works', en: 'Works', ar: 'الأعمال', icon: <ListChecks size={14} />, count: works.length },
-    { id: 'billing', en: 'Billing', ar: 'الفواتير', icon: <Receipt size={14} />, count: invoices.length },
+    { id: 'billing', en: 'Payments', ar: 'المدفوعات', icon: <Receipt size={14} />, count: works.length },
     { id: 'quotations', en: 'Quotations', ar: 'عروض الأسعار', icon: <FileText size={14} />, count: quotes.length },
     { id: 'activity', en: 'Activity', ar: 'السجل', icon: <History size={14} />, count: client.activityHistory.length },
   ];
@@ -239,8 +233,8 @@ export default function ClientDetailView({
       <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x rtl:divide-x-reverse divide-gray-100 rounded-xl border border-gray-200 bg-white">
         {[
           { l: L('Works', 'الأعمال'), v: `${stats.activeWorks} ${L('active', 'نشط')}`, sub: `${stats.completedWorks} ${L('completed', 'مكتمل')}` },
-          { l: L('Invoiced', 'المفوتر'), v: `OMR ${omr(stats.invoiced)}`, sub: `${invoices.length} ${L('invoices', 'فواتير')}` },
-          { l: L('Outstanding', 'المتبقي'), v: `OMR ${omr(stats.outstanding)}`, sub: `${L('Collected', 'محصل')} ${omr(stats.collected)}` },
+          { l: L('Works value', 'قيمة الأعمال'), v: `OMR ${omr(stats.worksValue)}`, sub: `${works.filter(w => w.status !== 'cancelled').length} ${L('works', 'أعمال')}` },
+          { l: L('Payment due', 'بانتظار الدفع'), v: `${stats.dueCount} ${L('works', 'أعمال')}`, sub: `OMR ${omr(stats.dueValue)} ${L('in fees', 'رسوم')}` },
         ].map(k => (
           <div key={k.l} className="px-4 py-3.5">
             <p className="text-xs text-gray-500">{k.l}</p>
@@ -362,42 +356,19 @@ export default function ClientDetailView({
               )}
 
               {tab === 'billing' && (
-                invoices.length === 0 && receipts.length === 0 ? (
-                  <Empty text={L('No invoices or receipts for this client yet.', 'لا توجد فواتير أو إيصالات لهذا العميل بعد.')} />
+                works.length === 0 ? (
+                  <Empty text={L('No works for this client yet.', 'لا توجد أعمال لهذا العميل بعد.')} />
                 ) : (
-                  <div className="space-y-6">
-                    {invoices.length > 0 && (
-                      <div>
-                        <h3 className="mb-2 text-sm font-semibold text-gray-900">{L('Invoices', 'الفواتير')}</h3>
-                        <Table
-                          head={[L('Invoice', 'الفاتورة'), L('Date', 'التاريخ'), L('Status', 'الحالة'), L('Total (OMR)', 'الإجمالي')]}
-                          rows={invoices.map(i => [
-                            <span className="font-medium text-gray-900">{i.invoice_number}</span>,
-                            formatDateDMY(i.issued_at || i.created_at),
-                            <Badge cls={DOC_STATUS_CLS(String(i.status))}>{i.status}</Badge>,
-                            <span className="tabular-nums">{omr(i.total_amount ?? i.amount)}</span>,
-                          ])}
-                          endCols={[3]}
-                        />
-                      </div>
-                    )}
-                    {receipts.length > 0 && (
-                      <div>
-                        <h3 className="mb-2 text-sm font-semibold text-gray-900">{L('Receipts', 'الإيصالات')}</h3>
-                        <Table
-                          head={[L('Receipt', 'الإيصال'), L('Date', 'التاريخ'), L('Method', 'الطريقة'), L('Status', 'الحالة'), L('Paid (OMR)', 'المدفوع')]}
-                          rows={receipts.map(r => [
-                            <span className="font-medium text-gray-900">{r.receipt_number}</span>,
-                            formatDateDMY(r.payment_date || r.created_at),
-                            r.payment_method || '—',
-                            <Badge cls={DOC_STATUS_CLS(String(r.status))}>{r.status}</Badge>,
-                            <span className="tabular-nums">{omr(r.amount_paid)}</span>,
-                          ])}
-                          endCols={[4]}
-                        />
-                      </div>
-                    )}
-                  </div>
+                  <Table
+                    head={[L('Work', 'العمل'), L('Date', 'التاريخ'), L('Payment', 'الدفع'), L('Fee (OMR)', 'الرسوم')]}
+                    rows={works.filter(w => w.status !== 'cancelled').map(w => [
+                      <span className="font-medium text-gray-900">{w.title}</span>,
+                      formatDateDMY(w.created_at),
+                      <Badge cls={w.payment_status === 'paid' ? 'bg-emerald-50 text-emerald-700' : w.payment_status === 'partially_paid' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}>{w.payment_status === 'paid' ? L('Paid', 'مدفوع') : w.payment_status === 'partially_paid' ? L('Partly paid', 'جزئي') : L('Payment due', 'بانتظار الدفع')}</Badge>,
+                      <span className="tabular-nums">{omr(Number(w.charge_amount) || Number(w.budget) || 0)}</span>,
+                    ])}
+                    endCols={[3]}
+                  />
                 )
               )}
 
