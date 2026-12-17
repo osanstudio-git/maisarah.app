@@ -13,7 +13,7 @@ import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, type DSREnt
 import { dayOf, lastDay, owedOn, readAll, receivedIn, thisMonth } from '../../utils/officeReport';
 import { LEAD_STAGES, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
-import { daysSince, isOpenOld } from '../../utils/workAge';
+import { workDays, isOpenOld } from '../../utils/workAge';
 
 /**
  * The CRM dashboard: the filters at the top apply to everything below them. Money comes
@@ -416,7 +416,7 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
         <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
           {actionList('works', t('Late or not assigned', 'متأخرة أو غير مسندة'), t('Follow up with the employee', 'تابع مع الموظف'), troubled.map(w => ({
             key: w.id, to: w.client_id ? `/crm/combo/${w.client_id}` : '/crm/combo', title: workLine(w),
-            detail: `${staffName(w.employee_id)} · ${daysSince(w.created_at)} ${t('days', 'يوم')}${w.delay_note ? ` · ${w.delay_note}` : ''}`, alert: true,
+            detail: `${staffName(w.employee_id)} · ${workDays(w)} ${t('days', 'يوم')}${w.delay_note ? ` · ${w.delay_note}` : ''}`, alert: true,
           })))}
           {actionList('unrecorded', t('Payment not recorded', 'دفعة غير مسجلة'), t('Finished, but the accountant has not entered it', 'منجزة ولم يسجلها المحاسب'), unrecorded.map(w => ({
             key: w.id, to: w.client_id ? `/crm/combo/${w.client_id}` : '/crm/combo', title: workLine(w),
@@ -487,7 +487,7 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
                                     <span className="block font-bold text-gray-800">{w.title}</span>
                                     <span className="text-gray-500">
                                       {staffName(w.employee_id)} · {t('assigned', 'أسند')} {dayOf(w.created_at)}
-                                      {w.status === 'completed' ? ` · ${t('completed', 'أنجز')} ${dayOf(w.completed_at)}` : ` · ${daysSince(w.created_at)} ${t('days', 'يوم')}`}
+                                      {w.status === 'completed' ? ` · ${t('completed', 'أنجز')} ${dayOf(w.completed_at)}` : ` · ${workDays(w)} ${t('days', 'يوم')}`}
                                     </span>
                                     {w.delay_note && <span className="block text-red-700">{t('Delay:', 'سبب التأخير:')} {w.delay_note}</span>}
                                     {w.review_note && <span className="block text-amber-800">{t('Sent back:', 'أعيد مع ملاحظة:')} {w.review_note}</span>}

@@ -12,7 +12,7 @@ import {
 import { loadStaff, type StaffMember } from '../../utils/assignWork';
 import { normalizeDepartmentId } from '../../utils/departmentScoping';
 import { getDepartmentById } from '../../config/departments';
-import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
+import { workDays, isOpenOld, OLD_DAYS } from '../../utils/workAge';
 
 interface Profile {
   id: string;
@@ -450,7 +450,7 @@ export default function EmployeeWorks() {
                         <p className="text-xs text-gray-500">{clientName(w)}</p>
                         <p className={`text-xs ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
                           {L('Assigned', 'كُلّف')} {shortDate(w.created_at)}
-                          {w.status !== 'completed' && ` · ${L(`${daysSince(w.created_at)} days`, `${daysSince(w.created_at)} يوم`)}`}
+                          {w.status !== 'completed' && ` · ${L(`${workDays(w)} days`, `${workDays(w)} يوم`)}`}
                           {w.status === 'completed' && w.completed_at && ` · ${L('Completed', 'أُنجز')} ${shortDate(w.completed_at)}`}
                         </p>
                       </div>

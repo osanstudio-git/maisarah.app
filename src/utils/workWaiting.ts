@@ -1,0 +1,54 @@
+import { supabase } from '../lib/supabaseClient';
+import { daysSince } from './workAge';
+
+/**
+ * "Waiting for client": an employee records why a work cannot move.
+ * Client reasons stop the clock (the days do not count as late); the busy reason is only noted.
+ */
+export const WAIT_REASONS = [
+  { id: 'documents', client: true, en: 'Client documents not received', ar: 'لم تصل مستندات العميل' },
+  { id: 'information', client: true, en: 'Client information not received', ar: 'لم تصل بيانات العميل' },
+  { id: 'approval', client: true, en: 'Waiting for client approval', ar: 'بانتظار موافقة العميل' },
+  { id: 'payment', client: true, en: 'Waiting for client payment', ar: 'بانتظار دفعة العميل' },
+  { id: 'busy', client: false, en: 'Heavy workload, not started yet', ar: 'ضغط عمل، لم يبدأ بعد' },
+  { id: 'other', client: true, en: 'Other reason (write it below)', ar: 'سبب آخر (اكتبه أدناه)' },
+] as const;
+
+export interface WaitFields {
+  wait_reason?: string | null;
+  wait_note?: string | null;
+  wait_since?: string | null;
+  wait_days?: number | null;
+}
+
+export const isWaiting = (w: WaitFields) => !!w.wait_since;
+export const reasonOf = (id?: string | null) => WAIT_REASONS.find(r => r.id === id);
+export const reasonText = (id: string | null | undefined, isAr: boolean) => {
+  const r = reasonOf(id);
+  return r ? (isAr ? r.ar : r.en) : '';
+};
+
+/** Days the current wait has lasted */
+export const waitingDays = (w: WaitFields) => (isWaiting(w) ? daysSince(w.wait_since) : 0);
+
+const MISSING = 'Run add_waiting_client.sql in Supabase first, then try again.';
+const explain = (message: string) => (/wait_(reason|note|since|days)/.test(message) ? MISSING : message);
+
+/** Marks a work as waiting. Returns '' or the problem. */
+export async function startWaiting(id: string, reason: string, note: string): Promise<string> {
+  const { data, error } = await supabase.from('services')
+    .update({ wait_reason: reason, wait_note: note || null, wait_since: new Date().toISOString() })
+    .eq('id', id).select('id');
+  if (error) return explain(error.message);
+  return data?.length ? '' : 'Not saved. You may not have permission.';
+}
+
+/** The client answered: the waiting days are kept as paused time and the work carries on. */
+export async function endWaiting(w: WaitFields & { id: string }): Promise<string> {
+  const paused = reasonOf(w.wait_reason)?.client === false ? 0 : waitingDays(w);
+  const { data, error } = await supabase.from('services')
+    .update({ wait_reason: null, wait_note: null, wait_since: null, wait_days: Number(w.wait_days || 0) + paused })
+    .eq('id', w.id).select('id');
+  if (error) return explain(error.message);
+  return data?.length ? '' : 'Not saved. You may not have permission.';
+}

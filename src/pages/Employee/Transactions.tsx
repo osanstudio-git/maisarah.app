@@ -31,11 +31,13 @@ import {
   Ban,
   Plus,
   RotateCcw,
-  Undo2
+  Undo2,
+  Hourglass
 } from 'lucide-react';
 import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry, dsrCollectedAmount } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
-import { departmentOfJob, loadStaff, type StaffMember } from '../../utils/assignWork';
+import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
+import { WAIT_REASONS, endWaiting, isWaiting, reasonText, startWaiting, waitingDays } from '../../utils/workWaiting';
 import { completeWork, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
@@ -196,11 +198,14 @@ export default function Transactions() {
     label: string;
     danger?: boolean;
     askNote?: boolean;
+    notePlaceholder?: string;
+    choices?: { id: string; label: string }[];
     alt?: { label: string; run: () => void };
-    run: (note: string) => Promise<string>;
+    run: (note: string, choice: string) => Promise<string>;
   }
   const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
   const [confirmNote, setConfirmNote] = useState('');
+  const [confirmChoice, setConfirmChoice] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [payError, setPayError] = useState('');
   const [extraOk, setExtraOk] = useState(false);
@@ -355,6 +360,7 @@ export default function Transactions() {
   // ── Task Start Action & Idempotent Auto-Invoicing ──────────────────────────
   const handleStartTask = async (task: ServiceTask) => {
     setIsProcessingAction(task.id);
+    if (isWaiting(task as any)) await endWaiting(task as any);
     const nowIso = new Date().toISOString();
 
     // 1. Optimistic UI update
@@ -451,13 +457,13 @@ export default function Transactions() {
   const balanceOf = (task: ServiceTask) => Math.max(0, +(feeOf(task) - (task.paid_amount || 0)).toFixed(3));
   const workLine = (task: ServiceTask) => [task.title, task.clients?.company_name].filter(Boolean).join(' — ');
 
-  const ask = (box: Confirm) => { setConfirmNote(''); setConfirmBox(box); };
+  const ask = (box: Confirm) => { setConfirmNote(''); setConfirmChoice(box.choices?.[0]?.id || ''); setConfirmBox(box); };
 
   const submitConfirm = async () => {
     if (!confirmBox) return;
     setConfirming(true);
     const done = (confirmBox as any).done as string;
-    const error = await confirmBox.run(confirmNote.trim());
+    const error = await confirmBox.run(confirmNote.trim(), confirmChoice);
     setConfirming(false);
     setConfirmBox(null);
     if (error) setNotification({ show: true, title: L2('Not saved', 'لم يتم الحفظ'), message: error, type: 'error' });
@@ -508,6 +514,44 @@ export default function Transactions() {
     label: L2('Start work', 'بدء العمل'),
     run: async () => { await handleStartTask(task); return ''; },
     done: '',
+  } as Confirm);
+
+  const askWaiting = (task: ServiceTask) => ask({
+    title: L2('Waiting for client', 'بانتظار العميل'),
+    lines: [
+      workLine(task),
+      L2('Tell your head why this work cannot move. Days waiting for the client do not count as late.', 'أخبر رئيسك لماذا لا يتحرك هذا العمل. الأيام التي تنتظر فيها العميل لا تُحتسب تأخيراً.'),
+    ],
+    choices: WAIT_REASONS.map(r => ({ id: r.id, label: isAr ? r.ar : r.en })),
+    askNote: true,
+    notePlaceholder: L2('Which documents or details? (optional)', 'ما المستندات أو البيانات؟ (اختياري)'),
+    label: L2('Save', 'حفظ'),
+    run: async (note: string, reason: string) => {
+      const error = await startWaiting(task.id, reason, note);
+      if (error) return error;
+      const heads = reviewersOf(task, team).filter(h => h.id !== user?.id);
+      if (heads.length) {
+        await sendWorkNotices(heads.map(h => ({
+          recipientId: h.id,
+          serviceId: task.id,
+          title: L2('Work waiting', 'عمل بالانتظار'),
+          message: [workLine(task), reasonText(reason, isAr), note].filter(Boolean).join(' · '),
+        })));
+      }
+      return '';
+    },
+    done: L2('Saved. Your head can see the reason.', 'تم الحفظ. يستطيع رئيسك رؤية السبب.'),
+  } as Confirm);
+
+  const askResume = (task: ServiceTask) => ask({
+    title: L2('Client answered?', 'ردّ العميل؟'),
+    lines: [
+      workLine(task),
+      L2(`The ${waitingDays(task as any)} day(s) of waiting are kept as paused time and the work carries on.`, `تحفظ ${waitingDays(task as any)} يوم(أيام) الانتظار كوقت متوقف ويستمر العمل.`),
+    ],
+    label: L2('Yes, continue', 'نعم، متابعة'),
+    run: async () => endWaiting(task as any),
+    done: L2('Back to normal.', 'عاد العمل إلى مساره.'),
   } as Confirm);
 
   const askSendForReview = (task: ServiceTask) => ask({
@@ -653,6 +697,11 @@ export default function Transactions() {
     const reviewers = reviewersOf(task, team);
     const mine = reviewers.some(r => r.id === user?.id);
     items.push({ key: 'pay', label: isAr ? 'تسجيل دفعة' : 'Log payment', icon: <Receipt size={13} />, onClick: () => openPayment(task) });
+    if (task.status === 'pending' || task.status === 'started' || task.status === 'ongoing') {
+      items.push(isWaiting(task as any)
+        ? { key: 'resume', label: isAr ? 'ردّ العميل، متابعة' : 'Client answered, continue', icon: <PlayCircle size={13} />, onClick: () => askResume(task) }
+        : { key: 'wait', label: isAr ? 'بانتظار العميل / سبب التأخير' : 'Waiting for client / reason', icon: <Hourglass size={13} />, onClick: () => askWaiting(task) });
+    }
     if (task.status === 'under_review' && !mine) {
       items.push({ key: 'back', label: isAr ? 'إرجاع إلى قيد التنفيذ' : 'Move back to In Progress', icon: <Undo2 size={13} />, onClick: () => askMoveBack(task) });
     }
@@ -669,10 +718,21 @@ export default function Transactions() {
     if (task.status === 'pending') {
       const starting = isProcessingAction === task.id;
       return (
-        <button type="button" onClick={() => askStart(task)} disabled={starting} className={outlineBtn}>
-          <PlayCircle size={13} />
-          {starting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start')}
-        </button>
+        <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+          <button type="button" onClick={() => askStart(task)} disabled={starting} className={outlineBtn}>
+            <PlayCircle size={13} />
+            {starting ? (isAr ? 'جاري البدء...' : 'Starting...') : (isAr ? 'بدء العمل' : 'Start')}
+          </button>
+          {isWaiting(task as any) ? (
+            <button type="button" onClick={() => askResume(task)} className={`${outlineBtn} border-amber-300 text-amber-800 hover:bg-amber-50`}>
+              <Check size={13} />{isAr ? 'ردّ العميل' : 'Client answered'}
+            </button>
+          ) : (
+            <button type="button" onClick={() => askWaiting(task)} className={`${outlineBtn} text-amber-800`} title={isAr ? 'لا يمكن البدء: بانتظار العميل أو ضغط عمل' : 'Cannot start: waiting for client or busy'}>
+              <Hourglass size={13} />{isAr ? 'لم يبدأ؟' : 'Cannot start?'}
+            </button>
+          )}
+        </span>
       );
     }
     if (task.status === 'started' || task.status === 'ongoing' || task.status === 'under_review') return finishButton(task);
@@ -684,6 +744,20 @@ export default function Transactions() {
       );
     }
     return null;
+  };
+
+  /** Why a work is not moving, written by the employee */
+  const waitingBadge = (task: ServiceTask) => {
+    if (!isWaiting(task as any) || task.status === 'completed') return null;
+    const w = task as any;
+    const days = waitingDays(w);
+    return (
+      <p className="mt-1.5 rounded bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+        <Hourglass size={11} className="me-1 inline" />
+        {reasonText(w.wait_reason, isAr)}{days > 0 ? (isAr ? ` · منذ ${days} يوم` : ` · ${days} day(s)`) : ''}
+        {w.wait_note ? ` · ${w.wait_note}` : ''}
+      </p>
+    );
   };
 
   const quarterButtons = (task: ServiceTask) => task.duration_type !== 'quarterly' ? null : (
@@ -1191,6 +1265,7 @@ export default function Transactions() {
                               {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
                             </p>
                           )}
+                          {waitingBadge(task)}
                         </td>
                         <td className="px-5 py-4 align-top">
                           <p className="max-w-[200px] truncate text-gray-800">{task.clients?.company_name || '—'}</p>
@@ -1273,6 +1348,7 @@ export default function Transactions() {
                             {isAr ? 'أعيد للتعديل: ' : 'Sent back: '}{(task as any).review_note}
                           </p>
                         )}
+                        {waitingBadge(task)}
 
                         <p className="mt-3 text-sm font-semibold text-gray-600">OMR {(task.budget || 0).toFixed(3)}</p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
@@ -1315,12 +1391,17 @@ export default function Transactions() {
               {confirmBox.lines.map((line, i) => <p key={i} className={i === 0 ? 'font-medium text-gray-900' : ''}>{line}</p>)}
             </div>
             {confirmBox.warn && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{confirmBox.warn}</p>}
+            {confirmBox.choices && (
+              <select value={confirmChoice} onChange={e => setConfirmChoice(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]">
+                {confirmBox.choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            )}
             {confirmBox.askNote && (
               <textarea
                 rows={3}
                 value={confirmNote}
                 onChange={e => setConfirmNote(e.target.value)}
-                placeholder={isAr ? 'ما الذي يجب تعديله؟' : 'What needs to change?'}
+                placeholder={confirmBox.notePlaceholder || (isAr ? 'ما الذي يجب تعديله؟' : 'What needs to change?')}
                 className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#A11212]"
               />
             )}

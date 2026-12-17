@@ -9,5 +9,20 @@ export const daysSince = (value?: string | null) => {
   return Math.max(0, Math.floor((Date.now() - start.getTime()) / 86400000));
 };
 
-export const isOpenOld = (w: { status: string; created_at?: string | null }) =>
-  w.status !== 'completed' && w.status !== 'cancelled' && daysSince(w.created_at) > OLD_DAYS;
+interface Aged {
+  status: string;
+  created_at?: string | null;
+  wait_reason?: string | null;
+  wait_since?: string | null;
+  wait_days?: number | null;
+}
+
+/** Days the work was waiting for the client, which do not count against the employee */
+export const pausedDays = (w: Pick<Aged, 'wait_reason' | 'wait_since' | 'wait_days'>) =>
+  Number(w.wait_days || 0) + (w.wait_since && w.wait_reason !== 'busy' ? daysSince(w.wait_since) : 0);
+
+/** Days since assigned, without the days spent waiting for the client */
+export const workDays = (w: Aged) => Math.max(0, daysSince(w.created_at) - pausedDays(w));
+
+export const isOpenOld = (w: Aged) =>
+  w.status !== 'completed' && w.status !== 'cancelled' && workDays(w) > OLD_DAYS;

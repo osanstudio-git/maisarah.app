@@ -6,7 +6,8 @@ import { ServiceSelect } from '../../components/common/ServicePicker';
 import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments } from '../../config/departments';
 import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
+import { workDays, isOpenOld, OLD_DAYS } from '../../utils/workAge';
+import { isWaiting, reasonText } from '../../utils/workWaiting';
 import { getLocalTodayDate } from '../../utils/dsrSync';
 
 interface Work {
@@ -208,7 +209,7 @@ export default function ManagerServiceTracker() {
     if (w.status === 'completed') {
       return w.completed_at ? L(`Done ${new Date(w.completed_at).toLocaleDateString('en-GB')}`, `أنجز ${new Date(w.completed_at).toLocaleDateString('en-GB')}`) : L('Done', 'منجز');
     }
-    const days = daysSince(w.created_at);
+    const days = workDays(w);
     return days === 0 ? L('Today', 'اليوم') : days === 1 ? L('1 day', 'يوم واحد') : L(`${days} days`, `${days} يوم`);
   };
 
@@ -399,7 +400,7 @@ export default function ManagerServiceTracker() {
                     <td className={`px-3 py-3 ${w.employee_id ? 'text-gray-700' : 'font-medium text-amber-700'}`}>
                       {staffName(w.employee_id) || L('Not assigned', 'غير معين')}
                     </td>
-                    <td className={`hidden whitespace-nowrap px-3 py-3 sm:table-cell ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-600'}`}>{ageText(w)}</td>
+                    <td className={`hidden whitespace-nowrap px-3 py-3 sm:table-cell ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-600'}`}>{ageText(w)}{isWaiting(w as any) && w.status !== 'completed' && <span className="block text-xs font-normal text-amber-700">{reasonText((w as any).wait_reason, isAr)}</span>}</td>
                     <td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${state.tone}`}>{state.text}</span></td>
                     <td className="whitespace-nowrap px-3 py-3 text-end">
                       {w.status !== 'completed' && (

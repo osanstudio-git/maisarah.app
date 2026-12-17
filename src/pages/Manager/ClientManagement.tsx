@@ -12,7 +12,7 @@ import {
 import { dsrBelongsToClient } from '../../utils/clientMatch';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { getDepartmentById } from '../../config/departments';
-import { daysSince, isOpenOld } from '../../utils/workAge';
+import { workDays, isOpenOld } from '../../utils/workAge';
 import PartnersTab from '../../components/manager/PartnersTab';
 import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
@@ -594,7 +594,7 @@ export default function ClientManagement() {
                               <p className="text-xs text-gray-500">{[dept && departmentName(dept), staffName(w.employee_id) || L('Not assigned', 'غير معين')].filter(Boolean).join(' · ')}</p>
                               <p className={`text-xs ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
                                 {L('Assigned', 'كُلّف')} {shortDate(w.created_at)}
-                                {!done && ` · ${L(`${daysSince(w.created_at)} days`, `${daysSince(w.created_at)} يوم`)}`}
+                                {!done && ` · ${L(`${workDays(w)} days`, `${workDays(w)} يوم`)}`}
                                 {done && w.completed_at && ` · ${L('Completed', 'أُنجز')} ${shortDate(w.completed_at)}`}
                               </p>
                             </div>

@@ -15,8 +15,9 @@ import { departmentOfSale } from '../../utils/dsrDepartment';
 import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
 import { dayOf, owedOn, readAll, thisMonth } from '../../utils/officeReport';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
-import { daysSince, isOpenOld } from '../../utils/workAge';
+import { workDays, isOpenOld } from '../../utils/workAge';
 import { completeWork, saveWork, sendBack } from '../../utils/workReview';
+import { isWaiting, reasonText, waitingDays } from '../../utils/workWaiting';
 
 /**
  * The pages a department head has on top of the staff pages: the works, clients, sales
@@ -193,12 +194,13 @@ export default function DepartmentHeadWorkspace() {
   const open = works.filter(isOpen);
   const waiting = works.filter(w => w.status === 'under_review');
   const late = open.filter(isLate);
+  const waitingClient = open.filter(w => isWaiting(w));
   const teamLeaves = data.leaves.filter(l => l.personId !== user?.id && team.some(p => p.id === l.personId));
   const q = search.trim().toLowerCase();
   const matching = (values: unknown[]) => !q || values.some(v => String(v || '').toLowerCase().includes(q));
 
   const listed = works
-    .filter(w => filter === 'all' || (filter === 'open' ? isOpen(w) : filter === 'late' ? isOpen(w) && isLate(w) : w.status === filter))
+    .filter(w => filter === 'all' || (filter === 'open' ? isOpen(w) : filter === 'late' ? isOpen(w) && isLate(w) : filter === 'waiting' ? isOpen(w) && isWaiting(w) : w.status === filter))
     .filter(w => matching([w.title, clientName(w.clients), staffName(w.employee_id)]))
     .sort((a, b) => Number(b.status === 'under_review') - Number(a.status === 'under_review')
       || String(b.created_at).localeCompare(String(a.created_at)));
@@ -374,6 +376,11 @@ export default function DepartmentHeadWorkspace() {
                 <p className="text-gray-500">{clientName(w.clients)}</p>
                 {w.delay_note && <p className="mt-1 text-red-700">{t('Delay:', 'سبب التأخير:')} {w.delay_note}</p>}
                 {w.review_note && <p className="mt-1 text-amber-800">{t('Sent back:', 'أعيد مع ملاحظة:')} {w.review_note}</p>}
+                {isWaiting(w) && isOpen(w) && (
+                  <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-amber-800">
+                    {t('Waiting:', 'بالانتظار:')} {reasonText(w.wait_reason, isAr)}{waitingDays(w) > 0 ? ` · ${waitingDays(w)} ${t('days', 'يوم')}` : ''}{w.wait_note ? ` · ${w.wait_note}` : ''}
+                  </p>
+                )}
                 {/* A phone has no room for more columns: the date and buttons sit under the work */}
                 <div className="mt-2 md:hidden">
                   <p className={`mb-1.5 ${isOpen(w) && isOpenOld(w) ? 'font-bold text-red-700' : 'text-gray-500'}`}>{dayOf(w.created_at)}</p>
@@ -384,7 +391,7 @@ export default function DepartmentHeadWorkspace() {
               <td className={TD}>{badge(w.status)}</td>
               <td className={`${TD} hidden whitespace-nowrap text-gray-500 md:table-cell`}>
                 {dayOf(w.created_at)}
-                {isOpen(w) && <span className={`block ${isOpenOld(w) ? 'font-bold text-red-700' : ''}`}>{daysSince(w.created_at)} {t('days', 'يوم')}</span>}
+                {isOpen(w) && <span className={`block ${isOpenOld(w) ? 'font-bold text-red-700' : ''}`}>{workDays(w)} {t('days', 'يوم')}</span>}
               </td>
               <td className={`${TD} hidden md:table-cell`}>
                 <div className="flex flex-wrap justify-end gap-1.5">{actions(w)}</div>
@@ -459,13 +466,15 @@ export default function DepartmentHeadWorkspace() {
 
       {view === 'dashboard' && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {stat(t('Open works', 'أعمال مفتوحة'), open.length, '/hod/works')}
             {stat(t('Waiting your review', 'بانتظار مراجعتك'), waiting.length, '/hod/works', waiting.length > 0)}
             {stat(t('Late', 'متأخرة'), late.length, '/hod/works', late.length > 0)}
+            {stat(t('Waiting for client', 'بانتظار العميل'), waitingClient.length, '/hod/works')}
             {stat(t('Completed this month', 'أنجزت هذا الشهر'), figures?.done.length || 0, '/hod/works')}
             {stat(t('Received this month', 'المستلم هذا الشهر'), money(figures?.received || 0), '/hod/sales')}
             {stat(t('Still to collect', 'المتبقي للتحصيل'), money(figures?.toCollect || 0), '/hod/sales')}
+            {stat(t('On leave today', 'في إجازة اليوم'), team.filter(p => data.today.includes(p.id)).length, '/hod/team')}
           </div>
           {data.today.some(id => team.some(p => p.id === id)) && (
             <p className={`${CARD} text-xs font-medium text-gray-700`}>
@@ -488,6 +497,7 @@ export default function DepartmentHeadWorkspace() {
               <option value="open">{t('Open', 'المفتوحة')}</option>
               <option value="under_review">{t('Waiting review', 'بانتظار المراجعة')}</option>
               <option value="late">{t('Late', 'المتأخرة')}</option>
+              <option value="waiting">{t('Waiting for client', 'بانتظار العميل')}</option>
               <option value="completed">{t('Completed', 'المكتملة')}</option>
               <option value="all">{t('All', 'الكل')}</option>
             </select>

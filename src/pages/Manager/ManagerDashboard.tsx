@@ -8,7 +8,7 @@ import {
   dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, getLocalTodayDate, type DSREntry,
 } from '../../utils/dsrSync';
 import { APPROVAL_TABLES, countPendingApprovals } from '../../utils/pendingApprovals';
-import { daysSince, isOpenOld, OLD_DAYS } from '../../utils/workAge';
+import { workDays, isOpenOld, OLD_DAYS } from '../../utils/workAge';
 
 type Period = 'today' | 'week' | 'month' | 'year';
 
@@ -513,7 +513,7 @@ export default function ManagerDashboard() {
                     <span className="block truncate font-medium text-gray-900">{w.clients?.company_name || w.title}</span>
                     <span className="block truncate text-xs text-gray-500">{w.title} · {staff.find(p => p.id === w.employee_id)?.full_name || L('Unassigned', 'غير معين')}</span>
                   </span>
-                  <span className="shrink-0 text-xs text-[#A11212]">{L(`${daysSince(w.created_at)} days`, `${daysSince(w.created_at)} يوم`)}</span>
+                  <span className="shrink-0 text-xs text-[#A11212]">{L(`${workDays(w)} days`, `${workDays(w)} يوم`)}</span>
                 </li>
               ))}
               {oldWorks.length > 5 && (
