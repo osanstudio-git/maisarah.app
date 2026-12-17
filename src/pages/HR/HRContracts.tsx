@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Eye, Loader2, MoreHorizontal, Paperclip, Search, Trash2, X } from 'lucide-react';
@@ -248,7 +249,7 @@ export default function HRContracts() {
 
   const endContract = async (c: Contract) => {
     setMenuOpen(false);
-    if (!confirm(L(`Mark the contract of ${c.name} as ended?`, `تعليم عقد ${c.name} كمنتهٍ؟`))) return;
+    if (!(await hrConfirm({ message: L(`Mark the contract of ${c.name} as ended?`, `تعليم عقد ${c.name} كمنتهٍ؟`), confirmText: L('End contract', 'إنهاء العقد'), tone: 'normal' }))) return;
     const r = await supabase.from('hr_contracts').update({ status: 'Terminated', updated_at: new Date().toISOString() }).eq('id', c.id).select('id');
     if (r.error || !r.data?.length) return setSaveError(`${L('Not saved', 'لم يتم الحفظ')}: ${r.error?.message || L('You may not have permission.', 'قد لا تملك الصلاحية.')}`);
     setSaveError('');
@@ -257,7 +258,7 @@ export default function HRContracts() {
 
   const remove = async (c: Contract) => {
     setMenuOpen(false);
-    if (!confirm(L(`Delete this contract of ${c.name} and its file? Use this only for a contract added by mistake. This cannot be undone.`, `حذف عقد ${c.name} وملفه؟ استخدمه فقط للعقد المضاف بالخطأ. لا يمكن التراجع.`))) return;
+    if (!(await hrConfirm({ message: L(`Delete this contract of ${c.name} and its file? Use this only for a contract added by mistake. This cannot be undone.`, `حذف عقد ${c.name} وملفه؟ استخدمه فقط للعقد المضاف بالخطأ. لا يمكن التراجع.`), confirmText: L('Delete', 'حذف'), tone: 'danger' }))) return;
     const r = await supabase.from('hr_contracts').delete().eq('id', c.id).select('id');
     if (r.error || !r.data?.length) return setSaveError(`${L('Not deleted', 'لم يتم الحذف')}: ${r.error?.message || L('You may not have permission.', 'قد لا تملك الصلاحية.')}`);
     const path = pathFromUrl(c.file);
@@ -291,7 +292,7 @@ export default function HRContracts() {
   };
 
   const detach = async (c: Contract) => {
-    if (!confirm(L('Remove the contract file? The contract record stays.', 'إزالة ملف العقد؟ يبقى سجل العقد.'))) return;
+    if (!(await hrConfirm({ message: L('Remove the contract file? The contract record stays.', 'إزالة ملف العقد؟ يبقى سجل العقد.'), confirmText: L('Remove file', 'إزالة الملف'), tone: 'danger' }))) return;
     setBusyFile(true);
     const r = await supabase.from('hr_contracts').update({ contract_file: null, updated_at: new Date().toISOString() }).eq('id', c.id).select('id');
     if (r.error || !r.data?.length) {

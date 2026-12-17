@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -200,18 +201,18 @@ export default function HRLeave() {
     if (await setHrDecision(deciding.row, deciding.decision, reason.trim())) setDeciding(null);
   };
 
-  const undo = (row: LeaveRow) => {
-    if (window.confirm(L(
+  const undo = async (row: LeaveRow) => {
+    if ((await hrConfirm({ message: L(
       `Undo the HR decision on ${nameOf(row.employee_id)}'s leave? Any days taken off will be given back.`,
       `التراجع عن قرار الموارد البشرية لإجازة ${nameOf(row.employee_id)}؟ سيتم إرجاع الأيام المخصومة.`,
-    ))) void setHrDecision(row, 'Pending');
+    ), confirmText: L('Undo decision', 'تراجع'), tone: 'normal' }))) void setHrDecision(row, 'Pending');
   };
 
   const remove = async (row: LeaveRow) => {
-    if (!window.confirm(L(
+    if (!(await hrConfirm({ message: L(
       `Delete ${nameOf(row.employee_id)}'s leave of ${range(row)}? Use this for copies and mistakes. It cannot be undone.`,
       `حذف إجازة ${nameOf(row.employee_id)} (${range(row)})؟ استخدم هذا للنسخ المكررة والأخطاء. لا يمكن التراجع.`,
-    ))) return;
+    ), confirmText: L('Delete', 'حذف'), tone: 'danger' }))) return;
     const { data, error } = await supabase.from('hr_leave_requests').delete().eq('id', row.id).select('id');
     const problem = error?.message || (data?.length ? '' : L('Not deleted. You may not have permission.', 'لم يُحذف. قد لا تملك الصلاحية.'));
     setNotice(problem ? { text: problem, bad: true } : { text: L('Deleted.', 'تم الحذف.') });

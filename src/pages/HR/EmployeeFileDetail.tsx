@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check, Copy, DollarSign, Download, Eye, FileText, GraduationCap, Loader2, MessageCircle, Paperclip,
@@ -657,7 +658,7 @@ function BackgroundTab({ emp, isAr, L, onPatch, saveHrFields, notify }: {
     if (await persist(editing.list, items)) { setEditing(null); notify(L('Saved', 'تم الحفظ'), def.title, 'success'); }
   };
   const remove = async (list: ListKey, index: number) => {
-    if (!window.confirm(L('Remove this entry?', 'إزالة هذا السجل؟'))) return;
+    if (!(await hrConfirm({ message: L('Remove this entry?', 'إزالة هذا السجل؟'), confirmText: L('Remove', 'إزالة'), tone: 'danger' }))) return;
     const ok = await persist(list, listOf(list).filter((_, i) => i !== index));
     if (!ok) notify(L('Not saved', 'لم يتم الحفظ'), error, 'error');
   };
@@ -795,7 +796,7 @@ function DocumentsTab({ emp, isAr, L, notify }: { emp: FileEmployee; isAr: boole
   };
 
   const remove = async (doc: DocRow) => {
-    if (!window.confirm(L(`Delete "${doc.doc_name}" and its file? This cannot be undone.`, `حذف "${doc.doc_name}" وملفه؟ لا يمكن التراجع.`))) return;
+    if (!(await hrConfirm({ message: L(`Delete "${doc.doc_name}" and its file? This cannot be undone.`, `حذف "${doc.doc_name}" وملفه؟ لا يمكن التراجع.`), confirmText: L('Delete', 'حذف'), tone: 'danger' }))) return;
     setError('');
     const r = await supabase.from('hr_documents').delete().eq('id', doc.id).select('id');
     if (r.error || !r.data?.length) return setError(L('Not deleted. You may not have permission.', 'لم يتم الحذف. قد لا تملك الصلاحية.'));
@@ -965,7 +966,7 @@ function HistoryTab({ emp, isAr, L, myName, onPatch, saveHrFields, notify }: {
   };
 
   const remove = async (id: string) => {
-    if (!window.confirm(L('Delete this record? It is also removed from the Disciplinary page.', 'حذف هذا السجل؟ سيُحذف أيضاً من صفحة الجزاءات والمكافآت.'))) return;
+    if (!(await hrConfirm({ message: L('Delete this record? It is also removed from the Disciplinary page.', 'حذف هذا السجل؟ سيُحذف أيضاً من صفحة الجزاءات والمكافآت.'), confirmText: L('Delete', 'حذف'), tone: 'danger' }))) return;
     const r = await supabase.from('hr_disciplinary').delete().eq('id', id).select('id');
     if (r.error || !r.data?.length) return notify(L('Not deleted', 'لم يتم الحذف'), r.error?.message || L('You may not have permission.', 'قد لا تملك الصلاحية.'), 'error');
     await load();

@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as XLSX from 'xlsx';
@@ -695,7 +696,7 @@ function Holidays({ holidays, isAr, canEdit, onMessage, onSaved }: {
                 aria-label={L('Remove holiday', 'حذف العطلة')}
                 disabled={busy}
                 className="cursor-pointer rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
-                onClick={() => { if (confirm(L(`Remove "${h.nameEn}"?`, `حذف "${h.nameAr}"؟`))) void run(deleteHoliday(h.id), L('Holiday removed.', 'تم حذف العطلة.')); }}
+                onClick={async () => { if (await hrConfirm({ message: L(`Remove "${h.nameEn}"?`, `حذف "${h.nameAr}"؟`), confirmText: L('Remove', 'حذف'), tone: 'danger' })) void run(deleteHoliday(h.id), L('Holiday removed.', 'تم حذف العطلة.')); }}
               >
                 <Trash2 size={15} />
               </button>

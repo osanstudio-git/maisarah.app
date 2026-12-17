@@ -1152,7 +1152,7 @@ export default function HREmployees() {
                             <button type="button" aria-label={L('Close menu', 'إغلاق')} className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuId('')} />
                             <div className="absolute end-0 top-full z-20 mt-1 w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
                               <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
-                                onClick={() => { setMenuId(''); if (window.confirm(L("Revoke this person's system access?", 'إلغاء صلاحية دخول هذا الموظف للنظام؟'))) handleRevokeAccess(selectedEmp.id); }}>
+                                onClick={() => { setMenuId(''); handleRevokeAccess(selectedEmp.id); }}>
                                 <UserX size={13} />{L('Revoke access', 'إلغاء الصلاحية')}
                               </button>
                               <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs font-bold text-red-700 hover:bg-red-50 cursor-pointer"

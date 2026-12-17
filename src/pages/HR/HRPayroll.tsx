@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FileText, Loader2, MoreHorizontal, Search, X } from 'lucide-react';
@@ -214,9 +215,9 @@ export default function HRPayroll() {
     }
   };
 
-  const markPaid = (row: Row) => {
+  const markPaid = async (row: Row) => {
     setMenuId('');
-    if (!confirm(L(`Mark ${row.name} as paid ${omr(row.net)} OMR for ${month}?`, `تسجيل صرف ${omr(row.net)} ر.ع لـ ${row.name} عن ${monthLabel(month)}؟`))) return;
+    if (!(await hrConfirm({ message: L(`Mark ${row.name} as paid ${omr(row.net)} OMR for ${month}?`, `تسجيل صرف ${omr(row.net)} ر.ع لـ ${row.name} عن ${monthLabel(month)}؟`), confirmText: L('Mark as paid', 'تسجيل الصرف'), tone: 'normal' }))) return;
     run(row, async () => {
       await save(row, true);
       await notifyManager(
@@ -226,9 +227,9 @@ export default function HRPayroll() {
     });
   };
 
-  const undoPaid = (row: Row) => {
+  const undoPaid = async (row: Row) => {
     setMenuId('');
-    if (!confirm(L(`Change ${row.name} back to not paid for ${month}?`, `إعادة ${row.name} إلى غير مدفوع عن ${monthLabel(month)}؟`))) return;
+    if (!(await hrConfirm({ message: L(`Change ${row.name} back to not paid for ${month}?`, `إعادة ${row.name} إلى غير مدفوع عن ${monthLabel(month)}؟`), confirmText: L('Mark as not paid', 'غير مدفوع'), tone: 'normal' }))) return;
     run(row, () => save(row, false));
   };
 

@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, MoreHorizontal, Search, Star, X } from 'lucide-react';
@@ -197,7 +198,7 @@ export default function HRPerformance() {
 
   const remove = async (r: Review) => {
     setMenuOpen(false);
-    if (!confirm(L(`Delete the ${r.cycle} review of ${r.name}?`, `حذف تقييم ${r.name} (${r.cycle})؟`))) return;
+    if (!(await hrConfirm({ message: L(`Delete the ${r.cycle} review of ${r.name}?`, `حذف تقييم ${r.name} (${r.cycle})؟`), confirmText: L('Delete', 'حذف'), tone: 'danger' }))) return;
     const result = await supabase.from('hr_performance').delete().eq('id', r.id).select('id');
     if (result.error || !result.data?.length) {
       setSaveError(`${L('Not deleted', 'لم يتم الحذف')}: ${result.error?.message || L('You may not have permission.', 'قد لا تملك الصلاحية.')}`);

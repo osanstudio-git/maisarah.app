@@ -1,3 +1,4 @@
+import { hrConfirm } from '../../components/hr/confirm';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, MoreHorizontal, Search, X } from 'lucide-react';
@@ -199,7 +200,7 @@ export default function HRDisciplinary() {
 
   const remove = async (r: Rec) => {
     setMenuId('');
-    if (!window.confirm(L(`Delete this ${actionName(r.action)} record of ${r.name}? This cannot be undone.`, `حذف سجل ${actionName(r.action)} الخاص بـ ${r.name}؟ لا يمكن التراجع.`))) return;
+    if (!(await hrConfirm({ message: L(`Delete this ${actionName(r.action)} record of ${r.name}? This cannot be undone.`, `حذف سجل ${actionName(r.action)} الخاص بـ ${r.name}؟ لا يمكن التراجع.`), confirmText: L('Delete', 'حذف'), tone: 'danger' }))) return;
     const result = await supabase.from('hr_disciplinary').delete().eq('id', r.id).select('id');
     if (result.error || !result.data?.length) {
       return setMessage({ tone: 'error', text: `${L('Not deleted', 'لم يتم الحذف')}: ${result.error?.message || L('You may not have permission.', 'قد لا تملك الصلاحية.')}` });
@@ -215,7 +216,7 @@ export default function HRDisciplinary() {
     if (!r.date || amount <= 0) return setMessage({ tone: 'error', text: L('Edit the record and write the amount first, for example "20 OMR".', 'عدّل السجل واكتب المبلغ أولاً، مثل "20 ر.ع".') });
     const month = monthKey(r.date);
     const ref = refOf(r);
-    if (!window.confirm(L(`Add ${amount.toFixed(3)} OMR to the deductions of ${r.name} for ${month}? It is added to the payroll record as a deduction, with the reason as a note.`, `إضافة ${amount.toFixed(3)} ر.ع إلى خصومات ${r.name} عن ${month}؟ تُضاف إلى سجل الرواتب كخصم مع السبب كملاحظة.`))) return;
+    if (!(await hrConfirm({ message: L(`Add ${amount.toFixed(3)} OMR to the deductions of ${r.name} for ${month}? It is added to the payroll record as a deduction, with the reason as a note.`, `إضافة ${amount.toFixed(3)} ر.ع إلى خصومات ${r.name} عن ${month}؟ تُضاف إلى سجل الرواتب كخصم مع السبب كملاحظة.`), confirmText: L('Add to payroll', 'إضافة إلى الرواتب'), tone: 'normal' }))) return;
 
     setBusyId(r.id);
     setMessage(null);

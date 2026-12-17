@@ -48,7 +48,7 @@ const HRLayout = () => {
         fixed lg:static inset-y-0 start-0 z-40
         w-72 bg-white border-e border-gray-100 shadow-sm
         transform transition-transform duration-300 ease-in-out
-        ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+        ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full lg:translate-x-0 rtl:lg:translate-x-0'}
         flex flex-col
       `}>
         {/* Branding */}
