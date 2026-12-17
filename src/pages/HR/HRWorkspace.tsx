@@ -12,7 +12,6 @@ import HRDisciplinary from './HRDisciplinary';
 import HRRecruitment from './HRRecruitment';
 import HRTermination from './HRTermination';
 import HRReports from './HRReports';
-import HRAIAssistant from './HRAIAssistant';
 
 /** Shows the HR page that matches the URL. All data comes from the pages themselves. */
 const HRWorkspace = () => {
@@ -39,7 +38,6 @@ const HRWorkspace = () => {
           : has('/recruitment') ? <HRRecruitment />
           : has('/termination') ? <HRTermination />
           : has('/reports') ? <HRReports />
-          : has('/ai') ? <HRAIAssistant />
           : <HRDashboard />}
       </div>
     </div>

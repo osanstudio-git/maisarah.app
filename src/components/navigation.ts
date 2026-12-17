@@ -1,5 +1,5 @@
 import {
-  Activity, AlertOctagon, BarChart2, Bot, Briefcase, Building2, Calendar, ClipboardCheck, Clock, CreditCard, DoorOpen,
+  Activity, AlertOctagon, BarChart2, Briefcase, Building2, Calendar, ClipboardCheck, Clock, CreditCard, DoorOpen,
   FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Layers, MessageCircle, Send, Star,
   Target, UserPlus, Users, Wallet,
 } from 'lucide-react';
@@ -98,7 +98,6 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: isAr ? 'التوظيف والتهيئة' : 'Recruitment & Onboarding', icon: UserPlus, path: '/hr/recruitment' },
         { title: isAr ? 'انتهاء الخدمة' : 'Termination',         icon: DoorOpen,       path: '/hr/termination' },
         { title: isAr ? 'التقارير' : 'Reports',                  icon: FileBarChart,   path: '/hr/reports' },
-        { title: isAr ? 'مساعد الذكاء الاصطناعي' : 'AI Assistant', icon: Bot,           path: '/hr/ai' },
         { title: t('messaging.messages'), icon: MessageCircle, path: '/hr/messages' },
       ];
     case 'sales':

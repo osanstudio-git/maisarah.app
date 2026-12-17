@@ -195,7 +195,6 @@ function App() {
               <Route path="/hr/onboarding" element={<HRWorkspace />} />
               <Route path="/hr/termination" element={<HRWorkspace />} />
               <Route path="/hr/reports" element={<HRWorkspace />} />
-              <Route path="/hr/ai" element={<HRWorkspace />} />
               <Route path="/hr/messages" element={<Messaging />} />
             </Route>
 
