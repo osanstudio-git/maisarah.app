@@ -1,3 +1,5 @@
+import { hrConfirm } from '../../components/common/confirm';
+import { MessageBar } from '../../components/common/uiParts';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ensureWorkForDSR } from '../../utils/dsrWorks';
@@ -123,6 +125,9 @@ export default function DSRRegister() {
   const [activeDSRView, setActiveDSRView] = useState<'table' | 'employee_matrix' | 'service_matrix'>('table');
   const [matrixYear, setMatrixYear] = useState<number>(() => new Date().getFullYear());
   const [page, setPage] = useState(1);
+  /** Messages shown on the page itself, in place of the browser's alert box */
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const notifyError = (text: string) => setNotice({ tone: 'error', text });
   const staff = useStaffList();
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
@@ -161,7 +166,7 @@ export default function DSRRegister() {
 
   // Dedicated Delete Handler with instant optimistic UI removal and awaited Supabase sync
   const handleDeleteEntry = async (entry: DSREntry) => {
-    if (!confirm(isAr ? 'هل أنت متأكد من حذف هذا السجل نهائياً؟' : 'Are you sure you want to delete this DSR record?')) {
+    if (!(await hrConfirm({ message: isAr ? `حذف قيد المبيعات للعميل "${entry.company_name}" بمبلغ ${Number(entry.amount || 0).toFixed(3)} ر.ع نهائياً؟ لا يمكن التراجع.` : `Delete the sale of "${entry.company_name}" (OMR ${Number(entry.amount || 0).toFixed(3)}) for good? This cannot be undone.`, confirmText: isAr ? 'حذف' : 'Delete', tone: 'danger' }))) {
       return;
     }
     setDeletingId(entry.id);
@@ -214,7 +219,7 @@ export default function DSRRegister() {
         verified_by_accountant: true,
       });
       if (verifyErr) {
-        alert(isAr ? `تعذر اعتماد القيد في السحابة: ${verifyErr}` : `Failed to verify DSR in cloud: ${verifyErr}`);
+        notifyError(isAr ? `تعذر اعتماد القيد في السحابة: ${verifyErr}` : `Failed to verify DSR in cloud: ${verifyErr}`);
         return;
       }
 
@@ -241,7 +246,7 @@ export default function DSRRegister() {
       verified_by_accountant: false,
     });
     if (unverifyErr) {
-      alert(isAr ? `تعذر إلغاء الاعتماد في السحابة: ${unverifyErr}` : `Failed to unverify DSR in cloud: ${unverifyErr}`);
+      notifyError(isAr ? `تعذر إلغاء الاعتماد في السحابة: ${unverifyErr}` : `Failed to unverify DSR in cloud: ${unverifyErr}`);
     }
     loadData();
   };
@@ -249,7 +254,7 @@ export default function DSRRegister() {
   // Bulk Verify All Pending
   const handleBulkVerifyPending = async (pendingItems: DSREntry[]) => {
     if (pendingItems.length === 0) return;
-    if (!confirm(isAr ? `هل تريد اعتماد وتدقيق ${pendingItems.length} سجل مالي دفعة واحدة؟` : `Verify and lock all ${pendingItems.length} pending DSR records?`)) {
+    if (!(await hrConfirm({ message: isAr ? `هل تريد اعتماد وتدقيق ${pendingItems.length} سجل مالي دفعة واحدة؟` : `Verify and lock all ${pendingItems.length} pending DSR records?`, confirmText: isAr ? 'اعتماد الكل' : 'Verify all' }))) {
       return;
     }
 
@@ -258,7 +263,7 @@ export default function DSRRegister() {
     );
     const failed = results.filter(r => r.error);
     if (failed.length > 0) {
-      alert(
+      notifyError(
         isAr
           ? `تعذر اعتماد ${failed.length} سجل في السحابة: ${failed[0].error}`
           : `Failed to verify ${failed.length} record(s) in cloud: ${failed[0].error}`
@@ -406,7 +411,7 @@ export default function DSRRegister() {
     setEntries(prev => prev.map(item => item.id === entry.id ? { ...item, invoice_issued: nextVal } : item));
     const { error } = await updateDSREntryAsync(entry.id, { invoice_issued: nextVal });
     if (error) {
-      alert(isAr ? `تعذر تحديث حالة فاتورة Tally: ${error}` : `Failed to update Tally invoice status: ${error}`);
+      notifyError(isAr ? `تعذر تحديث حالة فاتورة Tally: ${error}` : `Failed to update Tally invoice status: ${error}`);
     }
     loadData();
   };
@@ -466,11 +471,7 @@ export default function DSRRegister() {
     if (!client) {
       const near = findClientMatches(name, allClients, 1)[0];
       if (near && near.score >= 0.8 && !crConflicts(cr, near.client)) {
-        const useExisting = window.confirm(
-          isAr
-            ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟`
-            : `A similar client already exists: "${near.client.company_name}".\n\nOK = use the existing client\nCancel = add "${name}" as a new client`
-        );
+        const useExisting = (await hrConfirm({ message: isAr ? `يوجد عميل مشابه: "${near.client.company_name}". هل تريد استخدامه بدلاً من إنشاء عميل جديد؟` : `A similar client already exists: "${near.client.company_name}". Use it, or add "${name}" as a new client?`, confirmText: isAr ? 'استخدام العميل الموجود' : 'Use existing client', cancelText: isAr ? 'إضافة كعميل جديد' : 'Add as new client' }));
         if (useExisting) client = near.client;
       }
     }
@@ -591,12 +592,12 @@ export default function DSRRegister() {
         if (Object.keys(patch).length) {
           const { error } = await updateDSREntryAsync(editing.entry.id, patch);
           if (error) {
-            alert(isAr ? `تعذر حفظ التعديل في السحابة: ${error}` : `Could not save the change in the cloud: ${error}`);
+            notifyError(isAr ? `تعذر حفظ التعديل في السحابة: ${error}` : `Could not save the change in the cloud: ${error}`);
           } else if (workChanged && workId && status !== 'Unpaid') {
             await afterSaleLinked(workId, editing.entry.id, { status, amount: amtNum });
-            await offerToRemoveUnpaidLine(workId, editing.entry.id, amount => window.confirm(isAr
+            await offerToRemoveUnpaidLine(workId, editing.entry.id, amount => hrConfirm({ message: isAr
               ? `لهذا العمل قيد "غير مدفوع" بمبلغ ${amount.toFixed(3)} ر.ع. هل تحذفه لأن هذه الدفعة تغطيه؟`
-              : `This work also has an unpaid line of OMR ${amount.toFixed(3)}. Remove it, because this payment covers it?`));
+              : `This work also has an unpaid line of OMR ${amount.toFixed(3)}. Remove it, because this payment covers it?`, confirmText: isAr ? 'حذف القيد' : 'Remove it', tone: 'danger' }));
           }
         }
         setIsAddModalOpen(false);
@@ -604,9 +605,9 @@ export default function DSRRegister() {
         return;
       }
 
-      if (status === 'Unpaid' && workId && !(await mayAddUnpaidSale(workId, amount => window.confirm(isAr
+      if (status === 'Unpaid' && workId && !(await mayAddUnpaidSale(workId, amount => hrConfirm({ message: isAr
           ? `لهذا العمل قيد "غير مدفوع" بالفعل بمبلغ ${amount.toFixed(3)} ر.ع. هل تضيف قيداً آخر؟`
-          : `This work already has an unpaid line of OMR ${amount.toFixed(3)}. Add another one?`)))) return;
+          : `This work already has an unpaid line of OMR ${amount.toFixed(3)}. Add another one?`, confirmText: isAr ? 'إضافة قيد آخر' : 'Add another' })))) return;
 
       const { name: finalCompanyName, client: matchedClient } = await resolveClient(typedName, cleanCR);
 
@@ -640,7 +641,7 @@ export default function DSRRegister() {
       const syncRes = await syncDSRToCloud(added, matchedClient?.id);
       if (syncRes.error) {
         console.error('Accountant DSR cloud sync failed:', syncRes.error);
-        alert(
+        notifyError(
           isAr
             ? `تم الحفظ محلياً، لكن تعذرت المزامنة مع السحابة: ${syncRes.error}`
             : `Saved locally, but cloud sync failed: ${syncRes.error}`
@@ -651,9 +652,9 @@ export default function DSRRegister() {
       if (alsoCreateTask) {
         const work = await ensureWorkForDSR({ ...added, client_id: matchedClient?.id });
         if (!work.id) {
-          alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
+          notifyError(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
         } else if (!work.created && !workId) {
-          alert(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
+          notifyError(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
         }
         linkId = linkId || work.id || '';
       }
@@ -789,6 +790,7 @@ export default function DSRRegister() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto min-h-screen" dir={isAr ? 'rtl' : 'ltr'}>
+      {notice && <MessageBar tone={notice.tone} onClose={() => setNotice(null)} closeLabel={isAr ? 'إغلاق' : 'Close'}>{notice.text}</MessageBar>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-500">{isAr ? 'كل خدمة تم بيعها وما تم دفعه.' : 'Every service sold and what has been paid.'}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -1759,6 +1761,7 @@ export default function DSRRegister() {
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onImported={loadData}
+        onWarning={notifyError}
         existingEntries={entries}
         isAr={isAr}
         defaultEmployeeId={user?.id}

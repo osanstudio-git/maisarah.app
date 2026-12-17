@@ -16,6 +16,8 @@ interface DSRExcelImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImported: () => void;
+  /** Shown on the page when some rows could not be saved to the cloud */
+  onWarning?: (text: string) => void;
   existingEntries: DSREntry[];
   isAr: boolean;
   defaultEmployeeName?: string;
@@ -28,6 +30,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
   isOpen,
   onClose,
   onImported,
+  onWarning,
   existingEntries,
   isAr,
   defaultEmployeeName = 'Staff Member',
@@ -160,7 +163,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
     onImported();
 
     if (errors.length > 0) {
-      alert(
+      onWarning?.(
         isAr
           ? `تم استيراد ${chosen.length} قيد، لكن تعذر مزامنة ${errors.length} قيد مع السحابة:\n${errors[0]}`
           : `Imported ${chosen.length} row(s), but ${errors.length} failed cloud sync:\n${errors[0]}`

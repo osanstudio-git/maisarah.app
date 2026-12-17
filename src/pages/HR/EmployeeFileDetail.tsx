@@ -1,4 +1,4 @@
-import { hrConfirm } from '../../components/hr/confirm';
+import { hrConfirm } from '../../components/common/confirm';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check, Copy, DollarSign, Download, Eye, FileText, GraduationCap, Loader2, MessageCircle, Paperclip,

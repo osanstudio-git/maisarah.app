@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabaseClient';
+import { hrConfirm } from '../../components/common/confirm';
 import { useAuth } from '../../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
 import {
@@ -186,10 +187,18 @@ const ExpenseTracking = () => {
 
   // ── Delete ────────────────────────────────────────────────────────────────
   const handleDelete = async (id: string) => {
+    const target = expenses.find(e => e.id === id);
+    const label = target ? `"${target.title}" (OMR ${Number(target.amount || 0).toFixed(3)})` : '';
+    if (!(await hrConfirm({ message: isAr ? `حذف المصروف ${label}؟ لا يمكن التراجع.` : `Delete the expense ${label}? This cannot be undone.`, confirmText: isAr ? 'حذف' : 'Delete', tone: 'danger' }))) return;
     setDeletingId(id);
-    setExpenses(prev => prev.filter(e => e.id !== id));
-    await supabase.from('expenses').delete().eq('id', id);
+    // The row leaves the list only after the database accepted the delete
+    const { data, error } = await supabase.from('expenses').delete().eq('id', id).select('id');
     setDeletingId(null);
+    if (error || !data?.length) {
+      setFormMsg({ type: 'err', text: `${isAr ? 'لم يتم الحذف' : 'Not deleted'}: ${error?.message || (isAr ? 'قد لا تملك الصلاحية.' : 'You may not have permission.')}` });
+      return;
+    }
+    setExpenses(prev => prev.filter(e => e.id !== id));
   };
 
   // ── Filtered list + stats ─────────────────────────────────────────────────

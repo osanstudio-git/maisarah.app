@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { Banknote, Download, Landmark, Loader2, Wallet } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabaseClient';
-import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, type DSREntry } from '../../utils/dsrSync';
+import { dsrCollectedAmount, dsrCollectedDate, fetchDSREntriesShared, type DSREntry } from '../../utils/dsrSync';
 import { departmentOfSale } from '../../utils/dsrDepartment';
 import { getDepartmentById } from '../../config/departments';
 import { matchStaff, useStaffList } from '../../utils/staffList';
@@ -36,8 +36,8 @@ export default function CashFlowAnalysis() {
   const [month, setMonth] = useState<number | 'all'>('all');
   const [tab, setTab] = useState<Tab>('month');
 
-  const load = useCallback(async () => {
-    setEntries(await fetchCloudDSREntries());
+  const load = useCallback(async (force = false) => {
+    setEntries(await fetchDSREntriesShared({ force }));
     setLoading(false);
   }, []);
 
@@ -46,7 +46,7 @@ export default function CashFlowAnalysis() {
     let timer: ReturnType<typeof setTimeout>;
     const refresh = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => void load(), 600);
+      timer = setTimeout(() => void load(true), 600);
     };
     const channel = supabase.channel('cashflow-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, refresh)

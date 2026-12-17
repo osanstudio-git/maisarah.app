@@ -1,4 +1,4 @@
-import { hrConfirm } from '../../components/hr/confirm';
+import { hrConfirm } from '../../components/common/confirm';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';

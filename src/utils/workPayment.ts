@@ -49,9 +49,9 @@ export async function afterSaleLinked(
 }
 
 /** A second "unpaid" line on the same work would count what is owed twice, so ask first. */
-export async function mayAddUnpaidSale(serviceId: string, ask: (amount: number) => boolean): Promise<boolean> {
+export async function mayAddUnpaidSale(serviceId: string, ask: (amount: number) => boolean | Promise<boolean>): Promise<boolean> {
   const { data } = await supabase.from('dsr_entries').select('amount').eq('service_id', serviceId).eq('status', 'Unpaid').limit(1);
-  return !data?.length || ask(Number(data[0].amount) || 0);
+  return !data?.length || (await ask(Number(data[0].amount) || 0));
 }
 
 /**
@@ -61,11 +61,11 @@ export async function mayAddUnpaidSale(serviceId: string, ask: (amount: number) 
 export async function offerToRemoveUnpaidLine(
   serviceId: string,
   lineId: string,
-  ask: (amount: number) => boolean,
+  ask: (amount: number) => boolean | Promise<boolean>,
 ): Promise<void> {
   const { data } = await supabase.from('dsr_entries').select('id, amount')
     .eq('service_id', serviceId).eq('status', 'Unpaid').not('verified_by_accountant', 'is', true).neq('id', lineId);
   for (const row of data || []) {
-    if (ask(Number(row.amount) || 0)) await supabase.from('dsr_entries').delete().eq('id', row.id);
+    if (await ask(Number(row.amount) || 0)) await supabase.from('dsr_entries').delete().eq('id', row.id);
   }
 }

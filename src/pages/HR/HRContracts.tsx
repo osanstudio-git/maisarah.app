@@ -1,4 +1,4 @@
-import { hrConfirm } from '../../components/hr/confirm';
+import { hrConfirm } from '../../components/common/confirm';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Eye, Loader2, MoreHorizontal, Paperclip, Search, Trash2, X } from 'lucide-react';

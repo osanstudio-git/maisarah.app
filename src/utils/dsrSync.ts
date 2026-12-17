@@ -1350,3 +1350,23 @@ export async function deleteDSRsByTask(params: {
 
   return toRemove.length;
 }
+
+/**
+ * The same Sales Register read, shared by pages that open one after another (Dashboard, Cash Flow).
+ * A load that is under 30 seconds old is reused, and two pages asking at once make one request.
+ * Any change made in the app (the "maisarah_dsr_updated" event) clears it, and `force` skips it.
+ */
+let sharedDSRLoad: { at: number; promise: Promise<DSREntry[]> } | null = null;
+
+export function fetchDSREntriesShared(options: { force?: boolean; maxAgeMs?: number } = {}): Promise<DSREntry[]> {
+  const maxAge = options.maxAgeMs ?? 30000;
+  if (!options.force && sharedDSRLoad && Date.now() - sharedDSRLoad.at < maxAge) return sharedDSRLoad.promise;
+  const promise = fetchCloudDSREntries();
+  sharedDSRLoad = { at: Date.now(), promise };
+  promise.catch(() => { if (sharedDSRLoad?.promise === promise) sharedDSRLoad = null; });
+  return promise;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('maisarah_dsr_updated', () => { sharedDSRLoad = null; });
+}
