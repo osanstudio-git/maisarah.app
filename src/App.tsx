@@ -46,7 +46,6 @@ const EmployeeDSR = lazy(() => import('./pages/Employee/EmployeeDSR'));
 const AccountantDashboard = lazy(() => import('./pages/Accountant/AccountantDashboard'));
 const HRPayroll = lazy(() => import('./pages/HR/HRPayroll'));
 const CashFlowAnalysis = lazy(() => import('./pages/Accountant/CashFlowAnalysis'));
-const ExpenseTracking = lazy(() => import('./pages/Accountant/ExpenseTracking'));
 const ClientPayments = lazy(() => import('./pages/Accountant/ClientPayments'));
 const DSRRegister = lazy(() => import('./pages/Accountant/DSRRegister'));
 
@@ -143,7 +142,7 @@ function App() {
               <Route path="/accountant/payroll" element={<HRPayroll />} />
               <Route path="/accountant/cashflow" element={<CashFlowAnalysis />} />
               <Route path="/accountant/invoices" element={<Navigate to="/accountant/clients" replace />} />
-              <Route path="/accountant/expenses" element={<ExpenseTracking />} />
+              <Route path="/accountant/expenses" element={<Navigate to="/accountant/dsr" replace />} />
               <Route path="/accountant/clients" element={<ClientPayments />} />
               <Route path="/accountant/messages" element={<Messaging />} />
               <Route path="/accountant/documents" element={<DocumentVault />} />
