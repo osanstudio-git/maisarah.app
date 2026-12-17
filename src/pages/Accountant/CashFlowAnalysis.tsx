@@ -248,7 +248,7 @@ export default function CashFlowAnalysis() {
       </section>
 
       <section className={`${card} p-3`}>
-        <h2 className="px-1 text-sm font-semibold text-gray-900">{L(`Sales with gov fees, ${periodLabel}`, `المبيعات ذات الرسوم الحكومية، ${periodLabel}`)}</h2>
+        <h2 className="px-1 text-sm font-semibold text-gray-900">{L(`Sales with gov fees, ${periodLabel}`, `المبيعات ذات الرسوم الحكومية، ${periodLabel}`)}{govSales.length > 200 && <span className="ms-2 text-xs font-normal text-gray-500">{L(`Showing the latest 200 of ${govSales.length}. Excel has all of them.`, `يعرض آخر 200 من ${govSales.length}. ملف Excel يحتوي الجميع.`)}</span>}</h2>
         <div className="mt-2 max-h-96 overflow-auto">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-gray-50 text-xs text-gray-500">
@@ -262,7 +262,7 @@ export default function CashFlowAnalysis() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {govSales.map(d => (
+              {govSales.slice(0, 200).map(d => (
                 <tr key={d.id}>
                   <td className="whitespace-nowrap px-3 py-2.5 text-gray-600">{shortDate(dsrCollectedDate(d))}</td>
                   <td className="px-3 py-2.5 font-medium text-gray-900">{d.company_name}</td>

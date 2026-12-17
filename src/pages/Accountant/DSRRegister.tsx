@@ -198,15 +198,28 @@ export default function DSRRegister() {
     window.addEventListener('maisarah_dsr_updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
 
-    // Live Postgres Realtime channel for DSR entries
+    // Live Postgres Realtime channel for DSR entries.
+    // One save can fire several events and each reload reads the whole register, so wait a moment and
+    // reload once. While the tab is hidden nothing is read; the page catches up when it is shown again.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let missed = false;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.hidden) { missed = true; return; }
+        void loadData();
+      }, 600);
+    };
+    const onVisible = () => { if (!document.hidden && missed) { missed = false; void loadData(); } };
+    document.addEventListener('visibilitychange', onVisible);
     const channel = supabase
       .channel('dsr_accountant_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, () => {
-        loadData();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dsr_entries' }, refresh)
       .subscribe();
 
     return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('maisarah_dsr_updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
       supabase.removeChannel(channel);

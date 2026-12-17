@@ -44,6 +44,7 @@ export default function ClientPayments() {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('owed');
   const [openKey, setOpenKey] = useState('');
+  const [limit, setLimit] = useState(50);
   const firstLoad = useRef(true);
 
   const load = useCallback(async (force = false) => {
@@ -100,6 +101,8 @@ export default function ClientPayments() {
       : f === 'overdue' ? r.lines.some(l => l.owed > 0 && daysSince(l.date) > OLD_DAYS)
       : f === 'noinvoice' ? r.withoutInvoice > 0
       : f === 'settled' ? r.owed <= 0 : true;
+
+  useEffect(() => { setLimit(50); }, [search, filter, sort]);
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -220,7 +223,7 @@ export default function ClientPayments() {
               <p className="py-14 text-center text-sm text-gray-400">{rows.length ? L('Nobody matches these filters.', 'لا يوجد أحد مطابق.') : L('No sales in the Sales Register yet.', 'لا توجد مبيعات في سجل المبيعات بعد.')}</p>
             ) : (
               <ul className="divide-y divide-gray-100">
-                {shown.map(r => {
+                {shown.slice(0, limit).map(r => {
                   const open = openKey === r.key;
                   return (
                     <li key={r.key}>
@@ -284,6 +287,11 @@ export default function ClientPayments() {
                   );
                 })}
               </ul>
+            )}
+            {shown.length > limit && (
+              <div className="border-t border-gray-100 p-3 text-center">
+                <button type="button" onClick={() => setLimit(n => n + 50)} className="min-h-10 w-full cursor-pointer rounded-lg border border-gray-200 bg-white px-5 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto">{L(`Show more (${shown.length - limit} left)`, `عرض المزيد (${shown.length - limit} متبقٍ)`)}</button>
+              </div>
             )}
           </section>
         </>
