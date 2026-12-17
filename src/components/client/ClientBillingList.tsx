@@ -35,7 +35,9 @@ interface ClientReceipt {
   receipt_number?: string;
   client_id?: string;
   invoice_id?: string;
-  amount: number;
+  amount?: number;
+  /** the receipts table keeps the money in amount_paid */
+  amount_paid?: number;
   payment_method: string;
   status: string; // 'draft' | 'verified' | 'cancelled'
   verified_at?: string;
@@ -99,7 +101,7 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
   const totalInvoiced = invoices.reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
   const totalPaid = receipts
     .filter(r => r.status === 'verified' || r.status === 'paid')
-    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    .reduce((sum, r) => sum + (Number(r.amount_paid ?? r.amount) || 0), 0);
   const totalOutstanding = Math.max(0, totalInvoiced - totalPaid);
 
   // invoices are saved under either pair of column names
@@ -322,7 +324,7 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
                     <div className="text-right">
                       <span className="text-[10px] text-emerald-600 font-bold block uppercase">{isAr ? 'المبلغ المستلم' : 'AMOUNT PAID'}</span>
                       <span className="font-black text-base text-emerald-900">
-                        {(Number(rec.amount) || 0).toFixed(2)} OMR
+                        {(Number(rec.amount_paid ?? rec.amount) || 0).toFixed(2)} OMR
                       </span>
                     </div>
                   </div>
@@ -412,7 +414,7 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
             <div className="space-y-3 text-xs">
               <div className="flex justify-between py-1.5 border-b border-gray-100">
                 <span className="text-gray-500">{isAr ? 'المبلغ المستلم:' : 'Amount Received:'}</span>
-                <span className="font-bold text-emerald-800 text-sm">{(Number(selectedReceipt.amount) || 0).toFixed(2)} OMR</span>
+                <span className="font-bold text-emerald-800 text-sm">{(Number(selectedReceipt.amount_paid ?? selectedReceipt.amount) || 0).toFixed(2)} OMR</span>
               </div>
 
               <div className="flex justify-between py-1.5 border-b border-gray-100">
