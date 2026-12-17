@@ -108,7 +108,7 @@ export default function HRDashboard() {
       const expired = d.expiry_date < today;
       items.push({ key: `doc${i}`, tone: expired ? 'urgent' : 'warning', text: `${nameOf(d.employee_id)} · ${d.doc_type || d.doc_name}: ${expired ? t('expired', 'منتهية') : t('expires', 'تنتهي')} ${d.expiry_date}`, to: '/hr/documents' });
     });
-    const endingContracts = contracts.filter((c: any) => c.end_date && /^\d{4}-/.test(c.end_date) && c.end_date <= soonStr && c.status !== 'Terminated' && c.status !== 'Expired');
+    const endingContracts = contracts.filter((c: any) => c.end_date && /^\d{4}-/.test(c.end_date) && c.end_date <= soonStr && c.status !== 'Terminated' && c.status !== 'Expired' && c.status !== 'Renewed');
     endingContracts.slice(0, 4).forEach((c: any, i: number) => {
       const ended = c.end_date < today;
       items.push({ key: `con${i}`, tone: ended ? 'urgent' : 'warning', text: `${nameOf(c.employee_id)} · ${t('contract', 'العقد')} ${ended ? t('ended', 'انتهى') : t('ends', 'ينتهي')} ${c.end_date}`, to: '/hr/contracts' });
