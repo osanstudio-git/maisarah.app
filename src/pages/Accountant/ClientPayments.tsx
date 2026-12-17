@@ -221,7 +221,26 @@ export default function ClientPayments() {
                         {open ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
                       </button>
                       {open && (
-                        <div className="overflow-x-auto border-t border-gray-100 bg-gray-50/50 px-4 pb-3">
+                        <div className="border-t border-gray-100 bg-gray-50/50 px-4 pb-3">
+                          <ul className="divide-y divide-gray-100 md:hidden">
+                            {r.lines.map(l => (
+                              <li key={l.id} className="space-y-1.5 py-3 text-sm">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-gray-900">{l.service}</p>
+                                    <p className="text-xs text-gray-500">{day(l.paidOn || l.date)}</p>
+                                  </div>
+                                  <StatusBadge tone={l.status === 'Paid' ? 'green' : l.status === 'Partial' ? 'amber' : 'red'}>{l.status === 'Paid' ? L('Paid', 'مدفوع') : l.status === 'Partial' ? L('Partly paid', 'جزئي') : L('Unpaid', 'غير مدفوع')}</StatusBadge>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+                                  <span>{L('Received', 'المحصل')}: <Money value={l.received} className="font-semibold text-gray-900" /></span>
+                                  <span>{L('Still to collect', 'المستحق')}: <Money value={l.owed} className={l.owed > 0 ? 'font-semibold text-[#A11212]' : 'font-semibold text-gray-900'} /></span>
+                                </div>
+                                <div>{l.invoiceIssued ? <StatusBadge tone="green">{l.invoiceNumber || L('Tally invoice issued', 'فاتورة Tally صادرة')}</StatusBadge> : <StatusBadge tone="grey">{L('Tally invoice not issued', 'فاتورة Tally غير صادرة')}</StatusBadge>}</div>
+                              </li>
+                            ))}
+                          </ul>
+                          <div className="hidden overflow-x-auto md:block">
                           <table className="w-full min-w-[560px] text-xs">
                             <thead><tr className="text-gray-400">
                               <th className="py-2 text-start font-medium">{L('Date', 'التاريخ')}</th>
@@ -244,6 +263,7 @@ export default function ClientPayments() {
                               ))}
                             </tbody>
                           </table>
+                          </div>
                         </div>
                       )}
                     </li>

@@ -225,7 +225,19 @@ export default function AccountantDashboard() {
               {figures.latest.length === 0 ? (
                 <p className="px-4 py-10 text-center text-xs font-medium text-gray-400">{L('No payments yet.', 'لا توجد دفعات بعد.')}</p>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                <ul className="divide-y divide-gray-100 md:hidden">
+                  {figures.latest.map(d => (
+                    <li key={d.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-gray-900">{d.company_name}</p>
+                        <p className="truncate text-xs text-gray-500">{d.service} · {dayLabel(dsrCollectedDate(d))}</p>
+                      </div>
+                      <span className="shrink-0 font-semibold text-gray-900"><Money value={dsrCollectedAmount(d)} /></span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full min-w-[420px] text-xs">
                     <thead><tr className="border-b border-gray-100 text-gray-400">
                       <th className="px-4 py-2 text-start font-medium">{L('Date', 'التاريخ')}</th>
@@ -245,6 +257,7 @@ export default function AccountantDashboard() {
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
 
@@ -254,7 +267,18 @@ export default function AccountantDashboard() {
                 <p className="px-4 py-10 text-center text-xs font-medium text-gray-400">{L('Every paid sale has its invoice ticked.', 'كل مبيعة مدفوعة عليها علامة الفاتورة.')}</p>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
+                  <ul className="divide-y divide-gray-100 md:hidden">
+                    {[...figures.noInvoice].sort((a, b) => dsrCollectedDate(a).localeCompare(dsrCollectedDate(b))).slice(0, 7).map(d => (
+                      <li key={d.id} className="flex cursor-pointer items-start justify-between gap-3 px-4 py-3 text-sm" onClick={() => navigate('/accountant/dsr')}>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-gray-900">{d.company_name}</p>
+                          <p className="truncate text-xs text-gray-500">{d.service} · {dayLabel(dsrCollectedDate(d))}</p>
+                        </div>
+                        <span className="shrink-0 font-semibold text-gray-900"><Money value={dsrCollectedAmount(d)} /></span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden overflow-x-auto md:block">
                     <table className="w-full min-w-[420px] text-xs">
                       <thead><tr className="border-b border-gray-100 text-gray-400">
                         <th className="px-4 py-2 text-start font-medium">{L('Paid on', 'تاريخ الدفع')}</th>

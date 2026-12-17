@@ -814,31 +814,31 @@ export default function DSRRegister() {
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'إجمالي الخدمات' : 'Total Deliverables'}</p>
           <p className="text-xl font-bold text-gray-900 mt-1">{kpis.count}</p>
-          <span className="text-[10px] text-gray-400">{isAr ? 'عملية مسجلة' : 'Recorded entries'}</span>
+          <span className="text-xs text-gray-400">{isAr ? 'عملية مسجلة' : 'Recorded entries'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'إجمالي المبيعات' : 'Gross Amount'}</p>
           <p className="text-xl font-bold text-blue-600 mt-1">OMR {kpis.totalGross.toFixed(3)}</p>
-          <span className="text-[10px] text-blue-400">{isAr ? 'شامل الرسوم' : 'Total value'}</span>
+          <span className="text-xs text-blue-400">{isAr ? 'شامل الرسوم' : 'Total value'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'المحصل (المدفوع)' : 'Collected / Paid'}</p>
           <p className="text-xl font-bold text-emerald-600 mt-1">OMR {kpis.totalPaidAmt.toFixed(3)}</p>
-          <span className="text-[10px] text-emerald-500">{isAr ? 'تم التحصيل' : 'Received'}</span>
+          <span className="text-xs text-emerald-500">{isAr ? 'تم التحصيل' : 'Received'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'الرسوم الحكومية' : 'Gov Fees'}</p>
           <p className="text-xl font-bold text-amber-600 mt-1">OMR {kpis.totalGov.toFixed(3)}</p>
-          <span className="text-[10px] text-amber-500">{isAr ? 'تكاليف الجهات' : 'Official fees'}</span>
+          <span className="text-xs text-amber-500">{isAr ? 'تكاليف الجهات' : 'Official fees'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'صافي الأرباح' : 'Net Profit'}</p>
           <p className="text-xl font-bold text-purple-600 mt-1">OMR {kpis.totalProfit.toFixed(3)}</p>
-          <span className="text-[10px] text-purple-500">{isAr ? 'هامش ميسرة' : 'Net Margin'}</span>
+          <span className="text-xs text-purple-500">{isAr ? 'هامش ميسرة' : 'Net Margin'}</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
@@ -846,7 +846,7 @@ export default function DSRRegister() {
           <p className="text-xl font-bold text-red-700 mt-1">
             {kpis.verifiedCount} <span className="text-xs font-normal text-gray-400">/ {kpis.count}</span>
           </p>
-          <span className="text-[10px] text-amber-600 font-medium">
+          <span className="text-xs text-amber-600 font-medium">
             {kpis.unverifiedCount > 0 ? `${kpis.unverifiedCount} ${isAr ? 'بانتظار الاعتماد' : 'awaiting audit'}` : isAr ? '✓ تم اعتماد الكل' : '✓ All Audited'}
           </span>
         </div>
@@ -1104,7 +1104,60 @@ export default function DSRRegister() {
 
       {/* DSR Data Table (Matching User Excel Screenshot) */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <ul className="divide-y divide-gray-100 md:hidden">
+          {pageRows.map(e => {
+            const isVerifying = verifyingId === e.id;
+            return (
+              <li key={e.id} className={`space-y-2.5 px-4 py-3.5 ${e.status === 'Unpaid' ? 'bg-red-50/20' : e.status === 'Partial' ? 'bg-amber-50/20' : ''}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900">{e.company_name}</p>
+                    {e.b2b_partner_name && <p className="text-xs font-semibold text-purple-700">via {e.b2b_partner_name}</p>}
+                    <p className="text-xs text-gray-600">{e.service}</p>
+                    <p className="text-xs text-gray-400">{formatDateDMY(e.date)} · {e.employee_name || 'Staff Member'}</p>
+                  </div>
+                  <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-bold ${e.status === 'Paid' ? 'bg-emerald-500 text-white' : e.status === 'Unpaid' ? 'bg-red-600 text-white' : 'bg-amber-400 text-gray-900'}`}>
+                    {e.status === 'Paid' ? (isAr ? 'مدفوع' : 'Paid') : e.status === 'Unpaid' ? (isAr ? 'غير مدفوع' : 'Unpaid') : (isAr ? 'جزئي' : 'Partial')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 rounded-lg bg-gray-50 px-3 py-2 text-xs">
+                  <span><span className="block text-gray-400">{isAr ? 'المبلغ' : 'Amount'}</span><b className="text-gray-900">{e.amount.toFixed(3)}</b></span>
+                  <span><span className="block text-gray-400">{isAr ? 'الحكومي' : 'Gov'}</span><b className="text-gray-700">{e.gov_fee.toFixed(3)}</b></span>
+                  <span><span className="block text-gray-400">{isAr ? 'الربح' : 'Profit'}</span><b className="text-emerald-600">{e.profit.toFixed(3)}</b></span>
+                </div>
+                {(e.payment_method || (e.status !== 'Unpaid' && e.payment_date)) && (
+                  <p className="text-xs text-gray-500">{[e.status !== 'Unpaid' && e.payment_date ? formatDateDMY(e.payment_date) : '', e.payment_method].filter(Boolean).join(' · ')}</p>
+                )}
+                {e.accountant_note && <p className="text-xs italic text-gray-500">{e.accountant_note}</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  {e.verified_by_accountant ? (
+                    <button type="button" onClick={() => handleQuickUnverify(e)} className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100 px-3 text-xs font-bold text-emerald-800">
+                      <ShieldCheck size={13} />{isAr ? 'معتمد ومقفل' : 'Verified'}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => handleQuickVerify(e)} disabled={isVerifying} className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 disabled:opacity-50">
+                      {isVerifying ? <RefreshCw size={12} className="animate-spin" /> : <Clock size={12} />}{isAr ? 'اعتماد وقفل' : 'Verify & Lock'}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => handleToggleTallyInvoice(e)} className={`inline-flex min-h-10 cursor-pointer items-center rounded-lg border px-3 text-xs font-bold ${e.invoice_issued ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-gray-100 text-gray-600'}`}>
+                    {e.invoice_issued ? (isAr ? '✓ فاتورة Tally' : '✓ Tally invoice') : (isAr ? 'فاتورة Tally: لم تُنشأ' : 'Tally invoice: not created')}
+                  </button>
+                  <span className="ms-auto flex items-center gap-1">
+                    {dsrCollectedAmount(e) > 0 && (
+                      <button type="button" onClick={() => handleViewReceipt(e)} aria-label={isAr ? 'عرض سند القبض' : 'View Receipt'} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-emerald-600"><Receipt size={16} /></button>
+                    )}
+                    <button type="button" onClick={() => openEdit(e)} aria-label={isAr ? 'تعديل' : 'Edit'} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-gray-600"><Edit2 size={15} /></button>
+                    <button type="button" onClick={() => handleDeleteEntry(e)} disabled={deletingId === e.id} aria-label={isAr ? 'حذف السجل' : 'Delete'} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-gray-200 text-red-600 disabled:opacity-50">
+                      {deletingId === e.id ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                    </button>
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+          {filteredEntries.length === 0 && <li className="px-4 py-10 text-center text-sm text-gray-500">{isAr ? 'لا توجد سجلات.' : 'No records found.'}</li>}
+        </ul>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-start text-xs border-collapse min-w-[1300px]">
             <thead>
               <tr className="bg-gray-100/80 border-b border-gray-200 text-gray-700 uppercase font-bold text-[11px] tracking-wider">
@@ -1141,7 +1194,7 @@ export default function DSRRegister() {
                       <div className="font-mono">{formatDateDMY(e.date)}</div>
                       {e.created_at && getLocalDateFromTimestamp(e.created_at) > e.date && (
                         <span
-                          className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
+                          className="inline-block mt-0.5 text-xs font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200"
                           title={isAr ? `تم الإدخال بتاريخ ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Submitted on ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
                         >
                           {isAr ? `أُدخل ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}` : `Logged ${formatDateDMY(getLocalDateFromTimestamp(e.created_at))}`}
@@ -1152,12 +1205,12 @@ export default function DSRRegister() {
                     {/* Employee */}
                     <td className="px-3 py-2.5 font-semibold text-gray-900 border-e border-gray-200 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <span className="w-6 h-6 rounded-full bg-red-100 text-red-800 text-[10px] font-bold flex items-center justify-center">
+                        <span className="w-6 h-6 rounded-full bg-red-100 text-red-800 text-xs font-bold flex items-center justify-center">
                           {(e.employee_name || 'S').charAt(0).toUpperCase()}
                         </span>
                         <span>{e.employee_name || 'Staff Member'}</span>
                         {e.department_id && (
-                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
+                          <span className="text-xs font-bold uppercase px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
                             {e.department_id.replace('_', ' ')}
                           </span>
                         )}
@@ -1173,7 +1226,7 @@ export default function DSRRegister() {
                     <td className="px-3 py-2.5 font-bold text-gray-900 border-e border-gray-200">
                       {e.company_name}
                       {e.b2b_partner_name && (
-                        <span className="block text-[10px] font-semibold text-purple-700">
+                        <span className="block text-xs font-semibold text-purple-700">
                           via {e.b2b_partner_name}{e.partner_contact ? ` · ${e.partner_contact}` : ''}
                         </span>
                       )}
@@ -1202,7 +1255,7 @@ export default function DSRRegister() {
                     {/* Status */}
                     <td className="px-3 py-2.5 text-center border-e border-gray-200">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded font-bold text-[10px] ${e.status === 'Paid'
+                        className={`inline-block px-2 py-0.5 rounded font-bold text-xs ${e.status === 'Paid'
                           ? 'bg-emerald-500 text-white'
                           : e.status === 'Unpaid'
                             ? 'bg-red-600 text-white'
@@ -1219,7 +1272,7 @@ export default function DSRRegister() {
                         <div className="flex flex-col items-center gap-1">
                           <button
                             onClick={() => handleQuickUnverify(e)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300 font-bold text-[10px] transition"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-300 font-bold text-xs transition"
                             title={isAr ? 'معتمد ومقفل (انقر لإلغاء القفل)' : 'Verified & Locked (Click to unlock)'}
                           >
                             <ShieldCheck size={12} className="text-emerald-600" />
@@ -1231,7 +1284,7 @@ export default function DSRRegister() {
                           <button
                             onClick={() => handleQuickVerify(e)}
                             disabled={isVerifying}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[10px] transition shadow-xs hover:shadow"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs transition shadow-xs hover:shadow"
                             title={isAr ? 'اعتماد ومطابقة القيد الآن' : 'Verify and lock this DSR record now'}
                           >
                             {isVerifying ? (
@@ -1268,7 +1321,7 @@ export default function DSRRegister() {
                         type="button"
                         onClick={() => handleToggleTallyInvoice(e)}
                         title={isAr ? 'انقر لتغيير حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
-                        className={`font-bold px-2.5 py-1 rounded-lg text-[10px] border transition cursor-pointer ${
+                        className={`font-bold px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer ${
                           e.invoice_issued
                             ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
                             : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
@@ -1429,7 +1482,7 @@ export default function DSRRegister() {
                   />
                   {addFormErrors.date && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.date}</p>}
                   {newForm.date && newForm.date < todayStr && (
-                    <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
+                    <span className="text-xs font-semibold text-amber-700 mt-1 block">
                       {isAr ? 'تسجيل بتاريخ سابق (متأخر)' : 'Backdated service date'}
                     </span>
                   )}
@@ -1560,7 +1613,7 @@ export default function DSRRegister() {
                   {addFormErrors.cr_number && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.cr_number}</p>}
                   {(() => {
                     const h = crHint(newForm.company_name, newForm.cr_number, allClients, isAr);
-                    return h ? <span className={`text-[10px] font-bold mt-0.5 block ${h.tone === 'green' ? 'text-emerald-600' : h.tone === 'amber' ? 'text-amber-600' : 'text-blue-600'}`}>{h.text}</span> : null;
+                    return h ? <span className={`text-xs font-bold mt-0.5 block ${h.tone === 'green' ? 'text-emerald-600' : h.tone === 'amber' ? 'text-amber-600' : 'text-blue-600'}`}>{h.text}</span> : null;
                   })()}
                 </div>
 
@@ -1601,7 +1654,7 @@ export default function DSRRegister() {
                     />
                     {addFormErrors.contract && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.contract}</p>}
                     {newForm.contract > newForm.amount && (
-                      <span className="text-[10px] font-semibold text-amber-700 mt-1 block">
+                      <span className="text-xs font-semibold text-amber-700 mt-1 block">
                         {isAr ? 'المتبقي' : 'Balance'} {round3(newForm.contract - newForm.amount).toFixed(3)} OMR
                       </span>
                     )}

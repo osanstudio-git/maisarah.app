@@ -283,7 +283,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
               <div className="border border-gray-200 rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto max-h-80">
                   <table className="w-full text-xs text-start border-collapse">
-                    <thead className="bg-gray-100 text-gray-600 font-bold uppercase text-[10px] sticky top-0 z-10 border-b border-gray-200">
+                    <thead className="bg-gray-100 text-gray-600 font-bold uppercase text-xs sticky top-0 z-10 border-b border-gray-200">
                       <tr>
                         <th className="p-2.5 text-center w-10">
                           <button type="button" onClick={toggleAll} className="cursor-pointer">
@@ -335,7 +335,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
                             <td className="p-2.5 font-bold text-gray-900">
                               <span>{r.company_name}</span>
                               {r.isDuplicate && (
-                                <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-bold">
                                   {isAr ? 'مكرر' : 'Duplicate'}
                                 </span>
                               )}
@@ -345,7 +345,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
                             </td>
                             <td className="p-2.5 text-center">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded-full text-xs font-bold ${
                                   r.status === 'Paid'
                                     ? 'bg-emerald-100 text-emerald-700'
                                     : r.status === 'Partial'
@@ -360,7 +360,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
                             <td className="p-2.5 whitespace-nowrap">{r.payment_method || '—'}</td>
                             <td className="p-2.5 text-center">
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded text-xs font-bold ${
                                   r.invoice_issued
                                     ? 'bg-emerald-50 text-emerald-700'
                                     : 'bg-gray-100 text-gray-500'
