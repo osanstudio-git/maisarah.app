@@ -115,6 +115,7 @@ export default function DSRRegister() {
   const [verificationFilter, setVerificationFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
   const [partnerFilter, setPartnerFilter] = useState('all');
+  const [methodFilter, setMethodFilter] = useState('all');
   const [overdueOnly, setOverdueOnly] = useState(false);
 
   // Date Filter State
@@ -312,7 +313,8 @@ export default function DSRRegister() {
   }, [entries]);
 
   // Filtered entries
-  const filteredEntries = useMemo(() => {
+  // Everything except the payment method, so the method totals can be compared with each other
+  const beforeMethod = useMemo(() => {
     let start = '';
     let end = '';
 
@@ -384,6 +386,33 @@ export default function DSRRegister() {
     customEndDate,
     dateFieldTarget
   ]);
+
+  /** How the money came in. Empty for unpaid lines. */
+  const methodOf = (e: DSREntry) => (e.status === 'Unpaid' ? '' : e.payment_method || 'none');
+
+  const methodTotals = useMemo(() => {
+    const totals = new Map<string, { count: number; amount: number }>(
+      ['Bank transfer', 'Mobile Payment', 'POS', 'Cash'].map(m => [m, { count: 0, amount: 0 }]),
+    );
+    beforeMethod.forEach(e => {
+      const method = methodOf(e);
+      if (!method) return;
+      const now = totals.get(method) || { count: 0, amount: 0 };
+      totals.set(method, { count: now.count + 1, amount: now.amount + dsrCollectedAmount(e) });
+    });
+    return Array.from(totals, ([method, v]) => ({ method, ...v })).sort((a, b) => b.count - a.count || b.amount - a.amount);
+  }, [beforeMethod]);
+
+  const filteredEntries = useMemo(
+    () => (methodFilter === 'all' ? beforeMethod : beforeMethod.filter(e => methodOf(e) === methodFilter)),
+    [beforeMethod, methodFilter],
+  );
+
+  const methodName = (m: string) => {
+    const names: Record<string, string> = { 'Bank transfer': 'تحويل بنكي', 'Mobile Payment': 'دفع بالهاتف', POS: 'نقاط البيع', Cash: 'نقداً', none: 'غير مسجلة' };
+    if (isAr) return names[m] || m;
+    return m === 'none' ? 'Not recorded' : m;
+  };
 
   // Financial KPIs
   const kpis = useMemo(() => {
@@ -693,7 +722,7 @@ export default function DSRRegister() {
   /* ── Pages ── */
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, employeeFilter, statusFilter, invoiceFilter, verificationFilter, serviceFilter, partnerFilter, overdueOnly, datePreset, customStartDate, customEndDate, dateFieldTarget]);
+  }, [searchTerm, employeeFilter, statusFilter, invoiceFilter, verificationFilter, serviceFilter, partnerFilter, methodFilter, overdueOnly, datePreset, customStartDate, customEndDate, dateFieldTarget]);
   const pageCount = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageRows = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -963,10 +992,10 @@ export default function DSRRegister() {
             ];
             const current = { status: statusFilter, verification: verificationFilter, invoice: invoiceFilter, overdue: overdueOnly };
             const isOn = (q: (typeof quick)[number]) => JSON.stringify(q.set) === JSON.stringify(current);
-            const anyFilter = searchTerm || employeeFilter !== 'all' || statusFilter !== 'all' || invoiceFilter !== 'all' || verificationFilter !== 'all' || serviceFilter !== 'all' || partnerFilter !== 'all' || overdueOnly || datePreset !== 'all';
+            const anyFilter = searchTerm || employeeFilter !== 'all' || statusFilter !== 'all' || invoiceFilter !== 'all' || verificationFilter !== 'all' || serviceFilter !== 'all' || partnerFilter !== 'all' || methodFilter !== 'all' || overdueOnly || datePreset !== 'all';
             const clearAll = () => {
               setSearchTerm(''); setEmployeeFilter('all'); setStatusFilter('all'); setInvoiceFilter('all'); setVerificationFilter('all');
-              setServiceFilter('all'); setPartnerFilter('all'); setOverdueOnly(false); setDatePreset('all'); setCustomStartDate(''); setCustomEndDate(''); setDateFieldTarget('date');
+              setServiceFilter('all'); setPartnerFilter('all'); setMethodFilter('all'); setOverdueOnly(false); setDatePreset('all'); setCustomStartDate(''); setCustomEndDate(''); setDateFieldTarget('date');
             };
             return (
               <div className="flex flex-wrap items-center gap-2">
@@ -1124,6 +1153,17 @@ export default function DSRRegister() {
           <option value="Partial">{isAr ? 'جزئي (Partial)' : 'Partial'}</option>
         </select>
 
+        {/* Payment Method Filter */}
+        <select
+          value={methodFilter}
+          onChange={e => setMethodFilter(e.target.value)}
+          aria-label={isAr ? 'طريقة الدفع' : 'Payment method'}
+          className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 outline-none focus:border-red-700 cursor-pointer"
+        >
+          <option value="all">{isAr ? 'جميع طرق الدفع' : 'All Payment Methods'}</option>
+          {methodTotals.map(m => <option key={m.method} value={m.method}>{methodName(m.method)}</option>)}
+        </select>
+
         {/* Verification Audit Filter */}
         <select
           value={verificationFilter}
@@ -1155,6 +1195,7 @@ export default function DSRRegister() {
             setVerificationFilter('all');
             setServiceFilter('all');
             setPartnerFilter('all');
+            setMethodFilter('all');
             setOverdueOnly(false);
             setDatePreset('all');
             setCustomStartDate('');
@@ -1168,6 +1209,39 @@ export default function DSRRegister() {
         </button>
       </div>
 
+
+          {/* Which payment method brings the most */}
+          {(() => {
+            const count = methodTotals.reduce((sum, m) => sum + m.count, 0);
+            if (!count) return null;
+            const amount = methodTotals.reduce((sum, m) => sum + m.amount, 0);
+            return (
+              <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-xs font-bold text-gray-700">{isAr ? 'المقبوضات حسب طريقة الدفع' : 'Money received by payment method'}</p>
+                  <p className="text-xs text-gray-500">{isAr ? `${count} عملية · ${amount.toFixed(3)} ر.ع` : `${count} payments · OMR ${amount.toFixed(3)}`}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                  {methodTotals.map((m, i) => {
+                    const share = Math.round((m.count / count) * 100);
+                    const on = methodFilter === m.method;
+                    return (
+                      <button key={m.method} type="button" aria-pressed={on} onClick={() => setMethodFilter(on ? 'all' : m.method)}
+                        className={`cursor-pointer rounded-xl border p-3 text-start transition ${on ? 'border-[#A11212] bg-red-50' : 'border-gray-200 hover:border-[#A11212]'}`}>
+                        <span className="flex items-center justify-between gap-2 text-xs font-bold text-gray-700">
+                          {methodName(m.method)}
+                          {i === 0 && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-800">{isAr ? 'الأكثر' : 'Most used'}</span>}
+                        </span>
+                        <span className="mt-1 block text-lg font-black text-gray-900">{m.count} <span className="text-xs font-semibold text-gray-500">({share}%)</span></span>
+                        <span className="block text-xs font-semibold text-gray-600">OMR {m.amount.toFixed(3)}</span>
+                        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-100"><span className="block h-full bg-[#A11212]" style={{ width: `${share}%` }} /></span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
       {/* DSR Data Table (Matching User Excel Screenshot) */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <ul className="divide-y divide-gray-100 md:hidden">
