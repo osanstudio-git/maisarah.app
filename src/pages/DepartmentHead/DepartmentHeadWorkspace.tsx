@@ -17,7 +17,7 @@ import { dayOf, owedOn, readAll, thisMonth } from '../../utils/officeReport';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import { workDays, isOpenOld } from '../../utils/workAge';
 import { completeWork, saveWork, sendBack } from '../../utils/workReview';
-import { isWaiting, reasonText, waitingDays } from '../../utils/workWaiting';
+import { clientAnswered, isWaiting, reasonText, waitingDays } from '../../utils/workWaiting';
 
 /**
  * The pages a department head has on top of the staff pages: the works, clients, sales
@@ -379,6 +379,7 @@ export default function DepartmentHeadWorkspace() {
                 {isWaiting(w) && isOpen(w) && (
                   <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-amber-800">
                     {t('Waiting:', 'بالانتظار:')} {reasonText(w.wait_reason, isAr)}{waitingDays(w) > 0 ? ` · ${waitingDays(w)} ${t('days', 'يوم')}` : ''}{w.wait_note ? ` · ${w.wait_note}` : ''}
+                    {clientAnswered(w) && <span className="block font-semibold text-emerald-700">{t('Client answered', 'ردّ العميل')}</span>}
                   </p>
                 )}
                 {/* A phone has no room for more columns: the date and buttons sit under the work */}

@@ -3,6 +3,7 @@ import { Briefcase, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DEPARTMENTS } from '../../config/departments';
 import { departmentName } from '../../utils/departmentRecords';
+import WorkNeed from './WorkNeed';
 import WorkStages from './WorkStages';
 import { LoadProblem, WorksSkeleton } from './states';
 import { clientDay } from '../../utils/clientText';
@@ -86,6 +87,7 @@ export const ClientServicesList = () => {
                     : `${L('Received', 'استُلم في')} ${day(w.created_at)}`}
                 </p>
                 <WorkStages status={w.status} isAr={isAr} />
+                {w.need && <div className="mt-4"><WorkNeed work={w} onAnswered={reload} /></div>}
               </li>
           ))}
         </ul>

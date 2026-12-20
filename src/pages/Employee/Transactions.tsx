@@ -37,7 +37,7 @@ import {
 import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry, dsrCollectedAmount } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { WAIT_REASONS, endWaiting, isWaiting, reasonText, startWaiting, waitingDays } from '../../utils/workWaiting';
+import { WAIT_REASONS, clientAnswered, reasonOf, endWaiting, isWaiting, reasonText, startWaiting, waitingDays } from '../../utils/workWaiting';
 import { completeWork, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
@@ -200,12 +200,16 @@ export default function Transactions() {
     askNote?: boolean;
     notePlaceholder?: string;
     choices?: { id: string; label: string }[];
+    /** Offers to show the reason to the client, with a message */
+    askClient?: boolean;
     alt?: { label: string; run: () => void };
-    run: (note: string, choice: string) => Promise<string>;
+    run: (note: string, choice: string, clientNote: string | null) => Promise<string>;
   }
   const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
   const [confirmNote, setConfirmNote] = useState('');
   const [confirmChoice, setConfirmChoice] = useState('');
+  const [tellClient, setTellClient] = useState(true);
+  const [clientNote, setClientNote] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [payError, setPayError] = useState('');
   const [extraOk, setExtraOk] = useState(false);
@@ -457,13 +461,15 @@ export default function Transactions() {
   const balanceOf = (task: ServiceTask) => Math.max(0, +(feeOf(task) - (task.paid_amount || 0)).toFixed(3));
   const workLine = (task: ServiceTask) => [task.title, task.clients?.company_name].filter(Boolean).join(' — ');
 
-  const ask = (box: Confirm) => { setConfirmNote(''); setConfirmChoice(box.choices?.[0]?.id || ''); setConfirmBox(box); };
+  const ask = (box: Confirm) => { setConfirmNote(''); setClientNote(''); setTellClient(true); setConfirmChoice(box.choices?.[0]?.id || ''); setConfirmBox(box); };
+
+  const clientBox = !!confirmBox?.askClient && reasonOf(confirmChoice)?.client === true;
 
   const submitConfirm = async () => {
     if (!confirmBox) return;
     setConfirming(true);
     const done = (confirmBox as any).done as string;
-    const error = await confirmBox.run(confirmNote.trim(), confirmChoice);
+    const error = await confirmBox.run(confirmNote.trim(), confirmChoice, clientBox && tellClient ? clientNote.trim() : null);
     setConfirming(false);
     setConfirmBox(null);
     if (error) setNotification({ show: true, title: L2('Not saved', 'لم يتم الحفظ'), message: error, type: 'error' });
@@ -524,10 +530,11 @@ export default function Transactions() {
     ],
     choices: WAIT_REASONS.map(r => ({ id: r.id, label: isAr ? r.ar : r.en })),
     askNote: true,
-    notePlaceholder: L2('Which documents or details? (optional)', 'ما المستندات أو البيانات؟ (اختياري)'),
+    notePlaceholder: L2('Private note for the office (optional)', 'ملاحظة خاصة بالمكتب (اختياري)'),
+    askClient: true,
     label: L2('Save', 'حفظ'),
-    run: async (note: string, reason: string) => {
-      const error = await startWaiting(task.id, reason, note);
+    run: async (note: string, reason: string, toClient: string | null) => {
+      const error = await startWaiting(task.id, reason, note, toClient);
       if (error) return error;
       const heads = reviewersOf(task, team).filter(h => h.id !== user?.id);
       if (heads.length) {
@@ -756,6 +763,8 @@ export default function Transactions() {
         <Hourglass size={11} className="me-1 inline" />
         {reasonText(w.wait_reason, isAr)}{days > 0 ? (isAr ? ` · منذ ${days} يوم` : ` · ${days} day(s)`) : ''}
         {w.wait_note ? ` · ${w.wait_note}` : ''}
+        {w.wait_client_note != null && <span className="block">{isAr ? 'يراه العميل' : 'Client sees this'}{w.wait_client_note ? `: ${w.wait_client_note}` : ''}</span>}
+        {clientAnswered(w) && <span className="block font-semibold text-emerald-700">{isAr ? 'ردّ العميل. راجع الرسائل والمستندات ثم تابع العمل.' : 'Client answered. Check Messages and Documents, then continue the work.'}</span>}
       </p>
     );
   };
@@ -1404,6 +1413,25 @@ export default function Transactions() {
                 placeholder={confirmBox.notePlaceholder || (isAr ? 'ما الذي يجب تعديله؟' : 'What needs to change?')}
                 className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#A11212]"
               />
+            )}
+            {clientBox && (
+              <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-900">
+                  <input type="checkbox" checked={tellClient} onChange={e => setTellClient(e.target.checked)} className="h-4 w-4 accent-[#A11212]" />
+                  {isAr ? 'أظهر السبب للعميل في بوابته' : 'Show this to the client in their portal'}
+                </label>
+                {tellClient && (
+                  <textarea
+                    rows={3}
+                    maxLength={500}
+                    value={clientNote}
+                    onChange={e => setClientNote(e.target.value)}
+                    aria-label={isAr ? 'رسالة للعميل' : 'Message to the client'}
+                    placeholder={isAr ? 'رسالة للعميل: ما الذي تحتاجه منه بالضبط؟' : 'Message to the client: what exactly do you need?'}
+                    className="w-full resize-none rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]"
+                  />
+                )}
+              </div>
             )}
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setConfirmBox(null)} disabled={confirming} className="flex-1 cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">{isAr ? 'إلغاء' : 'Cancel'}</button>

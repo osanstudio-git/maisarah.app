@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Download, Loader2, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import ClientRequests from './ClientRequests';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { isCallNumber } from '../../utils/callList';
@@ -396,6 +397,8 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
           {t('No Sales Register entries can be seen. If the accountant has entries, the database may not allow CRM to read them.', 'لا تظهر أي سجلات مبيعات. إذا كان لدى المحاسب سجلات، فقد لا تسمح قاعدة البيانات لموظفي CRM بقراءتها.')}
         </p>
       )}
+
+      <ClientRequests isAr={isAr} />
 
       {/* The figures, grouped */}
       <div className="grid gap-3 xl:grid-cols-5">

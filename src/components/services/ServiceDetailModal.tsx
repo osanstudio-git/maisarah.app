@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { CalendarDays, Check, ExternalLink, FileText, MessageCircle, X } from 'lucide-react';
+import { CalendarDays, Check, ExternalLink, FileText, MessageCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
 import { recentServiceRequest, useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
+import { sendClientRequest, useMyRequests } from '../../utils/clientRequests';
+import { friendlyError } from '../../utils/clientText';
+import Sheet, { sheetButton } from '../common/Sheet';
+import { MessageBar } from '../common/uiParts';
 
 export interface CatalogServiceItem {
   id: string;
@@ -37,7 +40,7 @@ const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 tex
 /** One service: what it covers, and two ways to contact us. A sheet from the bottom on a phone, a window on a larger screen. */
 export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({ service, isOpen, ...rest }) =>
   // A new key per service, so nothing from the last one stays on the screen
-  isOpen && service ? createPortal(<ServiceSheet key={service.id} service={service} {...rest} />, document.body) : null;
+  isOpen && service ? <ServiceSheet key={service.id} service={service} {...rest} /> : null;
 
 function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceDetailModalProps, 'isOpen' | 'service'> & { service: CatalogServiceItem }) {
   const { i18n } = useTranslation();
@@ -53,45 +56,21 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
   const [showForm, setShowForm] = useState(false);
   // The chat that was opened, offered again as a link in case the browser blocked it
   const [chat, setChat] = useState(() => {
-    const url = recentServiceRequest(user?.id, service.id);
+    const url = isClient ? '' : recentServiceRequest(user?.id, service.id);
     return url ? { url, requested: true } : null;
   });
 
-  const panel = useRef<HTMLDivElement>(null);
+  // A client's request is saved for our team; it stays "Requested" until somebody has handled it
+  const waiting = useMyRequests(isClient ? user?.id : undefined).some(r => r.kind === 'service' && r.service_id === service.id);
+  const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+  const requested = isClient ? saved || waiting : !!chat?.requested;
+
   const formRef = useRef<HTMLFormElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
-  const closeNow = useRef(onClose);
-  useEffect(() => { closeNow.current = onClose; });
-
-  // The Back button of the phone closes the sheet instead of leaving the page
-  const close = () => { if (window.history.state?.sheet) window.history.back(); else onClose(); };
-  useEffect(() => {
-    if (!window.history.state?.sheet) window.history.pushState({ ...window.history.state, sheet: true }, '');
-    const back = () => closeNow.current();
-    window.addEventListener('popstate', back);
-    return () => window.removeEventListener('popstate', back);
-  }, []);
-
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    return () => before?.focus?.();
-  }, []);
-
   useEffect(() => { if (showForm) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [showForm]);
-  useEffect(() => { if (chat) chatRef.current?.scrollIntoView({ block: 'nearest' }); }, [chat]);
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') return close();
-    if (e.key !== 'Tab') return;
-    // Tab stays inside the sheet
-    const stops = [...(panel.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input') || [])];
-    if (!stops.length) return;
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  };
+  useEffect(() => { chatRef.current?.scrollIntoView({ block: 'nearest' }); }, [chat, saved, error]);
 
   const title = isAr ? service.name_ar : service.name_en;
   const description = isAr ? service.description_ar : service.description_en;
@@ -111,18 +90,32 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
     setChat(now => (now?.requested ? now : { url: whatsappUrl, requested: false }));
   };
 
+  const sendSaved = async () => {
+    setSending(true);
+    setError('');
+    try {
+      await sendClientRequest({ kind: 'service', serviceId: service.id, serviceName: title });
+      setSaved(true);
+      onEngagementInitiated?.(service);
+    } catch (err: any) {
+      setError(err.message === 'too_many_requests'
+        ? L('You sent many requests today. We will contact you soon.', 'أرسلت عدة طلبات اليوم. سنتواصل معك قريباً.')
+        : `${friendlyError(err, isAr)} ${L('You can also ask us on WhatsApp.', 'يمكنك أيضاً سؤالنا عبر واتساب.')}`);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const request = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (chat?.requested) return;
-    const { whatsappUrl } = routeWhatsApp(isClient
-      ? { serviceId: service.id, serviceName: title, mode: 'operational' }
-      : {
-        serviceId: service.id, serviceName: title, mode: 'operational', companyName, contactName,
-        customMessage: `Hello, I would like to request this service and receive your engagement letter: *${title}*.\n\nCompany: ${companyName}\nContact: ${contactName}\nPhone: ${phone}`,
-      });
+    if (requested || sending) return;
+    if (isClient) return void sendSaved();
+    const { whatsappUrl } = routeWhatsApp({
+      serviceId: service.id, serviceName: title, mode: 'operational', companyName, contactName,
+      customMessage: `Hello, I would like to request this service and receive your engagement letter: *${title}*.\n\nCompany: ${companyName}\nContact: ${contactName}\nPhone: ${phone}`,
+    });
     setShowForm(false);
     setChat({ url: whatsappUrl, requested: true });
-    if (isClient) onEngagementInitiated?.(service);
   };
 
   const list = (heading: string, items: string[], Icon: typeof Check) => items.length > 0 && (
@@ -146,22 +139,26 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
   );
 
   return (
-    <div data-sheet className="touch-friendly fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center md:p-6" dir={isAr ? 'rtl' : 'ltr'} onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-        className="flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none supports-[height:100dvh]:max-h-[90dvh] md:max-w-xl md:rounded-2xl"
-      >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-4 py-3 sm:px-5">
-          <h2 className="min-w-0 self-center break-words text-base font-semibold text-gray-900">{title}</h2>
-          <button type="button" onClick={close} aria-label={L('Close', 'إغلاق')} className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"><X size={18} /></button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+    <Sheet
+      title={title}
+      isAr={isAr}
+      onClose={onClose}
+      footer={() => (
+        <>
+          <button type="button" onClick={ask} className={`${sheetButton} border border-gray-300 bg-white text-gray-700 hover:bg-gray-50`}>
+            <MessageCircle size={16} className="shrink-0 text-emerald-600" />{L('Ask a question', 'اطرح سؤالاً')}
+          </button>
+          <button
+            {...(showForm ? { type: 'submit' as const, form: 'service-request' } : { type: 'button' as const, onClick: () => (isClient ? request() : setShowForm(true)) })}
+            key={showForm ? 'send' : 'start'}
+            disabled={requested || sending}
+            className={`${sheetButton} bg-[#A11212] text-white hover:bg-[#860e0e]`}
+          >
+            {requested ? L('Requested', 'تم الطلب') : sending ? L('Sending…', 'جارٍ الإرسال…') : showForm ? L('Send on WhatsApp', 'إرسال عبر واتساب') : L('Request this service', 'اطلب هذه الخدمة')}
+          </button>
+        </>
+      )}
+    >
           {description && <p className="text-sm leading-relaxed text-gray-700">{description}</p>}
           {facts.length > 0 && (
             <dl className="grid grid-cols-2 gap-3">
@@ -189,6 +186,12 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
             </form>
           )}
 
+          {isClient && (requested || error) && (
+            <div ref={chat ? undefined : chatRef}>
+              <MessageBar tone={error ? 'error' : 'success'}>{error || L('We received your request. Our team will contact you.', 'استلمنا طلبك. سيتواصل معك فريقنا.')}</MessageBar>
+            </div>
+          )}
+
           {chat && (
             <div ref={chatRef} role="status" className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
               <p>{chat.requested
@@ -199,22 +202,6 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
               </a>
             </div>
           )}
-        </div>
-
-        <div className="flex shrink-0 gap-2 border-t border-gray-200 bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-5 md:pb-3">
-          <button type="button" onClick={ask} className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-            <MessageCircle size={16} className="shrink-0 text-emerald-600" />{L('Ask a question', 'اطرح سؤالاً')}
-          </button>
-          <button
-            {...(showForm ? { type: 'submit' as const, form: 'service-request' } : { type: 'button' as const, onClick: () => (isClient ? request() : setShowForm(true)) })}
-            key={showForm ? 'send' : 'start'}
-            disabled={chat?.requested}
-            className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#A11212] px-3 py-2 text-sm font-medium text-white hover:bg-[#860e0e] disabled:cursor-default disabled:opacity-50"
-          >
-            {chat?.requested ? L('Requested', 'تم الطلب') : showForm ? L('Send on WhatsApp', 'إرسال عبر واتساب') : L('Request this service', 'اطلب هذه الخدمة')}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

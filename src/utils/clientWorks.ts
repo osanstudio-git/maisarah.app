@@ -12,6 +12,11 @@ export interface ClientWork {
   charge_amount?: number | null;
   budget?: number | null;
   payment_status?: string | null;
+  /** From the Sales Register. Empty when no sale is linked to the work */
+  received?: number | null;
+  owing?: number | null;
+  /** What the office is waiting for, when staff chose to show it */
+  need?: { reason: string | null; note: string; since: string; answered_at: string | null } | null;
   created_at: string;
   completed_at?: string | null;
 }
@@ -19,7 +24,7 @@ export interface ClientWork {
 export const feeOf = (w: ClientWork) => Number(w.charge_amount) || Number(w.budget) || 0;
 
 /** A work with a fee that is not fully paid */
-export const needsPayment = (w: ClientWork) => w.payment_status !== 'paid' && feeOf(w) > 0;
+export const needsPayment = (w: ClientWork) => w.payment_status !== 'paid' && (feeOf(w) > 0 || Number(w.owing) > 0);
 
 async function fetchWorks(): Promise<ClientWork[]> {
   for (let attempt = 1; ; attempt++) {

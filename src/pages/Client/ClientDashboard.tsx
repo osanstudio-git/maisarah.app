@@ -2,15 +2,19 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ChevronRight, FileText, MessageCircle, Search } from 'lucide-react';
+import CallRequest from '../../components/client/CallRequest';
 import ClientPage from '../../components/client/ClientPage';
 import { ClubFeed } from '../../components/client/ClubFeed';
 import { DigitalClubCard } from '../../components/client/DigitalClubCard';
 import JoinClub from '../../components/client/JoinClub';
 import { LoadProblem, RowsSkeleton, WorksSkeleton } from '../../components/client/states';
+import WorkNeed from '../../components/client/WorkNeed';
 import WorkStages from '../../components/client/WorkStages';
 import { MessageBar, Skeleton } from '../../components/common/uiParts';
 import { plainButton, primaryButton } from '../../components/crm/club/shared';
+import { useAuth } from '../../hooks/useAuth';
 import { useClientAccount } from '../../hooks/useClientAccount';
+import { useMyRequests } from '../../utils/clientRequests';
 import { clientDay } from '../../utils/clientText';
 import { needsPayment, useMyWorks } from '../../utils/clientWorks';
 import { openDocument, useDocumentFiles } from '../../utils/documentFiles';
@@ -45,6 +49,10 @@ const ClientHome = () => {
   const [fileError, setFileError] = useState(false);
   const { files, error: filesProblem, loaded: filesLoaded, reload: reloadFiles } = useDocumentFiles(clientId);
 
+  const { user } = useAuth();
+  const requests = useMyRequests(user?.id);
+  // Unanswered first
+  const needs = (works || []).filter(w => w.need).sort((a, b) => Number(!!a.need?.answered_at) - Number(!!b.need?.answered_at));
   const open = (works || []).filter(w => w.status !== 'completed');
   const toPay = (works || []).filter(needsPayment);
   const recent = Object.values(files)
@@ -62,6 +70,12 @@ const ClientHome = () => {
   return (
     <>
       {!!error && <LoadProblem error={error} onRetry={reload} busy={loading} />}
+      {needs.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-gray-900">{L('What we need from you', 'ما نحتاجه منك')}</h2>
+          <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}</div>
+        </section>
+      )}
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {figures.map(f => (
           <Link key={f.to} to={f.to} className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-3 hover:border-gray-300 sm:p-4">
@@ -118,8 +132,22 @@ const ClientHome = () => {
             <p className="mt-0.5 break-words text-sm text-gray-600">{contactName || L('Our team answers your questions here.', 'فريقنا يجيب عن أسئلتك هنا.')}</p>
             <div className="mt-3 grid gap-2">
               <Link to="/client/messages" className={primaryButton}><MessageCircle size={15} />{L('Send a message', 'أرسل رسالة')}</Link>
+              <CallRequest className={plainButton} />
               <Link to="/client/services" className={plainButton}><Search size={15} />{L('See our services', 'تصفح خدماتنا')}</Link>
             </div>
+            {requests.length > 0 && (
+              <div className="mt-4 border-t border-gray-100 pt-3">
+                <h3 className="text-sm font-semibold text-gray-900">{L('Your requests', 'طلباتك')}</h3>
+                <ul className="mt-1 space-y-1.5">
+                  {requests.map(r => (
+                    <li key={r.id} className="text-sm text-gray-700">
+                      <span className="break-words">{r.kind === 'call' ? L('Phone call', 'اتصال هاتفي') : r.service_name}</span>
+                      <span className="block text-xs text-gray-500">{L('Sent', 'أُرسل في')} {clientDay(r.created_at, isAr)} · {L('we will contact you', 'سنتواصل معك')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
           <Section title={L('Business Club', 'نادي الأعمال')} to="/client/club" more={L('Open', 'فتح')}>
             {accountLoading ? <Skeleton className="h-24 w-full" /> : member ? <ClubFeed memberId={member.id} eventsOnly /> : <JoinClub />}

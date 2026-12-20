@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { useClientAccount } from '../../hooks/useClientAccount';
 import { useOnReturn } from '../../hooks/useOnReturn';
+import CallRequest from '../../components/client/CallRequest';
 import { LoadProblem } from '../../components/client/states';
 import { plainButton } from '../../components/crm/club/shared';
 import { MAX_FILE_MB, openChatFile, uploadChatFile } from '../../utils/chatFiles';
@@ -26,6 +27,7 @@ interface Message {
 
 const COLUMNS = 'id, content, sender_id, created_at, is_from_client, client_id, file_path, file_name';
 const PAGE = 50;
+const suggestion = 'inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50';
 
 /** Adds messages without repeating one, oldest first */
 const merge = (a: Message[], b: Message[]) =>
@@ -179,9 +181,6 @@ const ClientChat = () => {
     setNewMessage(text);
     inputRef.current?.focus();
   };
-  const suggestions = isAr
-    ? [['اطلب اتصالاً', 'أرجو الاتصال بي هاتفياً. الوقت المناسب: '], ['اسأل عن عملي', 'ما آخر مستجدات عملي: ']]
-    : [['Ask for a call', 'Please call me. A good time is: '], ['Ask about my work', 'Is there any update on my work: ']];
 
   if (failed) return <LoadProblem error={failed} onRetry={retry} busy={accountLoading} />;
   if (!accountLoading && !isFullClient) return <Navigate to="/client" replace />;
@@ -249,9 +248,8 @@ const ClientChat = () => {
       <div className="shrink-0 space-y-2 border-t border-gray-200 p-3">
         {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
         <div className="flex flex-wrap gap-2 group-data-[typing]/portal:hidden">
-          {suggestions.map(([label, text]) => (
-            <button key={label} type="button" onClick={() => suggest(text)} className="cursor-pointer rounded-full border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50">{label}</button>
-          ))}
+          <CallRequest className={suggestion} />
+          <button type="button" onClick={() => suggest(L('Is there any update on my work: ', 'ما آخر مستجدات عملي: '))} className={suggestion}>{L('Ask about my work', 'اسأل عن عملي')}</button>
         </div>
         <form onSubmit={e => { e.preventDefault(); void handleSend(newMessage); }} className="flex items-end gap-2">
           <input type="file" ref={fileInputRef} className="hidden" accept={CLIENT_FILE_TYPES} onChange={pickFile} />

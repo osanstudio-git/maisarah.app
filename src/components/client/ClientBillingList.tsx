@@ -39,8 +39,17 @@ export const ClientBillingList = () => {
 
   if (!works) return error ? <LoadProblem error={error} onRetry={reload} busy={loading} /> : <RowsSkeleton count={4} />;
 
+  const toPay = works.filter(needsPayment);
+  const left = toPay.reduce((sum, w) => sum + (Number(w.owing) || 0), 0);
+  const unknown = toPay.filter(w => !Number(w.owing)).length;
+  const money = (amount: number) => (
+    <>
+      {hidden ? <span aria-label={L('Amount hidden', 'المبلغ مخفي')}>•••••</span> : <bdi>{formatOMR(amount)}</bdi>}{' '}
+      <span className="text-xs font-normal text-gray-500">{currencyLabel(isAr)}</span>
+    </>
+  );
   const figures = [
-    { label: L('Works to pay', 'أعمال بانتظار الدفع'), value: works.filter(needsPayment).length },
+    { label: L('Works to pay', 'أعمال بانتظار الدفع'), value: toPay.length },
     { label: L('Works paid', 'أعمال مدفوعة'), value: works.filter(w => statusOf(w) === 'paid').length },
   ];
 
@@ -48,7 +57,14 @@ export const ClientBillingList = () => {
     <div className="space-y-4">
       {!!error && <LoadProblem error={error} onRetry={reload} busy={loading} />}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className={`grid grid-cols-2 gap-3 ${left > 0 ? 'md:grid-cols-4' : ''}`}>
+        {left > 0 && (
+          <div className="col-span-2 rounded-xl border border-gray-200 bg-white p-4">
+            <p className="text-sm text-gray-500">{L('Left to pay', 'المتبقي للدفع')}</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-[#A11212]">{money(left)}</p>
+            {unknown > 0 && <p className="mt-1 text-xs text-gray-500">{L(`Does not include ${unknown} work(s) with no balance recorded yet. Ask us for the amount.`, `لا يشمل ${unknown} من الأعمال التي لم يُسجَّل رصيدها بعد. اسألنا عن المبلغ.`)}</p>}
+          </div>
+        )}
         {figures.map(f => (
           <div key={f.label} className="rounded-xl border border-gray-200 bg-white p-4">
             <p className="text-sm text-gray-500">{f.label}</p>
@@ -59,7 +75,7 @@ export const ClientBillingList = () => {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="min-w-0 flex-1 basis-64 text-sm text-gray-500">{L('Tax invoices are sent to you by the office.', 'تُرسل لك الفواتير الضريبية من المكتب مباشرة.')}</p>
-        {works.some(w => feeOf(w) > 0) && (
+        {works.some(w => feeOf(w) > 0 || Number(w.owing) > 0) && (
           <button type="button" onClick={toggleHidden} aria-pressed={hidden} className={plainButton}>
             {hidden ? <Eye size={15} /> : <EyeOff size={15} />}{hidden ? L('Show amounts', 'إظهار المبالغ') : L('Hide amounts', 'إخفاء المبالغ')}
           </button>
@@ -76,6 +92,7 @@ export const ClientBillingList = () => {
           {works.map(w => {
             const badge = BADGE[statusOf(w)];
             const fee = feeOf(w);
+            const owing = Number(w.owing) || 0;
             return (
               <li key={w.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
@@ -83,11 +100,12 @@ export const ClientBillingList = () => {
                   <p className="mt-0.5 text-xs text-gray-500">{clientDay(w.created_at, isAr)}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-4">
-                  {fee > 0 && (
-                    <span className="text-sm font-semibold tabular-nums text-gray-900">
-                      {hidden ? <span aria-label={L('Amount hidden', 'المبلغ مخفي')}>•••••</span> : <bdi>{formatOMR(fee)}</bdi>}{' '}
-                      <span className="text-xs font-normal text-gray-500">{currencyLabel(isAr)}</span>
-                    </span>
+                  {(fee > 0 || owing > 0) && (
+                    <div className="text-end">
+                      <p className="text-sm font-semibold tabular-nums text-gray-900">{money(fee || owing)}</p>
+                      {/* The whole fee is still to pay: saying it twice would look like two amounts */}
+                      {owing > 0 && fee > 0 && Math.abs(owing - fee) > 0.0005 && <p className="text-xs tabular-nums text-[#A11212]">{L('Left', 'المتبقي')} {money(owing)}</p>}
+                    </div>
                   )}
                   <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${badge.cls}`}>{isAr ? badge.ar : badge.en}</span>
                 </div>
