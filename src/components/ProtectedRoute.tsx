@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { failedClubLinkTarget } from '../utils/clubSignIn';
 
 interface ProtectedRouteProps {
   allowedRoles?: string[];
@@ -22,7 +23,8 @@ export const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
 
   // Not logged in (only after session is confirmed resolved)
   if (!session) {
-    return <Navigate to="/login" replace />;
+    // An emailed club link that could not sign in: members have no password, so not to /login
+    return <Navigate to={failedClubLinkTarget() || '/login'} replace />;
   }
 
   // Check if current role OR any secondary role satisfies allowedRoles (or user is manager)

@@ -4,6 +4,7 @@ import { X, MailCheck, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
+import { keepEventToBook } from '../../utils/clubSignIn';
 
 export type ClubModalMode = 'join' | 'login';
 
@@ -14,7 +15,11 @@ interface Props {
   referralCode?: string;
   /** An event the visitor wants a seat for: booked right after they sign in */
   bookEventId?: string;
+  /** Shown above the form, e.g. why an emailed link did not work */
+  notice?: string;
 }
+
+const RESEND_SECONDS = 60;
 
 const INTERESTS = [
   { value: 'Tax & VAT', ar: 'الضرائب والقيمة المضافة' },
@@ -28,7 +33,7 @@ const input = 'w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 tex
 const label = 'mb-1 block text-xs font-semibold text-gray-700';
 
 /** Join the Business Club, or sign back in. No password: a link is sent by email. */
-export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, initialMode = 'join', referralCode, bookEventId }) => {
+export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, initialMode = 'join', referralCode, bookEventId, notice }) => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -44,6 +49,13 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = window.setTimeout(() => setWait(wait - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -69,6 +81,29 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
       },
     });
     if (otpError) throw otpError;
+    keepEventToBook(bookEventId);
+    setWait(RESEND_SECONDS);
+  };
+
+  const resend = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await sendLink();
+      setCode('');
+    } catch (err: any) {
+      setError(/rate limit|security purposes/i.test(err?.message || '')
+        ? L('Please wait a minute, then try again.', 'يرجى الانتظار دقيقة ثم المحاولة مرة أخرى.')
+        : L('The email could not be sent. Please try again.', 'تعذر إرسال البريد. يرجى المحاولة مرة أخرى.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeEmail = () => {
+    setSent(false);
+    setCode('');
+    setError('');
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -126,7 +161,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
             </h3>
             {!sent && (
               <p className="mt-0.5 text-sm text-gray-500">
-                {mode === 'join' ? L('Free. No password needed.', 'مجاناً. بدون كلمة مرور.') : L('We will email you a sign-in link.', 'سنرسل لك رابط الدخول بالبريد.')}
+                {mode === 'join' ? L('Free. No password needed.', 'مجاناً. بدون كلمة مرور.') : L('We will email you a sign-in code.', 'سنرسل لك رمز الدخول بالبريد.')}
               </p>
             )}
           </div>
@@ -136,24 +171,35 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
         </div>
 
         <div className="overflow-y-auto p-5">
+          {notice && !sent && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</p>}
           {error && <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
           {sent ? (
             <div className="space-y-4 text-center">
               <MailCheck size={40} className="mx-auto text-emerald-600" />
               <p className="text-sm text-gray-700">
-                {L('We sent a sign-in link to', 'أرسلنا رابط الدخول إلى')} <strong>{cleanEmail}</strong>.<br />
-                {L('Open it on this device to enter the club.', 'افتحه على هذا الجهاز للدخول إلى النادي.')}
+                {L('We sent an email to', 'أرسلنا رسالة إلى')} <strong dir="ltr">{cleanEmail}</strong>
               </p>
-              <form onSubmit={verifyCode} className="space-y-2 border-t border-gray-100 pt-4">
-                <label className={label}>{L('Got a code in the email? Enter it here', 'وصلك رمز في البريد؟ أدخله هنا')}</label>
-                <div className="flex gap-2">
-                  <input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" className={`${input} text-center tracking-widest`} placeholder="123456" />
+              <form onSubmit={verifyCode} className="space-y-2">
+                <label htmlFor="club-code" className={label}>{L('Enter the code from the email', 'أدخل الرمز الموجود في الرسالة')}</label>
+                <div className="flex gap-2" dir="ltr">
+                  <input id="club-code" autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="one-time-code" className={`${input} text-center tracking-widest`} placeholder="123456" />
                   <button type="submit" disabled={busy || code.length < 6} className="rounded-xl bg-[#A11212] px-4 text-sm font-semibold text-white disabled:opacity-40 cursor-pointer">
                     {L('Enter', 'دخول')}
                   </button>
                 </div>
               </form>
+              <p className="text-xs text-gray-500">
+                {L('You can also press the sign-in link in the email, but only in this same browser.', 'يمكنك أيضاً الضغط على رابط الدخول في الرسالة، ولكن في هذا المتصفح فقط.')}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-gray-100 pt-3 text-sm">
+                <button type="button" onClick={resend} disabled={busy || wait > 0} className="font-semibold text-[#A11212] hover:underline disabled:text-gray-400 disabled:no-underline cursor-pointer disabled:cursor-default">
+                  {wait > 0 ? L(`Send again in ${wait}s`, `إعادة الإرسال بعد ${wait} ث`) : L('Send again', 'إعادة الإرسال')}
+                </button>
+                <button type="button" onClick={changeEmail} className="font-semibold text-gray-600 hover:underline cursor-pointer">
+                  {L('Change email', 'تغيير البريد')}
+                </button>
+              </div>
               <p className="text-xs text-gray-400">{L('Nothing arrived? Check your spam folder.', 'لم يصلك شيء؟ تحقق من البريد المزعج.')}</p>
             </div>
           ) : (
@@ -198,7 +244,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
               )}
               <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A11212] py-3 text-sm font-bold text-white hover:bg-[#860e0e] disabled:opacity-60 cursor-pointer">
                 {busy && <Loader2 size={16} className="animate-spin" />}
-                {mode === 'join' ? L('Join free', 'انضم مجاناً') : L('Send my sign-in link', 'أرسل رابط الدخول')}
+                {mode === 'join' ? L('Join free', 'انضم مجاناً') : L('Send my sign-in code', 'أرسل رمز الدخول')}
               </button>
 
               <p className="text-center text-sm text-gray-600">

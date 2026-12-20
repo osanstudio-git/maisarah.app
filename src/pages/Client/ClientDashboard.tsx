@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
+import { keepEventToBook, keptEventToBook } from '../../utils/clubSignIn';
 import { DigitalClubCard, type ClubMemberData } from '../../components/client/DigitalClubCard';
 import { ClubFeed } from '../../components/client/ClubFeed';
 import { CENTRAL_SALES_PHONE } from '../../hooks/useWhatsAppRouter';
@@ -78,7 +79,7 @@ export const ClientDashboard = () => {
 
       // 3. A seat chosen on the public page before signing in
       const params = new URLSearchParams(window.location.search);
-      const eventToBook = params.get('book');
+      const eventToBook = params.get('book') || keptEventToBook();
       if (eventToBook && clubData) {
         const { data: result } = await supabase.rpc('club_book_event', { p_event_id: eventToBook });
         setNotice(
@@ -86,6 +87,7 @@ export const ClientDashboard = () => {
             : result === 'full' ? (isAr ? 'عذراً، الفعالية مكتملة العدد.' : 'Sorry, that event is full.')
               : (isAr ? 'تعذر حجز هذه الفعالية.' : 'That event could not be booked.'),
         );
+        keepEventToBook();
         window.history.replaceState(null, '', window.location.pathname);
       }
 

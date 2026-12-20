@@ -93,7 +93,10 @@ export const BusinessClubLanding = () => {
   const [openPost, setOpenPost] = useState('');
   const [showAllNews, setShowAllNews] = useState(false);
   const [showServices, setShowServices] = useState(false);
-  const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(null);
+  // Arriving from an emailed link that did not work: open sign-in straight away
+  const [linkFailed, setLinkFailed] = useState(() => new URLSearchParams(window.location.search).get('signin') === '1');
+  const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(() =>
+    linkFailed ? { mode: 'login', eventId: new URLSearchParams(window.location.search).get('book') || undefined } : null);
   const openJoin = (eventId?: string) => setModal({ mode: 'join', eventId });
 
   useEffect(() => {
@@ -438,8 +441,11 @@ export const BusinessClubLanding = () => {
         isOpen={!!modal}
         initialMode={modal?.mode}
         bookEventId={modal?.eventId}
-        onClose={() => setModal(null)}
+        onClose={() => { setModal(null); setLinkFailed(false); }}
         referralCode={refCode}
+        notice={linkFailed ? (isAr
+          ? 'لم يتمكن الرابط من تسجيل دخولك: فُتح في متصفح آخر أو انتهت صلاحيته. أدخل بريدك وسنرسل لك رمزاً جديداً.'
+          : 'That link could not sign you in: it was opened in another browser or has expired. Enter your email and we will send you a new code.') : undefined}
       />
     </div>
   );

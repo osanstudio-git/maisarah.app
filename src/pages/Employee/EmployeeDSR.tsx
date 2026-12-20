@@ -493,8 +493,12 @@ Cancel = add "${finalCompanyName}" as a new client`
         }
       }
 
-      const totalContract = Number(newForm.total_agreed_amount || newForm.amount);
-      const paidNow = newForm.status === 'Paid' ? Number(newForm.amount) : (newForm.status === 'Partial' ? Number(newForm.amount) : 0);
+      // An unpaid line carries the full price as its Amount: that is what the client owes
+      const owed = newForm.status === 'Unpaid'
+        ? Number((newForm.payment_terms === 'Full Upfront' ? amtNum : newForm.total_agreed_amount || amtNum) || 0)
+        : 0;
+      const totalContract = newForm.status === 'Unpaid' ? owed : Number(newForm.total_agreed_amount || newForm.amount);
+      const paidNow = newForm.status === 'Unpaid' ? 0 : Number(newForm.amount);
       const remaining = newForm.payment_terms === 'Full Upfront' && newForm.status === 'Paid'
         ? 0
         : Math.max(0, Number((totalContract - paidNow).toFixed(3)));
@@ -513,7 +517,7 @@ Cancel = add "${finalCompanyName}" as a new client`
           b2b_partner_id: referredBy ? undefined : newForm.b2b_partner_id || undefined,
           b2b_partner_name: referredBy ? undefined : newForm.b2b_partner_name || undefined,
           partner_contact: referredBy ? undefined : newForm.partner_contact.trim() || undefined,
-          amount: Number(newForm.amount),
+          amount: newForm.status === 'Unpaid' ? owed : Number(newForm.amount),
           gov_fee: Number(newForm.gov_fee),
           status: newForm.status,
           work_status: newForm.work_status,
@@ -694,8 +698,9 @@ Cancel = add "${finalCompanyName}" as a new client`
     try {
       const cleanCR = rawCrDigits.slice(0, 7);
       const { date: editedDate, ...editableRest } = editingEntry;
-      const amount = Number(editingEntry.amount);
-      const collected = editingEntry.status === 'Unpaid' ? 0 : amount;
+      const unpaid = editingEntry.status === 'Unpaid';
+      const amount = Number(editingEntry.amount) || (unpaid ? Number(editingEntry.total_agreed_amount) || 0 : 0);
+      const collected = unpaid ? 0 : amount;
       const total = Math.max(Number(editingEntry.total_agreed_amount) || 0, amount);
       const settled = editingEntry.status === 'Paid' && (editingEntry.payment_terms || 'Full Upfront') === 'Full Upfront';
       const patch: Partial<DSREntry> = {
@@ -706,7 +711,7 @@ Cancel = add "${finalCompanyName}" as a new client`
         gov_fee: Number(editingEntry.gov_fee),
         total_agreed_amount: total,
         paid_amount: collected,
-        remaining_balance: settled ? 0 : Math.max(0, Number((total - collected).toFixed(3))),
+        remaining_balance: unpaid ? amount : settled ? 0 : Math.max(0, Number((total - collected).toFixed(3))),
       };
 
       const workBefore = entries.find(x => x.id === editingEntry.id)?.service_id || '';
@@ -1692,7 +1697,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   const collected = newForm.status === 'Unpaid' ? 0 : Number(newForm.amount) || 0;
                   const contract = Number(newForm.total_agreed_amount) || Number(newForm.amount) || 0;
                   const balance = newForm.payment_terms === 'Full Upfront' && newForm.status === 'Paid' ? 0 : Math.max(0, contract - collected);
-                  const net = (Number(newForm.amount) || 0) - (Number(newForm.gov_fee) || 0);
+                  const net = (newForm.status === 'Unpaid' ? balance : Number(newForm.amount) || 0) - (Number(newForm.gov_fee) || 0);
                   const cell = (label: string, val: number, tone: string) => (
                     <div className="rounded-xl bg-white px-3 py-2 border border-gray-100">
                       <div className="text-[10px] font-semibold text-gray-500">{label}</div>
@@ -1988,7 +1993,8 @@ Cancel = add "${finalCompanyName}" as a new client`
                         setEditingEntry({
                           ...editingEntry,
                           total_agreed_amount: val,
-                          remaining_balance: Math.max(0, val - editingEntry.amount)
+                          ...(editingEntry.status === 'Unpaid' ? { amount: val } : {}),
+                          remaining_balance: editingEntry.status === 'Unpaid' ? val : Math.max(0, val - editingEntry.amount)
                         });
                       }}
                       placeholder="0.000"
@@ -2034,7 +2040,9 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">
-                    {isAr ? 'المبلغ المحصل الآن (ر.ع)' : 'Collected Now (OMR)'}
+                    {editingEntry.status === 'Unpaid'
+                      ? (isAr ? 'المبلغ المستحق (ر.ع)' : 'Amount Due (OMR)')
+                      : (isAr ? 'المبلغ المحصل الآن (ر.ع)' : 'Collected Now (OMR)')}
                   </label>
                   <NumericInput
                     data-field="amount"

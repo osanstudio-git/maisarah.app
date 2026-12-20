@@ -1373,7 +1373,8 @@ if (typeof window !== 'undefined') {
 
 /** What a client still owes on one Sales Register line (0 when it is fully paid) */
 export function dsrOwedAmount(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'remaining_balance' | 'total_agreed_amount'>): number {
-  if (d.status === 'Unpaid') return Math.max(0, Number(d.amount) || 0);
+  // Older unpaid lines may have Amount 0 with the price only in the balance or contract value
+  if (d.status === 'Unpaid') return Math.max(0, Number(d.amount) || Number(d.remaining_balance) || Number(d.total_agreed_amount) || 0);
   if (d.status === 'Partial') {
     const left = Number(d.remaining_balance);
     if (Number.isFinite(left) && left > 0) return left;
