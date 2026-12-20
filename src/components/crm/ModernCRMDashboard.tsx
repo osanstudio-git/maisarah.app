@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Download, Loader2, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import ClientRatings from './ClientRatings';
 import ClientRequests from './ClientRequests';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
@@ -637,6 +638,8 @@ export default function ModernCRMDashboard({ isAr = false }: { isAr?: boolean })
           </div>
         )}
       </div>
+
+      <ClientRatings isAr={isAr} />
     </div>
   );
 }

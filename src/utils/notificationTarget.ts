@@ -22,6 +22,9 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       return ['employee', 'crm', 'sales', 'department_head'].includes(role || '') ? `/employee/tasks?task=${n.ref_id}` : null;
     case 'crm_leads':
       return role === 'sales' ? '/sales' : role === 'crm' ? '/crm/leads' : null;
+    case 'document_files':
+      return role === 'client' ? '/client/documents' : null;
+    case 'work_feedback':
     case 'client_requests':
       return role === 'manager' || role === 'crm' ? '/crm/dashboard' : null;
     case 'clients':

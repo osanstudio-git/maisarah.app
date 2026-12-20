@@ -7,6 +7,8 @@ import ClientPage from '../../components/client/ClientPage';
 import { ClubFeed } from '../../components/client/ClubFeed';
 import { DigitalClubCard } from '../../components/client/DigitalClubCard';
 import JoinClub from '../../components/client/JoinClub';
+import PaperList from '../../components/client/PaperList';
+import RateWork, { useMyRatings } from '../../components/client/RateWork';
 import { LoadProblem, RowsSkeleton, WorksSkeleton } from '../../components/client/states';
 import WorkNeed from '../../components/client/WorkNeed';
 import WorkStages from '../../components/client/WorkStages';
@@ -14,6 +16,7 @@ import { MessageBar, Skeleton } from '../../components/common/uiParts';
 import { plainButton, primaryButton } from '../../components/crm/club/shared';
 import { useAuth } from '../../hooks/useAuth';
 import { useClientAccount } from '../../hooks/useClientAccount';
+import { papersDue, useMyCompany } from '../../utils/clientCompany';
 import { useMyRequests } from '../../utils/clientRequests';
 import { clientDay } from '../../utils/clientText';
 import { needsPayment, useMyWorks } from '../../utils/clientWorks';
@@ -54,6 +57,11 @@ const ClientHome = () => {
   // Unanswered first
   const needs = (works || []).filter(w => w.need).sort((a, b) => Number(!!a.need?.answered_at) - Number(!!b.need?.answered_at));
   const open = (works || []).filter(w => w.status !== 'completed');
+  const { company } = useMyCompany();
+  const due = papersDue(company);
+  const { ratings, reload: reloadRatings } = useMyRatings();
+  // One question at a time, and only about work finished in the last 30 days
+  const toRate = ratings && (works || []).find(w => w.status === 'completed' && !ratings[w.id] && w.completed_at && Date.now() - Date.parse(w.completed_at) < 30 * 86400000);
   const toPay = (works || []).filter(needsPayment);
   const recent = Object.values(files)
     .filter(f => f.shared && !f.path.includes('/uploads/'))
@@ -74,6 +82,12 @@ const ClientHome = () => {
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-gray-900">{L('What we need from you', 'ما نحتاجه منك')}</h2>
           <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}</div>
+        </section>
+      )}
+      {due.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-gray-900">{L('Papers to renew', 'مستندات تحتاج إلى تجديد')}</h2>
+          <PaperList papers={due} />
         </section>
       )}
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
@@ -127,6 +141,12 @@ const ClientHome = () => {
         </div>
 
         <div className="space-y-5">
+          {toRate && (
+            <section className="rounded-xl border border-gray-200 bg-white p-4">
+              <p className="mb-2 break-words text-sm text-gray-600">{L('Completed', 'اكتمل')}: {toRate.title}</p>
+              <RateWork key={toRate.id} workId={toRate.id} onSaved={() => void reloadRatings()} />
+            </section>
+          )}
           <section className="rounded-xl border border-gray-200 bg-white p-4">
             <h2 className="text-sm font-semibold text-gray-900">{contactName ? L('Your contact at Maisarah', 'مسؤول حسابك في ميسرة') : L('Need help?', 'تحتاج مساعدة؟')}</h2>
             <p className="mt-0.5 break-words text-sm text-gray-600">{contactName || L('Our team answers your questions here.', 'فريقنا يجيب عن أسئلتك هنا.')}</p>
@@ -141,7 +161,7 @@ const ClientHome = () => {
                 <ul className="mt-1 space-y-1.5">
                   {requests.map(r => (
                     <li key={r.id} className="text-sm text-gray-700">
-                      <span className="break-words">{r.kind === 'call' ? L('Phone call', 'اتصال هاتفي') : r.service_name}</span>
+                      <span className="break-words">{r.kind === 'call' ? L('Phone call', 'اتصال هاتفي') : r.kind === 'change' ? L('New company details', 'بيانات شركة جديدة') : r.service_name}</span>
                       <span className="block text-xs text-gray-500">{L('Sent', 'أُرسل في')} {clientDay(r.created_at, isAr)} · {L('we will contact you', 'سنتواصل معك')}</span>
                     </li>
                   ))}
@@ -149,6 +169,9 @@ const ClientHome = () => {
               </div>
             )}
           </section>
+          <Section title={L('My company', 'شركتي')} to="/client/company" more={L('Open', 'فتح')}>
+            <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-600">{L('Your details, official papers and their expiry dates.', 'بياناتك ومستنداتك الرسمية وتواريخ انتهائها.')}</p>
+          </Section>
           <Section title={L('Business Club', 'نادي الأعمال')} to="/client/club" more={L('Open', 'فتح')}>
             {accountLoading ? <Skeleton className="h-24 w-full" /> : member ? <ClubFeed memberId={member.id} eventsOnly /> : <JoinClub />}
           </Section>

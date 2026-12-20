@@ -88,6 +88,7 @@ const DocumentVault = lazy(() => import('./pages/Shared/DocumentVault'));
 
 // Client specific versions of shared views
 const ClientChat = lazy(() => import('./pages/Client/ClientChat'));
+const MyCompany = lazy(() => import('./pages/Client/MyCompany'));
 const ClientVault = lazy(() => import('./pages/Client/DocumentVault'));
 
 // PWA & Network Components
@@ -236,6 +237,7 @@ function App() {
               <Route path="/client/club" element={<ClientClub />} />
               <Route path="/client/messages" element={<ClientChat />} />
               <Route path="/client/documents" element={<ClientVault />} />
+              <Route path="/client/company" element={<MyCompany />} />
             </Route>
 
             {/* Generic Fallback Dashboard if needed */}

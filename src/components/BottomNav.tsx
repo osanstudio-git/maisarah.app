@@ -7,7 +7,7 @@ import { useClientAccount } from '../hooks/useClientAccount';
 const BottomNav = () => {
   const { i18n } = useTranslation();
   const { isFullClient, unread } = useClientAccount();
-  // Five fit on a phone; a client opens the Business Club from Home
+  // Five fit on a phone; a client opens My company and the Business Club from Home
   const items = clientMenu(i18n.language === 'ar', isFullClient, unread).slice(0, 5);
 
   return (

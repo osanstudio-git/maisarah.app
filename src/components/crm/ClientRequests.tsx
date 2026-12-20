@@ -78,7 +78,7 @@ export default function ClientRequests({ isAr }: { isAr: boolean }) {
     <section className="rounded-lg border border-gray-200 bg-white">
       <div className="border-b border-gray-200 px-4 py-3">
         <h3 className="text-sm font-semibold text-gray-900">{L('Requests from clients', 'طلبات العملاء')} ({rows.length})</h3>
-        <p className="mt-0.5 text-xs text-gray-500">{L('Sent from the client portal. Press Handled after you contact them.', 'أُرسلت من بوابة العملاء. اضغط «تمت» بعد التواصل معهم.')}</p>
+        <p className="mt-0.5 text-xs text-gray-500">{L('Sent from the client portal. Press Handled when it is done.', 'أُرسلت من بوابة العملاء. اضغط «تمت» عند الانتهاء.')}</p>
       </div>
       {error && <div className="p-3"><MessageBar tone="error" onClose={() => setError('')} closeLabel={L('Close', 'إغلاق')}>{error}</MessageBar></div>}
       <ul className="divide-y divide-gray-100">
@@ -89,7 +89,7 @@ export default function ClientRequests({ isAr }: { isAr: boolean }) {
               <div className="min-w-0 flex-1 basis-60">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-900">
                   {r.client_id ? <Link to={`/crm/clients/${r.client_id}`} className="hover:underline">{nameOf(r)}</Link> : nameOf(r)}
-                  <StatusBadge tone={r.kind === 'call' ? 'amber' : 'blue'}>{r.kind === 'call' ? L('Call', 'اتصال') : L('Service', 'خدمة')}</StatusBadge>
+                  <StatusBadge tone={r.kind === 'call' ? 'amber' : 'blue'}>{r.kind === 'call' ? L('Call', 'اتصال') : r.kind === 'change' ? L('New company details', 'بيانات شركة جديدة') : L('Service', 'خدمة')}</StatusBadge>
                   {!r.client_id && <StatusBadge tone="grey">{L('Club member', 'عضو النادي')}</StatusBadge>}
                 </p>
                 <p className="mt-0.5 break-words text-sm text-gray-700">

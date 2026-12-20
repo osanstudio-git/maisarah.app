@@ -25,6 +25,7 @@ export function clientMenu(isAr: boolean, isFullClient: boolean, unread = 0): Me
     { title: L('Payments', 'المدفوعات'), icon: CreditCard, path: '/client/payments' },
     { title: L('Documents', 'المستندات'), icon: Folder, path: '/client/documents' },
     { title: L('Messages', 'الرسائل'), icon: MessageCircle, path: '/client/messages', badge: unread },
+    { title: L('My company', 'شركتي'), icon: Building2, path: '/client/company' },
     club,
   ];
 }

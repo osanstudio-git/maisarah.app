@@ -3,6 +3,7 @@ import { Briefcase, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DEPARTMENTS } from '../../config/departments';
 import { departmentName } from '../../utils/departmentRecords';
+import RateWork, { useMyRatings } from './RateWork';
 import WorkNeed from './WorkNeed';
 import WorkStages from './WorkStages';
 import { LoadProblem, WorksSkeleton } from './states';
@@ -19,6 +20,7 @@ export const ClientServicesList = () => {
   const L = (en: string, ar: string) => (isAr ? ar : en);
 
   const { works: all, error, loading, reload } = useMyWorks();
+  const { ratings, reload: reloadRatings } = useMyRatings();
   const works = all || [];
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -88,6 +90,9 @@ export const ClientServicesList = () => {
                 </p>
                 <WorkStages status={w.status} isAr={isAr} />
                 {w.need && <div className="mt-4"><WorkNeed work={w} onAnswered={reload} /></div>}
+                {ratings && w.status === 'completed' && (
+                  <div className="mt-4 border-t border-gray-100 pt-3"><RateWork workId={w.id} given={ratings[w.id]} onSaved={() => void reloadRatings()} /></div>
+                )}
               </li>
           ))}
         </ul>

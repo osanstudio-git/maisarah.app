@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useOnReturn } from '../hooks/useOnReturn';
 import { supabase } from '../lib/supabaseClient';
 
-/** Service and call requests that clients send to Client Relations (CRM). */
+/** Service requests, call requests and changes of company details that clients send to Client Relations (CRM). */
 export interface ClientRequest {
   id: string;
   user_id: string;
@@ -10,7 +10,7 @@ export interface ClientRequest {
   company_name: string | null;
   contact_name: string | null;
   phone: string | null;
-  kind: 'service' | 'call';
+  kind: 'service' | 'call' | 'change';
   service_id: string | null;
   service_name: string | null;
   details: string | null;
@@ -35,7 +35,7 @@ const SENT = 'maisarah_client_request_sent';
 
 /** Sends a request. One that is still waiting is updated instead of sent twice. Throws when it fails. */
 export async function sendClientRequest(request: {
-  kind: 'service' | 'call'; serviceId?: string; serviceName?: string; details?: string; time?: CallTime; phone?: string;
+  kind: 'service' | 'call' | 'change'; serviceId?: string; serviceName?: string; details?: string; time?: CallTime; phone?: string;
 }): Promise<void> {
   const { error } = await supabase.rpc('send_client_request', {
     p_kind: request.kind,

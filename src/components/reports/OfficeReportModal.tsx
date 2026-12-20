@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Languages, Loader2, Lock, Plus, Printer, Save, Trash2, Unlock, X } from 'lucide-react';
+import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { emptyManual, loadReport, monthTitle, saveReport, type Figures, type Manual } from '../../utils/officeReport';
 import { Field, input, plainButton, primaryButton } from '../../pages/Manager/employees/ui';
@@ -83,6 +84,15 @@ export default function OfficeReportModal({ month, figures, isAr: appIsAr, onClo
       setLoading(false);
     });
   }, [month]);
+
+  /** Ratings clients gave in the portal during this month, offered as an answer and never filled in by itself */
+  const [ratings, setRatings] = useState<number[]>([]);
+  useEffect(() => {
+    const [y, m] = month.split('-').map(Number);
+    void supabase.from('work_feedback').select('rating').gte('created_at', new Date(y, m - 1, 1).toISOString()).lt('created_at', new Date(y, m, 1).toISOString())
+      .then(({ data }) => setRatings((data || []).map(r => r.rating)));
+  }, [month]);
+  const ratingAverage = ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : '';
 
   // A final report keeps the numbers it was saved with
   const shown = final && frozen ? frozen : figures;
@@ -244,6 +254,12 @@ export default function OfficeReportModal({ month, figures, isAr: appIsAr, onClo
               ))}
               {section(4, L('Clients and marketing', 'العملاء والتسويق'), L('new leads, quotations and new clients', 'الفرص الجديدة وعروض الأسعار والعملاء الجدد'), (
                 <div className={grid}>
+                  {ratings.length > 0 && (manual.responses !== String(ratings.length) || manual.rating !== ratingAverage) && (
+                    <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600 sm:col-span-2">
+                      {L(`Client portal: ${ratings.length} rating(s) this month, average ${ratingAverage}.`, `بوابة العملاء: ${ratings.length} تقييم هذا الشهر، المتوسط ${ratingAverage}.`)}
+                      <button type="button" onClick={() => update({ responses: String(ratings.length), rating: ratingAverage })} className="cursor-pointer font-medium text-[#A11212] hover:underline">{L('Use these', 'استخدمها')}</button>
+                    </p>
+                  )}
                   {text('surveyed', L('Clients asked for a rating', 'طُلب تقييمهم'))}
                   {text('responses', L('Responses received', 'الردود المستلمة'))}
                   {text('rating', L('Average rating out of 5', 'متوسط التقييم من ٥'))}
