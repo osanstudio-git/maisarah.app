@@ -22,23 +22,16 @@ export interface ClientContact { clientId: string; companyName: string; name: st
 // Read before any tap: an iPhone opens WhatsApp only when nothing is waited for after the tap
 let contact: { userId: string; promise: Promise<ClientContact | null>; value: ClientContact | null } | null = null;
 
-async function readContact(companyId?: string): Promise<ClientContact | null> {
-  const clientId = companyId || (await supabase.rpc('my_client_record')).data;
-  if (!clientId) return null;
-  const { data: company, error } = await supabase.from('clients').select('company_name, assigned_employee_id').eq('id', clientId).maybeSingle();
+async function readContact(): Promise<ClientContact | null> {
+  // The company record itself is open to staff only (client_record_privacy.sql)
+  const { data, error } = await supabase.rpc('my_contact');
   if (error) throw new Error(error.message);
-  if (!company) return null;
-  let person: { full_name?: string | null; phone?: string | null } = {};
-  if (company.assigned_employee_id) {
-    const read = (columns: string) => supabase.from('profiles').select(columns).eq('id', company.assigned_employee_id).maybeSingle();
-    const full = await read('full_name, phone');
-    person = ((full.error ? (await read('full_name')).data : full.data) || {}) as typeof person;
-  }
+  if (!data) return null;
   return {
-    clientId: String(clientId),
-    companyName: company.company_name || '',
-    name: person.full_name?.trim() || '',
-    phone: (person.phone || '').replace(/\D/g, ''),
+    clientId: String(data.client_id),
+    companyName: data.company_name || '',
+    name: data.name || '',
+    phone: (data.phone || '').replace(/\D/g, ''),
   };
 }
 
@@ -46,7 +39,7 @@ async function readContact(companyId?: string): Promise<ClientContact | null> {
 export function loadClientContact(userId: string, companyId?: string): Promise<ClientContact | null> {
   if (contact?.userId === userId && (!companyId || contact.value?.clientId === companyId)) return contact.promise;
   const entry: NonNullable<typeof contact> = { userId, promise: Promise.resolve(null), value: null };
-  entry.promise = readContact(companyId)
+  entry.promise = readContact()
     .then(value => { entry.value = value; return value; })
     .catch(err => {
       console.warn('Client contact:', err.message);
