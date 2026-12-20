@@ -26,7 +26,6 @@ export interface ClubMemberData {
   referral_code?: string;
   company_name?: string;
   joined_date?: string;
-  compliance_health_score?: number;
 }
 
 interface DigitalClubCardProps {
@@ -201,7 +200,7 @@ export const DigitalClubCard: React.FC<DigitalClubCardProps> = ({
             <div className="flex justify-between items-start border-b border-white/10 pb-3">
               <div>
                 <p className="text-[10px] uppercase font-bold text-amber-300 tracking-wider">
-                  {isAr ? 'مزايا العضوية المعتمدة' : 'MEMBER PRIVILEGES'}
+                  {isAr ? 'مع عضويتك' : 'WITH YOUR MEMBERSHIP'}
                 </p>
                 <p className="text-xs font-semibold text-white/80">
                   {isAr ? 'ميسرة للاستشارات المالية والضريبية' : 'Maisarah Financial & Tax Advisory'}
@@ -216,15 +215,15 @@ export const DigitalClubCard: React.FC<DigitalClubCardProps> = ({
             <div className="space-y-1.5 text-[11px] text-white/80">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />
-                <span>{isAr ? 'تنبيهات المواعيد الضريبية والقانونية مجاناً' : 'Free Tax & VAT Deadline Alerts'}</span>
+                <span>{isAr ? 'أخبار وتحديثات النادي' : 'Club news and updates'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Gift className="w-3.5 h-3.5 text-amber-300 flex-shrink-0" />
-                <span>{isAr ? 'أولوية الحضور في ورش العمل والندوات' : 'Priority RSVP for Masterclasses & Webinars'}</span>
+                <span>{isAr ? 'حجز مقعدك في الفعاليات' : 'Book your seat at events'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Award className="w-3.5 h-3.5 text-indigo-300 flex-shrink-0" />
-                <span>{isAr ? 'استبدال نقاط الولاء بخصومات على الخدمات' : 'Redeem Points for Service Discounts'}</span>
+                <span>{isAr ? 'دعوة أصدقائك برمزك الخاص' : 'Invite friends with your own code'}</span>
               </div>
             </div>
 

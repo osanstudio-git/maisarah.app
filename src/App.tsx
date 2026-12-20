@@ -74,7 +74,6 @@ const FieldSalesPortal = lazy(() => import('./pages/Sales/FieldSalesPortal'));
 
 // Client Views
 const ClientDashboard = lazy(() => import('./pages/Client/ClientDashboard'));
-const ServiceTracker = lazy(() => import('./pages/Client/ServiceTracker'));
 
 // Shared Views
 const Messaging = lazy(() => import('./pages/Shared/Messaging'));
@@ -225,7 +224,7 @@ function App() {
             {/* Client Routes */}
             <Route element={<ProtectedRoute allowedRoles={['client']} />}>
               <Route path="/client" element={<ClientDashboard />} />
-              <Route path="/client/services" element={<ServiceTracker />} />
+              <Route path="/client/services" element={<Navigate to="/client?tab=services" replace />} />
               <Route path="/client/messages" element={<ClientChat />} />
               <Route path="/client/documents" element={<ClientVault />} />
             </Route>

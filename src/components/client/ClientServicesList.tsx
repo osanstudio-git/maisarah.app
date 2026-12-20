@@ -1,285 +1,127 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Briefcase, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle, 
-  Search, 
-  ShieldCheck, 
-  Layers, 
-  ArrowRight, 
-  Calendar,
-  Filter,
-  FileSpreadsheet
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Briefcase, Check, Loader2, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../../lib/supabaseClient';
+import { DEPARTMENTS } from '../../config/departments';
+import { departmentName } from '../../utils/departmentRecords';
+import { loadMyWorks, type ClientWork } from '../../utils/clientWorks';
 
-interface ClientServiceItem {
-  id: string;
-  title: string;
-  client_id?: string;
-  status: string; // 'pending' | 'ongoing' | 'under_review' | 'completed' | 'cancelled'
-  target_department?: string;
-  assigned_to?: string;
-  estimated_completion_date?: string;
-  created_at: string;
-  description?: string;
-  progress_percentage?: number;
-}
+/** The client's works, each at the stage the office has recorded. */
 
-interface ClientServicesListProps {
-  clientId?: string;
-  userId?: string;
-}
+const STAGES = [
+  { en: 'Received', ar: 'تم الاستلام' },
+  { en: 'In progress', ar: 'قيد التنفيذ' },
+  { en: 'Under review', ar: 'قيد المراجعة' },
+  { en: 'Completed', ar: 'مكتمل' },
+];
+const stageOf = (status: string) =>
+  status === 'completed' ? 3 : status === 'under_review' ? 2 : !status || status === 'pending' ? 0 : 1;
 
-export const ClientServicesList: React.FC<ClientServicesListProps> = ({ clientId, userId }) => {
+type Filter = 'all' | 'open' | 'completed';
+
+export const ClientServicesList = ({ clientId }: { clientId?: string }) => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
 
-  const [services, setServices] = useState<ClientServiceItem[]>([]);
+  const [works, setWorks] = useState<ClientWork[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'ongoing' | 'completed' | 'pending'>('all');
+  const [filter, setFilter] = useState<Filter>('all');
 
-  useEffect(() => {
-    fetchServices();
-  }, [clientId, userId]);
-
-  const fetchServices = async () => {
-    setLoading(true);
+  const load = useCallback(async () => {
     try {
-      let query = supabase.from('services').select('*').order('created_at', { ascending: false });
-
-      if (clientId) {
-        query = query.eq('client_id', clientId);
-      } else if (userId) {
-        query = query.eq('client_id', userId);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      setServices((data || []).filter((s: any) => s.status !== 'cancelled'));
+      setWorks(await loadMyWorks(clientId));
+      setError('');
     } catch (err: any) {
-      console.error('Error fetching client services:', err.message);
+      setError(err.message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [clientId]);
 
-  const getStatusBadge = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'completed':
-        return {
-          bg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-          icon: CheckCircle2,
-          labelEn: 'Completed',
-          labelAr: 'مكتمل'
-        };
-      case 'ongoing':
-      case 'in_progress':
-        return {
-          bg: 'bg-blue-50 text-blue-800 border-blue-200',
-          icon: Clock,
-          labelEn: 'Ongoing',
-          labelAr: 'قيد التنفيذ'
-        };
-      case 'under_review':
-        return {
-          bg: 'bg-purple-50 text-purple-800 border-purple-200',
-          icon: ShieldCheck,
-          labelEn: 'Under Review',
-          labelAr: 'قيد المراجعة'
-        };
-      case 'pending':
-      default:
-        return {
-          bg: 'bg-amber-50 text-amber-800 border-amber-200',
-          icon: AlertCircle,
-          labelEn: 'Pending Allocation',
-          labelAr: 'قيد التخصيص'
-        };
-    }
-  };
+  useEffect(() => { void load(); }, [load]);
 
-  const getDepartmentLabel = (dept?: string) => {
-    switch (dept?.toLowerCase()) {
-      case 'tax':
-      case 'tax_advisory':
-        return isAr ? 'الضرائب والزكاة' : 'Tax & Zakat';
-      case 'accounting':
-      case 'bookkeeping':
-        return isAr ? 'المحاسبة والتقارير' : 'Accounting & Bookkeeping';
-      case 'auditing':
-        return isAr ? 'التدقيق المالي' : 'Audit & Assurance';
-      case 'corporate':
-      case 'legal':
-        return isAr ? 'الخدمات المؤسسية' : 'Corporate Services';
-      default:
-        return dept || (isAr ? 'خدمات الأعمال' : 'Business Advisory');
-    }
-  };
+  const day = (d: string) => new Date(d).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const done = works.filter(w => w.status === 'completed').length;
+  const filters: { id: Filter; label: string; count: number }[] = [
+    { id: 'all', label: L('All', 'الكل'), count: works.length },
+    { id: 'open', label: L('In progress', 'الجارية'), count: works.length - done },
+    { id: 'completed', label: L('Completed', 'المكتملة'), count: done },
+  ];
+  const shown = works.filter(w =>
+    (filter === 'all' || (filter === 'completed') === (w.status === 'completed'))
+    && (w.title || '').toLowerCase().includes(search.trim().toLowerCase()));
 
-  const filteredServices = services.filter(service => {
-    const matchesSearch = (service.title || '').toLowerCase().includes(search.toLowerCase());
-    if (!matchesSearch) return false;
-    if (statusFilter === 'all') return true;
-    if (statusFilter === 'ongoing') return service.status === 'ongoing' || service.status === 'in_progress' || service.status === 'under_review';
-    if (statusFilter === 'completed') return service.status === 'completed';
-    if (statusFilter === 'pending') return service.status === 'pending';
-    return true;
-  });
+  if (loading) return <div className="flex justify-center py-12 text-gray-400"><Loader2 className="animate-spin" size={24} /></div>;
 
   return (
-    <div className="space-y-5">
-      {/* Search & Filter Header */}
-      <div className="space-y-3">
-        <div className="relative">
-          <Search className={`absolute ${isAr ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400`} />
+    <div className="space-y-4">
+      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{L('Could not load', 'تعذر التحميل')}: {error}</p>}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 basis-56">
+          <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
-            type="text"
+            type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAr ? 'ابحث عن خدمة أو معاملة...' : 'Search your services or tasks...'}
-            className={`w-full bg-white border border-gray-200 rounded-2xl py-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand-dark/20 focus:border-brand-dark ${
-              isAr ? 'pr-11 pl-4' : 'pl-11 pr-4'
-            }`}
+            onChange={e => setSearch(e.target.value)}
+            placeholder={L('Search your works', 'ابحث في أعمالك')}
+            aria-label={L('Search your works', 'ابحث في أعمالك')}
+            className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pe-3 ps-9 text-sm focus:border-brand-dark focus:outline-none"
           />
         </div>
-
-        {/* Status Filters */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs">
+        {filters.map(f => (
           <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-colors ${
-              statusFilter === 'all'
-                ? 'bg-gray-900 text-white'
-                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-            }`}
+            key={f.id}
+            type="button"
+            aria-pressed={filter === f.id}
+            onClick={() => setFilter(f.id)}
+            className={`cursor-pointer rounded-xl border px-3 py-2 text-sm font-medium ${filter === f.id ? 'border-brand-dark bg-brand-dark text-white' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}
           >
-            {isAr ? 'جميع الخدمات' : 'All'} ({services.length})
+            {f.label} ({f.count})
           </button>
-          <button
-            onClick={() => setStatusFilter('ongoing')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-colors ${
-              statusFilter === 'ongoing'
-                ? 'bg-blue-600 text-white'
-                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-            }`}
-          >
-            {isAr ? 'قيد التنفيذ' : 'Ongoing'}
-          </button>
-          <button
-            onClick={() => setStatusFilter('completed')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-colors ${
-              statusFilter === 'completed'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-            }`}
-          >
-            {isAr ? 'المكتملة' : 'Completed'}
-          </button>
-        </div>
+        ))}
       </div>
 
-      {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm animate-pulse space-y-3">
-              <div className="h-4 bg-gray-200 rounded w-1/4"></div>
-              <div className="h-6 bg-gray-200 rounded w-2/3"></div>
-              <div className="h-2 bg-gray-100 rounded"></div>
-            </div>
-          ))}
-        </div>
-      ) : filteredServices.length === 0 ? (
-        <div className="bg-white rounded-3xl p-8 text-center border border-gray-200/80 shadow-sm text-gray-400 space-y-2">
-          <Briefcase className="w-10 h-10 mx-auto text-gray-300" />
-          <h4 className="font-bold text-gray-700 text-sm">{isAr ? 'لا توجد خدمات مطابقة' : 'No active services found'}</h4>
-          <p className="text-xs text-gray-400">
-            {isAr ? 'لم يتم العثور على أي ملفات جارية تحت هذا الحساب' : 'All assigned operational tasks will appear here in real-time'}
-          </p>
-        </div>
+      {shown.length === 0 ? (
+        !error && (
+          <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-12 text-center">
+            <Briefcase size={32} className="mx-auto mb-2 text-gray-300" />
+            <p className="text-sm font-bold text-gray-700">
+              {works.length ? L('No works match', 'لا توجد أعمال مطابقة') : L('No works yet', 'لا توجد أعمال بعد')}
+            </p>
+            {!works.length && <p className="mt-1 text-sm text-gray-500">{L('Your works will appear here when the office adds them.', 'ستظهر أعمالك هنا عندما يضيفها المكتب.')}</p>}
+          </div>
+        )
       ) : (
-        <div className="space-y-3.5">
-          {filteredServices.map(service => {
-            const badge = getStatusBadge(service.status);
-            const BadgeIcon = badge.icon;
-            const progress = service.progress_percentage ?? (
-              service.status === 'completed' ? 100 : service.status === 'under_review' ? 75 : service.status === 'ongoing' ? 50 : 15
-            );
-
+        <ul className="space-y-3">
+          {shown.map(w => {
+            const stage = stageOf(w.status);
             return (
-              <div
-                key={service.id}
-                className="bg-white rounded-3xl p-5 border border-gray-200/80 shadow-sm hover:shadow-md transition-all space-y-3.5"
-              >
-                {/* Top Row: Department & Status */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
-                    <Layers className="w-3.5 h-3.5 text-brand-dark" />
-                    <span>{getDepartmentLabel(service.target_department)}</span>
-                  </div>
-
-                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 border ${badge.bg}`}>
-                    <BadgeIcon className="w-3 h-3" />
-                    <span>{isAr ? badge.labelAr : badge.labelEn}</span>
-                  </span>
-                </div>
-
-                {/* Service Title */}
-                <div>
-                  <h4 className="font-extrabold text-base text-gray-900 leading-snug">
-                    {service.title}
-                  </h4>
-                  {service.description && (
-                    <p className="text-xs text-gray-500 mt-1 line-clamp-2">
-                      {service.description}
-                    </p>
-                  )}
-                </div>
-
-                {/* Progress Bar */}
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex justify-between text-[11px] font-bold">
-                    <span className="text-gray-500">{isAr ? 'معدل الإنجاز' : 'Completion Status'}</span>
-                    <span className="text-gray-900">{progress}%</span>
-                  </div>
-                  <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        progress === 100 
-                          ? 'bg-emerald-500' 
-                          : progress >= 50 
-                          ? 'bg-brand-dark' 
-                          : 'bg-amber-500'
-                      }`}
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Footer Meta */}
-                <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-400">
-                  <div className="flex items-center gap-1">
-                    <Calendar className="w-3 h-3 text-gray-400" />
-                    <span>
-                      {isAr ? 'تاريخ البدء:' : 'Started:'}{' '}
-                      {new Date(service.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                    </span>
-                  </div>
-
-                  {service.estimated_completion_date && (
-                    <span className="font-medium text-amber-700">
-                      {isAr ? 'الموعد المتوقع:' : 'Due:'}{' '}
-                      {new Date(service.estimated_completion_date).toLocaleDateString(isAr ? 'ar-OM' : 'en-US', { month: 'short', day: 'numeric' })}
-                    </span>
-                  )}
-                </div>
-              </div>
+              <li key={w.id} className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
+                <p className="text-base font-bold text-gray-900">{w.title}</p>
+                <p className="mt-0.5 text-xs text-gray-500">
+                  {w.department_id && DEPARTMENTS[w.department_id] ? `${departmentName(w.department_id, isAr)} · ` : ''}
+                  {w.status === 'completed' && w.completed_at
+                    ? `${L('Completed', 'اكتمل في')} ${day(w.completed_at)}`
+                    : `${L('Received', 'استُلم في')} ${day(w.created_at)}`}
+                </p>
+                <ol className="mt-4 grid grid-cols-4 gap-1.5">
+                  {STAGES.map((s, i) => (
+                    <li key={s.en} aria-current={i === stage ? 'step' : undefined}>
+                      <div className={`h-1.5 rounded-full ${i > stage ? 'bg-gray-200' : stage === 3 ? 'bg-emerald-500' : 'bg-brand-dark'}`} />
+                      <p className={`mt-1.5 flex items-center gap-1 text-xs ${i === stage ? 'font-bold text-gray-900' : 'text-gray-400'}`}>
+                        {i === 3 && stage === 3 && <Check size={12} className="text-emerald-600" />}
+                        {isAr ? s.ar : s.en}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

@@ -11,7 +11,7 @@ const BottomNav = () => {
 
   const navItems = [
     { icon: Home, path: '/client', label: t('client.dashboardTitle') },
-    { icon: Briefcase, path: '/client/services', label: isAr ? 'خدماتي' : 'Services' }, // Assuming this route exists or will
+    { icon: Briefcase, path: '/client?tab=services', label: isAr ? 'خدماتي' : 'Services' },
     { icon: Folder, path: '/client/documents', label: t('vault.documents') },
     { icon: MessageCircle, path: '/client/messages', label: t('messaging.messages') },
   ];
@@ -23,6 +23,7 @@ const BottomNav = () => {
           <NavLink
             key={index}
             to={item.path}
+            end
             className={({ isActive }) => `
               flex flex-col items-center justify-center w-full h-full transition-colors
               ${isActive ? 'text-brand-dark' : 'text-gray-400 hover:text-gray-600'}

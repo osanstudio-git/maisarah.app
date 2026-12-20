@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Loader2, Wallet } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../../lib/supabaseClient';
+import { loadMyWorks, type ClientWork } from '../../utils/clientWorks';
 import { formatOMR } from '../../utils/money';
 
 /**
@@ -10,19 +10,8 @@ import { formatOMR } from '../../utils/money';
  * so this list shows only the works and their payment status.
  */
 
-interface ClientWork {
-  id: string;
-  title: string;
-  status: string;
-  charge_amount?: number | null;
-  budget?: number | null;
-  payment_status?: string | null;
-  created_at: string;
-}
-
 interface ClientBillingListProps {
   clientId?: string;
-  userId?: string;
 }
 
 const BADGE: Record<string, { en: string; ar: string; cls: string }> = {
@@ -31,7 +20,7 @@ const BADGE: Record<string, { en: string; ar: string; cls: string }> = {
   unpaid: { en: 'Payment due', ar: 'بانتظار الدفع', cls: 'bg-amber-50 text-amber-800' },
 };
 
-export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, userId }) => {
+export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId }) => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -41,17 +30,15 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const owner = clientId || userId;
-    if (!owner) { setLoading(false); return; }
-    const { data, error: err } = await supabase
-      .from('services')
-      .select('id, title, status, charge_amount, budget, payment_status, created_at')
-      .eq('client_id', owner)
-      .order('created_at', { ascending: false });
-    if (err) setError(err.message);
-    else { setError(''); setWorks(((data as ClientWork[]) || []).filter(w => w.status !== 'cancelled')); }
-    setLoading(false);
-  }, [clientId, userId]);
+    try {
+      setWorks(await loadMyWorks(clientId));
+      setError('');
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [clientId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -83,7 +70,7 @@ export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId, 
         {L('Tax invoices are sent to you by the office. This list shows your works and whether each one is paid.', 'تُرسل لك الفواتير الضريبية من المكتب مباشرة. تعرض هذه القائمة أعمالك وحالة الدفع لكل عمل.')}
       </p>
 
-      {works.length === 0 ? (
+      {works.length === 0 ? !error && (
         <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-12 text-center">
           <Wallet size={32} className="mx-auto mb-2 text-gray-300" />
           <p className="text-sm font-bold text-gray-700">{L('No works yet', 'لا توجد أعمال بعد')}</p>

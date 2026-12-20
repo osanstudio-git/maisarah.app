@@ -1,6 +1,7 @@
 -- =========================================================================
 -- MAISARAH BUSINESS CLUB — PHASE 1
--- Run the whole file once in the Supabase SQL Editor. Safe to run again.
+-- Run the whole file once in the Supabase SQL Editor. Safe to run again,
+-- but then also run fix_client_portal.sql again: it holds the newer join functions.
 --   1. Stops users from changing their own role
 --   2. Public join (no duplicates) and password-free login support
 --   3. Event booking with seat limit and deadline

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from './Sidebar';
 import PageLoader from './PageLoader';
@@ -11,6 +11,7 @@ import { useAuth } from '../hooks/useAuth';
 export const MainLayout = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { role } = useAuth();
+  const { pathname } = useLocation();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -39,7 +40,7 @@ export const MainLayout = () => {
         </main>
 
         {/* Bottom Nav for clients on subroutes if not on root client dashboard */}
-        {isClient && window.location.pathname !== '/client' && <BottomNav />}
+        {isClient && pathname !== '/client' && <BottomNav />}
       </div>
     </div>
   );

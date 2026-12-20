@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Home, 
   Briefcase, 
@@ -37,7 +38,10 @@ export const ClientDashboard = () => {
   const isAr = i18n.language === 'ar';
   const { user, signOut } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<ClientNavTab>('home');
+  // The open tab lives in the address, so Back, refresh and links work
+  const [searchParams, setSearchParams] = useSearchParams();
+  const setActiveTab = (tab: ClientNavTab) =>
+    setSearchParams(p => { if (tab === 'home') p.delete('tab'); else p.set('tab', tab); return p; });
   const [servicesSubTab, setServicesSubTab] = useState<'active' | 'catalog'>('active');
   const [memberProfile, setMemberProfile] = useState<ClubMemberData | null>(null);
   const [clientType, setClientType] = useState<'client' | 'club_member'>('club_member');
@@ -45,58 +49,58 @@ export const ClientDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [joining, setJoining] = useState(false);
 
+  // Only when the person changes: a refreshed session must not reload the page
+  const userId = user?.id;
   useEffect(() => {
-    if (user) {
-      fetchMemberData();
-    }
-  }, [user]);
+    if (userId) void fetchMemberData();
+  }, [userId]);
 
-  const fetchMemberData = async () => {
-    setLoading(true);
+  /** Returns true when this login has a membership */
+  const fetchMemberData = async (): Promise<boolean> => {
+    if (!userId) return false;
     try {
-      const currentUserId = user?.id;
-
-      // 1. Check Profiles table for client_type and metadata
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', currentUserId)
-        .maybeSingle();
-
-      // 2. Connect this login to its membership (first sign-in), then read it
-      const { error: claimErr } = await supabase.rpc('club_claim_membership');
-      if (claimErr) console.warn('club_claim_membership:', claimErr.message);
-
-      const { data: clubData } = await supabase
+      const readMember = () => supabase
         .from('business_club_members')
         .select('*')
-        .eq('user_id', currentUserId)
+        .eq('user_id', userId)
+        .order('created_at')
         .limit(1)
         .maybeSingle();
 
-      // 3. A seat chosen on the public page before signing in
-      const params = new URLSearchParams(window.location.search);
-      const eventToBook = params.get('book') || keptEventToBook();
-      if (eventToBook && clubData) {
-        const { data: result } = await supabase.rpc('club_book_event', { p_event_id: eventToBook });
-        setNotice(
-          result === 'booked' ? (isAr ? 'تم حجز مقعدك.' : 'Your seat is booked.')
-            : result === 'full' ? (isAr ? 'عذراً، الفعالية مكتملة العدد.' : 'Sorry, that event is full.')
-              : (isAr ? 'تعذر حجز هذه الفعالية.' : 'That event could not be booked.'),
-        );
-        keepEventToBook();
-        window.history.replaceState(null, '', window.location.pathname);
+      // 1. Everything that does not depend on anything else, together
+      const [profileRes, memberRes, recordRes] = await Promise.all([
+        supabase.from('profiles').select('full_name, company_name, client_type').eq('id', userId).maybeSingle(),
+        readMember(),
+        supabase.rpc('my_client_record'), // the same company record Documents and Messages use
+      ]);
+      let profileData = profileRes.data;
+      let clubData = memberRes.data;
+      const linkedId: string | null = recordRes.data && recordRes.data !== userId ? recordRes.data : null;
+
+      // 2. First sign-in, or a membership not yet joined to its company: connect it, then read again
+      if (!clubData || !profileData || (linkedId && !clubData.client_id)) {
+        const { error: claimErr } = await supabase.rpc('club_claim_membership');
+        if (claimErr) console.warn('club_claim_membership:', claimErr.message);
+        else {
+          clubData = (await readMember()).data;
+          if (!profileData) profileData = (await supabase.from('profiles').select('full_name, company_name, client_type').eq('id', userId).maybeSingle()).data;
+        }
       }
 
-      const userClientType = (profileData?.client_type === 'client' || clubData?.client_id) 
-        ? 'client' 
-        : 'club_member';
-      
+      const companyId: string | null = linkedId || clubData?.client_id || null;
+      const userClientType = profileData?.client_type === 'client' || companyId ? 'client' : 'club_member';
       setClientType(userClientType);
-      setClientId(clubData?.client_id || (userClientType === 'client' ? currentUserId : null));
+      setClientId(companyId || (userClientType === 'client' ? userId : null));
+
+      const company = companyId
+        ? (await supabase.from('clients').select('company_name').eq('id', companyId).maybeSingle()).data
+        : null;
+      setDisplayName(company?.company_name || clubData?.company_name || profileData?.company_name
+        || clubData?.full_name || profileData?.full_name || user?.email || '');
 
       setMemberProfile(clubData ? {
         id: clubData.id,
@@ -108,26 +112,46 @@ export const ClientDashboard = () => {
         referral_code: clubData.referral_code || '',
         company_name: clubData.company_name || profileData?.company_name || '',
         joined_date: clubData.joined_date || clubData.created_at,
-        compliance_health_score: clubData.compliance_health_score ?? 0
       } : null);
+      setLoading(false);
+
+      // 3. A seat chosen on the public page before signing in
+      const eventToBook = searchParams.get('book') || keptEventToBook();
+      if (eventToBook && clubData) {
+        const { data: result } = await supabase.rpc('club_book_event', { p_event_id: eventToBook });
+        setNotice({
+          ok: result === 'booked',
+          text: result === 'booked' ? (isAr ? 'تم حجز مقعدك.' : 'Your seat is booked.')
+            : result === 'full' ? (isAr ? 'عذراً، الفعالية مكتملة العدد.' : 'Sorry, that event is full.')
+              : (isAr ? 'تعذر حجز هذه الفعالية.' : 'That event could not be booked.'),
+        });
+        keepEventToBook();
+        setSearchParams(p => { p.delete('book'); return p; }, { replace: true });
+      }
+      return !!clubData;
     } catch (err: any) {
       console.error('Error loading client portal data:', err);
+      setNotice({ ok: false, text: isAr ? 'تعذر تحميل حسابك. حدّث الصفحة.' : 'Could not load your account. Please refresh the page.' });
+      return false;
     } finally {
       setLoading(false);
     }
   };
 
   const isFullClient = clientType === 'client';
+  const wantedTab = searchParams.get('tab');
+  const activeTab: ClientNavTab =
+    wantedTab === 'services' || wantedTab === 'club_card' || (wantedTab === 'billing' && isFullClient) ? wantedTab : 'home';
 
   const joinClub = async () => {
     setJoining(true);
     const { error } = await supabase.rpc('club_join_me');
+    const joined = !error && await fetchMemberData();
     setJoining(false);
-    if (error) {
-      setNotice(isAr ? 'تعذر الانضمام. حاول مرة أخرى.' : 'Could not join. Please try again.');
-      return;
-    }
-    await fetchMemberData();
+    if (error) console.warn('club_join_me:', error.message);
+    setNotice(joined
+      ? { ok: true, text: isAr ? 'أهلاً بك في نادي الأعمال.' : 'Welcome to the Business Club.' }
+      : { ok: false, text: isAr ? 'تعذر الانضمام. يرجى التواصل مع ميسرة من صفحة الرسائل.' : 'Could not join. Please contact Maisarah from the Messages page.' });
   };
 
   // Toggle Language
@@ -176,7 +200,7 @@ export const ClientDashboard = () => {
                 </span>
               </div>
               <p className="text-[10px] text-gray-500 font-semibold truncate max-w-[180px]">
-                {memberProfile?.company_name || memberProfile?.full_name || 'VIP Member'}
+                {displayName}
               </p>
             </div>
           </div>
@@ -245,14 +269,14 @@ export const ClientDashboard = () => {
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 space-y-3 text-gray-400">
             <div className="w-8 h-8 border-3 border-brand-dark border-t-transparent rounded-full animate-spin" />
-            <p className="text-xs font-bold">{isAr ? 'جاري تحميل بوابة النادي...' : 'Loading Maisarah Club...'}</p>
+            <p className="text-xs font-bold">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</p>
           </div>
         ) : (
           <>
             {notice && (
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
-                <span>{notice}</span>
-                <button type="button" onClick={() => setNotice('')} aria-label="Close" className="cursor-pointer">✕</button>
+              <div role={notice.ok ? 'status' : 'alert'} className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-800'}`}>
+                <span>{notice.text}</span>
+                <button type="button" onClick={() => setNotice(null)} aria-label="Close" className="cursor-pointer">✕</button>
               </div>
             )}
 
@@ -290,8 +314,8 @@ export const ClientDashboard = () => {
                         </h2>
                         <p className="text-xs sm:text-sm text-indigo-200 mt-1 leading-relaxed">
                           {isAr
-                            ? 'أنت الآن عضو في نادي ميسرة للأعمال. استمتع بتحديثات الضرائب الحصرية، ورش العمل المعتمدة، وتنبيهات مواعيد الامتثال مجاناً.'
-                            : 'You have full access to tax bulletins, masterclasses, and VAT deadline alerts. Upgrade anytime to full advisory service.'}
+                            ? 'أنت الآن عضو في نادي ميسرة للأعمال. احجز الفعاليات، وتابع أخبارنا، واسألنا عن أي خدمة.'
+                            : 'Book events, read our news and ask us about any service.'}
                         </p>
                       </div>
 
@@ -330,10 +354,10 @@ export const ClientDashboard = () => {
                         </span>
                       </div>
                       <h2 className="text-xl sm:text-2xl font-black text-white">
-                        {memberProfile?.company_name || memberProfile?.full_name}
+                        {displayName}
                       </h2>
                       <p className="text-xs text-white/80">
-                        {isAr ? 'متابعة شاملة للخدمات المالية، الفواتير، ونادي الأعمال' : 'Direct access to your ongoing services, billing, and VIP club perks'}
+                        {isAr ? 'أعمالك ومدفوعاتك ونادي الأعمال في مكان واحد' : 'Your works, payments and Business Club in one place'}
                       </p>
                     </div>
 
@@ -342,13 +366,13 @@ export const ClientDashboard = () => {
                         onClick={() => setActiveTab('services')}
                         className="flex-1 sm:flex-initial px-4 py-2.5 rounded-2xl bg-white text-gray-900 font-bold text-xs hover:bg-gray-100 transition-colors text-center"
                       >
-                        {isAr ? 'متابعة الخدمات' : 'Track Tasks'}
+                        {isAr ? 'متابعة الأعمال' : 'Track works'}
                       </button>
                       <button
                         onClick={() => setActiveTab('billing')}
                         className="flex-1 sm:flex-initial px-4 py-2.5 rounded-2xl bg-white/20 text-white border border-white/30 font-bold text-xs hover:bg-white/30 transition-colors text-center"
                       >
-                        {isAr ? 'الفواتير' : 'Invoices'}
+                        {isAr ? 'المدفوعات' : 'Payments'}
                       </button>
                     </div>
                   </div>
@@ -400,13 +424,13 @@ export const ClientDashboard = () => {
                               : 'text-gray-600 hover:text-gray-900'
                           }`}
                         >
-                          {isAr ? 'دليل الخدمات والأسعار' : 'Services Catalog'}
+                          {isAr ? 'دليل الخدمات' : 'Services Catalog'}
                         </button>
                       </div>
                     </div>
 
                     {servicesSubTab === 'active' ? (
-                      <ClientServicesList clientId={clientId || undefined} userId={user?.id} />
+                      <ClientServicesList clientId={clientId || undefined} />
                     ) : (
                       <ServicesCatalogGrid />
                     )}
@@ -446,7 +470,7 @@ export const ClientDashboard = () => {
                   </div>
                 </div>
 
-                <ClientBillingList clientId={clientId || undefined} userId={user?.id} />
+                <ClientBillingList clientId={clientId || undefined} />
               </div>
             )}
 
@@ -458,7 +482,7 @@ export const ClientDashboard = () => {
                     {isAr ? 'بطاقة عضوية نادي ميسرة للأعمال' : 'Maisarah Business Club Pass'}
                   </h3>
                   <p className="text-xs text-gray-500 font-medium">
-                    {isAr ? 'بطاقتك الرقمية المعتمدة لحضور الفعاليات والاستفادة من المزايا' : 'Your exclusive digital pass for club access, networking, and perks'}
+                    {isAr ? 'أظهر هذه البطاقة لفريقنا في الفعاليات' : 'Show this card to our team at events'}
                   </p>
                 </div>
 
@@ -477,10 +501,10 @@ export const ClientDashboard = () => {
                       </div>
                       <div>
                         <h4 className="font-extrabold text-sm text-gray-900">
-                          {isAr ? 'برنامج المكافآت والإحالة' : 'Referral & Loyalty Program'}
+                          {isAr ? 'ادعُ صديقاً' : 'Invite a friend'}
                         </h4>
                         <p className="text-[11px] text-gray-500">
-                          {isAr ? 'ادعُ رواد أعمال واكسب 100 نقطة لكل اشتراك' : 'Earn 100 points for every business friend who joins'}
+                          {isAr ? 'شارك هذا الرمز لنعرف من دعا العضو الجديد' : 'Share this code so we know who invited the new member'}
                         </p>
                       </div>
                     </div>

@@ -238,7 +238,6 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
           member_tier: safeTier,
           loyalty_points: 200, // 200 welcome bonus points
           qr_code_token: `QR-${membershipNumber}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-          compliance_health_score: 85,
           status: 'active'
         }]);
 
