@@ -3,8 +3,8 @@ import { X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { renameClientRecords } from '../../utils/clientRename';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
-import { PartnerFields } from '../dsr/PartnerFields';
-import { PartnerRoleChoice, type PartnerRole } from '../dsr/PartnerRoleChoice';
+import { ClientSourceFields } from '../common/ClientSourceFields';
+import { emptySource, isReferralColumnError, REFERRAL_SQL_MESSAGE, sourceColumns, sourceError, sourceFromRow } from '../../utils/clientSource';
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../crm/ClientDuplicates';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import type { StaffMember } from '../../utils/assignWork';
@@ -35,6 +35,9 @@ export interface Client {
   b2b_partner_id?: string | null;
   b2b_partner_name?: string | null;
   partner_role?: string | null;
+  referred_by_name?: string | null;
+  referred_by_phone?: string | null;
+  referred_by_client_id?: string | null;
 }
 
 export const isCompany = (c: Client) => {
@@ -80,6 +83,8 @@ async function writeClient(values: Record<string, unknown>, id?: string) {
     }
     const missing = error.message.match(/Could not find the '([^']+)' column/i)?.[1]
       || error.message.match(/column ["']?(\w+)["']? of relation/i)?.[1];
+    // Never drop a referrer silently
+    if (isReferralColumnError(missing) && payload[missing!]) throw new Error(REFERRAL_SQL_MESSAGE);
     if (!missing || !(missing in payload)) throw new Error(error.message);
     delete payload[missing];
   }
@@ -115,11 +120,7 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
     address: client?.address || '',
     owner: client?.assigned_employee_id || '',
   });
-  const [partner, setPartner] = useState({
-    b2b_partner_id: initialPartner?.id || '',
-    b2b_partner_name: initialPartner?.name || '',
-    partner_role: 'b2b' as PartnerRole,
-  });
+  const [source, setSource] = useState(() => (client ? sourceFromRow(client) : emptySource(initialPartner)));
   const [sendAccess, setSendAccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -135,6 +136,9 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
     e.preventDefault();
     const name = form.name.trim();
     if (!name) return;
+    const sourceChanged = !client || JSON.stringify(source) !== JSON.stringify(sourceFromRow(client));
+    const sourceProblem = sourceChanged ? sourceError(source, isAr) : '';
+    if (sourceProblem) { setError(sourceProblem); return; }
     const cr = company ? form.cr_number.trim() : '';
     if (client) {
       const same = cr && others.find(o => o.id !== client.id && (o.cr_number || '').trim() === cr);
@@ -177,15 +181,8 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
     };
     if (!client) {
       Object.assign(values, { status: 'active', is_archived: false });
-      if (partner.b2b_partner_name) {
-        Object.assign(values, {
-          b2b_partner_id: partner.b2b_partner_id || null,
-          b2b_partner_name: partner.b2b_partner_name,
-          partner_role: partner.partner_role,
-          source: 'b2b',
-        });
-      }
     }
+    if (sourceChanged) Object.assign(values, sourceColumns(source, client));
 
     try {
       const saved = await writeClient(values, client?.id);
@@ -262,19 +259,10 @@ export default function ClientForm({ client, others, staff, isAr, onClose, onSav
         </div>
         {label(L('Address', 'العنوان'), <input value={form.address} onChange={e => set({ address: e.target.value })} className={field} />)}
 
+        <ClientSourceFields isAr={isAr} value={source} onChange={setSource} />
+
         {!client && (
           <>
-            <PartnerFields
-              hideContact
-              isAr={isAr}
-              partnerId={partner.b2b_partner_id}
-              partnerName={partner.b2b_partner_name}
-              contact=""
-              onChange={({ b2b_partner_id, b2b_partner_name }) => setPartner(p => ({ ...p, b2b_partner_id, b2b_partner_name }))}
-            />
-            {partner.b2b_partner_name && (
-              <PartnerRoleChoice isAr={isAr} value={partner.partner_role} onChange={partner_role => setPartner(p => ({ ...p, partner_role }))} />
-            )}
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <input type="checkbox" checked={sendAccess} onChange={e => setSendAccess(e.target.checked)} className="h-4 w-4 accent-red-800" />
               {L('Create a client portal login after saving (needs an email)', 'إنشاء دخول لبوابة العميل بعد الحفظ (يتطلب بريداً)')}

@@ -22,6 +22,7 @@ import ComboWork from '../../components/crm/ComboWork';
 import CompanyDocumentManager from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
+import { sourceKind, sourceLabel, type SourceKind } from '../../utils/clientSource';
 import ClientForm, {
   contactEmail, contactName, contactPhone, isCompany, Modal, type Client,
 } from '../../components/manager/ClientForm';
@@ -76,6 +77,7 @@ export default function ClientManagement() {
 
   const [search, setSearch] = useState('');
   const [type, setType] = useState<TypeFilter>('any');
+  const [sourceFilter, setSourceFilter] = useState<'any' | SourceKind>('any');
   const [show, setShow] = useState<Show>('all');
   const [person, setPerson] = useState('any');
   const [department, setDepartment] = useState('any');
@@ -195,7 +197,7 @@ export default function ClientManagement() {
     const saved = partners.find(p => samePartner({ b2b_partner_id: c.b2b_partner_id, b2b_partner_name: c.b2b_partner_name }, p));
     const partner = saved || partners.find(p => clientPartners.get(c.id)?.has(p.id));
     const name = partner?.name || c.b2b_partner_name;
-    if (!name) return '';
+    if (!name) return c.referred_by_name ? sourceLabel(c, isAr) : '';
     return c.partner_role === 'referral' ? L(`Referred by ${name}`, `إحالة من ${name}`) : L(`via ${name}`, `عن طريق ${name}`);
   };
 
@@ -208,8 +210,9 @@ export default function ClientManagement() {
     .filter(r => {
       const c = r.client;
       if (fromPartner !== 'any' && !clientPartners.get(c.id)?.has(fromPartner)) return false;
-      if (q && ![c.company_name, c.full_name, c.cr_number, c.civil_id, c.b2b_partner_name, contactName(c), contactPhone(c), contactEmail(c)].some(v => lower(v).includes(q))) return false;
+      if (q && ![c.company_name, c.full_name, c.cr_number, c.civil_id, c.b2b_partner_name, c.referred_by_name, contactName(c), contactPhone(c), contactEmail(c)].some(v => lower(v).includes(q))) return false;
       if (type !== 'any' && isCompany(c) !== (type === 'company')) return false;
+      if (sourceFilter !== 'any' && (clientPartners.get(c.id)?.size && sourceKind(c) === 'direct' ? 'b2b' : sourceKind(c)) !== sourceFilter) return false;
       if (show === 'open' && !r.open) return false;
       if (show === 'unpaid' && !(r.balance > 0)) return false;
       if (show === 'incomplete' && !isIncomplete(c)) return false;
@@ -444,6 +447,12 @@ export default function ClientManagement() {
             <option value="any">{L('Companies and individuals', 'الشركات والأفراد')}</option>
             <option value="company">{L('Companies', 'الشركات')}</option>
             <option value="individual">{L('Individuals', 'الأفراد')}</option>
+          </select>
+          <select aria-label={L('Came from', 'المصدر')} value={sourceFilter} onChange={e => { setSourceFilter(e.target.value as 'any' | SourceKind); setLimit(PAGE); }} className={control}>
+            <option value="any">{L('Any source', 'كل المصادر')}</option>
+            <option value="direct">{L('Direct', 'مباشر')}</option>
+            <option value="b2b">{L('B2B partner', 'شريك B2B')}</option>
+            <option value="referral">{L('Referred', 'محال إلينا')}</option>
           </select>
           <select aria-label={L('Show', 'عرض')} value={show} onChange={e => setShow(e.target.value as Show)} className={control}>
             <option value="all">{L('All clients', 'كل العملاء')}</option>

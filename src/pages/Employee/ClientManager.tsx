@@ -2,7 +2,8 @@ import { ServiceSelect } from '../../components/common/ServicePicker';
 import PeriodPicker from '../../components/common/PeriodPicker';
 import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
 import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
-import { PartnerRoleChoice } from '../../components/dsr/PartnerRoleChoice';
+import { ClientSourceFields } from '../../components/common/ClientSourceFields';
+import { emptySource, sourceColumns, sourceError, sourceFromRow, sourceKind, sourceLabel, isReferralColumnError, REFERRAL_SQL_MESSAGE, type SourceKind } from '../../utils/clientSource';
 import { toPng } from 'html-to-image';
 import { createClient } from '@supabase/supabase-js';
 import { supabase, timedFetch } from '../../lib/supabaseClient';
@@ -107,6 +108,9 @@ interface Client {
   b2b_partner_id?: string | null;
   b2b_partner_name?: string | null;
   partner_role?: string | null;
+  referred_by_name?: string | null;
+  referred_by_phone?: string | null;
+  referred_by_client_id?: string | null;
   source?: string | null;
   representative_name?: string | null;
   representative_phone?: string | null;
@@ -1081,9 +1085,6 @@ const ClientManager = () => {
     email: '',
     password: '',
     phone: '',
-    b2b_partner_id: '',
-    b2b_partner_name: '',
-    partner_role: 'b2b',
     industry: '',
     representative_name: '',
     representative_phone: '',
@@ -1310,7 +1311,7 @@ const ClientManager = () => {
       if (data) {
         setB2bPartners(prev => [...prev, data]);
         // Also auto-select in client form if registration modal is open
-        setFormData(prev => ({ ...prev, b2b_partner_id: data.id, b2b_partner_name: data.name }));
+        setSource(emptySource(data));
       }
       setIsAddPartnerModalOpen(false);
       setNewPartnerForm({
@@ -1430,8 +1431,11 @@ const ClientManager = () => {
     };
   }, [fetchClients]);
 
+  const [source, setSource] = useState(() => emptySource());
+  const [sourceFilter, setSourceFilter] = useState<'all' | SourceKind>('all');
+
   // Auto-saved draft of a new registration (the password is never stored)
-  const clientDraftValue = React.useMemo(() => ({ ...formData, password: '' }), [formData]);
+  const clientDraftValue = React.useMemo(() => ({ ...formData, password: '', source }), [formData, source]);
   const clientDraft = useFormDraft(
     `draft_client_${user?.id || 'anon'}`,
     clientDraftValue,
@@ -1443,6 +1447,7 @@ const ClientManager = () => {
 
   // ── Modals / Form State ───────────────────────────────────────────────────
   const openCreateModal = () => {
+    setSource(emptySource());
     setEditingClient(null);
     setRegistrationStep(1);
     setCrValidation({ status: 'idle' });
@@ -1469,9 +1474,6 @@ const ClientManager = () => {
       email: '',
       password: '',
       phone: '',
-      b2b_partner_id: '',
-      b2b_partner_name: '',
-      partner_role: 'b2b',
       industry: '',
       representative_name: '',
       representative_phone: '',
@@ -1482,16 +1484,13 @@ const ClientManager = () => {
 
   const openCreateModalWithPartner = (partner: B2BPartner) => {
     openCreateModal();
-    setFormData(prev => ({
-      ...prev,
-      b2b_partner_id: partner.id,
-      b2b_partner_name: partner.name
-    }));
+    setSource(emptySource(partner));
     setB2bTab('directory');
   };
 
   const openEditModal = (client: Client) => {
     setEditingClient(client);
+    setSource(sourceFromRow(client));
     setRegistrationStep(1);
     setCrValidation({ status: 'idle' });
     setNameValidation({ status: 'idle' });
@@ -1507,9 +1506,6 @@ const ClientManager = () => {
       email: client.email || '',
       password: '',
       phone: client.phone || '',
-      b2b_partner_id: client.b2b_partner_id || '',
-      b2b_partner_name: client.b2b_partner_name || '',
-      partner_role: client.partner_role || 'b2b',
       industry: client.industry || client.activity || '',
       representative_name: client.representative_name || client.contact_person || '',
       representative_phone: client.representative_phone || client.phone || '',
@@ -1519,6 +1515,7 @@ const ClientManager = () => {
   };
 
   const closeFormModal = () => {
+    setSource(emptySource());
     setIsModalOpen(false);
     setEditingClient(null);
     setRegistrationStep(1);
@@ -1544,9 +1541,6 @@ const ClientManager = () => {
       email: '',
       password: '',
       phone: '',
-      b2b_partner_id: '',
-      b2b_partner_name: '',
-      partner_role: 'b2b',
       industry: '',
       representative_name: '',
       representative_phone: '',
@@ -1641,6 +1635,15 @@ const ClientManager = () => {
       }
     }
 
+    // Staff choose the source when registering; only CRM, a coordinator or a manager change it later
+    const sourceChanged = !editingClient || (canManageB2B && JSON.stringify(source) !== JSON.stringify(sourceFromRow(editingClient)));
+    const sourceProblem = sourceChanged ? sourceError(source, isAr) : '';
+    if (sourceProblem) {
+      setFormMsg({ type: 'err', text: sourceProblem });
+      setRegistrationStep(1);
+      return;
+    }
+
     setIsSubmitting(true);
     let createdTicket = null;
 
@@ -1658,10 +1661,7 @@ const ClientManager = () => {
           compliance_status: formData.compliance_status || 'Active',
           email: primaryEmail,
           phone: primaryPhone,
-          b2b_partner_id: formData.b2b_partner_id || null,
-          b2b_partner_name: formData.b2b_partner_name || null,
-          source: formData.b2b_partner_id ? 'b2b' : 'direct',
-          ...(formData.b2b_partner_id ? { partner_role: formData.partner_role || 'b2b' } : {}),
+          ...(sourceChanged ? sourceColumns(source, editingClient) : {}),
           industry: indVal,
           representative_name: formData.representative_name?.trim() || null,
           representative_phone: formData.representative_phone?.trim() || primaryPhone,
@@ -1670,6 +1670,7 @@ const ClientManager = () => {
         };
 
         let { error } = await supabase.from('clients').update(payload).eq('id', editingClient.id);
+        if (error && isReferralColumnError(error.message)) throw new Error(REFERRAL_SQL_MESSAGE);
         if (error && (error.message?.includes('representative_') || error.message?.includes('industry'))) {
           delete payload.representative_name;
           delete payload.representative_phone;
@@ -1754,10 +1755,8 @@ const ClientManager = () => {
           portal_access_sent: portalCreated,
           portal_sent_at: portalCreated ? new Date().toISOString() : null,
           portal_user_id: portalCreated ? finalClientId : null,
-          b2b_partner_id: formData.b2b_partner_id || null,
-          b2b_partner_name: formData.b2b_partner_name || null,
-          source: formData.b2b_partner_id ? 'b2b' : 'direct',
-          ...(formData.b2b_partner_id ? { partner_role: formData.partner_role || 'b2b' } : {}),
+          source: 'direct',
+          ...sourceColumns(source),
           industry: indVal,
           representative_name: formData.representative_name?.trim() || null,
           representative_phone: formData.representative_phone?.trim() || primaryPhone,
@@ -1791,6 +1790,7 @@ const ClientManager = () => {
           insertedClient = retry.data;
         }
 
+        if (clientError && isReferralColumnError(clientError.message)) throw new Error(REFERRAL_SQL_MESSAGE);
         if (clientError) throw clientError;
 
         pendingClientId.current = null;
@@ -1976,13 +1976,14 @@ const ClientManager = () => {
     const matchesSearch = c.company_name.toLowerCase().includes(deferredSearch.toLowerCase()) ||
       (c.cr_number || '').toLowerCase().includes(deferredSearch.toLowerCase()) ||
       (c.activity || '').toLowerCase().includes(deferredSearch.toLowerCase()) ||
-      (c.b2b_partner_name || '').toLowerCase().includes(deferredSearch.toLowerCase());
+      (c.b2b_partner_name || '').toLowerCase().includes(deferredSearch.toLowerCase()) ||
+      (c.referred_by_name || '').toLowerCase().includes(deferredSearch.toLowerCase());
 
     const matchesPartner = !selectedPartnerFilter ||
       c.b2b_partner_id === selectedPartnerFilter ||
       (c.b2b_partner_name && c.b2b_partner_name.toLowerCase() === selectedPartnerFilter.toLowerCase());
 
-    return matchesSearch && matchesPartner;
+    return matchesSearch && matchesPartner && (sourceFilter === 'all' || sourceKind(c) === sourceFilter);
   });
 
   // ── Clients registered by other departments ───────────────────────────────
@@ -2415,6 +2416,12 @@ const ClientManager = () => {
                 focus:border-[#A11212] focus:ring-2 focus:ring-[#A11212]/10 bg-white transition"
               />
             </div>
+            <select aria-label={isAr ? 'المصدر' : 'Came from'} value={sourceFilter} onChange={e => setSourceFilter(e.target.value as 'all' | SourceKind)} className="min-h-9 cursor-pointer rounded-xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700">
+              <option value="all">{isAr ? 'كل المصادر' : 'Any source'}</option>
+              <option value="direct">{isAr ? 'مباشر' : 'Direct'}</option>
+              <option value="b2b">{isAr ? 'شريك B2B' : 'B2B partner'}</option>
+              <option value="referral">{isAr ? 'محال إلينا' : 'Referred'}</option>
+            </select>
             <span className="flex items-center gap-2 text-xs text-gray-500 font-semibold">
               {isAr ? `عرض ${Math.min(rowLimit, filtered.length)} من ${filtered.length} عميل` : `Showing ${Math.min(rowLimit, filtered.length)} of ${filtered.length} clients`}
               {filtered.length > rowLimit && (
@@ -2508,9 +2515,9 @@ const ClientManager = () => {
                                   <span className="text-[11px] font-medium text-gray-500">
                                     {client.industry || client.activity || (isAr ? 'نشاط عام' : 'General')}
                                   </span>
-                                  {client.b2b_partner_name && (
+                                  {sourceLabel(client, isAr) && (
                                     <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-150 px-1.5 py-0.5 rounded">
-                                      {client.b2b_partner_name}
+                                      {sourceLabel(client, isAr)}
                                     </span>
                                   )}
                                 </div>
@@ -2803,7 +2810,7 @@ const ClientManager = () => {
                 <DraftBanner
                   isAr={isAr}
                   label={clientDraft.draft.company_name}
-                  onRestore={() => { setFormData({ ...clientDraft.draft!, password: '' }); clientDraft.dismiss(); }}
+                  onRestore={() => { const { source: saved, ...rest } = clientDraft.draft!; setFormData({ ...rest, password: '' }); setSource(saved || emptySource()); clientDraft.dismiss(); }}
                   onDiscard={clientDraft.clear}
                 />
               )}
@@ -2961,51 +2968,14 @@ const ClientManager = () => {
                       />
                     </div>
 
-                    {/* B2B Partner Referral Selector (Authorized Staff & Managers) */}
-                    {canManageB2B && (
-                      <div className="bg-gradient-to-r from-indigo-50/60 to-blue-50/60 p-3.5 rounded-2xl border border-indigo-150 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
-                            <Building2 size={14} className="text-indigo-600" />
-                            <span>{isAr ? 'من شريك B2B (اختياري)' : 'From B2B partner (optional)'}</span>
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setIsAddPartnerModalOpen(true)}
-                            className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-white px-2 py-0.5 rounded-lg border border-indigo-200 flex items-center gap-1 transition-all cursor-pointer shadow-xs"
-                          >
-                            <Plus size={12} />
-                            <span>{isAr ? 'إضافة شريك جديد' : 'New Partner'}</span>
-                          </button>
-                        </div>
-                        <select
-                          value={formData.b2b_partner_id}
-                          onChange={e => {
-                            const selectedId = e.target.value;
-                            const found = b2bPartners.find(p => p.id === selectedId);
-                            setFormData(prev => ({
-                              ...prev,
-                              b2b_partner_id: selectedId,
-                              b2b_partner_name: found ? found.name : ''
-                            }));
-                          }}
-                          className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl text-xs font-semibold text-gray-800 outline-none focus:ring-2 focus:ring-indigo-500/20"
-                        >
-                          <option value="">{isAr ? 'عميل مباشر (بدون وسيط أو شريك إحالة)' : 'Direct Client (No B2B Partner)'}</option>
-                          {b2bPartners.map(p => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} — ({p.partner_type === 'sanad' ? (isAr ? 'مكتب سند' : 'Sanad Center') : (p.partner_type || 'B2B Partner')})
-                            </option>
-                          ))}
-                        </select>
-                        {formData.b2b_partner_id && (
-                          <PartnerRoleChoice
-                            isAr={isAr}
-                            value={formData.partner_role === 'referral' ? 'referral' : 'b2b'}
-                            onChange={partner_role => setFormData(prev => ({ ...prev, partner_role }))}
-                          />
-                        )}
-                      </div>
+                    {/* Where the client came from */}
+                    {!editingClient || canManageB2B ? (
+                      <ClientSourceFields isAr={isAr} value={source} onChange={setSource} />
+                    ) : (
+                      <p className="text-xs text-gray-500">
+                        <span className="font-semibold text-gray-700">{sourceLabel(editingClient, isAr) || (isAr ? 'عميل مباشر' : 'Direct client')}</span>
+                        {' · '}{isAr ? 'يغيّره قسم CRM أو المدير فقط' : 'Only CRM or a manager can change this'}
+                      </p>
                     )}
 
                     <div className="pt-3 border-t border-gray-150 flex items-center justify-between gap-3">

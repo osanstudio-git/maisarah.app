@@ -5,6 +5,8 @@ import { Loader2, MapPin, MessageCircle, Phone, Plus, Search, UserCheck, UserPlu
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
+import { ClientSourceFields } from '../../components/common/ClientSourceFields';
+import { emptySource, isReferralColumnError, REFERRAL_SQL_MESSAGE, sourceColumns, sourceError, sourceFromLead } from '../../utils/clientSource';
 import { Modal } from '../../components/manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
 import { isCallNumber, RESULT_NAMES, waitingCall, type CallInfo, type CallResult } from '../../utils/callList';
@@ -62,7 +64,7 @@ const phoneOf = (v: string) => (digits(v).length >= 8 ? v.trim() : '');
 
 const emptyLead = () => ({ contact: '', company: '', phone: '', email: '', cr: '', source: 'Field Sales', service: '', value: '', followUp: '', location: '', note: '' });
 const emptyVisit = () => ({ leadId: '', client: '', location: '', purpose: PURPOSES[0][0], outcome: OUTCOMES[0][0], followUp: '', notes: '' });
-const emptyClient = () => ({ company: '', contact: '', phone: '', email: '', cr: '', service: '', value: '' });
+const emptyClient = () => ({ company: '', contact: '', phone: '', email: '', cr: '', service: '', value: '', source: emptySource() });
 
 interface Lead {
   id: string;
@@ -286,8 +288,10 @@ export default function FieldSalesPortal() {
   const openRegister = (l?: Lead) => {
     setMessage(null);
     setClient(l
-      ? { leadId: l.id, company: l.company || l.contact, contact: l.contact, phone: l.phone, email: l.email, cr: l.raw.notes?.match(/CR Number:\s*(\d{7})/i)?.[1] || '', service: l.service, value: l.value ? String(l.value) : '' }
+      ? { leadId: l.id, company: l.company || l.contact, contact: l.contact, phone: l.phone, email: l.email, cr: l.raw.notes?.match(/CR Number:\s*(\d{7})/i)?.[1] || '', service: l.service, value: l.value ? String(l.value) : '', source: emptySource() }
       : { leadId: '', ...emptyClient() });
+    // Fill in the partner or referrer already recorded on the lead
+    if (l) sourceFromLead(l.raw.notes).then(source => setClient(c => (c && c.leadId === l.id && c.source.kind === 'direct' ? { ...c, source } : c)));
   };
 
   const changeStage = (l: Lead, stage: SalesStage) => {
@@ -415,6 +419,11 @@ export default function FieldSalesPortal() {
       say(false, t('Enter the company, contact person, service and contract value.', 'أدخل الشركة والشخص المسؤول والخدمة وقيمة العقد.'));
       return;
     }
+    const sourceProblem = sourceError(client.source, isAr);
+    if (sourceProblem) {
+      say(false, sourceProblem);
+      return;
+    }
     const linked = leads.find(l => l.id === client.leadId);
     const ok = await run(async () => {
       // Checked again with a fresh list: someone may have added this client meanwhile
@@ -428,11 +437,12 @@ export default function FieldSalesPortal() {
         phone: phoneOf(client.phone) || null,
         email: client.email.trim().toLowerCase() || null,
         activity: client.service,
-        source: 'sales',
         lead_id: linked?.id || null,
         assigned_employee_id: user?.id || null,
+        ...sourceColumns(client.source),
+        source: 'sales',
       }]).select('id').single();
-      if (error) return error.message;
+      if (error) return isReferralColumnError(error.message) ? REFERRAL_SQL_MESSAGE : error.message;
       await ensureCompanyDocumentFolder(created.id, company);
 
       const problems: string[] = [];
@@ -966,6 +976,7 @@ export default function FieldSalesPortal() {
             {label(t('Email', 'البريد الإلكتروني'), <input type="email" value={client.email} onChange={e => setClient({ ...client, email: e.target.value })} className={FIELD} />)}
             <div className="text-[11px] font-bold text-gray-500">{t('Service *', 'الخدمة *')}<div className="mt-1">{serviceField(client.service, name => setClient(c => c && { ...c, service: name }))}</div></div>
             {label(t('Contract value (OMR) *', 'قيمة العقد (ر.ع) *'), <input type="number" min="0" step="0.001" value={client.value} onChange={e => setClient({ ...client, value: e.target.value })} className={FIELD} />)}
+            <div className="sm:col-span-2"><ClientSourceFields isAr={isAr} value={client.source} onChange={source => setClient(c => c && { ...c, source })} /></div>
             <button type="submit" className={`${PRIMARY} sm:col-span-2`} disabled={busy || sameCr}>{t('Register client', 'تسجيل العميل')}</button>
           </form>
         </Modal>

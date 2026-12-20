@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { formatDateDMY } from '../common/DateDMYInput';
+import { sourceLabel } from '../../utils/clientSource';
 import { quoteBelongsToClient } from '../../utils/clientMatch';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { getAllDepartments } from '../../config/departments';
@@ -19,6 +20,8 @@ export interface ClientDetailClient {
   registrationNumber?: string;
   b2b_partner_id?: string;
   b2b_partner_name?: string;
+  partner_role?: string;
+  referred_by_name?: string;
   servicesPackage: string[];
   overallManager: string;
   delegatedServices: Record<string, string>;
@@ -182,9 +185,11 @@ export default function ClientDetailView({
                 {client.b2b_partner_id || client.b2b_partner_name ? (
                   <button type="button" onClick={onOpenPartner} className="cursor-pointer">
                     <Badge cls="bg-amber-50 text-amber-800 border-amber-200">
-                      <span className="inline-flex items-center gap-1"><Building2 size={11} />{client.b2b_partner_name || 'B2B partner'}<ExternalLink size={10} /></span>
+                      <span className="inline-flex items-center gap-1"><Building2 size={11} />{sourceLabel(client, isAr)}<ExternalLink size={10} /></span>
                     </Badge>
                   </button>
+                ) : client.referred_by_name ? (
+                  <Badge cls="bg-amber-50 text-amber-800 border-amber-200">{sourceLabel(client, isAr)}</Badge>
                 ) : (
                   <Badge cls="bg-gray-100 text-gray-600 border-gray-200">{L('Direct client', 'عميل مباشر')}</Badge>
                 )}
@@ -312,7 +317,7 @@ export default function ClientDetailView({
                     <dl className="space-y-3">
                       <Field label={L('Account owner', 'مسؤول الحساب')} value={client.overallManager} />
                       <Field label={L('Departments', 'الأقسام')} value={departmentText} />
-                      <Field label={L('Channel', 'القناة')} value={client.b2b_partner_name || L('Direct', 'مباشر')} />
+                      <Field label={L('Channel', 'القناة')} value={sourceLabel(client, isAr) || L('Direct', 'مباشر')} />
                       <Field label={L('Portal access', 'بوابة العميل')} value={client.portal_access_sent ? `${L('Sent', 'أُرسلت')}${client.portal_sent_at ? ` · ${formatDateDMY(client.portal_sent_at)}` : ''}` : L('Not sent', 'لم تُرسل')} />
                     </dl>
                     <div className="mt-4">

@@ -43,6 +43,7 @@ import {
   isFollowUpOverdue,
   type LeadMetadata
 } from '../../utils/salesCrmSync';
+import { copyLeadSource } from '../../utils/clientSource';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -604,6 +605,7 @@ export default function CRMLeadManagement() {
 
           if (clientErr || !newClient) throw clientErr || new Error('Client not created');
           clientId = newClient.id;
+          await copyLeadSource(newClient.id, lead.notes);
           await ensureCompanyDocumentFolder(clientId, companyOrContactName);
         }
 

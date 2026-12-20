@@ -27,8 +27,8 @@ import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import CRMLeadManagement from '../../components/crm/CRMLeadManagement';
 import BusinessClubAdmin from '../../components/crm/BusinessClubAdmin';
 import CRMB2BPartners from '../../components/crm/CRMB2BPartners';
-import { PartnerFields } from '../../components/dsr/PartnerFields';
-import { PartnerRoleChoice, type PartnerRole } from '../../components/dsr/PartnerRoleChoice';
+import { ClientSourceFields } from '../../components/common/ClientSourceFields';
+import { copyLeadSource, emptySource, isReferralColumnError, REFERRAL_SQL_MESSAGE, sourceColumns, sourceError, sourceKind, sourceLabel } from '../../utils/clientSource';
 import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
@@ -89,6 +89,7 @@ interface Client {
   b2b_partner_id?: string;
   b2b_partner_name?: string;
   partner_role?: string;
+  referred_by_name?: string;
   servicesPackage: string[];
   overallManager: string; // The Account Owner
   departments?: string[]; // Departments of the client's works, else the account owner's
@@ -209,7 +210,7 @@ export default function CRMPortal() {
   }, [salesOnly, activeTab, navigate]);
 
   // ── Unified Clients & B2B Hub View States ──
-  const [clientHubView, setClientHubView] = useState<'all_clients' | 'b2b_partners' | 'b2b_clients' | 'direct_clients'>('all_clients');
+  const [clientHubView, setClientHubView] = useState<'all_clients' | 'b2b_partners' | 'b2b_clients' | 'direct_clients' | 'referred_clients'>('all_clients');
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const deferredClientSearch = useDeferredValue(clientSearchTerm);
   const [clientLimit, setClientLimit] = useState(50);
@@ -293,6 +294,7 @@ export default function CRMPortal() {
       b2b_partner_id: row.b2b_partner_id ?? undefined,
       b2b_partner_name: row.b2b_partner_name ?? undefined,
       partner_role: row.partner_role ?? undefined,
+      referred_by_name: row.referred_by_name ?? undefined,
       servicesPackage: combinedServices,
       overallManager: computedManager,
       departments: deptMap?.get(row.id) || [],
@@ -815,9 +817,7 @@ export default function CRMPortal() {
     registrationNumber: '',
     email: '',
     phone: '',
-    b2bPartnerId: '',
-    b2bPartnerName: '',
-    partnerRole: 'b2b' as PartnerRole,
+    source: emptySource(),
     services: [] as string[],
     notes: '',
     sendPortalAccess: false,
@@ -875,9 +875,7 @@ export default function CRMPortal() {
       registrationNumber: '',
       email: '',
       phone: '',
-      b2bPartnerId: partnerId || '',
-      b2bPartnerName: partnerName || '',
-      partnerRole: 'b2b' as PartnerRole,
+      source: emptySource({ id: partnerId, name: partnerName }),
       services: [],
       notes: '',
       sendPortalAccess: false,
@@ -1263,6 +1261,10 @@ This will add the client (if not already registered), a job task and an unpaid D
         }]).select().maybeSingle();
         if (clientErr) console.warn('Client insert notice:', clientErr.message);
         newClient = created;
+        if (created && quotation.leadId) {
+          const { data: lead } = await supabase.from('crm_leads').select('notes').eq('id', quotation.leadId).maybeSingle();
+          await copyLeadSource(created.id, lead?.notes);
+        }
       }
       if (newClient) {
         await supabase.from('quotations').update({ client_id: newClient.id }).eq('id', quotation.id);
@@ -1393,6 +1395,8 @@ This will add the client (if not already registered), a job task and an unpaid D
           return;
         }
       }
+      const sourceProblem = sourceError(clientForm.source, isAr);
+      if (sourceProblem) throw new Error(sourceProblem);
       const contactName = (clientForm.name || '').trim();
       const company = isCorporate ? (clientForm.companyName || contactName).trim() : contactName;
       const cleanEmail = clientForm.email?.trim() || null;
@@ -1403,8 +1407,9 @@ This will add the client (if not already registered), a job task and an unpaid D
         throw new Error(isAr ? 'يرجى إدخال اسم العميل أو اسم المنشأة' : 'Please enter contact person or company name');
       }
 
-      const selectedPartner = clientForm.b2bPartnerName
-        ? { id: clientForm.b2bPartnerId || null, name: clientForm.b2bPartnerName }
+      // A referral-only client is ours: no partner goes on its Sales Register lines
+      const selectedPartner = clientForm.source.kind === 'b2b'
+        ? { id: clientForm.source.partnerId || null, name: clientForm.source.partnerName.trim() }
         : null;
       const expiryDate = new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0];
 
@@ -1417,11 +1422,9 @@ This will add the client (if not already registered), a job task and an unpaid D
         phone: cleanPhone,
         monthly_billing: 0,
         contract_expiry_date: expiryDate,
-        source: selectedPartner ? 'b2b' : 'direct',
+        source: 'direct',
         client_type: isCorporate ? 'B2B' : 'B2C',
-        b2b_partner_id: selectedPartner ? selectedPartner.id : null,
-        b2b_partner_name: selectedPartner ? selectedPartner.name : null,
-        ...(selectedPartner ? { partner_role: clientForm.partnerRole } : {}),
+        ...sourceColumns(clientForm.source),
         notes: clientForm.notes || null,
         ...(salesOnly && me?.id ? { assigned_employee_id: me.id } : {}),
       };
@@ -1437,6 +1440,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         const missingMatch = clientErr?.message?.match(/Could not find the '([^']+)' column/i)
           || clientErr?.message?.match(/column ["']?([a-zA-Z0-9_]+)["']? of relation/i);
         const missingCol = missingMatch?.[1];
+        if (clientErr && isReferralColumnError(missingCol)) throw new Error(REFERRAL_SQL_MESSAGE);
         if (clientErr && missingCol && missingCol in clientInsertPayload) {
           delete clientInsertPayload[missingCol];
           continue;
@@ -1531,9 +1535,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         registrationNumber: '',
         email: '',
         phone: '',
-        b2bPartnerId: '',
-        b2bPartnerName: '',
-        partnerRole: 'b2b' as PartnerRole,
+        source: emptySource(),
         services: [],
         notes: '',
         sendPortalAccess: false,
@@ -1946,6 +1948,10 @@ This will add the client (if not already registered), a job task and an unpaid D
         .maybeSingle();
 
       if (clientErr) throw clientErr;
+      if (newClientRow?.id) {
+        const { data: lead } = await supabase.from('crm_leads').select('notes').eq('id', qualifyingLead.id).maybeSingle();
+        await copyLeadSource(newClientRow.id, lead?.notes);
+      }
 
       // 2. Insert Job Task for HOD Workspace
       const { error: jobErr } = await supabase.from('client_jobs').insert([{
@@ -2162,6 +2168,8 @@ This will add the client (if not already registered), a job task and an unpaid D
         if (!c.b2b_partner_id && c.type !== 'B2B') return false;
       } else if (clientHubView === 'direct_clients') {
         if (c.b2b_partner_id || c.type === 'B2B') return false;
+      } else if (clientHubView === 'referred_clients') {
+        if (sourceKind(c) !== 'referral') return false;
       }
 
       // 2. Specific B2B Partner filter dropdown
@@ -2389,6 +2397,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                       <option value="all_clients">{isAr ? 'كل المصادر' : 'All sources'}</option>
                       <option value="b2b_clients">{isAr ? 'عبر شريك' : 'Via a partner'} ({clients.filter(c => c.b2b_partner_id || c.type === 'B2B').length})</option>
                       <option value="direct_clients">{isAr ? 'مباشر' : 'Direct'} ({clients.filter(c => !c.b2b_partner_id && c.type !== 'B2B').length})</option>
+                      <option value="referred_clients">{isAr ? 'محال إلينا' : 'Referred'} ({clients.filter(c => sourceKind(c) === 'referral').length})</option>
                     </select>
                     <select
                       value={selectedB2BFilter}
@@ -2468,9 +2477,9 @@ This will add the client (if not already registered), a job task and an unpaid D
                             </div>
                           </td>
                           <td className="px-4 py-3">
-                            {client.b2b_partner_id || client.b2b_partner_name ? (
+                            {sourceKind(client) !== 'direct' ? (
                               <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                                {client.b2b_partner_name || 'B2B partner'}
+                                {sourceLabel(client, isAr)}
                               </span>
                             ) : (
                               <span className="text-xs text-gray-500">{isAr ? 'مباشر' : 'Direct'}</span>
@@ -4455,19 +4464,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                 </div>
               )}
 
-              <div className="space-y-2">
-                <PartnerFields
-                  hideContact
-                  isAr={isAr}
-                  partnerId={clientForm.b2bPartnerId}
-                  partnerName={clientForm.b2bPartnerName}
-                  contact=""
-                  onChange={value => setClientForm(p => ({ ...p, b2bPartnerId: value.b2b_partner_id, b2bPartnerName: value.b2b_partner_name }))}
-                />
-                {clientForm.b2bPartnerName && (
-                  <PartnerRoleChoice isAr={isAr} value={clientForm.partnerRole} onChange={partnerRole => setClientForm(p => ({ ...p, partnerRole }))} />
-                )}
-              </div>
+              <ClientSourceFields isAr={isAr} value={clientForm.source} onChange={source => setClientForm(p => ({ ...p, source }))} />
 
               <DuplicateList isAr={isAr} matches={duplicates.matches} unavailable={duplicates.unavailable} onOpen={openExistingClient} />
 
