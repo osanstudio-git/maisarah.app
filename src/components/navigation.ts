@@ -13,6 +13,22 @@ export interface MenuItem {
   badge?: number;
 }
 
+/** The client menu, the same on a computer and a phone. Club members who are not clients have no works, payments or chat. */
+export function clientMenu(isAr: boolean, isFullClient: boolean, unread = 0): MenuItem[] {
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const home = { title: L('Home', 'الرئيسية'), icon: Home, path: '/client' };
+  const club = { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/client/club' };
+  if (!isFullClient) return [home, { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }, club];
+  return [
+    home,
+    { title: L('My works', 'أعمالي'), icon: Briefcase, path: '/client/works' },
+    { title: L('Payments', 'المدفوعات'), icon: CreditCard, path: '/client/payments' },
+    { title: L('Documents', 'المستندات'), icon: Folder, path: '/client/documents' },
+    { title: L('Messages', 'الرسائل'), icon: MessageCircle, path: '/client/messages', badge: unread },
+    club,
+  ];
+}
+
 /** The menu for each role. Used by the sidebar and by the page title in the top bar. */
 export function getMenuItems(role: string | null | undefined, isAr: boolean, t: (key: string) => string, waiting = 0): MenuItem[] {
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -123,11 +139,8 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
         { title: t('vault.documents'), icon: Folder, path: '/crm/documents' },
       ];
     case 'client':
-      return [
-        { title: t('client.dashboardTitle'), icon: Home, path: '/client' },
-        { title: t('messaging.messages'), icon: MessageCircle, path: '/client/messages' },
-        { title: t('vault.documents'), icon: Folder, path: '/client/documents' },
-      ];
+      // Every client page, for the title in the top bar. The menu itself is clientMenu().
+      return [...clientMenu(isAr, true), { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }];
     default:
       return []; // Fallback for no role / loading
   }

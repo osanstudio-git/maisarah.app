@@ -89,11 +89,12 @@ export const AppUpdatePrompt: React.FC = () => {
   return (
     <div
       role="dialog"
+      data-app-update
       dir={isAr ? 'rtl' : 'ltr'}
       lang={isAr ? 'ar' : 'en'}
       aria-live="polite"
       aria-label={isAr ? 'يتوفر تحديث جديد' : 'New update available'}
-      className="fixed bottom-4 end-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-lg border border-gray-200 bg-white p-4 text-start shadow-lg sm:bottom-6 sm:end-6"
+      className="fixed bottom-[calc(1rem+var(--bottom-bar)+env(safe-area-inset-bottom))] end-4 z-50 w-[calc(100%-2rem)] max-w-sm rounded-lg border border-gray-200 bg-white p-4 text-start shadow-lg sm:end-6"
     >
       <h3 className="text-sm font-semibold text-gray-900">
         {isAr ? 'يتوفر تحديث جديد' : 'Update available'}

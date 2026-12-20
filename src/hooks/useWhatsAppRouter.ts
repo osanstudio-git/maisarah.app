@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from './useAuth';
 
@@ -16,138 +16,154 @@ export interface WhatsAppRouteOptions {
 export const CENTRAL_SALES_PHONE = '96872596534'; // Central CRM & Field Sales Hotline
 export const CENTRAL_OPS_PHONE = '96872596534';   // Central Operations & Audit Desk
 
+/** The company of a signed-in client, and the staff member who looks after it */
+export interface ClientContact { clientId: string; companyName: string; name: string; phone: string }
+
+// Read before any tap: an iPhone opens WhatsApp only when nothing is waited for after the tap
+let contact: { userId: string; promise: Promise<ClientContact | null>; value: ClientContact | null } | null = null;
+
+async function readContact(companyId?: string): Promise<ClientContact | null> {
+  const clientId = companyId || (await supabase.rpc('my_client_record')).data;
+  if (!clientId) return null;
+  const { data: company, error } = await supabase.from('clients').select('company_name, assigned_employee_id').eq('id', clientId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!company) return null;
+  let person: { full_name?: string | null; phone?: string | null } = {};
+  if (company.assigned_employee_id) {
+    const read = (columns: string) => supabase.from('profiles').select(columns).eq('id', company.assigned_employee_id).maybeSingle();
+    const full = await read('full_name, phone');
+    person = ((full.error ? (await read('full_name')).data : full.data) || {}) as typeof person;
+  }
+  return {
+    clientId: String(clientId),
+    companyName: company.company_name || '',
+    name: person.full_name?.trim() || '',
+    phone: (person.phone || '').replace(/\D/g, ''),
+  };
+}
+
+/** One read per person, shared by the client portal and the WhatsApp buttons */
+export function loadClientContact(userId: string, companyId?: string): Promise<ClientContact | null> {
+  if (contact?.userId === userId && (!companyId || contact.value?.clientId === companyId)) return contact.promise;
+  const entry: NonNullable<typeof contact> = { userId, promise: Promise.resolve(null), value: null };
+  entry.promise = readContact(companyId)
+    .then(value => { entry.value = value; return value; })
+    .catch(err => {
+      console.warn('Client contact:', err.message);
+      if (contact === entry) contact = null; // try again next time
+      return null;
+    });
+  contact = entry;
+  return entry.promise;
+}
+
+// A second tap on the same service within ten minutes reopens the chat without another request
+const REPEAT_MS = 10 * 60 * 1000;
+const requestKey = (userId: string | undefined, serviceId: string) => `maisarah_service_request:${userId || 'visitor'}:${serviceId}`;
+
+/** The WhatsApp link of a request already sent for this service in the last ten minutes, or '' */
+export function recentServiceRequest(userId: string | undefined, serviceId: string): string {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(requestKey(userId, serviceId)) || 'null');
+    return saved && Date.now() - saved.at < REPEAT_MS ? saved.url : '';
+  } catch {
+    return '';
+  }
+}
+
+const getUtmParams = () => {
+  const urlParams = new URLSearchParams(window.location.search);
+  return {
+    utm_source: urlParams.get('utm_source') || 'direct_web',
+    utm_medium: urlParams.get('utm_medium') || 'catalog_cta',
+    utm_campaign: urlParams.get('utm_campaign') || 'services_funnel',
+    utm_content: urlParams.get('utm_content') || undefined,
+    ref: urlParams.get('ref') || undefined,
+  };
+};
+
 export function useWhatsAppRouter() {
   const { user, role } = useAuth();
+  const clientUserId = role === 'client' ? user?.id : undefined;
 
-  const getUtmParams = () => {
-    if (typeof window === 'undefined') return {};
-    const urlParams = new URLSearchParams(window.location.search);
-    return {
-      utm_source: urlParams.get('utm_source') || 'direct_web',
-      utm_medium: urlParams.get('utm_medium') || 'catalog_cta',
-      utm_campaign: urlParams.get('utm_campaign') || 'services_funnel',
-      utm_content: urlParams.get('utm_content') || undefined,
-      ref: urlParams.get('ref') || undefined
-    };
-  };
+  useEffect(() => { if (clientUserId) void loadClientContact(clientUserId); }, [clientUserId]);
 
-  const routeWhatsApp = useCallback(async (options: WhatsAppRouteOptions) => {
+  /**
+   * Opens WhatsApp at once and records the click behind it. A browser may still block the
+   * window without saying so, so callers show `whatsappUrl` as a link as well.
+   */
+  const routeWhatsApp = useCallback((options: WhatsAppRouteOptions) => {
+    const operational = options.mode === 'operational';
+    const repeated = operational && options.serviceId ? recentServiceRequest(user?.id, options.serviceId) : '';
     const trackingRef = `MS-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
     const utms = getUtmParams();
 
-    let targetPhone = CENTRAL_SALES_PHONE;
-    let routedRole = 'crm_sales';
-    let assignedEmployeeName: string | null = null;
-    let clientId: string | null = null;
+    const known = contact && contact.userId === user?.id ? contact.value : null;
+    const toContact = operational && !!known?.phone;
+    const targetPhone = toContact ? known!.phone : operational ? CENTRAL_OPS_PHONE : CENTRAL_SALES_PHONE;
+    const routedRole = toContact ? 'operations_lead' : operational ? 'operations_central' : 'crm_sales';
 
-    // Check if user is an authenticated active client with an assigned operations lead
-    if (options.mode === 'operational' && user) {
+    const company = options.companyName || known?.companyName || user?.user_metadata?.company_name || '';
+    const person = options.contactName || user?.user_metadata?.full_name || '';
+    // Only what is known: no "My Company" lines
+    const details = [
+      company && `🏢 Company: ${company}`,
+      person && `👤 Contact: ${person}`,
+      `🔖 Ref: ${trackingRef}`,
+    ].filter(Boolean).join('\n');
+
+    const message = options.customMessage
+      ? `${options.customMessage}\n\n[Ref: ${trackingRef}]`
+      : operational
+        ? `Hello ${toContact && known!.name ? known!.name : 'Maisarah Team'},\nI would like to request this service: *${options.serviceName}*.\n\n${details}`
+        : `Hello Maisarah Team,\nI would like to know more about *${options.serviceName}*.\n\n${details}`;
+
+    const whatsappUrl = repeated || `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`;
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    const result = { trackingRef, targetPhone, routedRole, whatsappUrl };
+    if (repeated) return result;
+
+    if (operational && options.serviceId) {
       try {
-        // Find client record for current user
-        const { data: clientRecord } = await supabase
-          .from('clients')
-          .select('id, company_name, assigned_employee_id, assigned_profile:profiles!clients_assigned_employee_id_fkey(id, full_name, phone)')
-          .or(`id.eq.${user.id},email.eq.${user.email}`)
-          .maybeSingle();
-
-        if (clientRecord) {
-          clientId = clientRecord.id;
-          const assignedProfile = clientRecord.assigned_profile as any;
-          if (assignedProfile?.phone) {
-            targetPhone = assignedProfile.phone.replace(/[^0-9]/g, '');
-            routedRole = 'operations_lead';
-            assignedEmployeeName = assignedProfile.full_name;
-          }
-        }
-      } catch (err) {
-        console.warn('Fallback to central dispatcher:', err);
-      }
-
-      // If no assigned employee phone was found, fallback to Central Operations
-      if (routedRole !== 'operations_lead') {
-        targetPhone = CENTRAL_OPS_PHONE;
-        routedRole = 'operations_central';
-      }
+        sessionStorage.setItem(requestKey(user?.id, options.serviceId), JSON.stringify({ at: Date.now(), url: whatsappUrl }));
+      } catch { /* private mode */ }
     }
 
-    // Compose tailored prefilled message
-    let prefilledMessage = '';
-    const resolvedCompany = options.companyName || user?.user_metadata?.company_name || 'My Company';
-    const resolvedContact = options.contactName || user?.user_metadata?.full_name || 'Prospective Client';
+    void supabase.from('lead_activity_logs').insert({
+      service_id: options.serviceId || null,
+      lead_id: options.leadId || null,
+      client_id: operational ? known?.clientId || null : null,
+      event_type: operational ? 'whatsapp_ops_click' : 'whatsapp_presales_click',
+      source_url: window.location.href,
+      utm_source: utms.utm_source,
+      utm_medium: utms.utm_medium,
+      utm_campaign: utms.utm_campaign,
+      utm_content: utms.utm_content,
+      routed_to_phone: targetPhone,
+      routed_to_role: routedRole,
+      metadata: {
+        trackingRef,
+        serviceName: options.serviceName,
+        companyName: company,
+        contactName: person,
+        refCode: utms.ref,
+        prefilledMessage: message,
+      },
+    }).then(({ error }) => { if (error) console.warn('WhatsApp log:', error.message); });
 
-    if (options.customMessage) {
-      prefilledMessage = `${options.customMessage}\n\n[Ref: ${trackingRef}]`;
-    } else if (options.mode === 'operational') {
-      prefilledMessage = `Hello${assignedEmployeeName ? ' ' + assignedEmployeeName : ' Operations Team'},\nI need to initiate a service engagement for: *${options.serviceName}*.\n\n🏢 Company: ${resolvedCompany}\n👤 Account Ref: ${trackingRef}\n\nPlease review our account and follow up with the required scope.`;
-    } else {
-      prefilledMessage = `Hello Maisarah Team,\nI am interested in learning more about your *${options.serviceName}* services for my company.\n\n🏢 Company: ${resolvedCompany}\n👤 Contact: ${resolvedContact}\n🔖 Ref: ${trackingRef}\n\nPlease share the proposal details and compliance timeline.`;
+    if (operational) {
+      void supabase.from('notifications').insert({
+        title: `New service request: ${options.serviceName}`,
+        message: `${company || person || 'A visitor'} asked for ${options.serviceName} on WhatsApp (Ref: ${trackingRef})`,
+        type: 'general',
+        recipient_role: 'manager',
+        is_read: false,
+      }).then(({ error }) => { if (error) console.warn('Request notice:', error.message); });
     }
 
-    // 1. Asynchronously log telemetry event to avoid losing offline WhatsApp chats
-    try {
-      await supabase.from('lead_activity_logs').insert({
-        service_id: options.serviceId || null,
-        lead_id: options.leadId || null,
-        client_id: clientId,
-        event_type: options.mode === 'operational' ? 'whatsapp_ops_click' : 'whatsapp_presales_click',
-        source_url: typeof window !== 'undefined' ? window.location.href : '',
-        utm_source: utms.utm_source,
-        utm_medium: utms.utm_medium,
-        utm_campaign: utms.utm_campaign,
-        utm_content: utms.utm_content,
-        routed_to_phone: targetPhone,
-        routed_to_role: routedRole,
-        metadata: {
-          trackingRef,
-          serviceName: options.serviceName,
-          companyName: resolvedCompany,
-          contactName: resolvedContact,
-          refCode: utms.ref,
-          prefilledMessage
-        }
-      });
-    } catch (logErr) {
-      console.warn('Telemetry log error:', logErr);
-    }
+    options.onSuccess?.();
+    return result;
+  }, [user]);
 
-    // 2. If operational, log an in-dashboard notification for employee/manager
-    if (options.mode === 'operational') {
-      try {
-        await supabase.from('notifications').insert({
-          title: `New WhatsApp Engagement: ${options.serviceName}`,
-          message: `${resolvedCompany} initiated a WhatsApp service request for ${options.serviceName} (Ref: ${trackingRef})`,
-          type: 'general',
-          recipient_role: 'manager',
-          is_read: false
-        });
-      } catch (notifErr) {
-        console.warn('Notification log error:', notifErr);
-      }
-    }
-
-    // 3. Open WhatsApp link
-    const cleanPhone = targetPhone.replace(/[^0-9]/g, '');
-    const encodedText = encodeURIComponent(prefilledMessage);
-    const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodedText}`;
-
-    if (typeof window !== 'undefined') {
-      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-    }
-
-    if (options.onSuccess) {
-      options.onSuccess();
-    }
-
-    return {
-      trackingRef,
-      targetPhone,
-      routedRole,
-      whatsappUrl
-    };
-  }, [user, role]);
-
-  return {
-    routeWhatsApp,
-    getUtmParams
-  };
+  return { routeWhatsApp, getUtmParams };
 }

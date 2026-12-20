@@ -65,7 +65,7 @@ export const InstallPrompt = () => {
   if (!showPrompt) return null;
 
   return (
-    <div className={`fixed bottom-6 ${isAr ? 'left-6' : 'right-6'} z-[100] animate-in slide-in-from-bottom-5 duration-300 max-w-md w-[calc(100%-2rem)] sm:w-auto`}>
+    <div data-install-prompt className={`fixed inset-x-4 bottom-[calc(1rem+var(--bottom-bar)+env(safe-area-inset-bottom))] z-[100] sm:max-w-md ${isAr ? 'sm:left-6 sm:right-auto' : 'sm:left-auto sm:right-6'}`}>
       <div
         className="bg-white rounded-2xl py-2.5 px-3.5 shadow-[0_12px_35px_rgba(0,0,0,0.12)] border border-gray-100 flex items-center gap-3 text-start"
         dir={isAr ? 'rtl' : 'ltr'}

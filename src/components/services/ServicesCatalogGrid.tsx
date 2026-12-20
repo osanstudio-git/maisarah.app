@@ -26,6 +26,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { ServiceDetailModal, type CatalogServiceItem } from './ServiceDetailModal';
+import { LoadProblem } from '../client/states';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
 
 // Dynamic icon mapper for vector rendering
@@ -65,6 +66,7 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
 
   const [services, setServices] = useState<CatalogServiceItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [activeModalService, setActiveModalService] = useState<CatalogServiceItem | null>(null);
@@ -92,8 +94,9 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
 
       if (error) throw error;
       setServices(data || []);
+      setLoadError(null);
     } catch (err: any) {
-      console.warn('Error loading services_catalog, using fallback data:', err.message);
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -137,21 +140,19 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         {/* Search Input */}
         <div className="relative flex-1 max-w-md">
-          <Search size={16} className={`absolute top-3.5 text-gray-400 ${isAr ? 'right-3.5' : 'left-3.5'}`} />
+          <Search size={16} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
             placeholder={isAr ? 'بحث في الخدمات (البطاقة الضريبية، تدقيق، سجلات...)' : 'Search services (tax card, audit, formation...)'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full py-2.5 bg-white border border-gray-200/90 rounded-2xl text-xs font-bold text-gray-800 placeholder-gray-400 outline-none focus:border-brand-dark focus:ring-2 focus:ring-brand-dark/10 transition-all shadow-xs ${
-              isAr ? 'pr-10 pl-4' : 'pl-10 pr-4'
-            }`}
+            className={`w-full py-2.5 bg-white border border-gray-200/90 rounded-2xl text-xs font-bold text-gray-800 placeholder-gray-400 outline-none focus:border-brand-dark focus:ring-2 focus:ring-brand-dark/10 transition-all pe-4 ps-10`}
           />
         </div>
 
         {/* Category Pills */}
         {showCategoryFilters && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full scrollbar-none snap-x touch-pan-x">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full no-scrollbar snap-x touch-pan-x">
             {categories.map(cat => {
               const isActive = selectedCategory === cat.id;
               return (
@@ -178,6 +179,8 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
           <RefreshCw size={24} className="text-brand-dark animate-spin" />
           <span className="text-xs font-bold text-gray-400">{isAr ? 'جاري تحميل دليل الخدمات...' : 'Loading services catalog...'}</span>
         </div>
+      ) : loadError ? (
+        <LoadProblem error={loadError} onRetry={fetchServices} />
       ) : filteredServices.length === 0 ? (
         <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-gray-200 text-gray-400 space-y-2">
           <Sparkles size={36} className="mx-auto text-gray-300" />
@@ -185,7 +188,7 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
           <p className="text-xs">{isAr ? 'يرجى تجربة كلمات بحث أخرى أو اختيار تصنيف مختلف' : 'Try adjusting your search query or category filter'}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-5">
           {filteredServices.map(service => {
             const IconComponent = iconMap[service.icon_name || ''] || ShieldCheck;
             const title = isAr ? service.name_ar : service.name_en;
@@ -199,7 +202,7 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
                 className="group relative bg-white border border-gray-200/80 hover:border-brand-dark/40 rounded-3xl p-4 sm:p-5 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col justify-between cursor-pointer hover:-translate-y-1 overflow-hidden"
               >
                 {/* Decorative background aura on hover */}
-                <div className="absolute top-0 right-0 w-32 h-32 bg-brand-dark/5 rounded-full blur-2xl -mr-10 -mt-10 group-hover:bg-brand-dark/10 transition-all" />
+                <div className="absolute top-0 end-0 w-32 h-32 bg-brand-dark/5 rounded-full blur-2xl -me-10 -mt-10 group-hover:bg-brand-dark/10 transition-all" />
 
                 <div>
                   {/* Top Row: Icon Badge + Authority Badge */}
@@ -251,16 +254,17 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
                       type="button"
                       onClick={(e) => handleDirectWhatsApp(e, service)}
                       className="p-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl transition-all active:scale-95 cursor-pointer shadow-xs min-h-[38px] min-w-[38px] flex items-center justify-center"
-                      title={isAr ? 'استفسار واتساب فوري' : 'Direct WhatsApp Inquiry'}
+                      title={isAr ? 'استفسار عبر واتساب' : 'Ask on WhatsApp'}
+                      aria-label={isAr ? 'استفسار عبر واتساب' : 'Ask on WhatsApp'}
                     >
                       <MessageCircle size={16} />
                     </button>
 
                     {/* View Details Modal Trigger */}
-                    <span className="px-3 py-2 bg-gray-100 group-hover:bg-brand-dark group-hover:text-white text-gray-700 rounded-xl text-[11px] font-black transition-all flex items-center gap-1 min-h-[38px]">
+                    <button type="button" className="cursor-pointer px-3 py-2 bg-gray-100 group-hover:bg-brand-dark group-hover:text-white text-gray-700 rounded-xl text-[11px] font-black transition-all flex items-center gap-1 min-h-[38px]">
                       <span>{isAr ? 'التفاصيل' : 'Details'}</span>
                       <ArrowRight size={12} className={isAr ? 'rotate-180' : ''} />
-                    </span>
+                    </button>
                   </div>
                 </div>
 

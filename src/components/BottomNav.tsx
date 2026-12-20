@@ -1,39 +1,36 @@
-import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Home, Briefcase, Folder, MessageCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { clientMenu } from './navigation';
+import { useClientAccount } from '../hooks/useClientAccount';
 
+/** The client menu on a phone: the same pages as the side menu on a computer. */
 const BottomNav = () => {
-  const { t } = useTranslation();
-
   const { i18n } = useTranslation();
-  const isAr = i18n.language === 'ar';
-
-  const navItems = [
-    { icon: Home, path: '/client', label: t('client.dashboardTitle') },
-    { icon: Briefcase, path: '/client?tab=services', label: isAr ? 'خدماتي' : 'Services' },
-    { icon: Folder, path: '/client/documents', label: t('vault.documents') },
-    { icon: MessageCircle, path: '/client/messages', label: t('messaging.messages') },
-  ];
+  const { isFullClient, unread } = useClientAccount();
+  // Five fit on a phone; a client opens the Business Club from Home
+  const items = clientMenu(i18n.language === 'ar', isFullClient, unread).slice(0, 5);
 
   return (
-    <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50 px-2 pb-safe">
-      <div className="flex justify-around items-center h-16">
-        {navItems.map((item, index) => (
-          <NavLink
-            key={index}
-            to={item.path}
-            end
-            className={({ isActive }) => `
-              flex flex-col items-center justify-center w-full h-full transition-colors
-              ${isActive ? 'text-brand-dark' : 'text-gray-400 hover:text-gray-600'}
-            `}
-          >
-            <item.icon size={20} />
-            <span className="text-[10px] mt-1 font-medium">{item.label}</span>
-          </NavLink>
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden">
+      <ul className="flex h-16 items-stretch px-1">
+        {items.map(item => (
+          <li key={item.path} className="min-w-0 flex-1">
+            <NavLink
+              to={item.path}
+              end
+              className={({ isActive }) => `flex h-full flex-col items-center justify-center gap-1 ${isActive ? 'font-semibold text-[#A11212]' : 'font-medium text-gray-500'}`}
+            >
+              <span className="relative">
+                <item.icon size={20} strokeWidth={1.8} />
+                {!!item.badge && (
+                  <span className="absolute -end-2.5 -top-1.5 rounded-full bg-[#A11212] px-1 text-[10px] font-semibold leading-4 text-white">{item.badge > 9 ? '9+' : item.badge}</span>
+                )}
+              </span>
+              <span className="max-w-full truncate px-0.5 text-[11px]">{item.title}</span>
+            </NavLink>
+          </li>
         ))}
-      </div>
+      </ul>
     </nav>
   );
 };

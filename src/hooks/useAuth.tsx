@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import type { Session, User } from '@supabase/supabase-js';
+import { keepEventToBook } from '../utils/clubSignIn';
 
 type AuthContextType = {
   session: Session | null;
@@ -193,8 +194,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         console.warn('Profiles query notice:', profileErr.message);
       }
       
-      // People deactivated by the manager may not use the portal
-      if (profileData?.role !== 'manager') {
+      // People deactivated by the manager may not use the portal. A client is never in the staff list
+      const onlyClient = profileData?.role === 'client' && !profileData.secondary_roles?.length;
+      if (profileData?.role !== 'manager' && !onlyClient) {
         const { data: blocked } = await supabase
           .from('hr_employees')
           .select('id')
@@ -310,6 +312,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       localStorage.removeItem('app_user_secondary_roles');
       localStorage.removeItem('app_user_dept');
       localStorage.removeItem('app_user_extra_depts');
+      localStorage.removeItem('maisarah_client_kind'); // set by useClientAccount
+      keepEventToBook(); // an event chosen by this person is not booked for the next one
       setExtraDepartments([]);
       setProfileName(null);
       setSession(null);

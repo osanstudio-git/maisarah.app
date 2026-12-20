@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Loader2, Wallet } from 'lucide-react';
+import { useState } from 'react';
+import { Eye, EyeOff, Wallet } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { loadMyWorks, type ClientWork } from '../../utils/clientWorks';
+import { clientDay, currencyLabel } from '../../utils/clientText';
+import { feeOf, needsPayment, useMyWorks, type ClientWork } from '../../utils/clientWorks';
 import { formatOMR } from '../../utils/money';
+import { plainButton } from '../crm/club/shared';
+import { LoadProblem, RowsSkeleton } from './states';
 
 /**
  * The client's payments: each work with its fee and whether it is paid.
@@ -10,84 +13,84 @@ import { formatOMR } from '../../utils/money';
  * so this list shows only the works and their payment status.
  */
 
-interface ClientBillingListProps {
-  clientId?: string;
-}
-
 const BADGE: Record<string, { en: string; ar: string; cls: string }> = {
   paid: { en: 'Paid', ar: 'مدفوع', cls: 'bg-emerald-50 text-emerald-700' },
   partially_paid: { en: 'Partly paid', ar: 'مدفوع جزئياً', cls: 'bg-blue-50 text-blue-700' },
   unpaid: { en: 'Payment due', ar: 'بانتظار الدفع', cls: 'bg-amber-50 text-amber-800' },
 };
 
-export const ClientBillingList: React.FC<ClientBillingListProps> = ({ clientId }) => {
+const HIDE_KEY = 'maisarah_hide_amounts';
+
+export const ClientBillingList = () => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
+  const { works, error, loading, reload } = useMyWorks();
+  const [hidden, setHidden] = useState(() => {
+    try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; }
+  });
 
-  const [works, setWorks] = useState<ClientWork[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const toggleHidden = () => {
+    setHidden(!hidden);
+    try { localStorage.setItem(HIDE_KEY, hidden ? '0' : '1'); } catch { /* private mode */ }
+  };
 
-  const load = useCallback(async () => {
-    try {
-      setWorks(await loadMyWorks(clientId));
-      setError('');
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [clientId]);
-
-  useEffect(() => { void load(); }, [load]);
-
-  const feeOf = (w: ClientWork) => Number(w.charge_amount) || Number(w.budget) || 0;
   const statusOf = (w: ClientWork) => (w.payment_status === 'paid' || w.payment_status === 'partially_paid' ? w.payment_status : 'unpaid');
-  const due = works.filter(w => statusOf(w) !== 'paid' && feeOf(w) > 0);
-  const paid = works.filter(w => statusOf(w) === 'paid');
 
-  if (loading) return <div className="flex justify-center py-12 text-gray-400"><Loader2 className="animate-spin" size={24} /></div>;
+  if (!works) return error ? <LoadProblem error={error} onRetry={reload} busy={loading} /> : <RowsSkeleton count={4} />;
+
+  const figures = [
+    { label: L('Works to pay', 'أعمال بانتظار الدفع'), value: works.filter(needsPayment).length },
+    { label: L('Works paid', 'أعمال مدفوعة'), value: works.filter(w => statusOf(w) === 'paid').length },
+  ];
 
   return (
     <div className="space-y-4">
-      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{L('Could not load', 'تعذر التحميل')}: {error}</p>}
+      {!!error && <LoadProblem error={error} onRetry={reload} busy={loading} />}
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500"><Clock size={14} className="text-amber-600" />{L('Payment due', 'بانتظار الدفع')}</p>
-          <p className="mt-1 text-2xl font-black text-gray-900">{due.length}</p>
-          <p className="text-xs text-gray-400">{L('works', 'أعمال')}</p>
-        </div>
-        <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500"><CheckCircle2 size={14} className="text-emerald-600" />{L('Paid', 'مدفوعة')}</p>
-          <p className="mt-1 text-2xl font-black text-gray-900">{paid.length}</p>
-          <p className="text-xs text-gray-400">{L('works', 'أعمال')}</p>
-        </div>
+        {figures.map(f => (
+          <div key={f.label} className="rounded-xl border border-gray-200 bg-white p-4">
+            <p className="text-sm text-gray-500">{f.label}</p>
+            <p className="mt-1 text-2xl font-semibold text-gray-900">{f.value}</p>
+          </div>
+        ))}
       </div>
 
-      <p className="rounded-xl bg-gray-50 px-4 py-3 text-xs text-gray-500">
-        {L('Tax invoices are sent to you by the office. This list shows your works and whether each one is paid.', 'تُرسل لك الفواتير الضريبية من المكتب مباشرة. تعرض هذه القائمة أعمالك وحالة الدفع لكل عمل.')}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-64 text-sm text-gray-500">{L('Tax invoices are sent to you by the office.', 'تُرسل لك الفواتير الضريبية من المكتب مباشرة.')}</p>
+        {works.some(w => feeOf(w) > 0) && (
+          <button type="button" onClick={toggleHidden} aria-pressed={hidden} className={plainButton}>
+            {hidden ? <Eye size={15} /> : <EyeOff size={15} />}{hidden ? L('Show amounts', 'إظهار المبالغ') : L('Hide amounts', 'إخفاء المبالغ')}
+          </button>
+        )}
+      </div>
 
       {works.length === 0 ? !error && (
-        <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-12 text-center">
+        <div className="rounded-xl border border-dashed border-gray-200 bg-white py-12 text-center">
           <Wallet size={32} className="mx-auto mb-2 text-gray-300" />
-          <p className="text-sm font-bold text-gray-700">{L('No works yet', 'لا توجد أعمال بعد')}</p>
+          <p className="text-sm font-semibold text-gray-700">{L('No works yet', 'لا توجد أعمال بعد')}</p>
         </div>
       ) : (
-        <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+        <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
           {works.map(w => {
             const badge = BADGE[statusOf(w)];
             const fee = feeOf(w);
             return (
-              <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1 basis-48">
-                  <p className="truncate text-sm font-bold text-gray-900">{w.title}</p>
-                  <p className="text-xs text-gray-400">{new Date(w.created_at).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+              <li key={w.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 break-words text-sm font-semibold text-gray-900" title={w.title}>{w.title}</p>
+                  <p className="mt-0.5 text-xs text-gray-500">{clientDay(w.created_at, isAr)}</p>
                 </div>
-                {fee > 0 && <bdi dir="ltr" className="text-sm font-semibold tabular-nums text-gray-900">{formatOMR(fee)} <span className="text-xs font-normal text-gray-400">OMR</span></bdi>}
-                <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${badge.cls}`}>{isAr ? badge.ar : badge.en}</span>
+                <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-4">
+                  {fee > 0 && (
+                    <span className="text-sm font-semibold tabular-nums text-gray-900">
+                      {hidden ? <span aria-label={L('Amount hidden', 'المبلغ مخفي')}>•••••</span> : <bdi>{formatOMR(fee)}</bdi>}{' '}
+                      <span className="text-xs font-normal text-gray-500">{currencyLabel(isAr)}</span>
+                    </span>
+                  )}
+                  <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${badge.cls}`}>{isAr ? badge.ar : badge.en}</span>
+                </div>
               </li>
             );
           })}

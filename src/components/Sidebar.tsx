@@ -7,7 +7,8 @@ import { supabase } from '../lib/supabaseClient';
 import { countWaitingReview } from '../utils/headBadge';
 import { APPROVAL_TABLES, countPendingApprovals } from '../utils/pendingApprovals';
 import { CHATS_READ_EVENT, countUnreadMessages } from '../utils/unreadMessages';
-import { getMenuItems, type MenuItem } from './navigation';
+import { useClientAccount } from '../hooks/useClientAccount';
+import { clientMenu, getMenuItems, type MenuItem } from './navigation';
 
 /** Which folded sections the user has opened or closed */
 const OPEN_KEY = 'maisarah_menu_sections';
@@ -24,6 +25,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
   const { role, user, signOut } = useAuth();
   const isAr = i18n.language === 'ar';
   const location = useLocation();
+  const account = useClientAccount();
   const [waiting, setWaiting] = useState(0);
   const [unread, setUnread] = useState(0);
   const [reviewing, setReviewing] = useState(0);
@@ -84,7 +86,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
     };
   }, [role, location.pathname]);
 
-  const items = getMenuItems(role, isAr, t, waiting)
+  const items = (role === 'client' ? clientMenu(isAr, account.isFullClient, account.unread) : getMenuItems(role, isAr, t, waiting))
     .map(item => (item.path === '/manager/messages' ? { ...item, badge: unread }
       : item.path === '/hod/works' ? { ...item, badge: reviewing } : item));
 
@@ -122,7 +124,7 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
       <aside
         dir={isAr ? 'rtl' : 'ltr'}
         className={`
-          fixed top-0 h-screen w-64 bg-[#A11212] text-white flex flex-col z-50 transition-transform duration-300
+          fixed top-0 h-screen supports-[height:100dvh]:h-dvh pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-64 bg-[#A11212] text-white flex flex-col z-50 transition-transform duration-300
           ${isAr ? 'right-0' : 'left-0'}
           ${isOpen ? 'translate-x-0' : isAr ? 'translate-x-full' : '-translate-x-full'}
           lg:translate-x-0

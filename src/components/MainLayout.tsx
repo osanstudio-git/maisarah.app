@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Sidebar from './Sidebar';
 import PageLoader from './PageLoader';
@@ -7,11 +7,12 @@ import TopNav from './TopNav';
 import BottomNav from './BottomNav';
 import AnnouncementNotice from './common/AnnouncementNotice';
 import { useAuth } from '../hooks/useAuth';
+import { ClientAccountProvider } from '../hooks/useClientAccount';
+import { useTypingHeight } from '../hooks/useTypingHeight';
 
 export const MainLayout = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { role } = useAuth();
-  const { pathname } = useLocation();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -20,16 +21,23 @@ export const MainLayout = () => {
   };
 
   const isClient = role === 'client';
+  const typingHeight = useTypingHeight(isClient);
 
   return (
-    <div dir={isAr ? 'rtl' : 'ltr'} className="flex h-screen overflow-hidden bg-gray-50 font-inter">
+    <ClientAccountProvider>
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      data-typing={typingHeight ? '' : undefined}
+      style={typingHeight ? { height: typingHeight } : undefined}
+      className={`group/portal flex h-screen overflow-hidden bg-gray-50 font-inter supports-[height:100dvh]:h-dvh ${isClient ? 'client-portal touch-friendly' : ''}`}
+    >
       {/* Sidebar */}
       <Sidebar isOpen={isSidebarOpen} toggleSidebar={toggleSidebar} />
       
       {/* Main Content Area */}
       <div className={`flex-1 flex flex-col overflow-hidden w-full 
         ${isAr ? 'lg:mr-64 lg:ml-0' : 'lg:ml-64 lg:mr-0'} 
-        ${isClient ? 'pb-16 lg:pb-0' : ''}`}
+        ${typingHeight ? '' : isClient ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-[env(safe-area-inset-bottom)]' : 'pb-[env(safe-area-inset-bottom)]'}`}
       >
         <TopNav toggleSidebar={toggleSidebar} />
         <AnnouncementNotice />
@@ -39,9 +47,9 @@ export const MainLayout = () => {
           <PageLoader><Outlet /></PageLoader>
         </main>
 
-        {/* Bottom Nav for clients on subroutes if not on root client dashboard */}
-        {isClient && pathname !== '/client' && <BottomNav />}
+        {isClient && !typingHeight && <BottomNav />}
       </div>
     </div>
+    </ClientAccountProvider>
   );
 };

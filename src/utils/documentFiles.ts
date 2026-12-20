@@ -90,11 +90,17 @@ export interface DocumentFile {
 /** Real names of one company's files, and which of them the client may see */
 export function useDocumentFiles(clientId: string | null | undefined) {
   const [files, setFiles] = useState<Record<string, DocumentFile>>({});
+  const [error, setError] = useState('');
+  /** The company whose files were read, so a page can tell "none" from "not read yet" */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!clientId) return setFiles({});
     const { data, error } = await supabase.from('document_files').select('*').eq('client_id', clientId);
-    if (!error) setFiles(Object.fromEntries((data || []).map((f: DocumentFile) => [f.path, f])));
+    setError(error?.message || '');
+    if (error) return;
+    setFiles(Object.fromEntries((data || []).map((f: DocumentFile) => [f.path, f])));
+    setLoadedFor(clientId);
   }, [clientId]);
 
   useEffect(() => { reload(); }, [reload]);
@@ -111,5 +117,5 @@ export function useDocumentFiles(clientId: string | null | undefined) {
     return '';
   };
 
-  return { files, save, reload };
+  return { files, save, reload, error, loaded: !!clientId && loadedFor === clientId };
 }

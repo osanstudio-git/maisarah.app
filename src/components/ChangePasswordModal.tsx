@@ -14,7 +14,7 @@ function PasswordField({ label, value, onChange, autoComplete, isAr, autoFocus }
     <div>
       <label className="mb-1.5 block text-xs font-semibold text-gray-600">{label}</label>
       <div className="relative">
-        <Lock size={17} className={`absolute top-1/2 -translate-y-1/2 text-gray-400 ${isAr ? 'right-3.5' : 'left-3.5'}`} />
+        <Lock size={17} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           type={show ? 'text' : 'password'}
           required
@@ -22,13 +22,13 @@ function PasswordField({ label, value, onChange, autoComplete, isAr, autoFocus }
           autoComplete={autoComplete}
           value={value}
           onChange={e => onChange(e.target.value)}
-          className="w-full rounded-xl border border-gray-300 bg-white py-3 pl-11 pr-11 text-sm outline-none focus:border-[#A11212]"
+          className="w-full rounded-xl border border-gray-300 bg-white py-3 pe-12 ps-11 text-sm outline-none focus:border-[#A11212]"
         />
         <button
           type="button"
           onClick={() => setShow(!show)}
           aria-label={show ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'إظهار' : 'Show')}
-          className={`absolute top-1/2 -translate-y-1/2 rounded-lg p-1 text-gray-400 hover:text-gray-700 cursor-pointer ${isAr ? 'left-3' : 'right-3'}`}
+          className="absolute end-1 top-1/2 -translate-y-1/2 rounded-lg p-2 text-gray-400 hover:text-gray-700 cursor-pointer"
         >
           {show ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
@@ -85,11 +85,11 @@ export default function ChangePasswordModal({ email, isAr, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-sm"
       onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}
     >
-      <div className="relative w-full max-w-md rounded-2xl border border-gray-100 bg-white p-6 shadow-2xl sm:p-7" dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true">
-        <button type="button" onClick={onClose} aria-label={L('Close', 'إغلاق')} className={`absolute top-4 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 cursor-pointer ${isAr ? 'left-4' : 'right-4'}`}>
+      <div className="relative m-auto w-full max-w-md rounded-2xl border border-gray-100 bg-white p-6 shadow-2xl sm:p-7" dir={isAr ? 'rtl' : 'ltr'} role="dialog" aria-modal="true">
+        <button type="button" onClick={onClose} aria-label={L('Close', 'إغلاق')} className="absolute end-4 top-4 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 cursor-pointer">
           <X size={18} />
         </button>
 

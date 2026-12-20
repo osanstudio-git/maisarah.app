@@ -74,6 +74,12 @@ const FieldSalesPortal = lazy(() => import('./pages/Sales/FieldSalesPortal'));
 
 // Client Views
 const ClientDashboard = lazy(() => import('./pages/Client/ClientDashboard'));
+const clientPage = (name: 'ClientWorks' | 'ClientPayments' | 'ClientServices' | 'ClientClub') =>
+  lazy(() => import('./pages/Client/ClientPages').then(m => ({ default: m[name] })));
+const ClientWorks = clientPage('ClientWorks');
+const PortalPayments = clientPage('ClientPayments');
+const ClientServices = clientPage('ClientServices');
+const ClientClub = clientPage('ClientClub');
 
 // Shared Views
 const Messaging = lazy(() => import('./pages/Shared/Messaging'));
@@ -224,7 +230,10 @@ function App() {
             {/* Client Routes */}
             <Route element={<ProtectedRoute allowedRoles={['client']} />}>
               <Route path="/client" element={<ClientDashboard />} />
-              <Route path="/client/services" element={<Navigate to="/client?tab=services" replace />} />
+              <Route path="/client/works" element={<ClientWorks />} />
+              <Route path="/client/payments" element={<PortalPayments />} />
+              <Route path="/client/services" element={<ClientServices />} />
+              <Route path="/client/club" element={<ClientClub />} />
               <Route path="/client/messages" element={<ClientChat />} />
               <Route path="/client/documents" element={<ClientVault />} />
             </Route>

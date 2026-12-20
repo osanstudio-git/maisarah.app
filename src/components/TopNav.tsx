@@ -13,6 +13,7 @@ import LanguageSwitcher from './LanguageSwitcher';
 import { notificationTarget } from '../utils/notificationTarget';
 
 import { staffName } from '../utils/staffName';
+import { clientLocale } from '../utils/clientText';
 import ChangePasswordModal from './ChangePasswordModal';
 
 export interface AppNotification {
@@ -82,6 +83,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     hr: { en: 'HR Control Center', ar: 'إدارة الموارد البشرية', icon: ClipboardList, en2: 'Staff, leave and payroll', ar2: 'الموظفون والإجازات والرواتب' },
     crm: { en: 'CRM & Client Portal', ar: 'بوابة علاقات العملاء', icon: Users, en2: 'Leads, clients and assigning works', ar2: 'الفرص والعملاء وتكليف الأعمال' },
     sales: { en: 'Sales Portal', ar: 'بوابة المبيعات', icon: Target, en2: 'Calls, leads and follow-ups', ar2: 'المكالمات والفرص والمتابعات' },
+    client: { en: 'Client Portal', ar: 'بوابة العملاء', icon: User, en2: '', ar2: '' },
     manager: { en: 'Executive Manager Panel', ar: 'لوحة المدير التنفيذي', icon: Star, en2: 'Everything across the company', ar2: 'كل ما يخص الشركة' },
   };
 
@@ -195,7 +197,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
     const days = Math.round((midnight(new Date()) - midnight(d)) / 86400000);
     if (days <= 0) return isAr ? 'اليوم' : 'Today';
     if (days === 1) return isAr ? 'أمس' : 'Yesterday';
-    return d.toLocaleDateString(isAr ? 'ar' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    return d.toLocaleDateString(isClient ? clientLocale(isAr) : isAr ? 'ar' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
   const unreadCount = useMemo(() => notifications.filter(n => !n.is_read).length, [notifications]);
@@ -223,7 +225,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   return (
     <header 
       dir={isAr ? 'rtl' : 'ltr'}
-      className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between border-b border-gray-200 bg-white px-4 sm:px-6"
+      className="sticky top-0 z-50 flex h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] shrink-0 items-center justify-between border-b border-gray-200 bg-white px-4 sm:px-6"
     >
       <div className="flex items-center gap-4">
         {!isClient && (
@@ -330,7 +332,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
               else groups.push({ label, items: [n] });
             });
             return (
-              <div className={`fixed inset-x-3 top-[68px] sm:absolute sm:inset-x-auto sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 animate-scale-up overflow-hidden ${isAr ? 'sm:left-0' : 'sm:right-0'}`}>
+              <div className={`fixed inset-x-3 top-[calc(68px+env(safe-area-inset-top))] sm:absolute sm:inset-x-auto sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-gray-100 z-50 animate-scale-up overflow-hidden ${isAr ? 'sm:left-0' : 'sm:right-0'}`}>
                 <div className="px-4 pt-3 pb-2 flex items-center justify-between">
                   <h4 className="font-black text-sm text-gray-900">
                     {isAr ? 'الإشعارات' : 'Notifications'}
@@ -388,7 +390,7 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
                                 <h5 className={`text-xs truncate ${!n.is_read ? 'font-black text-gray-900' : 'font-bold text-gray-700'}`}>{n.title}</h5>
                                 <p className={`text-[11px] text-gray-500 leading-relaxed ${n.announcement_id ? 'whitespace-pre-wrap break-words' : 'line-clamp-2'}`}>{n.message}</p>
                                 <span className="text-[10px] text-gray-400 font-semibold mt-1 block">
-                                  {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  {new Date(n.created_at).toLocaleTimeString(isClient ? clientLocale(isAr) : [], { hour: '2-digit', minute: '2-digit' })}
                                 </span>
                               </div>
                               {!n.is_read && (

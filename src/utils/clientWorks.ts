@@ -1,3 +1,6 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../hooks/useAuth';
+import { useOnReturn } from '../hooks/useOnReturn';
 import { supabase } from '../lib/supabaseClient';
 
 /** A work as its client may see it: no internal notes, staff names or reviews. */
@@ -13,16 +16,74 @@ export interface ClientWork {
   completed_at?: string | null;
 }
 
-const SAFE = 'id, title, status, department_id, charge_amount, budget, payment_status, created_at, completed_at';
+export const feeOf = (w: ClientWork) => Number(w.charge_amount) || Number(w.budget) || 0;
 
-/** The signed-in client's works, newest first. Throws when they cannot be loaded. */
-export async function loadMyWorks(clientId?: string): Promise<ClientWork[]> {
-  const { data, error } = await supabase.rpc('my_works');
-  // Rows arrive as plain objects, or wrapped under the function name
-  if (!error) return ((data || []) as any[]).map(r => (r.my_works ?? r) as ClientWork);
-  // Until fix_client_portal.sql has been run, read the same columns from the table
-  if (error.code !== 'PGRST202' || !clientId) throw new Error(error.message);
-  const old = await supabase.from('services').select(SAFE).eq('client_id', clientId).order('created_at', { ascending: false });
-  if (old.error) throw new Error(old.error.message);
-  return ((old.data || []) as ClientWork[]).filter(w => w.status !== 'cancelled');
+/** A work with a fee that is not fully paid */
+export const needsPayment = (w: ClientWork) => w.payment_status !== 'paid' && feeOf(w) > 0;
+
+async function fetchWorks(): Promise<ClientWork[]> {
+  for (let attempt = 1; ; attempt++) {
+    const { data, error } = await supabase.rpc('my_works');
+    // Rows arrive as plain objects, or wrapped under the function name
+    if (!error) return ((data || []) as any[]).map(r => (r.my_works ?? r) as ClientWork);
+    if (attempt === 2) throw new Error(error.message);
+    await new Promise(resolve => setTimeout(resolve, 800)); // phones often drop one request
+  }
+}
+
+// Home, My works and Payments show the same list, so it is read once and kept in memory until logout
+const FRESH_MS = 30_000;
+let kept: { userId: string; works: ClientWork[]; at: number } | null = null;
+let reading: { userId: string; promise: Promise<ClientWork[]> } | null = null;
+
+const keptFor = (userId?: string) => (userId && kept?.userId === userId ? kept : null);
+
+/** Reads the works of the signed-in client. Pages that ask at the same moment share one request. */
+export function readMyWorks(userId: string): Promise<ClientWork[]> {
+  if (reading?.userId === userId) return reading.promise;
+  const promise = fetchWorks()
+    .then(works => {
+      if (reading?.promise === promise) kept = { userId, works, at: Date.now() };
+      return works;
+    })
+    .finally(() => { if (reading?.promise === promise) reading = null; });
+  reading = { userId, promise };
+  return promise;
+}
+
+/** Used when the login has just been connected to its company: what was read before is wrong */
+export function forgetMyWorks() {
+  kept = null;
+  reading = null;
+}
+
+/** The client's works, newest first: the kept list at once, then the latest one. */
+export function useMyWorks() {
+  const { user } = useAuth();
+  const userId = user?.id;
+  const [works, setWorks] = useState<ClientWork[] | null>(() => keptFor(userId)?.works ?? null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    try {
+      setWorks(await readMyWorks(userId));
+      setError(null);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    const now = keptFor(userId);
+    setWorks(now?.works ?? null);
+    if (!now || Date.now() - now.at > FRESH_MS) void reload();
+  }, [userId, reload]);
+  useOnReturn(() => void reload());
+
+  return { works, error, loading, reload };
 }
