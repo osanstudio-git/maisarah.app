@@ -4,7 +4,7 @@ import { Modal } from '../manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { lastDigits, parseContacts, parseSheet, tidyPhone, validEmail, type CallInfo, type Contact, type ContactKind } from '../../utils/callList';
+import { callTime, lastCallNote, lastDigits, OUTCOMES, outcomeOf, parseContacts, parseSheet, tidyPhone, validEmail, type CallInfo, type Contact, type ContactKind, type Outcome } from '../../utils/callList';
 import { dayOf, readAll } from '../../utils/officeReport';
 import { encodeLeadNotes, normalizeStage, parseLeadNotes } from '../../utils/salesCrmSync';
 import { departmentOfService } from '../../utils/serviceCatalog';
@@ -29,34 +29,29 @@ interface Row {
   raw: any;
 }
 
-type Outcome = 'not_called' | 'no_answer' | 'callback' | 'interested' | 'not_interested' | 'won';
-
-const OUTCOMES: [Outcome, string, string, string][] = [
-  ['not_called', 'Not called', 'لم يتصل', 'bg-gray-100 text-gray-700'],
-  ['no_answer', 'No answer', 'لا رد', 'bg-amber-50 text-amber-800'],
-  ['callback', 'Call back', 'معاودة', 'bg-blue-50 text-blue-800'],
-  ['interested', 'Interested', 'مهتم', 'bg-green-50 text-green-800'],
-  ['not_interested', 'Not interested', 'غير مهتم', 'bg-red-50 text-red-800'],
-  ['won', 'Won', 'تم الكسب', 'bg-green-100 text-green-900'],
-];
-
 const emptyContact = (): Contact => ({ name: '', phone: '', email: '', company: '', country: '', cr: '', kind: 'company' });
 const KINDS: [ContactKind, string, string][] = [['company', 'Company', 'شركة'], ['sanad', 'Sanad', 'سند'], ['b2b', 'B2B', 'شريك B2B']];
-const hasData = (c: Contact) => !!(c.name || c.phone || c.email || c.company || c.country || c.cr);
+// A new row starts with the country of the row above, so a country alone is not a contact
+const hasData = (c: Contact) => !!(c.name || c.phone || c.email || c.company || c.cr);
+
+const COMMON_COUNTRIES = ['Oman', 'Egypt', 'India', 'Pakistan', 'Bangladesh', 'Jordan', 'Syria', 'Yemen', 'Sudan', 'Lebanon', 'UAE', 'Saudi Arabia', 'Iran', 'China'];
+
+/** "egypt" and "EGYPT" are both saved as "Egypt" */
+const tidyCountry = (value = '') => {
+  const text = value.trim().replace(/\s+/g, ' ');
+  const common = COMMON_COUNTRIES.find(c => c.toLowerCase() === text.toLowerCase());
+  if (common) return common;
+  if (text.length <= 3) return text.toUpperCase();
+  return text === text.toLowerCase() || text === text.toUpperCase()
+    ? text.toLowerCase().replace(/(^|[\s-])\p{L}/gu, m => m.toUpperCase())
+    : text;
+};
 
 const FIELD = 'min-h-10 sm:min-h-0 rounded-md border border-gray-300 bg-white px-2.5 py-2 text-xs font-medium text-gray-800 outline-none focus:border-[#A11212]';
 const BUTTON = 'rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer disabled:opacity-40';
 const PRIMARY = 'min-h-10 sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#A11212] px-4 py-2 text-xs font-bold text-white hover:bg-[#860e0e] cursor-pointer disabled:opacity-40';
 const TH = 'px-3 py-2 text-start text-[10px] font-bold uppercase tracking-wide text-gray-500';
 const TD = 'px-3 py-2.5 align-top';
-
-const outcomeOf = (call: CallInfo, stage: string): Outcome => {
-  if (stage === 'won') return 'won';
-  // moved on to a later stage: they were interested
-  if (call.result === 'interested' || !['new', 'contacted', 'lost'].includes(stage)) return 'interested';
-  if (call.result === 'not_interested' || stage === 'lost') return 'not_interested';
-  return call.result || 'not_called';
-};
 
 export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: boolean; mineOnly?: boolean }) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
@@ -69,6 +64,8 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [person, setPerson] = useState('');
   const [outcome, setOutcome] = useState<'all' | Outcome>('all');
+  const [countryFilter, setCountryFilter] = useState('');
+  const [todayOnly, setTodayOnly] = useState(false);
   const [kindFilter, setKindFilter] = useState<'all' | ContactKind>('all');
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -98,7 +95,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
         id: r.id,
         name: r.company_name || r.contact_name || '',
         owner: r.company_name ? (r.contact_name || '') : '',
-        country: meta.country || '',
+        country: tidyCountry(meta.country || ''),
         cr: meta.cr_number || '',
         kind: meta.contact_type || 'company',
         phone: r.phone || '',
@@ -131,7 +128,10 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const nameOf = (id: string) => staff.find(s => s.id === id)?.name || t('Not assigned', 'غير مسند');
 
   // ── Sending numbers ──────────────────────────────────────────────────────
-  const filled = entries.filter(c => c.name.trim() || c.phone.trim() || c.email.trim() || (c.company || '').trim() || (c.country || '').trim() || (c.cr || '').trim());
+  // Countries already used, then the common ones
+  const usedCountries = Array.from(new Set(rows.map(r => r.country).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const countries = Array.from(new Set([...usedCountries, ...COMMON_COUNTRIES]));
+  const filled = entries.filter(c => c.name.trim() || c.phone.trim() || c.email.trim() || (c.company || '').trim() || (c.cr || '').trim());
   const fresh: Contact[] = [];
   const skipped: string[] = [];
   const unusable: string[] = [];
@@ -152,7 +152,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     keys.forEach(k => seen.add(k));
     fresh.push({
       name: c.name.trim() || (c.company || '').trim() || phone || email, phone, email,
-      company: (c.company || '').trim(), country: (c.country || '').trim(), cr: (c.cr || '').replace(/\D/g, ''), kind: c.kind || 'company',
+      company: (c.company || '').trim(), country: tidyCountry(c.country), cr: (c.cr || '').replace(/\D/g, ''), kind: c.kind || 'company',
     });
   }
 
@@ -238,6 +238,27 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     setBusy(false);
   };
 
+  /** Back to the sales person's "To call" list; the history and number of tries stay */
+  const sendAgain = async (row: Row) => {
+    setBusy(true);
+    const now = new Date().toISOString();
+    const { userNotes, meta } = parseLeadNotes(row.raw.notes);
+    meta.call = { ...row.call, result: '', sentAt: now, by: user?.id || row.call.by };
+    meta.next_followup = '';
+    meta.closed_at = null;
+    meta.activity_log = [{ id: `act-${Date.now()}`, timestamp: now, action: 'Number sent again', details: nameOf(row.personId), author: myName }, ...(meta.activity_log || [])];
+    const { data, error } = await supabase.from('crm_leads')
+      .update({ status: 'new', notes: encodeLeadNotes(userNotes, meta), updated_at: now }).eq('id', row.id).select('id');
+    if (error || !data?.length) {
+      setMessage({ ok: false, text: error?.message || t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.') });
+    } else {
+      if (row.personId) await sendWorkNotices([{ recipientId: row.personId, title: t('Please call again', 'يرجى الاتصال مرة أخرى'), message: `${row.name} · ${t('from', 'من')} ${myName}` }]);
+      setMessage({ ok: true, text: t(`${row.name} sent to ${nameOf(row.personId)} again.`, `أعيد إرسال ${row.name} إلى ${nameOf(row.personId)}.`) });
+      await refresh();
+    }
+    setBusy(false);
+  };
+
   /** Only for a number sent by mistake: nobody has called it */
   const remove = async (row: Row) => {
     if (!window.confirm(t(`Remove ${row.name} (${row.phone || row.email})?`, `حذف ${row.name} (${row.phone || row.email})؟`))) return;
@@ -257,7 +278,9 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const listed = rows.filter(r => (!mineOnly || r.personId === user?.id || r.call.by === user?.id)
     && (!person || r.personId === person)
     && (outcome === 'all' || r.outcome === outcome)
+    && (!todayOnly || dayOf(r.call.at) === dayOf(new Date().toISOString()))
     && (kindFilter === 'all' || r.kind === kindFilter)
+    && (!countryFilter || r.country === countryFilter)
     && (!q || `${r.name} ${r.owner} ${r.country} ${r.cr} ${r.kind} ${r.phone} ${r.email}`.toLowerCase().includes(q)));
 
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="animate-spin text-[#A11212]" /></div>;
@@ -317,15 +340,24 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                 <option value="all">{t('All types', 'كل الأنواع')}</option>
                 {KINDS.map(([id, en, ar]) => <option key={id} value={id}>{t(en, ar)}</option>)}
               </select>
+              <select value={countryFilter} onChange={e => setCountryFilter(e.target.value)} aria-label={t('Country', 'الدولة')} className={FIELD}>
+                <option value="">{t('All countries', 'كل الدول')}</option>
+                {usedCountries.map(c => <option key={c} value={c}>{c} ({rows.filter(r => r.country === c).length})</option>)}
+              </select>
               <select value={outcome} onChange={e => setOutcome(e.target.value as any)} aria-label={t('Result', 'النتيجة')} className={FIELD}>
                 <option value="all">{t('All results', 'كل النتائج')}</option>
                 {OUTCOMES.map(([id, en, ar]) => <option key={id} value={id}>{t(en, ar)} ({count(rows, id)})</option>)}
               </select>
+              <label className="flex items-center gap-1.5 text-xs font-bold text-gray-700 cursor-pointer">
+                <input type="checkbox" checked={todayOnly} onChange={e => setTodayOnly(e.target.checked)} className="accent-[#A11212]" />
+                {t('Called today', 'اتصل اليوم')} ({rows.filter(r => dayOf(r.call.at) === dayOf(new Date().toISOString())).length})
+              </label>
             </div>
             {listed.length === 0 && <p className="px-4 py-8 text-center text-xs font-medium text-gray-400">{t('No numbers match.', 'لا توجد أرقام مطابقة.')}</p>}
             {listed.slice(0, 200).map(r => {
               const [, en, ar, colour] = OUTCOMES.find(o => o[0] === r.outcome)!;
               const shown = openId === r.id;
+              const lastNote = lastCallNote(r.history);
               return (
                 <div key={r.id} data-number={r.id} className="border-b border-gray-100 px-3 py-2.5 text-xs last:border-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -333,9 +365,10 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                       <p className="font-bold text-gray-900">{r.name}{r.kind !== 'company' && <span className="ms-2 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">{t(KINDS.find(k => k[0] === r.kind)![1], KINDS.find(k => k[0] === r.kind)![2])}</span>}</p>
                       {(r.owner || r.country || r.cr) && <p className="text-gray-600">{[r.owner, r.country, r.cr && `CR ${r.cr}`].filter(Boolean).join(' · ')}</p>}
                       <p className="text-gray-500" dir="ltr">{[r.phone, r.email].filter(Boolean).join(' · ')}</p>
+                      {lastNote && <p className="mt-1 rounded bg-gray-50 px-2 py-1 text-gray-700">{lastNote}</p>}
                     </div>
                     <p className="text-gray-500">
-                      {r.call.tries ? `${t('Tries', 'المحاولات')} ${r.call.tries} · ${t('last', 'آخرها')} ${dayOf(r.call.at)}` : `${t('Sent', 'أرسل')} ${dayOf(r.call.sentAt)}`}
+                      {r.call.tries ? `${t('Tries', 'المحاولات')} ${r.call.tries} · ${t('last', 'آخرها')} ${callTime(r.call.at)}` : `${t('Sent', 'أرسل')} ${dayOf(r.call.sentAt)}`}
                       {r.outcome === 'callback' && r.followUp ? ` · ${t('call back', 'معاودة')} ${r.followUp}` : ''}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
@@ -345,7 +378,8 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                         {salesPeople.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                       </select>
                       <button type="button" className={BUTTON} aria-expanded={shown} onClick={() => setOpenId(shown ? '' : r.id)}>{t('History', 'السجل')}</button>
-                      {r.outcome === 'not_called' && <button type="button" className={BUTTON} disabled={busy} onClick={() => remove(r)}>{t('Remove', 'حذف')}</button>}
+                      {(r.outcome === 'no_answer' || r.outcome === 'not_interested') && <button type="button" className={BUTTON} disabled={busy} onClick={() => sendAgain(r)}>{t('Send again', 'إرسال مجدداً')}</button>}
+                      {r.outcome === 'not_called' && !r.call.tries && <button type="button" className={BUTTON} disabled={busy} onClick={() => remove(r)}>{t('Remove', 'حذف')}</button>}
                     </div>
                   </div>
                   {shown && (
@@ -381,16 +415,19 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                       <input value={c.company || ''} onChange={e => change(i, 'company', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Company name', 'اسم الشركة')} placeholder={t('Company name', 'اسم الشركة')} className={`${FIELD} min-w-0`} />
                       <input value={c.name || ''} onChange={e => change(i, 'name', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Owner name', 'اسم المالك')} placeholder={t('Owner name', 'اسم المالك')} className={`${FIELD} min-w-0`} />
                       <input type="tel" dir="ltr" value={c.phone || ''} onChange={e => change(i, 'phone', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Contact (phone)', 'الهاتف')} placeholder={t('Contact (phone)', 'الهاتف')} className={`${FIELD} min-w-0`} />
-                      <input value={c.country || ''} onChange={e => change(i, 'country', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Country', 'الدولة')} placeholder={t('Country', 'الدولة')} className={`${FIELD} min-w-0`} />
+                      <input list="call-countries" autoComplete="off" onFocus={e => e.target.select()} value={c.country || ''} onChange={e => change(i, 'country', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('Country', 'الدولة')} placeholder={t('Country', 'الدولة')} className={`${FIELD} min-w-0`} />
                       <input inputMode="numeric" dir="ltr" value={c.cr || ''} onChange={e => change(i, 'cr', e.target.value)} onPaste={e => pasteList(i, e)} aria-label={t('CR number', 'السجل التجاري')} placeholder={t('CR number', 'السجل التجاري')} className={`${FIELD} min-w-0`} />
                     </div>
                     <button type="button" className={`${BUTTON} absolute end-2 top-2`} aria-label={t('Remove contact', 'حذف جهة الاتصال')} disabled={entries.length === 1} onClick={() => setEntries(list => list.filter((_, x) => x !== i))}><X size={13} /></button>
                   </div>
                 ))}
               </div>
-              <button type="button" onClick={() => setEntries(list => [...list, emptyContact()])} className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer">
+              <button type="button" onClick={() => setEntries(list => [...list, { ...emptyContact(), country: list[list.length - 1]?.country || '' }])} className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700 hover:border-[#A11212] cursor-pointer">
                 <Plus size={13} />{t('Add another', 'إضافة آخر')}
               </button>
+              <datalist id="call-countries">
+                {countries.map(c => <option key={c} value={c} />)}
+              </datalist>
               <p className="mt-1 text-[11px] font-medium text-gray-400">{t('To add many at once, copy the rows from Excel (with the heading row: Company, Owner, Contact, Country, CR) and paste into any box.', 'لإضافة عدد كبير، انسخ الصفوف من إكسل (مع صف العناوين: Company, Owner, Contact, Country, CR) والصقها في أي خانة.')}</p>
             </div>
             {filled.length > 0 && (

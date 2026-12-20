@@ -23,6 +23,35 @@ export const RESULT_NAMES: Record<CallResult, [string, string]> = {
   not_interested: ['Not interested', 'غير مهتم'],
 };
 
+/** Where a sent number stands now */
+export type Outcome = 'not_called' | 'no_answer' | 'callback' | 'interested' | 'not_interested' | 'won';
+
+/** id, English, Arabic, badge colour */
+export const OUTCOMES: [Outcome, string, string, string][] = [
+  ['not_called', 'Not called', 'لم يتصل', 'bg-gray-100 text-gray-700'],
+  ['no_answer', 'No answer', 'لا رد', 'bg-amber-50 text-amber-800'],
+  ['callback', 'Call back', 'معاودة', 'bg-blue-50 text-blue-800'],
+  ['interested', 'Interested', 'مهتم', 'bg-green-50 text-green-800'],
+  ['not_interested', 'Not interested', 'غير مهتم', 'bg-red-50 text-red-800'],
+  ['won', 'Won', 'تم الكسب', 'bg-green-100 text-green-900'],
+];
+
+export const outcomeOf = (call: CallInfo, stage: string): Outcome => {
+  if (stage === 'won') return 'won';
+  // moved on to a later stage: they were interested
+  if (call.result === 'interested' || !['new', 'contacted', 'lost'].includes(stage)) return 'interested';
+  if (call.result === 'not_interested' || stage === 'lost') return 'not_interested';
+  return call.result || 'not_called';
+};
+
+/** What was written at the last call (the history is newest first) */
+export const lastCallNote = (history?: { action?: string; details?: string }[]) =>
+  history?.find(h => h.action?.startsWith('Call:'))?.details || '';
+
+/** "2026-12-20 14:05" */
+export const callTime = (at?: string) =>
+  at ? `${new Date(at).toLocaleDateString('en-CA')} ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : '';
+
 /** Still to be called */
 export const waitingCall = (call: CallInfo | undefined, stage: string) =>
   !!call && call.result !== 'interested' && call.result !== 'not_interested' && (stage === 'new' || stage === 'contacted');

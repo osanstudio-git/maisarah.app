@@ -9,7 +9,7 @@ import { ClientSourceFields } from '../../components/common/ClientSourceFields';
 import { emptySource, isReferralColumnError, REFERRAL_SQL_MESSAGE, sourceColumns, sourceError, sourceFromLead } from '../../utils/clientSource';
 import { Modal } from '../../components/manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
-import { isCallNumber, RESULT_NAMES, waitingCall, type CallInfo, type CallResult } from '../../utils/callList';
+import { callTime, isCallNumber, lastCallNote, OUTCOMES as CALL_OUTCOMES, outcomeOf, RESULT_NAMES, waitingCall, type CallInfo, type CallResult, type Outcome } from '../../utils/callList';
 import { supabase } from '../../lib/supabaseClient';
 import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
@@ -116,6 +116,11 @@ export default function FieldSalesPortal() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [picked, setTab] = useState<Tab | ''>('');
   const [callNotes, setCallNotes] = useState<Record<string, string>>({});
+  const [callFilter, setCallFilter] = useState<'todo' | 'all' | Outcome>('todo');
+  const [callSearch, setCallSearch] = useState('');
+  const [callShown, setCallShown] = useState(60);
+  /** A "Not interested" number whose result is being corrected */
+  const [fixId, setFixId] = useState('');
   const [callBack, setCallBack] = useState({ id: '', date: '' });
   const [person, setPerson] = useState('');
   const [moreFields, setMoreFields] = useState(false);
@@ -225,6 +230,18 @@ export default function FieldSalesPortal() {
   const toCall = leads.filter(l => l.mine && waitingCall(l.call, l.stage))
     .sort((a, b) => callRank(a) - callRank(b) || a.followUp.localeCompare(b.followUp) || String(a.raw.created_at).localeCompare(String(b.raw.created_at)));
   const real = leads.filter(l => !isCallNumber(l.call, l.stage));
+
+  // Every number sent to me, whatever happened to it
+  const numbers = leads.filter(l => l.mine && l.call);
+  const outcome = (l: Lead) => outcomeOf(l.call!, l.stage);
+  const allNumbers = [
+    ...toCall,
+    ...numbers.filter(l => !waitingCall(l.call, l.stage)).sort((a, b) => String(b.call!.at).localeCompare(String(a.call!.at))),
+  ];
+  const inFilter = (id: 'todo' | 'all' | Outcome) => (id === 'todo' ? toCall : id === 'all' ? allNumbers : allNumbers.filter(l => outcome(l) === id));
+  const callQuery = callSearch.trim().toLowerCase();
+  const listedCalls = inFilter(callFilter).filter(l => !callQuery || `${l.contact} ${l.company} ${l.phone} ${l.email}`.toLowerCase().includes(callQuery));
+  const calledToday = numbers.filter(l => dayOf(l.call!.at) === today());
   const wonThisMonth = mine.filter(l => l.stage === 'won' && l.closed.startsWith(thisMonth()));
 
   const q = search.trim().toLowerCase();
@@ -303,7 +320,7 @@ export default function FieldSalesPortal() {
   /** What happened on a call to a number CRM sent */
   const recordCall = async (l: Lead, result: Exclude<CallResult, ''>, date = '') => {
     if (!l.call) return;
-    const stages: Record<typeof result, SalesStage | undefined> = { no_answer: undefined, callback: 'contacted', interested: 'contacted', not_interested: 'lost' };
+    const stages: Record<typeof result, SalesStage | undefined> = { no_answer: l.stage === 'lost' ? 'contacted' : undefined, callback: 'contacted', interested: 'contacted', not_interested: 'lost' };
     const written = (callNotes[l.id] || '').trim();
     setTab('calls');
     const ok = await run(
@@ -315,11 +332,12 @@ export default function FieldSalesPortal() {
       }),
       result === 'interested'
         ? t(`${l.contact} is now in My leads.`, `أصبح ${l.contact} ضمن فرصك.`)
-        : t('Call saved.', 'تم حفظ المكالمة.'),
+        : t(`Saved. ${l.contact} is now under "${RESULT_NAMES[result][0]}".`, `تم الحفظ. ${l.contact} الآن ضمن "${RESULT_NAMES[result][1]}".`),
     );
     if (!ok) return;
     setCallNotes(n => ({ ...n, [l.id]: '' }));
     setCallBack({ id: '', date: '' });
+    setFixId('');
     if (result === 'interested' && l.call.by && l.call.by !== user?.id) {
       await sendWorkNotices([{ recipientId: l.call.by, title: t('Interested after a call', 'مهتم بعد المكالمة'), message: `${l.contact} · ${l.phone} · ${myName}` }]);
     }
@@ -679,36 +697,65 @@ export default function FieldSalesPortal() {
 
       {!dashboard && tab === 'calls' && (
         <>
-          {toCall.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No numbers to call.', 'لا توجد أرقام للاتصال.')}</p>}
-          <div className="grid gap-3 md:grid-cols-2">
-            {toCall.slice(0, 60).map(l => (
-              <div key={l.id} data-call={l.id} className={`${CARD} space-y-2.5 text-xs ${isDue(l) ? '!border-red-300' : ''}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-bold text-gray-900">{l.contact}</p>
-                    <p className="text-gray-600" dir="ltr">{l.phone || l.email}</p>
-                    {l.service && <p className="text-gray-500">{service(l.service)}</p>}
-                  </div>
-                  <p className={`text-end text-[11px] font-bold ${isDue(l) ? 'text-red-700' : 'text-gray-400'}`}>
-                    {l.call?.result ? t(...RESULT_NAMES[l.call.result]) : t('New', 'جديد')}
-                    {l.call?.tries ? <span className="block font-medium">{t('Tries', 'المحاولات')} {l.call.tries}</span> : null}
-                    {l.followUp && <span className="block font-medium">{l.followUp}</span>}
-                  </p>
-                </div>
-                <button type="button" className="text-xs font-bold text-[#A11212] cursor-pointer" onClick={() => setDetailId(l.id)}>{t('See all details', 'عرض كل التفاصيل')}</button>
-                {l.phone ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <a href={`tel:${l.phone.replace(/\s/g, '')}`} className={PRIMARY}><Phone size={13} />{t('Call', 'اتصال')}</a>
-                    <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
-                  </div>
-                ) : (
-                  <a href={`mailto:${l.email}`} className={`${PRIMARY} w-full`}>{t('Send email', 'إرسال بريد')}</a>
-                )}
-                {callPanel(l)}
-              </div>
-            ))}
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {([['todo', t('To call', 'للاتصال')], ['all', t('All', 'الكل')], ...CALL_OUTCOMES.filter(o => o[0] !== 'won' || inFilter('won').length).map(o => [o[0], t(o[1], o[2])])] as ['todo' | 'all' | Outcome, string][]).map(([id, name]) => (
+                <button key={id} type="button" aria-pressed={callFilter === id} onClick={() => { setCallFilter(id); setCallShown(60); setFixId(''); }}
+                  className={`rounded-full border px-3 py-1.5 text-[11px] font-bold cursor-pointer ${callFilter === id ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-[#A11212]'}`}>
+                  {name} ({inFilter(id).length})
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input value={callSearch} onChange={e => { setCallSearch(e.target.value); setCallShown(60); }} placeholder={t('Search name or number', 'ابحث بالاسم أو الرقم')} aria-label={t('Search name or number', 'ابحث بالاسم أو الرقم')} className={`${FIELD} !w-full sm:!w-72`} />
+              <p className="text-[11px] font-bold text-gray-500">
+                {t('Called today', 'اتصلت اليوم')}: {calledToday.length} · {t('Interested', 'مهتم')}: {calledToday.filter(l => outcome(l) === 'interested').length}
+              </p>
+            </div>
           </div>
-          {toCall.length > 60 && <p className="text-center text-[11px] font-medium text-gray-500">{t(`Showing the first 60 of ${toCall.length}.`, `عرض أول 60 من ${toCall.length}.`)}</p>}
+          {listedCalls.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{numbers.length === 0 ? t('No numbers to call.', 'لا توجد أرقام للاتصال.') : t('No numbers here.', 'لا توجد أرقام هنا.')}</p>}
+          <div className="grid gap-3 md:grid-cols-2">
+            {listedCalls.slice(0, callShown).map(l => {
+              const state = outcome(l);
+              const [, en, ar, colour] = CALL_OUTCOMES.find(o => o[0] === state)!;
+              const lastNote = lastCallNote(parseLeadNotes(l.raw.notes).meta.activity_log);
+              const open = waitingCall(l.call, l.stage);
+              return (
+                <div key={l.id} data-call={l.id} className={`${CARD} !p-3 space-y-2 text-xs ${isDue(l) ? '!border-red-300' : ''}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-gray-900">{l.contact}</p>
+                      <p className="text-gray-600" dir="ltr">{l.phone || l.email}</p>
+                      {l.service && <p className="text-gray-500">{service(l.service)}</p>}
+                    </div>
+                    <div className="text-end text-[11px] text-gray-500">
+                      <span className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold ${colour}`}>{t(en, ar)}</span>
+                      {l.call!.tries > 0 && <span className="block">{t('Tries', 'المحاولات')} {l.call!.tries} · {callTime(l.call!.at)}</span>}
+                      {open && l.followUp && <span className={`block font-bold ${isDue(l) ? 'text-red-700' : ''}`}>{t('Call back', 'معاودة')} {l.followUp}</span>}
+                    </div>
+                  </div>
+                  {lastNote && <p className="rounded-lg bg-gray-50 px-2.5 py-1.5 text-gray-600">{lastNote}</p>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {l.phone ? (<>
+                      <a href={`tel:${l.phone.replace(/\s/g, '')}`} className={`${PRIMARY} !py-2`}><Phone size={13} />{t('Call', 'اتصال')}</a>
+                      <a href={`https://wa.me/${digits(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
+                    </>) : (
+                      <a href={`mailto:${l.email}`} className={`${PRIMARY} !py-2`}>{t('Send email', 'إرسال بريد')}</a>
+                    )}
+                    <button type="button" className="ms-auto text-xs font-bold text-[#A11212] cursor-pointer" onClick={() => setDetailId(l.id)}>{t('See all details', 'عرض كل التفاصيل')}</button>
+                  </div>
+                  {open || fixId === l.id ? callPanel(l) : state === 'not_interested' ? (
+                    <button type="button" className={`${BUTTON} w-full`} onClick={() => setFixId(l.id)}>{t('Change result', 'تغيير النتيجة')}</button>
+                  ) : (
+                    <button type="button" className={`${BUTTON} w-full`} onClick={() => { setSearch(l.contact); setStageFilter('all'); goTo('mine'); }}>{t('Open in My leads', 'فتح في فرصي')}</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {listedCalls.length > callShown && (
+            <button type="button" className={`${BUTTON} w-full`} onClick={() => setCallShown(n => n + 60)}>{t(`Show more (${listedCalls.length - callShown} left)`, `عرض المزيد (${listedCalls.length - callShown})`)}</button>
+          )}
         </>
       )}
 
@@ -957,7 +1004,7 @@ export default function FieldSalesPortal() {
                 <a href={`https://wa.me/${digits(detail.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
               </div>
             )}
-            {detail.call && waitingCall(detail.call, detail.stage) && callPanel(detail)}
+            {detail.call && !['interested', 'won'].includes(outcomeOf(detail.call, detail.stage)) && callPanel(detail)}
           </div>
         </Modal>
       )}
