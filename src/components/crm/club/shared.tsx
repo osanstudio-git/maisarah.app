@@ -85,8 +85,9 @@ export const formatDate = (value?: string | null, withTime = false) => {
   if (!value) return '—';
   const d = new Date(value);
   if (isNaN(d.getTime())) return '—';
-  const date = d.toLocaleDateString('en-GB');
-  return withTime ? `${date} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : date;
+  // Club events happen in Oman: always Muscat time, whatever the computer is set to
+  const date = d.toLocaleDateString('en-GB', { timeZone: 'Asia/Muscat' });
+  return withTime ? `${date} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Muscat' })}` : date;
 };
 
 /** WhatsApp link for an Omani or international number, or '' when there is no number */

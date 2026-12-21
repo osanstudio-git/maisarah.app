@@ -99,6 +99,7 @@ import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 
 // Public Pages
 const BusinessClubLanding = lazy(() => import('./pages/Public/BusinessClubLanding'));
+const ClubCardCheck = lazy(() => import('./pages/Public/ClubCardCheck'));
 const ServicesDirectory = lazy(() => import('./pages/Public/ServicesDirectory'));
 
 function App() {
@@ -116,6 +117,7 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/business-club" element={<BusinessClubLanding />} />
+          <Route path="/club/card/:token" element={<ClubCardCheck />} />
           <Route path="/services" element={<ServicesDirectory />} />
 
           {/* Default Redirect based on session happens in ProtectedRoute, but we can set a root fallback */}

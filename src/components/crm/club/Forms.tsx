@@ -1,14 +1,10 @@
 import React, { useState } from 'react';
 import { supabase } from '../../../lib/supabaseClient';
+import { fromMuscatInput, toMuscatInput } from '../../../utils/muscatTime';
 import { CATEGORIES, EVENT_TYPES, Field, Modal, input, plainButton, primaryButton, type ClubEvent, type ClubPost } from './shared';
 
-/** Value for a date-time input, in the user's own time zone (toISOString would shift it) */
-const toLocalInput = (value?: string | number | null) => {
-  if (!value) return '';
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return '';
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
+/** Event times are typed and shown in Muscat time, whatever the computer is set to */
+const toLocalInput = toMuscatInput;
 
 interface Props<T> {
   item: T | null;
@@ -117,8 +113,8 @@ export function EventForm({ item, isAr, onClose, onSaved }: Props<ClubEvent>) {
     setError('');
     const payload = {
       ...form,
-      event_date: new Date(form.event_date).toISOString(),
-      registration_deadline: form.registration_deadline ? new Date(form.registration_deadline).toISOString() : null,
+      event_date: fromMuscatInput(form.event_date),
+      registration_deadline: fromMuscatInput(form.registration_deadline),
       max_attendees: Number(form.max_attendees) || null,
       // The saved link could not be read: leave it as it is unless a new one is typed
       ...(item && item.meeting_url === undefined && !form.meeting_url ? { meeting_url: undefined } : {}),
@@ -141,10 +137,10 @@ export function EventForm({ item, isAr, onClose, onSaved }: Props<ClubEvent>) {
         <Field label={L('Event name (Arabic)', 'اسم الفعالية بالعربية')} wide>
           <input dir="rtl" value={form.title_ar} onChange={set('title_ar')} className={input} />
         </Field>
-        <Field label={L('Date and time *', 'التاريخ والوقت *')}>
+        <Field label={L('Date and time, Muscat time *', 'التاريخ والوقت بتوقيت مسقط *')}>
           <input required type="datetime-local" value={form.event_date} onChange={set('event_date')} className={input} />
         </Field>
-        <Field label={L('Last date to book', 'آخر موعد للحجز')}>
+        <Field label={L('Last date to book, Muscat time', 'آخر موعد للحجز بتوقيت مسقط')}>
           <input type="datetime-local" value={form.registration_deadline} onChange={set('registration_deadline')} className={input} />
         </Field>
         <Field label={L('Type', 'النوع')}>
@@ -170,6 +166,11 @@ export function EventForm({ item, isAr, onClose, onSaved }: Props<ClubEvent>) {
         <Field label={L('Description (Arabic)', 'الوصف بالعربية')} wide>
           <textarea dir="rtl" rows={3} value={form.description_ar} onChange={set('description_ar')} className={input} />
         </Field>
+        {item && (
+          <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800 sm:col-span-2">
+            {L('If you change the date, time or place, or cancel the event, everyone who booked it is told.', 'إذا غيّرت التاريخ أو الوقت أو المكان، أو ألغيت الفعالية، يُبلَّغ كل من حجزها.')}
+          </p>
+        )}
         {item && (
           <Field label={L('Status', 'الحالة')}>
             <select value={form.status} onChange={set('status')} className={input}>

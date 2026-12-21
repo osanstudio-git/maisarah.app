@@ -11,12 +11,15 @@ export const DigitalClubCard = ({ member }: { member: ClubMembership }) => {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [copied, setCopied] = useState<'' | 'number' | 'invite'>('');
 
-  // Scanning opens the staff Business Club page with this member already searched
+  // Scanning opens a page that says whether the membership is active (anyone can check it at an event).
+  // A card from before club_fixes.sql has no code yet: it opens the staff page as before.
   const [qrImage, setQrImage] = useState('');
   useEffect(() => {
-    const url = `${window.location.origin}/crm/club?member=${encodeURIComponent(member.membership_number)}`;
+    const url = member.qr_code_token
+      ? `${window.location.origin}/club/card/${encodeURIComponent(member.qr_code_token)}`
+      : `${window.location.origin}/crm/club?member=${encodeURIComponent(member.membership_number)}`;
     QRCode.toDataURL(url, { width: 480, margin: 1 }).then(setQrImage).catch(() => setQrImage(''));
-  }, [member.membership_number]);
+  }, [member.membership_number, member.qr_code_token]);
 
   const copy = (what: 'number' | 'invite', text: string) => {
     void navigator.clipboard.writeText(text).then(() => {

@@ -16,6 +16,8 @@ export interface ClubMembership {
   membership_number: string;
   loyalty_points: number;
   referral_code: string;
+  /** The code in the card's QR. Empty before club_fixes.sql has been run. */
+  qr_code_token?: string;
 }
 
 interface ClientAccount {
@@ -114,6 +116,7 @@ export function ClientAccountProvider({ children }: { children: ReactNode }) {
         membership_number: club.membership_number,
         loyalty_points: club.loyalty_points ?? 0,
         referral_code: club.referral_code || '',
+        qr_code_token: club.qr_code_token || '',
       } : null;
       setMember(membership);
       setFailed(null);

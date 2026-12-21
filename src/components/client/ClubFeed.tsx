@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import { EVENT_COLUMNS, loadMeetingLinks } from '../../utils/clubEvents';
 import { clientLocale } from '../../utils/clientText';
+import { MUSCAT } from '../../utils/muscatTime';
 import { hrConfirm } from '../common/confirm';
 import { MessageBar, Skeleton, StatusBadge } from '../common/uiParts';
 import { LoadProblem } from './states';
@@ -29,6 +30,8 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
   const [events, setEvents] = useState<Event[]>([]);
   const [booked, setBooked] = useState<Set<string>>(new Set());
   const [links, setLinks] = useState<Map<string, string>>(new Map());
+  // Seats left by event; an event with no limit is not listed
+  const [seats, setSeats] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -36,11 +39,14 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
   const [busy, setBusy] = useState('');
 
   const load = useCallback(async () => {
-    const [postRes, eventRes, bookingRes] = await Promise.all([
+    const [postRes, eventRes, bookingRes, seatRes] = await Promise.all([
       eventsOnly ? null : supabase.from('club_announcements').select('*').eq('is_active', true).order('published_at', { ascending: false }).limit(50),
       supabase.from('club_events').select(EVENT_COLUMNS).in('status', ['upcoming', 'ongoing']).order('event_date'),
       memberId ? supabase.from('club_event_registrations').select('event_id, status').eq('member_id', memberId) : null,
+      // Missing until club_fixes.sql has been run: then nothing is shown
+      supabase.rpc('club_seats_left'),
     ]);
+    if (!seatRes.error) setSeats(new Map(((seatRes.data || []) as { event_id: string; seats_left: number }[]).map(r => [r.event_id, r.seats_left])));
     setError(postRes?.error?.message || eventRes.error?.message || bookingRes?.error?.message || '');
     setPosts((postRes?.data || []) as Post[]);
     // An event stays "upcoming" until staff close it, but it can no longer be booked
@@ -57,6 +63,7 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
       .channel(`club-feed-${eventsOnly ? 'home' : 'club'}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'club_announcements' }, () => void load())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'club_events' }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'club_event_registrations' }, () => void load())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [load, eventsOnly]);
@@ -84,6 +91,9 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
               : L('Booking for this event is closed.', 'انتهى التسجيل في هذه الفعالية.'));
     }
     if (!cancelling) void loadMeetingLinks().then(found => { if (found) setLinks(found); });
+    void supabase.rpc('club_seats_left').then(({ data, error: seatError }) => {
+      if (!seatError) setSeats(new Map(((data || []) as { event_id: string; seats_left: number }[]).map(r => [r.event_id, r.seats_left])));
+    });
     setBooked(all => {
       const next = new Set(all);
       if (cancelling) next.delete(event.id);
@@ -106,22 +116,27 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
     const date = new Date(event.event_date);
     const isBooked = booked.has(event.id);
     const closed = !isBooked && !!event.registration_deadline && new Date(event.registration_deadline) < new Date();
+    const left = seats.get(event.id);
+    const full = !isBooked && left === 0;
     const description = isAr ? event.description_ar || event.description : event.description;
     return (
       <li key={event.id} className="flex gap-4 p-4">
         <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-red-50 text-[#A11212]">
-          <span className="text-xs">{date.toLocaleDateString(locale, { month: 'short' })}</span>
-          <span className="text-lg font-semibold leading-tight">{date.toLocaleDateString(locale, { day: 'numeric' })}</span>
+          <span className="text-xs">{date.toLocaleDateString(locale, { month: 'short', timeZone: MUSCAT })}</span>
+          <span className="text-lg font-semibold leading-tight">{date.toLocaleDateString(locale, { day: 'numeric', timeZone: MUSCAT })}</span>
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div>
             <p className="break-words text-sm font-semibold text-gray-900">{isAr ? event.title_ar || event.title : event.title}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
               <span>{labelOf(EVENT_TYPES, event.event_type, isAr)}</span>
-              <span className="flex items-center gap-1"><Clock size={13} />{date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="flex items-center gap-1"><Clock size={13} />{date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: MUSCAT })} {L('Muscat time', 'بتوقيت مسقط')}</span>
               {event.location && <span className="flex items-center gap-1"><MapPin size={13} />{event.location}</span>}
               {event.speaker_name && <span className="flex items-center gap-1"><User size={13} />{event.speaker_name}</span>}
               {event.is_free && <StatusBadge tone="green">{L('Free', 'مجاني')}</StatusBadge>}
+              {left !== undefined && !closed && (left > 0
+                ? <span className={`font-medium ${left <= 5 ? 'text-[#A11212]' : 'text-gray-600'}`}>{L(`${left} seats left`, `متبقٍ ${left} مقعد`)}</span>
+                : !isBooked && <StatusBadge tone="grey">{L('Full', 'مكتمل العدد')}</StatusBadge>)}
             </p>
           </div>
           {description && !eventsOnly && <p className="whitespace-pre-line break-words text-sm text-gray-600">{description}</p>}
@@ -130,7 +145,7 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
             {isBooked && isLink(links.get(event.id)) && (
               <a href={links.get(event.id)} target="_blank" rel="noreferrer" className={primaryButton}><Video size={15} />{L('Open meeting link', 'فتح رابط الاجتماع')}</a>
             )}
-            {closed ? <StatusBadge tone="grey">{L('Booking closed', 'انتهى الحجز')}</StatusBadge> : (
+            {closed ? <StatusBadge tone="grey">{L('Booking closed', 'انتهى الحجز')}</StatusBadge> : full ? null : (
               <button type="button" onClick={() => void toggleBooking(event)} disabled={busy === event.id} className={isBooked ? plainButton : primaryButton}>
                 {!isBooked && <Calendar size={15} />}
                 {busy === event.id ? L('Saving…', 'جارٍ الحفظ…') : isBooked ? L('Cancel booking', 'إلغاء الحجز') : L('Book a seat', 'احجز مقعداً')}

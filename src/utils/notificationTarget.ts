@@ -24,6 +24,10 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       return role === 'sales' ? '/sales' : role === 'crm' ? '/crm/leads' : null;
     case 'document_files':
       return role === 'client' ? '/client/documents' : null;
+    case 'club_events':
+      // a booked event changed or was cancelled
+      if (role === 'client') return '/client/club';
+      return role === 'crm' ? '/crm/club' : role === 'manager' ? '/manager/club' : null;
     case 'dsr_entries':
       // "Payment confirmed"
       return role === 'client' ? '/client/payments' : null;

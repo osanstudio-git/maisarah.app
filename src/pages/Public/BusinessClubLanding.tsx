@@ -89,6 +89,8 @@ export const BusinessClubLanding = () => {
 
   const [announcements, setAnnouncements] = useState<ClubAnnouncement[]>([]);
   const [events, setEvents] = useState<ClubEvent[]>([]);
+  // Seats left by event (events with no limit are not listed)
+  const [seats, setSeats] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [openPost, setOpenPost] = useState('');
   const [showAllNews, setShowAllNews] = useState(false);
@@ -120,6 +122,9 @@ export const BusinessClubLanding = () => {
         ]);
         if (annRes.data) setAnnouncements(annRes.data);
         if (evRes.data) setEvents(evRes.data);
+        // Seats left (not who booked). Missing until club_fixes.sql has been run.
+        const seatRes = await supabase.rpc('club_seats_left');
+        if (!seatRes.error) setSeats(new Map(((seatRes.data || []) as { event_id: string; seats_left: number }[]).map(r => [r.event_id, r.seats_left])));
       } catch (err) {
         console.warn('Error fetching club public data:', err);
       } finally {
@@ -193,7 +198,7 @@ export const BusinessClubLanding = () => {
   ];
 
   const date = (value: string, options: Intl.DateTimeFormatOptions) =>
-    new Date(value).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', options);
+    new Date(value).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { ...options, timeZone: 'Asia/Muscat' });
 
   const shownNews = showAllNews ? announcements : announcements.slice(0, 3);
 
@@ -405,8 +410,13 @@ export const BusinessClubLanding = () => {
                     <div className="min-w-0 flex-1">
                       <h3 className="text-lg font-bold leading-snug">{title}</h3>
                       {desc && <p className="mt-1 line-clamp-2 text-sm text-gray-600">{desc}</p>}
+                      {seats.has(ev.id) && (
+                        <p className={`mt-2 text-xs font-semibold ${seats.get(ev.id) ? 'text-[#A11212]' : 'text-gray-500'}`}>
+                          {seats.get(ev.id) ? L(`${seats.get(ev.id)} seats left`, `متبقٍ ${seats.get(ev.id)} مقعد`) : L('Full', 'مكتمل العدد')}
+                        </p>
+                      )}
                       <p className="mt-2 text-xs text-gray-500">
-                        {[new Date(ev.event_date).toLocaleTimeString(isAr ? 'ar-OM' : 'en-GB', { hour: '2-digit', minute: '2-digit' }), ev.location, ev.speaker_name].filter(Boolean).join(' · ')}
+                        {[`${new Date(ev.event_date).toLocaleTimeString(isAr ? 'ar-OM' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Muscat' })} ${L('Muscat time', 'بتوقيت مسقط')}`, ev.location, ev.speaker_name].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     <button type="button" onClick={() => openJoin(ev.id)} className={`${darkButton} shrink-0`}>{L('Book a free seat', 'احجز مقعداً مجانياً')}</button>
