@@ -22,7 +22,7 @@ import ComboWork from '../../components/crm/ComboWork';
 import CompanyDocumentManager from '../../components/crm/CompanyDocumentManager';
 import JobDeliverableManager, { type JobDocument } from '../../components/crm/JobDeliverableManager';
 import PortalAccessCredentialModal, { type PortalAccessTarget } from '../../components/crm/PortalAccessCredentialModal';
-import { sourceKind, sourceLabel, type SourceKind } from '../../utils/clientSource';
+import { clientSplitText, needsNoPortal, noPortalText, sourceKind, sourceLabel, type SourceKind } from '../../utils/clientSource';
 import ClientForm, {
   contactEmail, contactName, contactPhone, isCompany, Modal, type Client,
 } from '../../components/manager/ClientForm';
@@ -479,7 +479,7 @@ export default function ClientManagement() {
             {L('Archived', 'المؤرشفة')}
           </label>
           {filtered && <button type="button" onClick={clearFilters} className="cursor-pointer text-sm font-medium text-[#A11212] hover:underline">{L('Clear filters', 'مسح الفلاتر')}</button>}
-          <span className="ms-auto text-sm text-gray-500">{L(`Clients: ${shown.length}`, `العملاء: ${shown.length}`)}</span>
+          <span className="ms-auto text-sm text-gray-500">{L(`Clients: ${shown.length}`, `العملاء: ${shown.length}`)} · {clientSplitText(shown.map(r => r.client), isAr)}</span>
         </div>
 
         <div className="mt-3 overflow-x-auto">
@@ -517,9 +517,9 @@ export default function ClientManagement() {
                     <td className={`whitespace-nowrap px-3 py-3 text-end ${r.balance ? 'font-semibold text-red-600' : 'text-gray-400'}`}>{omr(r.balance)}</td>
                     <td className="hidden whitespace-nowrap px-3 py-3 text-gray-600 xl:table-cell">{shortDate(r.last)}</td>
                     <td className="whitespace-nowrap px-2 py-3 text-end" onClick={e => e.stopPropagation()}>
-                      <button type="button" onClick={() => openPortal(c)} title={c.portal_access_sent ? L('Portal login created', 'تم إنشاء دخول البوابة') : L('Create portal login', 'إنشاء دخول البوابة')} className={`cursor-pointer rounded-lg p-2 hover:bg-gray-100 ${c.portal_access_sent ? 'text-green-600' : 'text-gray-500'}`}>
+                      {!needsNoPortal(c) && <button type="button" onClick={() => openPortal(c)} title={c.portal_access_sent ? L('Portal login created', 'تم إنشاء دخول البوابة') : L('Create portal login', 'إنشاء دخول البوابة')} className={`cursor-pointer rounded-lg p-2 hover:bg-gray-100 ${c.portal_access_sent ? 'text-green-600' : 'text-gray-500'}`}>
                         {c.portal_access_sent ? <CheckCircle2 size={15} /> : <KeyRound size={15} />}
-                      </button>
+                      </button>}
                       <button type="button" onClick={() => whatsApp(c)} disabled={!contactPhone(c)} title={contactPhone(c) ? 'WhatsApp' : L('No phone number', 'لا يوجد رقم')} className="cursor-pointer rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-green-700 disabled:cursor-default disabled:opacity-30">
                         <MessageCircle size={15} />
                       </button>
@@ -682,7 +682,9 @@ export default function ClientManagement() {
                     <div className="flex flex-wrap gap-2">
                       {contactPhone(c) && <button type="button" onClick={() => whatsApp(c)} className={plain}><MessageCircle size={15} /> WhatsApp</button>}
                       {contactPhone(c) && <a href={`tel:${contactPhone(c)}`} className={plain}><Phone size={15} /> {L('Call', 'اتصال')}</a>}
-                      <button type="button" onClick={() => openPortal(c)} className={plain}><KeyRound size={15} /> {c.portal_access_sent ? L('Portal login', 'دخول البوابة') : L('Create portal login', 'إنشاء دخول البوابة')}</button>
+                      {needsNoPortal(c)
+                        ? <span className="self-center text-xs text-gray-500">{noPortalText(c, isAr)}</span>
+                        : <button type="button" onClick={() => openPortal(c)} className={plain}><KeyRound size={15} /> {c.portal_access_sent ? L('Portal login', 'دخول البوابة') : L('Create portal login', 'إنشاء دخول البوابة')}</button>}
                     </div>
                     <CompanyDocumentManager
                       key={c.id}

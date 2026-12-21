@@ -28,7 +28,7 @@ import CRMLeadManagement from '../../components/crm/CRMLeadManagement';
 import BusinessClubAdmin from '../../components/crm/BusinessClubAdmin';
 import CRMB2BPartners from '../../components/crm/CRMB2BPartners';
 import { ClientSourceFields } from '../../components/common/ClientSourceFields';
-import { copyLeadSource, emptySource, isReferralColumnError, REFERRAL_SQL_MESSAGE, sourceColumns, sourceError, sourceKind, sourceLabel } from '../../utils/clientSource';
+import { clientSplitText, copyLeadSource, emptySource, isPartnerClient, isReferralColumnError, needsNoPortal, noPortalText, REFERRAL_SQL_MESSAGE, sourceColumns, sourceError, sourceKind, sourceLabel } from '../../utils/clientSource';
 import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
@@ -2203,9 +2203,9 @@ This will add the client (if not already registered), a job task and an unpaid D
     return clients.filter(c => {
       // 1. Hub sub-tab segmentation
       if (clientHubView === 'b2b_clients') {
-        if (!c.b2b_partner_id && c.type !== 'B2B') return false;
+        if (!isPartnerClient(c)) return false;
       } else if (clientHubView === 'direct_clients') {
-        if (c.b2b_partner_id || c.type === 'B2B') return false;
+        if (isPartnerClient(c)) return false;
       } else if (clientHubView === 'referred_clients') {
         if (sourceKind(c) !== 'referral') return false;
       }
@@ -2433,8 +2433,8 @@ This will add the client (if not already registered), a job task and an unpaid D
                       className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
                     >
                       <option value="all_clients">{isAr ? 'كل المصادر' : 'All sources'}</option>
-                      <option value="b2b_clients">{isAr ? 'عبر شريك' : 'Via a partner'} ({clients.filter(c => c.b2b_partner_id || c.type === 'B2B').length})</option>
-                      <option value="direct_clients">{isAr ? 'مباشر' : 'Direct'} ({clients.filter(c => !c.b2b_partner_id && c.type !== 'B2B').length})</option>
+                      <option value="b2b_clients">{isAr ? 'عملاء الشركاء (B2B)' : 'Partner clients (B2B)'} ({clients.filter(isPartnerClient).length})</option>
+                      <option value="direct_clients">{isAr ? 'عملاؤنا المباشرون' : 'Our own clients'} ({clients.filter(c => !isPartnerClient(c)).length})</option>
                       <option value="referred_clients">{isAr ? 'محال إلينا' : 'Referred'} ({clients.filter(c => sourceKind(c) === 'referral').length})</option>
                     </select>
                     <select
@@ -2538,7 +2538,9 @@ This will add the client (if not already registered), a job task and an unpaid D
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            {client.portal_access_sent ? (
+                            {needsNoPortal(client) ? (
+                              <span className="text-xs text-gray-400">{noPortalText(client, isAr)}</span>
+                            ) : client.portal_access_sent ? (
                               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700">
                                 <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
                                 {isAr ? 'مفعلة' : 'Active'}
@@ -2597,8 +2599,8 @@ This will add the client (if not already registered), a job task and an unpaid D
                 {filteredClients.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500">
                     <span>{isAr
-                      ? `عرض ${Math.min(clientLimit, filteredClients.length)} من ${filteredClients.length} عميل (الإجمالي ${clients.length})`
-                      : `Showing ${Math.min(clientLimit, filteredClients.length)} of ${filteredClients.length} clients (${clients.length} in total)`}</span>
+                      ? `عرض ${Math.min(clientLimit, filteredClients.length)} من ${filteredClients.length} عميل (الإجمالي ${clients.length}: ${clientSplitText(clients, true)})`
+                      : `Showing ${Math.min(clientLimit, filteredClients.length)} of ${filteredClients.length} clients (${clients.length} in total: ${clientSplitText(clients, false)})`}</span>
                     {filteredClients.length > clientLimit && (
                       <button type="button" onClick={() => setClientLimit(n => n + 50)} className="min-h-9 rounded-lg border border-gray-200 px-3 font-bold text-gray-700 hover:bg-gray-50">{isAr ? 'عرض المزيد' : 'Show more'}</button>
                     )}

@@ -3,7 +3,7 @@ import PeriodPicker from '../../components/common/PeriodPicker';
 import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
 import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { ClientSourceFields } from '../../components/common/ClientSourceFields';
-import { emptySource, sourceColumns, sourceError, sourceFromRow, sourceKind, sourceLabel, isReferralColumnError, REFERRAL_SQL_MESSAGE, type SourceKind } from '../../utils/clientSource';
+import { clientSplitText, emptySource, needsNoPortal, noPortalText, sourceColumns, sourceError, sourceFromRow, sourceKind, sourceLabel, isReferralColumnError, REFERRAL_SQL_MESSAGE, type SourceKind } from '../../utils/clientSource';
 import { toPng } from 'html-to-image';
 import { createClient } from '@supabase/supabase-js';
 import { supabase, timedFetch } from '../../lib/supabaseClient';
@@ -2089,6 +2089,7 @@ const ClientManager = () => {
               {isAr ? 'إجمالي العملاء' : 'Total Clients'}
             </span>
             <span className="text-xl font-black text-gray-900 mt-0.5 block">{clients.length}</span>
+            <span className="text-[11px] font-semibold text-gray-500 block">{clientSplitText(clients, isAr)}</span>
           </div>
           <div className="bg-gray-50/80 border border-gray-200/80 rounded-xl px-4 py-3">
             <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
@@ -2586,7 +2587,9 @@ const ClientManager = () => {
 
                           {/* Column 6: Portal Access */}
                           <td className="px-5 py-4">
-                            {client.portal_access_sent || client.email ? (
+                            {needsNoPortal(client) ? (
+                              <span className="text-[11px] font-semibold text-gray-400">{noPortalText(client, isAr)}</span>
+                            ) : client.portal_access_sent || client.email ? (
                               <div className="flex items-center gap-1.5">
                                 <span className="px-2.5 py-1 text-[11px] font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                                   <CheckCircle2 size={11} className="text-emerald-600" />

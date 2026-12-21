@@ -88,6 +88,27 @@ export function sourceColumns(s: ClientSource, previous?: SourceRow): Record<str
   return out;
 }
 
+/**
+ * A partner's own client (the partner deals with us and pays). Referred clients are ours, so they
+ * count as direct. (A CRM client's type "B2B" only means a company, not a partner client.)
+ */
+export const isPartnerClient = (row: SourceRow): boolean => sourceKind(row) === 'b2b';
+
+/** Partner clients get no portal login: their partner deals with us. */
+export const needsNoPortal = (row: SourceRow & { portal_access_sent?: boolean | null }): boolean =>
+  isPartnerClient(row) && !row.portal_access_sent;
+
+/** "Via OSBIC · no portal" */
+export const noPortalText = (row: SourceRow, isAr: boolean): string =>
+  isAr ? `عن طريق ${row.b2b_partner_name || 'شريك'} · بدون بوابة` : `Via ${row.b2b_partner_name || 'partner'} · no portal`;
+
+/** "122 direct · 14 via partners" */
+export function clientSplitText(rows: SourceRow[], isAr: boolean): string {
+  const partner = rows.filter(isPartnerClient).length;
+  const own = rows.length - partner;
+  return isAr ? `${own} مباشر · ${partner} عن طريق شركاء` : `${own} direct · ${partner} via partners`;
+}
+
 /** "via OSBIC" / "Referred by Ahmed", or '' for a direct client */
 export function sourceLabel(row: SourceRow, isAr: boolean): string {
   const kind = sourceKind(row);

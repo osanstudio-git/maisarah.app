@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { formatDateDMY } from '../common/DateDMYInput';
-import { sourceLabel } from '../../utils/clientSource';
+import { needsNoPortal, noPortalText, sourceLabel } from '../../utils/clientSource';
 import { quoteBelongsToClient } from '../../utils/clientMatch';
 import { loadStaff, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { getAllDepartments } from '../../config/departments';
@@ -214,14 +214,14 @@ export default function ClientDetailView({
               <Pencil size={15} />
               {L('Edit client', 'تعديل العميل')}
             </button>
-            <button
+            {!needsNoPortal(client) && <button
               type="button"
               onClick={onPortalAccess}
               className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
             >
               <KeyRound size={15} />
               {client.portal_access_sent ? L('Resend portal access', 'إعادة إرسال البوابة') : L('Send portal access', 'إرسال بيانات الدخول')}
-            </button>
+            </button>}
             <button
               type="button"
               onClick={onAssignTasks}
@@ -318,7 +318,7 @@ export default function ClientDetailView({
                       <Field label={L('Account owner', 'مسؤول الحساب')} value={client.overallManager} />
                       <Field label={L('Departments', 'الأقسام')} value={departmentText} />
                       <Field label={L('Channel', 'القناة')} value={sourceLabel(client, isAr) || L('Direct', 'مباشر')} />
-                      <Field label={L('Portal access', 'بوابة العميل')} value={client.portal_access_sent ? `${L('Sent', 'أُرسلت')}${client.portal_sent_at ? ` · ${formatDateDMY(client.portal_sent_at)}` : ''}` : L('Not sent', 'لم تُرسل')} />
+                      <Field label={L('Portal access', 'بوابة العميل')} value={needsNoPortal(client) ? noPortalText(client, isAr) : client.portal_access_sent ? `${L('Sent', 'أُرسلت')}${client.portal_sent_at ? ` · ${formatDateDMY(client.portal_sent_at)}` : ''}` : L('Not sent', 'لم تُرسل')} />
                     </dl>
                     <div className="mt-4">
                       <p className="text-xs text-gray-500">{L('Services package', 'باقة الخدمات')}</p>
