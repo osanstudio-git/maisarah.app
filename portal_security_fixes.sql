@@ -167,9 +167,9 @@ as $$
   where wanted <> '' and (case when cardinality(saved.list) > 0 then wanted = any(saved.list) else wanted = main.dept end);
 $$;
 
--- May the signed-in person approve this work? The head of the department, but not for
--- the head's own work: that needs another head or the manager. A department with no head
--- has nobody to approve, so its employees complete their own works, as before.
+-- May the signed-in person complete this work? The head of the department, also for the
+-- head's own work. A department with no head has nobody to approve, so its employees
+-- complete their own works, as before.
 create or replace function public.can_approve_work(p_title text, p_department text, p_employee uuid)
 returns boolean language plpgsql stable security definer set search_path = public
 as $$
@@ -179,7 +179,7 @@ begin
   if public.has_portal(array['manager']) then return true; end if;
   heads := public.department_heads(public.work_department(p_title, p_department));
   if cardinality(heads) = 0 then return true; end if;
-  return auth.uid() = any(heads) and auth.uid() is distinct from p_employee;
+  return auth.uid() = any(heads);
 end $$;
 revoke all on function public.service_department(text), public.work_department(text, text),
   public.department_heads(text), public.can_approve_work(text, text, uuid) from public, anon, authenticated;

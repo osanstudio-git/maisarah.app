@@ -20,6 +20,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import HandoffModal from '../HandoffModal';
+import { hrConfirm } from '../../common/confirm';
 
 interface AuditEngagement {
   id: string;
@@ -237,6 +238,13 @@ export const AuditCockpit: React.FC = () => {
   const updateStage = async (audit: AuditEngagement, targetStage: number) => {
     const clampedStage = Math.max(1, Math.min(6, targetStage));
     if (clampedStage === audit.current_stage || updatingId === audit.id) return;
+    // The last stage completes the work and tells the client
+    if (clampedStage === 6 && !(await hrConfirm({
+      title: isAr ? 'تسليم للعميل وإنجاز العمل؟' : 'Deliver to the client and complete?',
+      message: `${audit.audit_type} — ${audit.client_name}. ${isAr ? 'سيُبلَّغ العميل بإنجاز العمل.' : 'The client is told that the work is completed.'}`,
+      confirmText: isAr ? 'إنجاز' : 'Complete',
+      cancelText: isAr ? 'ليس الآن' : 'Not yet',
+    }))) return;
 
     setUpdatingId(audit.id);
     setStageError('');

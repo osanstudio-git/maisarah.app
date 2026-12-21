@@ -38,7 +38,7 @@ import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntri
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
 import { WAIT_REASONS, clientAnswered, reasonOf, endWaiting, isWaiting, reasonText, startWaiting, waitingDays } from '../../utils/workWaiting';
-import { completeWork, headsOf, needsManager, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
+import { completeWork, headsOf, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { debounce } from '../../utils/debounce';
@@ -522,8 +522,6 @@ export default function Transactions() {
     done: '',
   } as Confirm);
 
-  const byManager = (task: ServiceTask) => needsManager(reviewJob(task), team);
-
   const askWaiting = (task: ServiceTask) => ask({
     title: L2('Waiting for client', 'بانتظار العميل'),
     lines: [
@@ -565,12 +563,10 @@ export default function Transactions() {
 
   const askSendForReview = (task: ServiceTask) => ask({
     title: L2('Send for review?', 'إرسال للمراجعة؟'),
-    lines: [workLine(task), byManager(task)
-      ? L2('This is your own work, so the manager will check it and either approve it or send it back with a note.', 'هذا عملك، لذلك سيراجعه المدير ويعتمده أو يعيده مع ملاحظة.')
-      : L2('The department head will check it and either approve it or send it back with a note.', 'سيراجعه رئيس القسم ويعتمده أو يعيده مع ملاحظة.')],
+    lines: [workLine(task), L2('The department head will check it and either approve it or send it back with a note.', 'سيراجعه رئيس القسم ويعتمده أو يعيده مع ملاحظة.')],
     label: L2('Send for review', 'إرسال للمراجعة'),
     run: async () => sendForReview(reviewJob(task), team, isAr),
-    done: byManager(task) ? L2('Sent to the manager.', 'أُرسل إلى المدير.') : L2('Sent to the department head.', 'أرسلت إلى رئيس القسم.'),
+    done: L2('Sent to the department head.', 'أرسلت إلى رئيس القسم.'),
   } as Confirm);
 
   const askComplete = (task: ServiceTask, approving: boolean) => {
@@ -658,6 +654,10 @@ export default function Transactions() {
     const shape = `inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${block ? 'w-full' : ''}`;
     const approve = `${shape} border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50`;
 
+    // A head's own work is finished by the head, not by the people under them
+    const headsOwn = headsOf(reviewJob(task), team).some(h => h.id === task.employee_id);
+    if (headsOwn && task.employee_id !== user?.id && role !== 'manager') return null;
+
     if (task.status === 'under_review') {
       if (reviewers.length && !mine) {
         return <span className={`${shape} border-purple-200 bg-purple-50 text-purple-800 cursor-default`}>{isAr ? `بانتظار ${reviewers[0].name}` : `Waiting for ${reviewers[0].name}`}</span>;
@@ -677,9 +677,6 @@ export default function Transactions() {
         </div>
       );
     }
-    // A head's own work is sent on by the head, not by the people under them
-    const headsOwn = headsOf(reviewJob(task), team).some(h => h.id === task.employee_id);
-    if (headsOwn && task.employee_id !== user?.id && role !== 'manager') return null;
     if (!reviewers.length) {
       return (
         <button type="button" onClick={() => askComplete(task, false)} className={approve}>

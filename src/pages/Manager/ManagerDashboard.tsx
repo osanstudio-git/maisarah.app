@@ -135,7 +135,7 @@ export default function ManagerDashboard() {
       timer = setTimeout(() => void load(), 600);
     };
     const channel = supabase.channel('manager-dashboard-live');
-    ['dsr_entries', 'clients', 'profiles', ...APPROVAL_TABLES]
+    ['dsr_entries', 'services', 'clients', 'profiles', ...APPROVAL_TABLES]
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
     channel.subscribe();
     window.addEventListener('maisarah_dsr_updated', refresh);

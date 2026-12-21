@@ -16,7 +16,7 @@ import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, type DSREnt
 import { dayOf, owedOn, readAll, thisMonth } from '../../utils/officeReport';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import { workDays, isOpenOld } from '../../utils/workAge';
-import { canComplete, completeWork, saveWork, sendBack, sendForReview } from '../../utils/workReview';
+import { completeWork, saveWork, sendBack } from '../../utils/workReview';
 import { clientAnswered, isWaiting, reasonText, waitingDays } from '../../utils/workWaiting';
 
 /**
@@ -224,8 +224,15 @@ export default function DepartmentHeadWorkspace() {
     }
   };
 
-  const approve = (w: any) =>
-    run(w.id, () => completeWork(w, data.staff, isAr, user?.id), t('Approved and completed.', 'تم الاعتماد والإكمال.'));
+  const approve = async (w: any) => {
+    const ok = await hrConfirm({
+      title: w.employee_id === user?.id ? t('Mark as completed?', 'تأكيد الإنجاز؟') : t('Approve and complete?', 'اعتماد وإنجاز؟'),
+      message: `${w.title} — ${clientName(w.clients)}. ${t('The client and CRM are told that it is completed.', 'سيُبلَّغ العميل وفريق علاقات العملاء بإنجازه.')}`,
+      confirmText: w.employee_id === user?.id ? t('Complete', 'إنجاز') : t('Approve', 'اعتماد'),
+      cancelText: t('Not yet', 'ليس الآن'),
+    });
+    if (ok) run(w.id, () => completeWork(w, data.staff, isAr, user?.id), t('Completed.', 'تم الإنجاز.'));
+  };
 
   const giveBack = async () => {
     if (!returning) return;
@@ -252,14 +259,6 @@ export default function DepartmentHeadWorkspace() {
       description: notes.trim() || null,
       employee_id: employeeId || null,
     };
-    const finishing = status === 'completed' && work.status !== 'completed';
-    // A head's own work is approved by someone else: it is sent for review instead
-    const toReview = finishing && !canComplete(work, data.staff, user?.id);
-    if (finishing && moved && (toReview || !canComplete({ ...work, employee_id: employeeId }, data.staff, user?.id))) {
-      setMessage({ ok: false, text: t('Change the employee first and save. A work you did yourself is approved by the manager.', 'غيّر الموظف أولاً ثم احفظ. العمل الذي أنجزته بنفسك يعتمده المدير.') });
-      setEditing(null);
-      return;
-    }
     if (status !== work.status && status !== 'completed') values.status = status;
     if (delay.trim() !== (work.delay_note || '')) values.delay_note = delay.trim() || null;
 
@@ -280,12 +279,11 @@ export default function DepartmentHeadWorkspace() {
           `[${departmentName(dept, false)}] Delay reason for ${line}`, `[${departmentName(dept, true)}] سبب تأخير ${line}`);
       }
       // Completing also records the date and tells CRM
-      if (toReview) return work.status === 'under_review' ? '' : sendForReview(work, data.staff, isAr);
-      if (finishing) {
+      if (status === 'completed' && work.status !== 'completed') {
         return completeWork({ ...work, employee_id: employeeId }, data.staff, isAr, user?.id);
       }
       return '';
-    }, toReview ? t('Saved and sent for approval, because it is your own work.', 'تم الحفظ وأُرسل للاعتماد لأنه عملك.') : t('Saved.', 'تم الحفظ.'));
+    }, t('Saved.', 'تم الحفظ.'));
     if (ok) setEditing(null);
   };
 
@@ -354,10 +352,10 @@ export default function DepartmentHeadWorkspace() {
 
   const actions = (w: any) => (
     <>
-      {w.status === 'under_review' && (w.employee_id !== user?.id || role === 'manager') && (
+      {w.status === 'under_review' && (
         <>
-          <button type="button" className={PRIMARY} disabled={busy === w.id} onClick={() => approve(w)}><Check size={13} />{t('Approve', 'اعتماد')}</button>
-          <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => setReturning({ work: w, note: '' })}><RotateCcw size={13} />{t('Send back', 'إرجاع')}</button>
+          <button type="button" className={PRIMARY} disabled={busy === w.id} onClick={() => approve(w)}><Check size={13} />{w.employee_id === user?.id ? t('Complete', 'إنجاز') : t('Approve', 'اعتماد')}</button>
+          {w.employee_id !== user?.id && <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => setReturning({ work: w, note: '' })}><RotateCcw size={13} />{t('Send back', 'إرجاع')}</button>}
         </>
       )}
       <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => edit(w)} aria-label={t('Edit', 'تعديل')}><Pencil size={13} /></button>
