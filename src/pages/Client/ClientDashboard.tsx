@@ -22,7 +22,7 @@ import { papersDue, useMyCompany } from '../../utils/clientCompany';
 import { useMyRequests } from '../../utils/clientRequests';
 import { clientDay } from '../../utils/clientText';
 import { filesToSend, needsPayment, useMyWorks } from '../../utils/clientWorks';
-import { openDocument, useDocumentFiles } from '../../utils/documentFiles';
+import { openDocument, useDocumentFiles, versionText } from '../../utils/documentFiles';
 
 const useL = () => {
   const { i18n } = useTranslation();
@@ -68,8 +68,9 @@ const ClientHome = () => {
   const toRate = ratings && (works || []).find(w => w.status === 'completed' && !ratings[w.id] && w.completed_at && Date.now() - Date.parse(w.completed_at) < 30 * 86400000);
   const toPay = (works || []).filter(needsPayment);
   const recent = Object.values(files)
-    .filter(f => f.shared && !f.path.includes('/uploads/'))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    // An older version that was corrected is left out: the corrected one is shown
+    .filter(f => f.shared && !f.path.includes('/uploads/') && !f.replaced_by)
+    .sort((a, b) => (b.issued_at || b.created_at).localeCompare(a.issued_at || a.created_at))
     .slice(0, 3);
 
   const count = (n: number) => (works ? n : '–');
@@ -136,7 +137,8 @@ const ClientHome = () => {
                     >
                       <FileText size={17} className="shrink-0 text-gray-500" />
                       <bdi className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">{f.file_name}</bdi>
-                      <span className="shrink-0 text-xs text-gray-500">{clientDay(f.created_at, isAr)}</span>
+                      {!!f.replaces && <span className="shrink-0 rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-800">{L('Corrected', 'مصححة')} · {versionText(f)}</span>}
+                      <span className="shrink-0 text-xs text-gray-500">{clientDay(f.issued_at || f.created_at, isAr)}</span>
                     </button>
                   </li>
                 ))}

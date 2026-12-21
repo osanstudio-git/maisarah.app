@@ -1,6 +1,6 @@
 import {
   Activity, AlertOctagon, BarChart2, Briefcase, Building2, Calendar, ClipboardCheck, Clock, CreditCard, DoorOpen,
-  FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Layers, MessageCircle, Send, Star,
+  Eye, FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Layers, MessageCircle, Send, Star,
   Target, UserPlus, Users, Wallet,
 } from 'lucide-react';
 
@@ -98,6 +98,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
 
         { section: L('Reports', 'التقارير'), title: L('Reports', 'التقارير'), icon: FileBarChart, path: '/manager/reports' },
         { title: L('Activity Log', 'سجل النشاطات'), icon: FileText, path: '/manager/activity-log' },
+        { title: L('Who opened files', 'من فتح الملفات'), icon: Eye, path: '/manager/file-opens' },
       ];
     case 'hr':
       return [

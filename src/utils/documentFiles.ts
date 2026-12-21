@@ -41,6 +41,13 @@ export async function signStoredUrl<T extends string | undefined | null>(url: T)
   return path ? (await signedUrl(path)) || url : url;
 }
 
+/** Writes down that a file was opened, so the office knows a client saw it. Never blocks the opening. */
+export function logFileOpen(path: string, how: 'view' | 'download' = 'view') {
+  try {
+    void Promise.resolve(supabase.rpc('log_file_open', { p_path: path, p_how: how })).catch(() => undefined);
+  } catch { /* the log is not important enough to stop the file */ }
+}
+
 /** Opens a file in a new tab. False when the person may not open it. */
 export async function openDocument(path: string, bucket = BUCKET): Promise<boolean> {
   // The tab is opened at once, or the browser blocks it
@@ -50,6 +57,7 @@ export async function openDocument(path: string, bucket = BUCKET): Promise<boole
     tab?.close();
     return false;
   }
+  if (bucket === BUCKET) logFileOpen(path, 'view');
   if (tab) {
     tab.opener = null;
     tab.location.href = url;
@@ -60,6 +68,7 @@ export async function openDocument(path: string, bucket = BUCKET): Promise<boole
 export async function downloadDocument(path: string, name: string): Promise<boolean> {
   const url = await signedUrl(path, name);
   if (!url) return false;
+  logFileOpen(path, 'download');
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
@@ -86,6 +95,24 @@ export interface DocumentFile {
   file_name: string;
   shared: boolean;
   created_at: string;
+  /** 1 when first shared with the client, 2 and up for corrected versions */
+  version?: number | null;
+  /** When it was shared with the client */
+  issued_at?: string | null;
+  /** The older version this one corrects */
+  replaces?: string | null;
+  /** The newer version that corrects this one */
+  replaced_by?: string | null;
+}
+
+/** "v2", or '' for a file that was never shared */
+export const versionText = (f?: Pick<DocumentFile, 'version'> | null) => (f?.version ? `v${f.version}` : '');
+
+/** Staff send a corrected version of a shared file. The new file must already be uploaded into the same folder. */
+export async function shareCorrectedVersion(oldPath: string, newPath: string, name: string): Promise<DocumentFile> {
+  const { data, error } = await supabase.rpc('share_corrected_version', { p_old: oldPath, p_new: newPath, p_name: name });
+  if (error) throw new Error(error.message);
+  return data as DocumentFile;
 }
 
 /** Real names of one company's files, and which of them the client may see */

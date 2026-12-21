@@ -53,6 +53,7 @@ const DSRRegister = lazy(() => import('./pages/Accountant/DSRRegister'));
 const ManagerDashboard = lazy(() => import('./pages/Manager/ManagerDashboard'));
 const EmployeeManagement = lazy(() => import('./pages/Manager/EmployeeManagement'));
 const ActivityLog = lazy(() => import('./pages/Manager/ActivityLog'));
+const FileOpens = lazy(() => import('./pages/Manager/FileOpens'));
 const DepartmentPerformance = lazy(() => import('./pages/Manager/DepartmentPerformance'));
 const ManagerServiceTracker = lazy(() => import('./pages/Manager/ServiceTracker'));
 const ClientManagement = lazy(() => import('./pages/Manager/ClientManagement'));
@@ -170,6 +171,7 @@ function App() {
               <Route path="/manager/approvals" element={<ExecutiveApprovals />} />
               <Route path="/manager/reports" element={<ExecutiveReports />} />
               <Route path="/manager/activity-log" element={<ActivityLog />} />
+              <Route path="/manager/file-opens" element={<FileOpens />} />
               <Route path="/manager/messages" element={<ManagerMessages />} />
               <Route path="/manager/documents" element={<DocumentVault />} />
             </Route>

@@ -11,12 +11,12 @@ import { MessageBar } from '../../components/common/uiParts';
 import { clientDay, friendlyError } from '../../utils/clientText';
 import { checkClientFile, CLIENT_FILE_TYPES } from '../../utils/fileCheck';
 import {
-  BUCKET, downloadDocument, formatSize, MAX_DOCUMENT_MB, openDocument, storageName,
-  uploadDocument, useDocumentFiles,
+  BUCKET, type DocumentFile, downloadDocument, formatSize, MAX_DOCUMENT_MB, openDocument, storageName,
+  uploadDocument, useDocumentFiles, versionText,
 } from '../../utils/documentFiles';
 import { isFolderPlaceholder } from '../../utils/companyFolder';
 
-interface Item { path: string; name: string; size?: number; created_at?: string }
+interface Item { path: string; name: string; size?: number; created_at?: string; file?: DocumentFile }
 
 const DocumentVault = () => {
   const { i18n } = useTranslation();
@@ -64,8 +64,8 @@ const DocumentVault = () => {
   const fromOffice: Item[] = [
     ...Object.values(files)
       .filter(f => f.shared && !f.path.includes('/uploads/'))
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      .map(f => ({ path: f.path, name: f.file_name, created_at: f.created_at })),
+      .sort((a, b) => (b.issued_at || b.created_at).localeCompare(a.issued_at || a.created_at))
+      .map(f => ({ path: f.path, name: f.file_name, created_at: f.issued_at || f.created_at, file: f })),
     ...reports,
   ];
 
@@ -97,6 +97,27 @@ const DocumentVault = () => {
 
   const cannotOpen = () => setMessage({ ok: false, text: L('Could not open the file.', 'تعذر فتح الملف.') });
 
+  /** "v2", and "Replaced by v3" when the office sent a corrected version */
+  const versionBadge = (f: Item) => {
+    if (!f.file?.version) return undefined;
+    const newer = f.file.replaced_by ? files[f.file.replaced_by] : undefined;
+    return (
+      <span className="flex flex-wrap items-center gap-1">
+        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-700">{versionText(f.file)}</span>
+        {f.file.replaced_by ? (
+          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+            {L(`Replaced by ${versionText(newer) || 'a newer version'}`, `استُبدل بـ ${versionText(newer) || 'نسخة أحدث'}`)}
+          </span>
+        ) : f.file.replaces ? (
+          <span className="rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-800">{L('Corrected version', 'نسخة مصححة')}</span>
+        ) : null}
+      </span>
+    );
+  };
+  const dateText = (f: Item) => f.file?.issued_at
+    ? L(`Issued ${clientDay(f.file.issued_at, isAr)}`, `صدر ${clientDay(f.file.issued_at, isAr)}`)
+    : clientDay(f.created_at, isAr);
+
   const section = (title: string, list: Item[], empty: string) => (
     <section className="space-y-2">
       <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
@@ -111,7 +132,8 @@ const DocumentVault = () => {
               key={f.path}
               isAr={isAr}
               title={nameOf(f)}
-              detail={[formatSize(f.size), clientDay(f.created_at, isAr)].filter(Boolean).join(' · ')}
+              badge={versionBadge(f)}
+              detail={[formatSize(f.size), dateText(f)].filter(Boolean).join(' · ')}
               onView={async () => { if (!(await openDocument(f.path))) cannotOpen(); }}
               onDownload={async () => { if (!(await downloadDocument(f.path, nameOf(f)))) cannotOpen(); }}
             />
