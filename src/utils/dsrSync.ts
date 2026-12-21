@@ -748,12 +748,18 @@ function balanceColumns(e: Pick<DSREntry, 'status' | 'amount' | 'total_agreed_am
   return { total_agreed_amount: Number(e.total_agreed_amount ?? e.amount) || 0, remaining_balance: remaining };
 }
 
-/** Update a DSR row in the cloud; a column that does not exist yet is skipped instead of failing the whole save. */
+/** Message when the database saved nothing: the line is gone or this person may not change it. */
+export const DSR_NOT_SAVED = 'Not saved: you do not have permission to change this line, or it was removed.';
+
+/**
+ * Update a DSR row in the cloud; a column that does not exist yet is skipped instead of failing the whole save.
+ * The database answers "no error" even when its rules let no row change, so the changed rows are counted.
+ */
 async function updateCloudRow(id: string, payload: Record<string, any>): Promise<{ message: string } | null> {
   const body = { ...payload };
   for (let attempt = 0; attempt < 10; attempt++) {
-    const { error } = await supabase.from('dsr_entries').update(body).eq('id', id);
-    if (!error) return null;
+    const { data, error } = await supabase.from('dsr_entries').update(body).eq('id', id).select('id');
+    if (!error) return Array.isArray(data) && data.length === 0 ? { message: DSR_NOT_SAVED } : null;
     const badCol = extractMissingColumnName(error.message);
     if (badCol && badCol in body) { delete body[badCol]; continue; }
     return { message: error.message };
