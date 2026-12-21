@@ -28,6 +28,7 @@ import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
+import { CrOnlyHint } from '../../components/dsr/CrOnlyHint';
 import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { getAllDepartments, getDepartmentById } from '../../config/departments';
@@ -1669,6 +1670,7 @@ export default function DSRRegister() {
                       setNewForm(prev => ({ ...prev, company_name: c.company_name, cr_number: prev.cr_number || (c.cr_number || '').replace(/\D/g, '').slice(0, 7) }));
                     }}
                   />
+                  {!referredBy && <CrOnlyHint name={newForm.company_name} cr={newForm.cr_number} partnerName={newForm.b2b_partner_name} clients={allClients} isAr={isAr} />}
                 </div>
 
                 {referredBy ? (

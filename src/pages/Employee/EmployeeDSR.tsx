@@ -33,6 +33,7 @@ import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import { useFormDraft } from '../../hooks/useFormDraft';
 import { DraftBanner } from '../../components/common/DraftBanner';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
+import { CrOnlyHint } from '../../components/dsr/CrOnlyHint';
 import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, syncCrAfterEdit, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
@@ -1397,6 +1398,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                     }}
                     onPick={handleClientPick}
                   />
+                  {!referredBy && <CrOnlyHint name={newForm.company_name} cr={newForm.cr_number} partnerName={newForm.b2b_partner_name} clients={allClients} isAr={isAr} />}
                 </div>
                 {referredBy ? (
                   <p className="sm:col-span-2 self-center rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
