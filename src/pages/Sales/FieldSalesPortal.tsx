@@ -15,6 +15,7 @@ import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices } fr
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { dayOf, readAll, thisMonth } from '../../utils/officeReport';
 import { wonValues } from '../../utils/wonValue';
+import { totalsOf, useSalesFigures } from '../../utils/salesFigures';
 import { encodeLeadNotes, LEAD_STAGES, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
 import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT_IDS, useServiceList } from '../../utils/serviceCatalog';
 
@@ -243,6 +244,10 @@ export default function FieldSalesPortal() {
   const listedCalls = inFilter(callFilter).filter(l => !callQuery || `${l.contact} ${l.company} ${l.phone} ${l.email}`.toLowerCase().includes(callQuery));
   const calledToday = numbers.filter(l => dayOf(l.call!.at) === today());
   const wonThisMonth = mine.filter(l => l.stage === 'won' && l.closed.startsWith(thisMonth()));
+  // Won deals and the money Accounts verified (sales_figures.sql). Until it is run, the lead values are shown.
+  const figures = useSalesFigures({ team: !salesOnly, reloadKey: leads });
+  const totals = totalsOf(figures.deals);
+  const omr = (v: number) => `OMR ${v.toFixed(3)}`;
 
   const q = search.trim().toLowerCase();
   const owners = Array.from(new Set(real.map(l => l.owner).filter(Boolean))).sort();
@@ -641,13 +646,15 @@ export default function FieldSalesPortal() {
 
       {dashboard && (
         <>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <div className={`grid grid-cols-2 gap-2 ${figures.ready ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
             {card(t('To call', 'للاتصال'), toCall.length, () => openLeads('calls'), toCall.length > 0)}
             {card(t('Follow-ups due', 'متابعات مستحقة'), due.length, () => openLeads('mine'), due.length > 0)}
             {card(t('My open leads', 'فرصي المفتوحة'), mine.filter(isOpen).length, () => openLeads('mine'))}
             {card(t('Quotations asked', 'عروض أسعار مطلوبة'), mine.filter(l => isOpen(l) && quotes[l.id]).length, () => openLeads('mine'))}
-            {card(t('Won this month', 'المكسوبة هذا الشهر'), wonThisMonth.length, () => openLeads('mine', 'won'))}
-            {card(t('Won value', 'قيمة المكسوب'), `OMR ${wonThisMonth.reduce((sum, l) => sum + l.value, 0).toFixed(3)}`)}
+            {card(t('Won this month', 'المكسوبة هذا الشهر'), figures.ready ? totals.wonCount : wonThisMonth.length, () => openLeads('mine', 'won'))}
+            {card(t('Won value', 'قيمة المكسوب'), figures.ready ? omr(totals.wonValue) : omr(wonThisMonth.reduce((sum, l) => sum + l.value, 0)))}
+            {figures.ready && card(t('Collected this month', 'المحصّل هذا الشهر'), omr(totals.collectedInMonth))}
+            {figures.ready && card(t('Waiting for payment', 'بانتظار الدفع'), omr(totals.waiting))}
             {card(t('Visits this week', 'زيارات الأسبوع'), weekVisits, () => openLeads('visits'))}
             {card(t('Works in progress', 'أعمال قيد التنفيذ'), works.filter(w => !workDone(w.status)).length, () => openLeads('works'))}
           </div>
@@ -665,6 +672,39 @@ export default function FieldSalesPortal() {
             </div>
           </div>
 
+          {figures.ready && (
+            <div className={CARD}>
+              <p className="text-xs font-black text-gray-900">{t('My won deals', 'صفقاتي المكسوبة')}</p>
+              <p className="mb-2 text-[11px] font-medium text-gray-500">
+                {t('Collected counts only payments Accounts verified.', 'المحصّل يشمل فقط الدفعات التي تحقق منها المحاسب.')}
+                {totals.checking > 0 && ` ${t('Being checked', 'قيد التحقق')}: ${omr(totals.checking)}.`}
+              </p>
+              {figures.deals.length === 0 ? (
+                <p className="text-xs font-medium text-gray-400">{t('No won deals yet.', 'لا توجد صفقات مكسوبة بعد.')}</p>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {figures.deals.filter(d => d.won_in_month || d.amount - d.collected > 0).slice(0, 15).map(d => {
+                    const left = Math.max(d.amount - d.collected, 0);
+                    return (
+                      <div key={d.deal_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-xs">
+                        <span className="min-w-0">
+                          <span className="block truncate font-bold text-gray-900">{d.company || d.ref}</span>
+                          <span className="block text-gray-500">{[d.kind === 'quotation' ? d.ref : t('Lead', 'فرصة'), d.won_at ? dayOf(d.won_at) : ''].filter(Boolean).join(' · ')}</span>
+                        </span>
+                        <span className="flex flex-wrap gap-x-3 tabular-nums">
+                          <span className="text-gray-900">{omr(d.amount)}</span>
+                          <span className="text-green-700">{t('Collected', 'محصّل')} {omr(d.collected)}</span>
+                          {d.checking > 0 && <span className="text-amber-700">{t('Checking', 'قيد التحقق')} {omr(d.checking)}</span>}
+                          {left > 0 && <span className="font-bold text-[#A11212]">{t('Left', 'متبقٍ')} {omr(left)}</span>}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className={CARD}>
             <p className="mb-2 text-xs font-black text-gray-900">{t('Needs attention today', 'يحتاج متابعة اليوم')}</p>
             {attention.length === 0 && <p className="text-xs font-medium text-gray-400">{t('Nothing is waiting. Well done.', 'لا شيء بالانتظار.')}</p>}
@@ -680,6 +720,34 @@ export default function FieldSalesPortal() {
               ))}
             </div>
           </div>
+
+          {!salesOnly && figures.team.length > 0 && (
+            <div className={CARD}>
+              <p className="mb-2 text-xs font-black text-gray-900">{t('Sales by person, this month', 'المبيعات حسب الشخص، هذا الشهر')}</p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-[10px] uppercase tracking-wide text-gray-400">
+                      {[t('Person', 'الشخص'), t('Won', 'مكسوبة'), t('Won value', 'قيمة المكسوب'), t('Collected', 'المحصّل'), t('Waiting', 'بانتظار الدفع')].map(h => (
+                        <th key={h} className="py-1.5 pe-3 text-start font-bold">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {figures.team.map(p => (
+                      <tr key={p.person}>
+                        <td className="py-1.5 pe-3 font-bold text-gray-900">{p.person_name}</td>
+                        <td className="py-1.5 pe-3 tabular-nums">{p.won_count}</td>
+                        <td className="py-1.5 pe-3 tabular-nums">{omr(p.won_value)}</td>
+                        <td className="py-1.5 pe-3 tabular-nums text-green-700">{omr(p.collected_in_month)}</td>
+                        <td className="py-1.5 pe-3 tabular-nums text-[#A11212]">{omr(p.waiting)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {!salesOnly && owners.length > 0 && (
             <div className={CARD}>

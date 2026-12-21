@@ -120,6 +120,10 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   const [cancelFor, setCancelFor] = useState('');
   const [showDone, setShowDone] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  /** Approved quotations of this client that no work comes from yet */
+  const [openQuotes, setOpenQuotes] = useState<{ id: string; quote_number: string; total_amount: number }[]>([]);
+  /** The quotation the new works come from, so the sales figures and payments follow it */
+  const [quoteId, setQuoteId] = useState('');
 
   const client = clients.find(c => c.id === clientId);
   const clientName = client?.companyName || client?.name || '';
@@ -133,11 +137,19 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   }, []);
 
   const loadClient = useCallback(async (id: string) => {
-    if (!id) { setWorks([]); setLines([]); setSupervisorId(''); return; }
-    const [svc, row] = await Promise.all([
+    if (!id) { setWorks([]); setLines([]); setSupervisorId(''); setOpenQuotes([]); setQuoteId(''); return; }
+    const [svc, row, quotes] = await Promise.all([
       supabase.from('services').select('*').eq('client_id', id).order('created_at', { ascending: false }),
       supabase.from('clients').select('*').eq('id', id).maybeSingle(),
+      supabase.from('quotations').select('*').eq('client_id', id),
     ]);
+    // approved (or accepted by the client in the portal), and no work made from it yet
+    const used = new Set((svc.data || []).map((w: any) => w.quotation_id).filter(Boolean));
+    const open = ((quotes.data as any[]) || [])
+      .filter(q => (['approved', 'accepted'].includes(String(q.status || '').toLowerCase()) || q.client_decision === 'accepted') && !used.has(q.id))
+      .map(q => ({ id: q.id, quote_number: q.quote_number || '', total_amount: Number(q.total_amount ?? q.subtotal ?? 0) }));
+    setOpenQuotes(open);
+    setQuoteId(open.length === 1 ? open[0].id : '');
     if (svc.error) setMessage({ ok: false, text: `Could not load works: ${svc.error.message}` });
     // A department head sees only their own department's works
     setWorks((svc.data || []).filter((w: any) => w.status !== 'cancelled' && (!lock || departmentOfJob(w) === lock)));
@@ -343,9 +355,14 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         budget: fee,
         duration_type: cycle,
         payment_status: 'unpaid',
+        ...(quoteId ? { quotation_id: quoteId } : {}),
       };
 
       let res = await supabase.from('services').insert([payload]).select('id').single();
+      if (res.error && quoteId && /quotation_id/.test(res.error.message)) {
+        delete payload.quotation_id;
+        res = await supabase.from('services').insert([payload]).select('id').single();
+      }
       if (res.error && /charge_amount|duration_type|payment_status/.test(res.error.message)) {
         const { charge_amount, duration_type, payment_status, ...basic } = payload;
         res = await supabase.from('services').insert([basic]).select('id').single();
@@ -542,6 +559,17 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
           {/* 2. New work */}
           <form onSubmit={assign} className={`${CARD} space-y-3`}>
             <h4 className="text-xs font-black uppercase tracking-wide text-[#A11212]">{t('New work', 'عمل جديد')}</h4>
+
+            {openQuotes.length > 0 && (
+              <div>
+                <label className={LABEL} htmlFor="combo-quote">{t('From quotation', 'من عرض السعر')}</label>
+                <select id="combo-quote" value={quoteId} onChange={e => setQuoteId(e.target.value)} className={FIELD}>
+                  <option value="">{t('Not from a quotation', 'ليس من عرض سعر')}</option>
+                  {openQuotes.map(q => <option key={q.id} value={q.id}>{[q.quote_number, `OMR ${q.total_amount.toFixed(3)}`].filter(Boolean).join(' · ')}</option>)}
+                </select>
+                <p className="mt-1 text-[11px] text-gray-500">{t('The work and its payments then count for the sales person of this quotation.', 'يُحسب العمل ودفعاته لمسؤول المبيعات صاحب هذا العرض.')}</p>
+              </div>
+            )}
 
             {rows.map(row => {
               const hasTeam = !row.department || staff.some(s => s.departments.includes(row.department));
