@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CalendarDays, Check, FileText, Loader2, RotateCcw, X } from 'lucide-react';
+import { Briefcase, CalendarDays, Check, FileText, Loader2, RotateCcw, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
+import type { StaffMember } from '../../utils/assignWork';
+import { completeWork, loadManagerReviews, sendBack, type ManagerReview } from '../../utils/workReview';
+import JobDeliverableManager from '../../components/crm/JobDeliverableManager';
 import { requestTypeName, saveDecision, type Decision } from '../../utils/staffRequests';
 
 interface LeaveRow extends Decision {
@@ -31,7 +34,7 @@ interface RequestRow extends Decision {
 interface Person { name: string; loginId: string }
 interface Balance { employee_id: string; annual?: number | null; sick?: number | null; set_at?: string | null }
 
-type Kind = 'all' | 'leave' | 'request';
+type Kind = 'all' | 'leave' | 'request' | 'work';
 type State = 'waiting' | 'approved' | 'rejected' | 'with_hr';
 type Item =
   | { kind: 'leave'; key: string; row: LeaveRow; state: State; date: string }
@@ -63,6 +66,7 @@ export default function ExecutiveApprovals() {
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [people, setPeople] = useState<Record<string, Person>>({});
+  const [reviews, setReviews] = useState<{ works: ManagerReview[]; staff: StaffMember[]; error: string }>({ works: [], staff: [], error: '' });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -73,11 +77,12 @@ export default function ExecutiveApprovals() {
   const [saving, setSaving] = useState('');
 
   const load = useCallback(async () => {
-    const [leave, bal, prof, hr] = await Promise.all([
+    const [leave, bal, prof, hr, review] = await Promise.all([
       supabase.from('hr_leave_requests').select('*').order('created_at', { ascending: false }),
       supabase.from('hr_leave_balances').select('*'),
       supabase.from('profiles').select('id, full_name, email'),
       supabase.from('hr_employees').select('*'),
+      loadManagerReviews(),
     ]);
 
     // An id in HR records may be a login id or an HR employee id
@@ -93,9 +98,10 @@ export default function ExecutiveApprovals() {
 
     // Keep what is already on screen when a reload fails
     if (!leave.error) setLeaves((leave.data as LeaveRow[]) || []);
+    if (!review.error) setReviews(review);
     setBalances((bal.data as Balance[]) || []);
     setPeople(map);
-    setLoadError((leave.error || prof.error)?.message || '');
+    setLoadError((leave.error || prof.error)?.message || review.error);
     setLoading(false);
   }, []);
 
@@ -107,7 +113,7 @@ export default function ExecutiveApprovals() {
       timer = setTimeout(() => void load(), 500);
     };
     const channel = supabase.channel('manager-approvals-live');
-    ['hr_leave_requests', 'hr_leave_balances', 'profiles']
+    ['hr_leave_requests', 'hr_leave_balances', 'profiles', 'services']
       .forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh));
     channel.subscribe();
     return () => {
@@ -135,6 +141,7 @@ export default function ExecutiveApprovals() {
   const waiting = ofKind.filter(i => i.state === 'waiting').sort((a, b) => a.date.localeCompare(b.date));
   const history = ofKind.filter(i => i.state !== 'waiting').sort((a, b) => String(b.row.decided_at || b.date).localeCompare(String(a.row.decided_at || a.date)));
   const shown = tab === 'waiting' ? waiting : history;
+  const works = kind === 'all' || kind === 'work' ? reviews.works : [];
 
   /** Leave days left, and who else is away on the same dates */
   const leaveFacts = (l: LeaveRow) => {
@@ -199,6 +206,20 @@ export default function ExecutiveApprovals() {
     setSaving('');
   };
 
+  /** A head's own work: the manager approves it or sends it back with a note */
+  const decideWork = async (work: ManagerReview, approve: boolean, note = '') => {
+    setSaving(work.id);
+    setNotice(null);
+    const error = approve ? await completeWork(work, reviews.staff, isAr, user?.id) : await sendBack(work, note, isAr);
+    setNotice(error ? { text: error, bad: true } : { text: approve ? L('Work approved and completed.', 'تم اعتماد العمل وإنجازه.') : L('Sent back with your note.', 'أُعيد مع ملاحظتك.') });
+    if (!error) {
+      setRejecting('');
+      setReason('');
+      await load();
+    }
+    setSaving('');
+  };
+
   const undo = (item: Item) => {
     if (window.confirm(L(`Undo the decision on ${nameOf(item.row.employee_id)}'s ${titleOf(item)}?`, `التراجع عن القرار بخصوص ${titleOf(item)} للموظف ${nameOf(item.row.employee_id)}؟`))) {
       void decide(item, 'Pending');
@@ -224,7 +245,7 @@ export default function ExecutiveApprovals() {
     <div className="mx-auto max-w-4xl space-y-4 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-lg border border-gray-200 bg-white p-0.5">
-          {([['waiting', L('Waiting', 'بالانتظار'), waiting.length], ['history', L('History', 'السجل'), history.length]] as const).map(([id, text, count]) => (
+          {([['waiting', L('Waiting', 'بالانتظار'), waiting.length + works.length], ['history', L('History', 'السجل'), history.length]] as const).map(([id, text, count]) => (
             <button key={id} type="button" onClick={() => { setTab(id); setRejecting(''); }} className={`rounded-md px-4 py-1.5 text-sm font-medium cursor-pointer ${tab === id ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
               {text} ({count})
             </button>
@@ -232,6 +253,7 @@ export default function ExecutiveApprovals() {
         </div>
         <select aria-label={L('Type', 'النوع')} value={kind} onChange={e => setKind(e.target.value as Kind)} className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#A11212] cursor-pointer">
           <option value="all">{L('All types', 'كل الأنواع')}</option>
+          <option value="work">{L('Works', 'الأعمال')}</option>
           <option value="leave">{L('Leave', 'الإجازات')}</option>
         </select>
       </div>
@@ -239,7 +261,47 @@ export default function ExecutiveApprovals() {
       {loadError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{L('Some data could not be loaded: ', 'تعذر تحميل بعض البيانات: ')}{loadError}</p>}
       {notice && <p role="status" className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${notice.bad ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-green-200 bg-green-50 text-green-800'}`}>{notice.text}</p>}
 
-      {shown.length === 0 && (
+      {tab === 'waiting' && works.map(work => {
+        const busy = saving === work.id;
+        const worker = reviews.staff.find(s => s.id === work.employee_id)?.name || nameOf(work.employee_id || '');
+        return (
+          <article key={work.id} className={`${card} p-4`}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-[#A11212]"><Briefcase size={16} /></span>
+                <div className="min-w-0">
+                  <h2 className="font-semibold text-gray-900"><bdi>{work.title}</bdi></h2>
+                  <p className="text-sm text-gray-600"><bdi>{work.clients?.company_name || '—'}</bdi> · <bdi>{worker}</bdi></p>
+                </div>
+              </div>
+              {badge('waiting')}
+            </div>
+            <p className="mt-2 text-sm text-gray-600">{L('Done by the department head, so it needs your approval.', 'أنجزه رئيس القسم، لذلك يحتاج إلى اعتمادك.')}</p>
+            {work.description && <p className="mt-2 whitespace-pre-line rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{work.description}</p>}
+            <div className="mt-3">
+              <JobDeliverableManager jobId={work.id} clientId={work.client_id} jobTitle={work.title || ''} existingDocuments={work.job_documents} isAr={isAr} />
+            </div>
+            {rejecting === work.id ? (
+              <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (reason.trim()) void decideWork(work, false, reason.trim()); }}>
+                <input autoFocus required value={reason} onChange={e => setReason(e.target.value)} placeholder={L('What needs to be changed?', 'ما الذي يجب تعديله؟')} className="min-w-[200px] flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
+                <button type="button" onClick={() => setRejecting('')} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 cursor-pointer">{L('Back', 'رجوع')}</button>
+                <button type="submit" disabled={busy || !reason.trim()} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white cursor-pointer disabled:opacity-50">{L('Send back', 'إعادة')}</button>
+              </form>
+            ) : (
+              <div className="mt-3 flex justify-end gap-2">
+                <button type="button" disabled={busy} onClick={() => { setRejecting(work.id); setReason(''); }} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 cursor-pointer disabled:opacity-50">
+                  <RotateCcw size={15} /> {L('Send back', 'إعادة')}
+                </button>
+                <button type="button" disabled={busy} onClick={() => void decideWork(work, true)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-5 py-2 text-sm font-medium text-white hover:bg-[#800e0e] cursor-pointer disabled:opacity-50">
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {L('Approve', 'اعتماد')}
+                </button>
+              </div>
+            )}
+          </article>
+        );
+      })}
+
+      {shown.length === 0 && !(tab === 'waiting' && works.length) && (
         <p className={`${card} px-4 py-12 text-center text-sm text-gray-500`}>
           {tab === 'waiting' ? L('Nothing is waiting for you.', 'لا يوجد ما ينتظر قرارك.') : L('No decisions yet.', 'لا توجد قرارات بعد.')}
         </p>

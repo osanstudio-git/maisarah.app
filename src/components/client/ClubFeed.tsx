@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, Clock, ExternalLink, MapPin, Paperclip, User, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
+import { EVENT_COLUMNS, loadMeetingLinks } from '../../utils/clubEvents';
 import { clientLocale } from '../../utils/clientText';
 import { hrConfirm } from '../common/confirm';
 import { MessageBar, Skeleton, StatusBadge } from '../common/uiParts';
@@ -27,6 +28,7 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
   const [posts, setPosts] = useState<Post[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [booked, setBooked] = useState<Set<string>>(new Set());
+  const [links, setLinks] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -36,15 +38,16 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
   const load = useCallback(async () => {
     const [postRes, eventRes, bookingRes] = await Promise.all([
       eventsOnly ? null : supabase.from('club_announcements').select('*').eq('is_active', true).order('published_at', { ascending: false }).limit(50),
-      supabase.from('club_events').select('*').in('status', ['upcoming', 'ongoing']).order('event_date'),
+      supabase.from('club_events').select(EVENT_COLUMNS).in('status', ['upcoming', 'ongoing']).order('event_date'),
       memberId ? supabase.from('club_event_registrations').select('event_id, status').eq('member_id', memberId) : null,
     ]);
     setError(postRes?.error?.message || eventRes.error?.message || bookingRes?.error?.message || '');
     setPosts((postRes?.data || []) as Post[]);
     // An event stays "upcoming" until staff close it, but it can no longer be booked
-    setEvents(((eventRes.data || []) as Event[]).filter(e => e.status === 'ongoing' || new Date(e.event_date) > new Date()));
+    setEvents(((eventRes.data || []) as unknown as Event[]).filter(e => e.status === 'ongoing' || new Date(e.event_date) > new Date()));
     setBooked(new Set((bookingRes?.data || []).filter(b => b.status !== 'cancelled').map(b => b.event_id)));
     setLoading(false);
+    if (memberId) setLinks((await loadMeetingLinks()) || new Map());
   }, [memberId, eventsOnly]);
 
   useEffect(() => {
@@ -80,6 +83,7 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
             : data === 'not_member' ? L('Join the club first to book a seat.', 'انضم إلى النادي أولاً لحجز مقعد.')
               : L('Booking for this event is closed.', 'انتهى التسجيل في هذه الفعالية.'));
     }
+    if (!cancelling) void loadMeetingLinks().then(found => { if (found) setLinks(found); });
     setBooked(all => {
       const next = new Set(all);
       if (cancelling) next.delete(event.id);
@@ -123,8 +127,8 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
           {description && !eventsOnly && <p className="whitespace-pre-line break-words text-sm text-gray-600">{description}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {isBooked && <StatusBadge tone="green"><CheckCircle2 size={12} className="me-1 inline" />{L('Seat booked', 'تم حجز المقعد')}</StatusBadge>}
-            {isBooked && isLink(event.meeting_url) && (
-              <a href={event.meeting_url} target="_blank" rel="noreferrer" className={primaryButton}><Video size={15} />{L('Open meeting link', 'فتح رابط الاجتماع')}</a>
+            {isBooked && isLink(links.get(event.id)) && (
+              <a href={links.get(event.id)} target="_blank" rel="noreferrer" className={primaryButton}><Video size={15} />{L('Open meeting link', 'فتح رابط الاجتماع')}</a>
             )}
             {closed ? <StatusBadge tone="grey">{L('Booking closed', 'انتهى الحجز')}</StatusBadge> : (
               <button type="button" onClick={() => void toggleBooking(event)} disabled={busy === event.id} className={isBooked ? plainButton : primaryButton}>

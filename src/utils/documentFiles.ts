@@ -24,13 +24,14 @@ export const formatDay = (value: string | undefined | null, isAr: boolean) =>
   value ? new Date(value).toLocaleDateString(isAr ? 'ar-OM' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
 /** The storage path inside an old saved link, or '' when it is some other address */
-export function pathFromUrl(url?: string | null): string {
-  const found = /\/storage\/v1\/object\/(?:public|sign)\/documents\/([^?]+)/.exec(url || '');
+export function pathFromUrl(url?: string | null, bucket = BUCKET): string {
+  const found = new RegExp(`/storage/v1/object/(?:public|sign)/${bucket}/([^?]+)`).exec(url || '');
   return found ? decodeURIComponent(found[1]) : '';
 }
 
-export async function signedUrl(path: string, download?: string): Promise<string> {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600, download ? { download } : undefined);
+/** A link that works for one minute: long enough to open the file, too short to pass on */
+export async function signedUrl(path: string, download?: string, bucket = BUCKET): Promise<string> {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60, download ? { download } : undefined);
   return error ? '' : data?.signedUrl || '';
 }
 
@@ -41,10 +42,10 @@ export async function signStoredUrl<T extends string | undefined | null>(url: T)
 }
 
 /** Opens a file in a new tab. False when the person may not open it. */
-export async function openDocument(path: string): Promise<boolean> {
+export async function openDocument(path: string, bucket = BUCKET): Promise<boolean> {
   // The tab is opened at once, or the browser blocks it
   const tab = window.open('', '_blank');
-  const url = await signedUrl(path);
+  const url = await signedUrl(path, undefined, bucket);
   if (!url) {
     tab?.close();
     return false;

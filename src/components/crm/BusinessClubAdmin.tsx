@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as XLSX from 'xlsx';
 import { Download, Edit3, Eye, EyeOff, Loader2, MessageCircle, Plus, QrCode, Search, Trash2, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
+import { EVENT_COLUMNS, loadMeetingLinks } from '../../utils/clubEvents';
 import { EventForm, PostForm } from './club/Forms';
 import { MemberPanel } from './club/MemberPanel';
 import { AttendanceModal } from './club/AttendanceModal';
@@ -46,15 +47,16 @@ export const BusinessClubAdmin = () => {
   const [sharing, setSharing] = useState(false);
 
   const load = useCallback(async () => {
-    const [m, p, e, b] = await Promise.all([
+    const [m, p, e, b, links] = await Promise.all([
       supabase.from('business_club_members').select('*').order('created_at', { ascending: false }),
       supabase.from('club_announcements').select('*').order('published_at', { ascending: false }),
-      supabase.from('club_events').select('*').order('event_date', { ascending: true }),
+      supabase.from('club_events').select(EVENT_COLUMNS).order('event_date', { ascending: true }),
       supabase.from('club_event_registrations').select('id, event_id, member_id, status, registered_at'),
+      loadMeetingLinks(),
     ]);
     setMembers((m.data as ClubMember[]) || []);
     setPosts((p.data as ClubPost[]) || []);
-    setEvents((e.data as ClubEvent[]) || []);
+    setEvents(((e.data || []) as unknown as ClubEvent[]).map(event => (links ? { ...event, meeting_url: links.get(event.id) || null } : event)));
     setBookings((b.data as Booking[]) || []);
     setLoadError((m.error || p.error || e.error || b.error)?.message || '');
     setLoading(false);

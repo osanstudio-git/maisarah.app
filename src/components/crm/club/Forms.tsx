@@ -120,6 +120,8 @@ export function EventForm({ item, isAr, onClose, onSaved }: Props<ClubEvent>) {
       event_date: new Date(form.event_date).toISOString(),
       registration_deadline: form.registration_deadline ? new Date(form.registration_deadline).toISOString() : null,
       max_attendees: Number(form.max_attendees) || null,
+      // The saved link could not be read: leave it as it is unless a new one is typed
+      ...(item && item.meeting_url === undefined && !form.meeting_url ? { meeting_url: undefined } : {}),
     };
     const { error: saveError } = item
       ? await supabase.from('club_events').update(payload).eq('id', item.id)

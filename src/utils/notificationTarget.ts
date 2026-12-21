@@ -18,7 +18,7 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
   switch (n.ref_table) {
     case 'services':
       if (role === 'client') return '/client/works';
-      if (!n.ref_id) return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : null;
+      if (!n.ref_id) return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : role === 'manager' ? '/manager/approvals' : null;
       return ['employee', 'crm', 'sales', 'department_head'].includes(role || '') ? `/employee/tasks?task=${n.ref_id}` : null;
     case 'crm_leads':
       return role === 'sales' ? '/sales' : role === 'crm' ? '/crm/leads' : null;
@@ -41,7 +41,7 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       return '/employee/hr?tab=overview';
     default:
       // older work notices had no table
-      if (n.type === 'job_assigned') return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : null;
+      if (n.type === 'job_assigned') return role === 'department_head' ? '/hod/works' : role === 'sales' ? '/sales' : role === 'manager' ? '/manager/approvals' : null;
       return null;
   }
 }

@@ -241,7 +241,9 @@ export default function HRRecruitment() {
   const openCv = async (c: Candidate) => {
     if (!c.resume_url) return;
     const path = cvPath(c);
-    if (path) { if (!(await openDocument(path))) say(L('Could not open the CV. You may not have permission.', 'تعذر فتح السيرة الذاتية. قد لا تملك الصلاحية.'), 'error'); }
+    // Older CVs are in their own private folder
+    const oldPath = path ? '' : pathFromUrl(c.resume_url, 'resumes');
+    if (path || oldPath) { if (!(await (path ? openDocument(path) : openDocument(oldPath, 'resumes')))) say(L('Could not open the CV. You may not have permission.', 'تعذر فتح السيرة الذاتية. قد لا تملك الصلاحية.'), 'error'); }
     else window.open(c.resume_url, '_blank', 'noopener');
   };
 

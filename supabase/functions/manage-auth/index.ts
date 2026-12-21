@@ -162,7 +162,7 @@ Deno.serve(async (req) => {
 
       // Ensure bucket exists
       try {
-        await supabaseAdmin.storage.createBucket(bucket, { public: true })
+        await supabaseAdmin.storage.createBucket(bucket, { public: false })
       } catch { }
 
       const binaryStr = atob(file_base64)
@@ -288,8 +288,13 @@ Deno.serve(async (req) => {
       }
       return ''
     }
+    // A new password for a login that already exists locks its owner out, so few people may set one
+    const mayResetPassword = isAdmin || own.roles.includes('crm')
+    const hasLogin = 'This client already has a login. Ask CRM, HR or the manager to send a new password.'
+
     const refused = refusal(await readAccount(supabaseAdmin, existingProfile?.id || null, cleanEmail))
     if (refused) return deny(403, refused)
+    if (existingProfile?.id && password && !mayResetPassword) return deny(403, hasLogin)
 
     if (existingProfile?.id) {
       userId = existingProfile.id
@@ -335,6 +340,7 @@ Deno.serve(async (req) => {
               hasStaffRecord: known.hasStaffRecord
             })
             if (stillRefused) return deny(403, stillRefused)
+            if (password && !mayResetPassword) return deny(403, hasLogin)
             userId = matched.id
             if (password) {
               await supabaseAdmin.auth.admin.updateUserById(userId, { password })

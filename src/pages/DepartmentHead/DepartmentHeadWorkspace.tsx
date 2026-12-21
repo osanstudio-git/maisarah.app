@@ -16,7 +16,7 @@ import { dsrCollectedAmount, dsrCollectedDate, fetchCloudDSREntries, type DSREnt
 import { dayOf, owedOn, readAll, thisMonth } from '../../utils/officeReport';
 import { SERVICE_DEPARTMENT_IDS } from '../../utils/serviceCatalog';
 import { workDays, isOpenOld } from '../../utils/workAge';
-import { completeWork, saveWork, sendBack } from '../../utils/workReview';
+import { canComplete, completeWork, saveWork, sendBack, sendForReview } from '../../utils/workReview';
 import { clientAnswered, isWaiting, reasonText, waitingDays } from '../../utils/workWaiting';
 
 /**
@@ -252,6 +252,14 @@ export default function DepartmentHeadWorkspace() {
       description: notes.trim() || null,
       employee_id: employeeId || null,
     };
+    const finishing = status === 'completed' && work.status !== 'completed';
+    // A head's own work is approved by someone else: it is sent for review instead
+    const toReview = finishing && !canComplete(work, data.staff, user?.id);
+    if (finishing && moved && (toReview || !canComplete({ ...work, employee_id: employeeId }, data.staff, user?.id))) {
+      setMessage({ ok: false, text: t('Change the employee first and save. A work you did yourself is approved by the manager.', 'غيّر الموظف أولاً ثم احفظ. العمل الذي أنجزته بنفسك يعتمده المدير.') });
+      setEditing(null);
+      return;
+    }
     if (status !== work.status && status !== 'completed') values.status = status;
     if (delay.trim() !== (work.delay_note || '')) values.delay_note = delay.trim() || null;
 
@@ -272,11 +280,12 @@ export default function DepartmentHeadWorkspace() {
           `[${departmentName(dept, false)}] Delay reason for ${line}`, `[${departmentName(dept, true)}] سبب تأخير ${line}`);
       }
       // Completing also records the date and tells CRM
-      if (status === 'completed' && work.status !== 'completed') {
+      if (toReview) return work.status === 'under_review' ? '' : sendForReview(work, data.staff, isAr);
+      if (finishing) {
         return completeWork({ ...work, employee_id: employeeId }, data.staff, isAr, user?.id);
       }
       return '';
-    }, t('Saved.', 'تم الحفظ.'));
+    }, toReview ? t('Saved and sent for approval, because it is your own work.', 'تم الحفظ وأُرسل للاعتماد لأنه عملك.') : t('Saved.', 'تم الحفظ.'));
     if (ok) setEditing(null);
   };
 

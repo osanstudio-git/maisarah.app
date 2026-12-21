@@ -1,9 +1,11 @@
 import { supabase } from '../lib/supabaseClient';
-import { departmentOfJob, sendWorkNotices, type StaffMember } from './assignWork';
+import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from './assignWork';
 
 /**
  * Finishing a work: the employee sends it for review and the department head approves it or
- * sends it back. With no head, or when the work is the head's own, the employee completes it.
+ * sends it back. The head's own work is approved by another head of the department, or by the
+ * manager. With no head, the employee completes it.
+ * The database checks the same rule (can_approve_work in portal_security_fixes.sql).
  */
 
 export interface ReviewJob {
@@ -15,11 +17,52 @@ export interface ReviewJob {
   clients?: { company_name?: string | null; assigned_employee_id?: string | null } | null;
 }
 
+export interface ManagerReview extends ReviewJob {
+  description?: string | null;
+  updated_at?: string | null;
+  job_documents?: any[] | null;
+}
+
+/** The heads of the department this work belongs to */
+export function headsOf(job: ReviewJob, staff: StaffMember[]): StaffMember[] {
+  const department = departmentOfJob(job);
+  return staff.filter(s => s.headOf.includes(department));
+}
+
 /** Who has to approve this work. Empty when nobody does. */
 export function reviewersOf(job: ReviewJob, staff: StaffMember[]): StaffMember[] {
-  const department = departmentOfJob(job);
-  const heads = staff.filter(s => s.headOf.includes(department));
-  return heads.some(h => h.id === job.employee_id) ? [] : heads;
+  const heads = headsOf(job, staff);
+  const worker = heads.find(h => h.id === job.employee_id);
+  if (!worker) return heads;
+  if (worker.roles.includes('manager')) return [];
+  const others = heads.filter(h => h !== worker);
+  return others.length ? others : staff.filter(s => s.roles.includes('manager'));
+}
+
+/** A head's own work that only the manager can approve */
+export const needsManager = (job: ReviewJob, staff: StaffMember[]): boolean => {
+  const heads = headsOf(job, staff);
+  return heads.length === 1 && heads[0].id === job.employee_id && !heads[0].roles.includes('manager');
+};
+
+/** May this person complete the work, or does someone else have to approve it? */
+export function canComplete(job: ReviewJob, staff: StaffMember[], userId?: string): boolean {
+  if (staff.some(s => s.id === userId && s.roles.includes('manager'))) return true;
+  const heads = headsOf(job, staff);
+  return !heads.length || (userId !== job.employee_id && heads.some(h => h.id === userId));
+}
+
+/** Works waiting for the manager: sent for review by a department's only head */
+export async function loadManagerReviews(): Promise<{ works: ManagerReview[]; staff: StaffMember[]; error: string }> {
+  const { data, error } = await supabase.from('services')
+    .select('*, clients(*)').eq('status', 'under_review').order('updated_at');
+  if (error || !data?.length) return { works: [], staff: [], error: error?.message || '' };
+  try {
+    const staff = await loadStaff();
+    return { works: (data as ManagerReview[]).filter(w => needsManager(w, staff)), staff, error: '' };
+  } catch (err: any) {
+    return { works: [], staff: [], error: err?.message || 'Could not load staff' };
+  }
 }
 
 /** Saves a change to a work. review_note is left out on a database that does not have it yet. */
@@ -52,6 +95,9 @@ export async function sendForReview(job: ReviewJob, staff: StaffMember[], isAr: 
 
 /** Marks a work finished and tells the people in CRM who look after the client */
 export async function completeWork(job: ReviewJob, staff: StaffMember[], isAr: boolean, userId?: string): Promise<string> {
+  if (!canComplete(job, staff, userId)) {
+    return isAr ? 'يحتاج هذا العمل إلى اعتماد أولاً. أرسله للمراجعة.' : 'This work must be approved first. Send it for review.';
+  }
   const error = await saveWork(job.id, { status: 'completed', completed_at: new Date().toISOString(), review_note: null });
   if (error) return error;
   const owner = job.clients?.assigned_employee_id;

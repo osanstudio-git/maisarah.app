@@ -35,13 +35,16 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
   useEffect(() => {
     if (role !== 'manager') return;
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = () => void countPendingApprovals().then(r => { if (alive) setWaiting(r.count); });
+    const later = () => { clearTimeout(timer); timer = setTimeout(load, 600); };
     load();
     const channel = supabase.channel('sidebar-approvals');
-    APPROVAL_TABLES.forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, load));
+    APPROVAL_TABLES.forEach(table => channel.on('postgres_changes', { event: '*', schema: 'public', table }, later));
     channel.subscribe();
     return () => {
       alive = false;
+      clearTimeout(timer);
       supabase.removeChannel(channel);
     };
   }, [role, location.pathname]);

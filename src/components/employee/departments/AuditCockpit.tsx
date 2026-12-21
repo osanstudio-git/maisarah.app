@@ -95,6 +95,7 @@ export const AuditCockpit: React.FC = () => {
   const [selectedAuditForHandoff, setSelectedAuditForHandoff] = useState<AuditEngagement | null>(null);
 
   const [loadError, setLoadError] = useState('');
+  const [stageError, setStageError] = useState('');
 
   const fetchAudits = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true);
@@ -238,6 +239,7 @@ export const AuditCockpit: React.FC = () => {
     if (clampedStage === audit.current_stage || updatingId === audit.id) return;
 
     setUpdatingId(audit.id);
+    setStageError('');
     const nextDbStatus = mapStageToServiceStatus(clampedStage);
     const nextSignoff = clampedStage === 6 ? true : clampedStage < 5 ? false : audit.manager_signoff;
     const nextQuarterlyStatus = {
@@ -291,8 +293,9 @@ export const AuditCockpit: React.FC = () => {
           .eq('client_id', audit.client_id);
       }
 
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to persist audit stage update:', err);
+      setStageError(err?.message || (isAr ? 'لم يتم الحفظ.' : 'Not saved.'));
       fetchAudits(true);
     } finally {
       setUpdatingId(null);
@@ -384,6 +387,10 @@ export const AuditCockpit: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {stageError && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{stageError}</p>
+        )}
 
         {loading ? (
           <div className="flex flex-col items-center justify-center py-14 bg-white rounded-3xl border border-gray-200">

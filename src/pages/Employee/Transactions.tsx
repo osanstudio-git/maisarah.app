@@ -36,9 +36,9 @@ import {
 } from 'lucide-react';
 import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry, dsrCollectedAmount } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
-import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
+import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
 import { WAIT_REASONS, clientAnswered, reasonOf, endWaiting, isWaiting, reasonText, startWaiting, waitingDays } from '../../utils/workWaiting';
-import { completeWork, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
+import { completeWork, headsOf, needsManager, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
 import { debounce } from '../../utils/debounce';
@@ -522,6 +522,8 @@ export default function Transactions() {
     done: '',
   } as Confirm);
 
+  const byManager = (task: ServiceTask) => needsManager(reviewJob(task), team);
+
   const askWaiting = (task: ServiceTask) => ask({
     title: L2('Waiting for client', 'بانتظار العميل'),
     lines: [
@@ -536,7 +538,7 @@ export default function Transactions() {
     run: async (note: string, reason: string, toClient: string | null) => {
       const error = await startWaiting(task.id, reason, note, toClient);
       if (error) return error;
-      const heads = reviewersOf(task, team).filter(h => h.id !== user?.id);
+      const heads = headsOf(task, team).filter(h => h.id !== user?.id);
       if (heads.length) {
         await sendWorkNotices(heads.map(h => ({
           recipientId: h.id,
@@ -563,10 +565,12 @@ export default function Transactions() {
 
   const askSendForReview = (task: ServiceTask) => ask({
     title: L2('Send for review?', 'إرسال للمراجعة؟'),
-    lines: [workLine(task), L2('The department head will check it and either approve it or send it back with a note.', 'سيراجعه رئيس القسم ويعتمده أو يعيده مع ملاحظة.')],
+    lines: [workLine(task), byManager(task)
+      ? L2('This is your own work, so the manager will check it and either approve it or send it back with a note.', 'هذا عملك، لذلك سيراجعه المدير ويعتمده أو يعيده مع ملاحظة.')
+      : L2('The department head will check it and either approve it or send it back with a note.', 'سيراجعه رئيس القسم ويعتمده أو يعيده مع ملاحظة.')],
     label: L2('Send for review', 'إرسال للمراجعة'),
     run: async () => sendForReview(reviewJob(task), team, isAr),
-    done: L2('Sent to the department head.', 'أرسلت إلى رئيس القسم.'),
+    done: byManager(task) ? L2('Sent to the manager.', 'أُرسل إلى المدير.') : L2('Sent to the department head.', 'أرسلت إلى رئيس القسم.'),
   } as Confirm);
 
   const askComplete = (task: ServiceTask, approving: boolean) => {
@@ -673,10 +677,10 @@ export default function Transactions() {
         </div>
       );
     }
+    // A head's own work is sent on by the head, not by the people under them
+    const headsOwn = headsOf(reviewJob(task), team).some(h => h.id === task.employee_id);
+    if (headsOwn && task.employee_id !== user?.id && role !== 'manager') return null;
     if (!reviewers.length) {
-      // A head's own work is finished by the head, not by the people under them
-      const headsOwn = team.some(s => s.id === task.employee_id && s.headOf.includes(departmentOfJob(reviewJob(task))));
-      if (headsOwn && task.employee_id !== user?.id && role !== 'manager') return null;
       return (
         <button type="button" onClick={() => askComplete(task, false)} className={approve}>
           <CheckCircle2 size={13} />

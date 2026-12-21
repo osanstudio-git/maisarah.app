@@ -144,7 +144,8 @@ export function useWhatsAppRouter() {
       },
     }).then(({ error }) => { if (error) console.warn('WhatsApp log:', error.message); });
 
-    if (operational) {
+    // A client's own request is announced by send_client_request; only staff may send notices
+    if (operational && role && role !== 'client') {
       void supabase.from('notifications').insert({
         title: `New service request: ${options.serviceName}`,
         message: `${company || person || 'A visitor'} asked for ${options.serviceName} on WhatsApp (Ref: ${trackingRef})`,
@@ -156,7 +157,7 @@ export function useWhatsAppRouter() {
 
     options.onSuccess?.();
     return result;
-  }, [user]);
+  }, [user, role]);
 
   return { routeWhatsApp, getUtmParams };
 }
