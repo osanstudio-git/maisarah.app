@@ -7,6 +7,7 @@ import ClientPage from '../../components/client/ClientPage';
 import { ClubFeed } from '../../components/client/ClubFeed';
 import { DigitalClubCard } from '../../components/client/DigitalClubCard';
 import JoinClub from '../../components/client/JoinClub';
+import MyRequests from '../../components/client/MyRequests';
 import PaperList from '../../components/client/PaperList';
 import RateWork, { useMyRatings } from '../../components/client/RateWork';
 import { LoadProblem, RowsSkeleton, WorksSkeleton } from '../../components/client/states';
@@ -53,7 +54,8 @@ const ClientHome = () => {
   const { files, error: filesProblem, loaded: filesLoaded, reload: reloadFiles } = useDocumentFiles(clientId);
 
   const { user } = useAuth();
-  const requests = useMyRequests(user?.id);
+  // Service requests are shown with their quotations above; calls and changes stay here
+  const requests = useMyRequests(user?.id).filter(r => r.kind !== 'service');
   // Unanswered first
   const needs = (works || []).filter(w => w.need).sort((a, b) => Number(!!a.need?.answered_at) - Number(!!b.need?.answered_at));
   const open = (works || []).filter(w => w.status !== 'completed');
@@ -84,6 +86,7 @@ const ClientHome = () => {
           <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}</div>
         </section>
       )}
+      <MyRequests home />
       {due.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-gray-900">{L('Papers to renew', 'مستندات تحتاج إلى تجديد')}</h2>
@@ -161,7 +164,7 @@ const ClientHome = () => {
                 <ul className="mt-1 space-y-1.5">
                   {requests.map(r => (
                     <li key={r.id} className="text-sm text-gray-700">
-                      <span className="break-words">{r.kind === 'call' ? L('Phone call', 'اتصال هاتفي') : r.kind === 'change' ? L('New company details', 'بيانات شركة جديدة') : r.service_name}</span>
+                      <span className="break-words">{r.kind === 'call' ? L('Phone call', 'اتصال هاتفي') : L('New company details', 'بيانات شركة جديدة')}</span>
                       <span className="block text-xs text-gray-500">{L('Sent', 'أُرسل في')} {clientDay(r.created_at, isAr)} · {L('we will contact you', 'سنتواصل معك')}</span>
                     </li>
                   ))}
@@ -195,7 +198,10 @@ const ClubHome = () => {
           <Link to="/client/services" className={`${plainButton} mt-3 w-full`}><Search size={15} />{L('See our services', 'تصفح خدماتنا')}</Link>
         </section>
       </div>
-      <div className="min-w-0 md:order-1 xl:col-span-2"><ClubFeed memberId={member?.id} /></div>
+      <div className="min-w-0 space-y-5 md:order-1 xl:col-span-2">
+        <MyRequests home />
+        <ClubFeed memberId={member?.id} />
+      </div>
     </div>
   );
 };

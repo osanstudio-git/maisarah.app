@@ -26,6 +26,7 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       return role === 'client' ? '/client/documents' : null;
     case 'work_feedback':
     case 'client_requests':
+      if (role === 'client') return '/client';
       return role === 'manager' || role === 'crm' ? '/crm/dashboard' : null;
     case 'clients':
       if (role === 'crm' || role === 'sales') return n.ref_id ? `/crm/clients/${n.ref_id}` : '/crm/clients';
@@ -34,6 +35,8 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       if (role === 'manager') return '/manager/clients';
       return null;
     case 'quotations':
+      // the home page shows a quotation waiting for the client's answer
+      if (role === 'client') return '/client';
       return role === 'crm' || role === 'sales' ? '/crm/quotations' : role === 'accountant' ? '/accountant/dsr' : null;
     case 'hr_leave_requests':
       if (role === 'manager') return '/manager/approvals';

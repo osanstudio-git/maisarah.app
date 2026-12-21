@@ -7,6 +7,7 @@ import { ClientServicesList } from '../../components/client/ClientServicesList';
 import { ClubFeed } from '../../components/client/ClubFeed';
 import { DigitalClubCard } from '../../components/client/DigitalClubCard';
 import JoinClub from '../../components/client/JoinClub';
+import MyRequests from '../../components/client/MyRequests';
 import { Skeleton } from '../../components/common/uiParts';
 import { plainButton } from '../../components/crm/club/shared';
 import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
@@ -28,7 +29,10 @@ export const ClientWorks = () => {
       intro={L('What we are doing for you, and the stage of each work.', 'ما نقوم به لك ومرحلة كل عمل.')}
       action={<Link to="/client/services" className={plainButton}><Plus size={15} />{L('Ask for a new service', 'اطلب خدمة جديدة')}</Link>}
     >
-      <ClientServicesList />
+      <div className="space-y-6">
+        <MyRequests />
+        <ClientServicesList />
+      </div>
     </ClientPage>
   );
 };

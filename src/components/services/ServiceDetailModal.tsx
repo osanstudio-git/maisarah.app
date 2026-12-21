@@ -49,6 +49,10 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
   const { user, role } = useAuth();
   const { routeWhatsApp } = useWhatsAppRouter();
   const isClient = role === 'client' && !!user;
+  // An audit is for one financial year: the client says which
+  const yearly = /audit/i.test(`${service.category} ${service.slug} ${service.name_en}`);
+  const thisYear = new Date().getFullYear();
+  const [year, setYear] = useState(String(thisYear - 1));
 
   const [companyName, setCompanyName] = useState('');
   const [contactName, setContactName] = useState('');
@@ -94,7 +98,7 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
     setSending(true);
     setError('');
     try {
-      await sendClientRequest({ kind: 'service', serviceId: service.id, serviceName: title });
+      await sendClientRequest({ kind: 'service', serviceId: service.id, serviceName: title, year: yearly ? year : undefined });
       setSaved(true);
       onEngagementInitiated?.(service);
     } catch (err: any) {
@@ -184,6 +188,15 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
               </div>
               {field(L('Phone or WhatsApp', 'الهاتف أو الواتساب'), phone, setPhone, { type: 'tel', inputMode: 'tel', dir: 'ltr', autoComplete: 'tel', placeholder: '+968 9123 4567' })}
             </form>
+          )}
+
+          {isClient && yearly && !requested && (
+            <label className="block rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <span className="mb-1 block text-sm font-semibold text-gray-900">{L('Financial year', 'السنة المالية')}</span>
+              <select value={year} onChange={e => setYear(e.target.value)} className={input}>
+                {[thisYear - 1, thisYear - 2, thisYear - 3, thisYear].map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </label>
           )}
 
           {isClient && (requested || error) && (

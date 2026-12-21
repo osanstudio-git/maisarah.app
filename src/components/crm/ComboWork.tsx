@@ -32,6 +32,10 @@ interface Props {
   lockDepartment?: string;
   /** Show the All / Mine switch in the monitoring section (CRM only) */
   mineSwitch?: boolean;
+  /** The service asked for in a client request, filled in the first row */
+  startService?: string;
+  /** Told which works were saved, so a client request can be linked to them */
+  onAssigned?: (workIds: string[]) => void;
 }
 
 interface Row {
@@ -93,7 +97,7 @@ const STATUS: Record<string, [string, string, string]> = {
 
 const isOpen = (status: string) => status !== 'completed' && status !== 'cancelled';
 
-export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment, mineSwitch }: Props) {
+export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment, mineSwitch, startService, onAssigned }: Props) {
   const lock = lockDepartment && SERVICE_DEPARTMENT_IDS.includes(lockDepartment) ? lockDepartment : '';
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
@@ -104,7 +108,12 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   const [pay, setPay] = useState<PayForm | null>(null);
   const { user } = useAuth();
   const [supervisorId, setSupervisorId] = useState('');
-  const [rows, setRows] = useState<Row[]>(() => [emptyRow(lock)]);
+  const firstRow = () => {
+    const row = emptyRow(lock);
+    if (!startService) return row;
+    return { ...row, service: startService, department: lock || serviceDepartment(departmentOfJob({ title: startService })) };
+  };
+  const [rows, setRows] = useState<Row[]>(() => [firstRow()]);
   const [search, setSearch] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyWork, setBusyWork] = useState('');
@@ -156,7 +165,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   };
 
   useEffect(() => {
-    setRows([emptyRow(lock)]);
+    setRows([firstRow()]);
     setMessage(null);
     setShowDone(false);
     setPay(null);
@@ -313,6 +322,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     const headLines = new Map<string, string[]>();
     const supervisorLines: string[] = [];
     const saved: number[] = [];
+    const savedIds: string[] = [];
     const failed: Record<number, string> = {};
     let billingFailed = false;
     const unpaidSaves: string[] = [];
@@ -345,6 +355,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         continue;
       }
       saved.push(row.key);
+      savedIds.push(res.data.id);
 
       const job = await supabase.from('client_jobs').insert([{
         client_id: client.id,
@@ -411,6 +422,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     ];
     setMessage({ ok: !Object.keys(failed).length && !unsent && !billingFailed && !unpaidSaves.length, text: parts.filter(Boolean).join(' ') });
     setSaving(false);
+    if (savedIds.length) onAssigned?.(savedIds);
     if (saved.length) {
       await loadClient(client.id);
       onChanged();

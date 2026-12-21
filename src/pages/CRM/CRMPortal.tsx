@@ -125,6 +125,10 @@ interface Quotation {
   created_at?: string;
   createdBy?: string;
   notes?: string;
+  /** The client's own answer in the portal */
+  clientDecision?: 'accepted' | 'rejected' | null;
+  clientReason?: string | null;
+  version?: number;
 }
 
 const DEFAULT_STAFF = [
@@ -333,6 +337,9 @@ export default function CRMPortal() {
     vatAmount: row.vat_amount ?? 0,
     budget: row.total_amount ?? row.subtotal ?? 0,
     status: row.status ?? 'pending',
+    clientDecision: row.client_decision ?? null,
+    clientReason: row.client_reason ?? null,
+    version: row.version ?? 1,
     created_at: row.created_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
     createdBy: row.created_by ?? undefined,
     notes: row.notes ?? '',
@@ -760,6 +767,31 @@ export default function CRMPortal() {
     }
   };
 
+  // "New quotation" on a client request: the form opens filled from the request
+  useEffect(() => {
+    const requestId = new URLSearchParams(location.search).get('request');
+    if (!requestId) return;
+    navigate('/crm/quotations', { replace: true });
+    void supabase.from('client_requests').select('*').eq('id', requestId).maybeSingle().then(({ data: r, error }) => {
+      if (error || !r) { alert(error?.message || (isAr ? 'لم يتم العثور على الطلب.' : 'The request was not found.')); return; }
+      openQuotationModalForLead();
+      const company = r.company_name || '';
+      const person = r.contact_name || '';
+      setQuoteForm(prev => ({
+        ...prev,
+        clientName: company && person ? `${person} (${company})` : company || person,
+        representativeName: person,
+        companyName: company,
+        phone: r.phone || '',
+        clientType: company ? 'B2B' : 'B2C',
+        notes: [r.ref_no, r.details].filter(Boolean).join(' · '),
+      }));
+      setQuoteLineItems([{ id: '1', description: [r.service_name, r.financial_year && `(${isAr ? 'السنة المالية' : 'Financial year'} ${r.financial_year})`].filter(Boolean).join(' '), qty: 1, rate: 0 }]);
+      setQuoteRequest({ id: r.id, clientId: r.client_id || null });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
+
   // Synchronize route with Engagement Letter Studio
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
@@ -1004,8 +1036,12 @@ export default function CRMPortal() {
     }
   };
 
+  // A quotation started from a client request is linked to it, and to the client's company
+  const [quoteRequest, setQuoteRequest] = useState<{ id: string; clientId: string | null } | null>(null);
+
   const openQuotationModalForLead = (lead?: Lead) => {
     setEditingQuoteId(null);
+    setQuoteRequest(null);
     if (lead) {
       setQuoteForm({
         leadId: lead.id,
@@ -1161,7 +1197,7 @@ export default function CRMPortal() {
       } else {
         const quoteNum = asDraft ? draftNumber('QT') : `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
-        const quoteClientId = clientIdForQuoteName(finalClientName, allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
+        const quoteClientId = quoteRequest?.clientId || clientIdForQuoteName(finalClientName, allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
         // Not from a lead and not a registered client: add it to the lead pipeline
         let quoteLeadId: string | null = quoteForm.leadId || null;
         const { data: auth } = await supabase.auth.getUser();
@@ -1181,7 +1217,8 @@ export default function CRMPortal() {
         const { error } = await supabase.from('quotations').insert([{
           quote_number: quoteNum,
           created_by: auth.user?.id || null,
-          client_id: quoteClientId,
+          client_id: quoteRequest?.clientId || quoteClientId,
+          ...(quoteRequest ? { request_id: quoteRequest.id } : {}),
           lead_id: quoteLeadId,
           client_name: finalClientName,
           notes: studioNotes(quoteForm.companyName || quoteForm.clientName ? `Proposal for ${quoteForm.companyName || quoteForm.clientName}` : 'Service Proposal', studio),
@@ -1206,6 +1243,7 @@ export default function CRMPortal() {
 
       setShowQuotationModal(false);
       setEditingQuoteId(null);
+      setQuoteRequest(null);
       await fetchAll();
     } catch (err: any) {
       alert(err.message || 'Error saving quotation');
@@ -2862,6 +2900,13 @@ This will add the client (if not already registered), a job task and an unpaid D
                         <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${sm.cls}`}>
                           {isAr ? sm.ar : sm.en}
                         </span>
+                        {(q.version || 1) > 1 && <span className="ms-1 text-xs text-gray-500">v{q.version}</span>}
+                        {q.clientDecision === 'accepted' && (
+                          <p className="mt-1 text-xs font-medium text-green-700">{isAr ? 'قبله العميل في البوابة' : 'Client accepted in the portal'}</p>
+                        )}
+                        {q.clientDecision === 'rejected' && (
+                          <p className="mt-1 break-words text-xs text-red-700">{isAr ? 'رفضه العميل' : 'Client declined'}{q.clientReason ? `: ${q.clientReason}` : ''}</p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
