@@ -11,6 +11,7 @@ import MyRequests from '../../components/client/MyRequests';
 import PaperList from '../../components/client/PaperList';
 import RateWork, { useMyRatings } from '../../components/client/RateWork';
 import { LoadProblem, RowsSkeleton, WorksSkeleton } from '../../components/client/states';
+import WorkFiles from '../../components/client/WorkFiles';
 import WorkNeed from '../../components/client/WorkNeed';
 import WorkStages from '../../components/client/WorkStages';
 import { MessageBar, Skeleton } from '../../components/common/uiParts';
@@ -20,7 +21,7 @@ import { useClientAccount } from '../../hooks/useClientAccount';
 import { papersDue, useMyCompany } from '../../utils/clientCompany';
 import { useMyRequests } from '../../utils/clientRequests';
 import { clientDay } from '../../utils/clientText';
-import { needsPayment, useMyWorks } from '../../utils/clientWorks';
+import { filesToSend, needsPayment, useMyWorks } from '../../utils/clientWorks';
 import { openDocument, useDocumentFiles } from '../../utils/documentFiles';
 
 const useL = () => {
@@ -58,6 +59,7 @@ const ClientHome = () => {
   const requests = useMyRequests(user?.id).filter(r => r.kind !== 'service');
   // Unanswered first
   const needs = (works || []).filter(w => w.need).sort((a, b) => Number(!!a.need?.answered_at) - Number(!!b.need?.answered_at));
+  const fileWorks = (works || []).filter(w => filesToSend(w).length > 0);
   const open = (works || []).filter(w => w.status !== 'completed');
   const { company } = useMyCompany();
   const due = papersDue(company);
@@ -80,10 +82,10 @@ const ClientHome = () => {
   return (
     <>
       {!!error && <LoadProblem error={error} onRetry={reload} busy={loading} />}
-      {needs.length > 0 && (
+      {needs.length + fileWorks.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-gray-900">{L('What we need from you', 'ما نحتاجه منك')}</h2>
-          <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}</div>
+          <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}{fileWorks.map(w => <WorkFiles key={`files-${w.id}`} work={w} showTitle onSent={reload} />)}</div>
         </section>
       )}
       <MyRequests home />

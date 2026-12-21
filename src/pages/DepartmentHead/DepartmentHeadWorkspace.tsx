@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { Ban, Check, Download, Loader2, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
+import { Ban, CalendarClock, Check, Download, Loader2, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import ComboWork from '../../components/crm/ComboWork';
 import { Modal } from '../../components/manager/ClientForm';
+import WorkClientPanel from '../../components/work/WorkClientPanel';
 import { hrConfirm } from '../../components/common/confirm';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
@@ -145,6 +146,8 @@ export default function DepartmentHeadWorkspace() {
   const [editing, setEditing] = useState<{ work: any; title: string; notes: string; employeeId: string; status: string; delay: string } | null>(null);
   const [returning, setReturning] = useState<{ work: any; note: string } | null>(null);
   const [openClient, setOpenClient] = useState('');
+  // Expected date, files needed and history of one work
+  const [clientView, setClientView] = useState<any | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -358,6 +361,7 @@ export default function DepartmentHeadWorkspace() {
           {w.employee_id !== user?.id && <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => setReturning({ work: w, note: '' })}><RotateCcw size={13} />{t('Send back', 'إرجاع')}</button>}
         </>
       )}
+      {w.client_id && <button type="button" className={BUTTON} onClick={() => setClientView(w)} aria-label={t('Client view: date and files', 'ما يراه العميل: الموعد والملفات')} title={t('Client view: date and files', 'ما يراه العميل: الموعد والملفات')}><CalendarClock size={13} /></button>}
       <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => edit(w)} aria-label={t('Edit', 'تعديل')}><Pencil size={13} /></button>
       <button type="button" className={BUTTON} disabled={busy === w.id} onClick={() => cancelWork(w)} aria-label={t('Cancel work', 'إلغاء العمل')} title={t('Cancel work', 'إلغاء العمل')}><Ban size={13} /></button>
     </>
@@ -650,6 +654,14 @@ export default function DepartmentHeadWorkspace() {
         </Modal>
       )}
 
+      {clientView && (
+        <WorkClientPanel
+          work={{ id: clientView.id, title: clientView.title, status: clientView.status, client_id: clientView.client_id, company: clientName(clientView.clients), estimated_date: clientView.estimated_date }}
+          isAr={isAr}
+          onClose={() => setClientView(null)}
+          onChanged={refresh}
+        />
+      )}
       {returning && (
         <Modal title={t('Send back', 'إرجاع العمل')} isAr={isAr} onClose={() => setReturning(null)}>
           <p className="mb-2 text-xs font-bold text-gray-800">{returning.work.title} — {clientName(returning.work.clients)}</p>

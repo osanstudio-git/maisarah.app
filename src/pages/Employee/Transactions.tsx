@@ -47,6 +47,7 @@ import { handleFormEnterKeyDown } from '../../utils/formNavigation';
 import BillingCycleOptions from '../../components/common/BillingCycleOptions';
 import { cycleLabel, dsrPayment, paymentInfo } from '../../utils/billing';
 import { RowMenu, type MenuItem } from '../../components/crm/LeadParts';
+import WorkClientPanel from '../../components/work/WorkClientPanel';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +84,11 @@ export interface ServiceTask {
   paid_amount?: number;
   /** the work already has a line in the Sales Register */
   has_dsr?: boolean;
+  /** Expected date shown to the client */
+  estimated_date?: string | null;
+  /** Files asked from the client: still missing, and sent but not checked */
+  files_missing?: number;
+  files_to_check?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,8 +208,10 @@ export default function Transactions() {
     choices?: { id: string; label: string }[];
     /** Offers to show the reason to the client, with a message */
     askClient?: boolean;
+    /** Offers an expected date for the client (optional) */
+    askDate?: boolean;
     alt?: { label: string; run: () => void };
-    run: (note: string, choice: string, clientNote: string | null) => Promise<string>;
+    run: (note: string, choice: string, clientNote: string | null, date: string) => Promise<string>;
   }
   const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
   const [confirmNote, setConfirmNote] = useState('');
@@ -211,6 +219,9 @@ export default function Transactions() {
   const [tellClient, setTellClient] = useState(true);
   const [clientNote, setClientNote] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const [confirmDate, setConfirmDate] = useState('');
+  // The client view of one work: expected date, files needed, history
+  const [clientPanel, setClientPanel] = useState<ServiceTask | null>(null);
   const [payError, setPayError] = useState('');
   const [extraOk, setExtraOk] = useState(false);
 
@@ -294,6 +305,22 @@ export default function Transactions() {
         });
       }
 
+      // files asked from the client (nothing is shown until work_dates_files.sql has been run)
+      const fileCounts = new Map<string, { missing: number; check: number }>();
+      for (let i = 0; i < serviceIds.length; i += 100) {
+        const { data: lines, error: filesErr } = await supabase
+          .from('work_files_needed')
+          .select('work_id, status')
+          .in('work_id', serviceIds.slice(i, i + 100));
+        if (filesErr) break;
+        (lines || []).forEach((l: any) => {
+          const n = fileCounts.get(l.work_id) || { missing: 0, check: 0 };
+          if (l.status === 'waiting' || l.status === 'returned') n.missing += 1;
+          if (l.status === 'sent') n.check += 1;
+          fileCounts.set(l.work_id, n);
+        });
+      }
+
       const formattedTasks: ServiceTask[] = (rawServices as any[])
         .filter((task: any) => {
           const clientObj = Array.isArray(task.clients) ? task.clients[0] : task.clients;
@@ -314,6 +341,8 @@ export default function Transactions() {
               : (task.clients || null),
             paid_amount: paidMap.get(task.id) || 0,
             has_dsr: inRegister.has(task.id),
+            files_missing: fileCounts.get(task.id)?.missing || 0,
+            files_to_check: fileCounts.get(task.id)?.check || 0,
           };
         });
 
@@ -342,6 +371,12 @@ export default function Transactions() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'dsr_entries' },
+        reload
+      )
+      // a file sent by the client shows here too
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'work_files_needed' },
         reload
       )
       .subscribe();
@@ -461,7 +496,7 @@ export default function Transactions() {
   const balanceOf = (task: ServiceTask) => Math.max(0, +(feeOf(task) - (task.paid_amount || 0)).toFixed(3));
   const workLine = (task: ServiceTask) => [task.title, task.clients?.company_name].filter(Boolean).join(' — ');
 
-  const ask = (box: Confirm) => { setConfirmNote(''); setClientNote(''); setTellClient(true); setConfirmChoice(box.choices?.[0]?.id || ''); setConfirmBox(box); };
+  const ask = (box: Confirm) => { setConfirmDate(''); setConfirmNote(''); setClientNote(''); setTellClient(true); setConfirmChoice(box.choices?.[0]?.id || ''); setConfirmBox(box); };
 
   const clientBox = !!confirmBox?.askClient && reasonOf(confirmChoice)?.client === true;
 
@@ -469,7 +504,7 @@ export default function Transactions() {
     if (!confirmBox) return;
     setConfirming(true);
     const done = (confirmBox as any).done as string;
-    const error = await confirmBox.run(confirmNote.trim(), confirmChoice, clientBox && tellClient ? clientNote.trim() : null);
+    const error = await confirmBox.run(confirmNote.trim(), confirmChoice, clientBox && tellClient ? clientNote.trim() : null, confirmDate);
     setConfirming(false);
     setConfirmBox(null);
     if (error) setNotification({ show: true, title: L2('Not saved', 'لم يتم الحفظ'), message: error, type: 'error' });
@@ -517,8 +552,14 @@ export default function Transactions() {
       workLine(task),
       L2('It moves to In Progress. An unpaid line in the Sales Register is added for the accountant, if there is none yet.', 'سينتقل إلى قيد التنفيذ. يُضاف سطر غير مدفوع في سجل المبيعات للمحاسب إن لم يكن موجوداً.'),
     ],
+    askDate: !!task.client_id && !task.estimated_date,
     label: L2('Start work', 'بدء العمل'),
-    run: async () => { await handleStartTask(task); return ''; },
+    run: async (_note: string, _choice: string, _client: string | null, date: string) => {
+      await handleStartTask(task);
+      if (!date) return '';
+      const { error } = await supabase.rpc('set_work_estimate', { p_work: task.id, p_date: date });
+      return error ? L2('Started, but the expected date was not saved: ', 'بدأ العمل، لكن لم يُحفظ الموعد المتوقع: ') + error.message : '';
+    },
     done: '',
   } as Confirm);
 
@@ -716,6 +757,9 @@ export default function Transactions() {
     if (task.status === 'completed') {
       items.push({ key: 'reopen', label: isAr ? 'إعادة فتح العمل' : 'Reopen work', icon: <RotateCcw size={13} />, onClick: () => askReopen(task) });
     }
+    if (task.client_id) {
+      items.push({ key: 'client', label: isAr ? 'ما يراه العميل: الموعد والملفات' : 'Client view: date and files', icon: <Calendar size={13} />, onClick: () => setClientPanel(task) });
+    }
     items.push({ key: 'edit', label: isAr ? 'تعديل' : 'Edit', icon: <Edit size={13} />, onClick: () => openEditTaskModal(task) });
     items.push({ key: 'cancel', label: isAr ? 'إلغاء المهمة' : 'Cancel work', icon: <Ban size={13} />, onClick: () => askCancel(task) });
     return items;
@@ -767,6 +811,19 @@ export default function Transactions() {
         {w.wait_client_note != null && <span className="block">{isAr ? 'يراه العميل' : 'Client sees this'}{w.wait_client_note ? `: ${w.wait_client_note}` : ''}</span>}
         {clientAnswered(w) && <span className="block font-semibold text-emerald-700">{isAr ? 'ردّ العميل. راجع الرسائل والمستندات ثم تابع العمل.' : 'Client answered. Check Messages and Documents, then continue the work.'}</span>}
       </p>
+    );
+  };
+
+  /** Expected date and files, as the client sees them */
+  const clientBadge = (task: ServiceTask) => {
+    const date = task.status !== 'completed' && task.estimated_date;
+    if (!date && !task.files_missing && !task.files_to_check) return null;
+    return (
+      <button type="button" onClick={() => setClientPanel(task)} className="mt-1.5 flex w-full cursor-pointer flex-wrap gap-1 text-start">
+        {date && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-800">{isAr ? 'متوقع ' : 'Expected '}{new Date(date + 'T00:00:00').toLocaleDateString(isAr ? 'ar-OM-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short' })}</span>}
+        {!!task.files_to_check && <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">{isAr ? `${task.files_to_check} ملف للمراجعة` : `${task.files_to_check} file(s) to check`}</span>}
+        {!!task.files_missing && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">{isAr ? `${task.files_missing} ملف من العميل` : `${task.files_missing} file(s) from client`}</span>}
+      </button>
     );
   };
 
@@ -1276,6 +1333,7 @@ export default function Transactions() {
                             </p>
                           )}
                           {waitingBadge(task)}
+{clientBadge(task)}
                         </td>
                         <td className="px-5 py-4 align-top">
                           <p className="max-w-[200px] truncate text-gray-800">{task.clients?.company_name || '—'}</p>
@@ -1359,6 +1417,7 @@ export default function Transactions() {
                           </p>
                         )}
                         {waitingBadge(task)}
+{clientBadge(task)}
 
                         <p className="mt-3 text-sm font-semibold text-gray-600">OMR {(task.budget || 0).toFixed(3)}</p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
@@ -1392,6 +1451,15 @@ export default function Transactions() {
         </div>
       )}
 
+      {clientPanel && (
+        <WorkClientPanel
+          work={{ id: clientPanel.id, title: clientPanel.title, status: clientPanel.status, client_id: clientPanel.client_id, company: clientPanel.clients?.company_name, estimated_date: clientPanel.estimated_date }}
+          isAr={isAr}
+          onClose={() => setClientPanel(null)}
+          onChanged={() => void fetchTasks(true)}
+        />
+      )}
+
       {/* ── MODAL: CONFIRM A STATUS CHANGE ───────────────────────── */}
       {confirmBox && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4">
@@ -1414,6 +1482,13 @@ export default function Transactions() {
                 placeholder={confirmBox.notePlaceholder || (isAr ? 'ما الذي يجب تعديله؟' : 'What needs to change?')}
                 className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#A11212]"
               />
+            )}
+            {confirmBox.askDate && (
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium text-gray-700">{isAr ? 'الموعد المتوقع للعميل (اختياري)' : 'Expected date for the client (optional)'}</span>
+                <input type="date" min={new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10)} value={confirmDate} onChange={e => setConfirmDate(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]" />
+                <span className="mt-1 block text-xs text-gray-500">{isAr ? 'تقدير يراه العميل، وليس موعداً نهائياً.' : 'An estimate the client sees, not a deadline.'}</span>
+              </label>
             )}
             {clientBox && (
               <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">

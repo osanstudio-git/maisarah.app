@@ -19,7 +19,35 @@ export interface ClientWork {
   need?: { reason: string | null; note: string; since: string; answered_at: string | null } | null;
   created_at: string;
   completed_at?: string | null;
+  /** Expected completion date given by the office (empty once completed) */
+  estimated_date?: string | null;
+  /** Status changes and expected-date changes, oldest first. No staff names. */
+  history?: WorkEvent[];
+  /** Files the office asked for */
+  files?: NeededFile[];
 }
+
+export interface WorkEvent {
+  at: string;
+  kind: 'status' | 'estimate';
+  status?: string | null;
+  date?: string | null;
+  note?: string | null;
+}
+
+export interface NeededFile {
+  id: string;
+  name: string;
+  note?: string | null;
+  status: 'waiting' | 'sent' | 'accepted' | 'returned';
+  /** Why the office returned the file */
+  reason?: string | null;
+  file_name?: string | null;
+  sent_at?: string | null;
+}
+
+/** Files the client still has to send: never sent, or returned */
+export const filesToSend = (w: ClientWork) => (w.files || []).filter(f => f.status === 'waiting' || f.status === 'returned');
 
 export const feeOf = (w: ClientWork) => Number(w.charge_amount) || Number(w.budget) || 0;
 

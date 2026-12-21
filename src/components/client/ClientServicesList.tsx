@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { DEPARTMENTS } from '../../config/departments';
 import { departmentName } from '../../utils/departmentRecords';
 import RateWork, { useMyRatings } from './RateWork';
+import WorkFiles from './WorkFiles';
 import WorkNeed from './WorkNeed';
 import WorkStages from './WorkStages';
+import WorkTimeline from './WorkTimeline';
 import { LoadProblem, WorksSkeleton } from './states';
 import { clientDay } from '../../utils/clientText';
 import { useMyWorks } from '../../utils/clientWorks';
@@ -89,7 +91,9 @@ export const ClientServicesList = () => {
                     : `${L('Received', 'استُلم في')} ${day(w.created_at)}`}
                 </p>
                 <WorkStages status={w.status} isAr={isAr} />
+                <WorkTimeline work={w} isAr={isAr} />
                 {w.need && <div className="mt-4"><WorkNeed work={w} onAnswered={reload} /></div>}
+                {!!w.files?.length && <div className="mt-4"><WorkFiles work={w} onSent={reload} /></div>}
                 {ratings && w.status === 'completed' && (
                   <div className="mt-4 border-t border-gray-100 pt-3"><RateWork workId={w.id} given={ratings[w.id]} onSaved={() => void reloadRatings()} /></div>
                 )}
