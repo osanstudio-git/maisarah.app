@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as XLSX from 'xlsx';
@@ -266,11 +267,10 @@ export default function ClientManagement() {
   };
 
   const whatsApp = (c: Client) => {
-    const digits = contactPhone(c).replace(/\D/g, '');
-    if (!digits) return;
-    const number = digits.length === 8 ? `968${digits}` : digits;
     const text = L(`Hello, greetings from Maisarah to ${nameOf(c)}.`, `السلام عليكم، تحية طيبة من ميسرة إلى ${nameOf(c)}.`);
-    window.open(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, '_blank');
+    const url = waLink(contactPhone(c), text);
+    if (!url) return void window.alert(L('This phone number is not a valid WhatsApp number.', 'رقم الهاتف غير صالح لواتساب.'));
+    window.open(url, '_blank');
   };
 
   const openPortal = (c: Client) => setPortal({

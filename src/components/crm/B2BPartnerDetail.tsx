@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, Link2, MessageCircle, Pencil, Phone, Trash2, UserPlus, X } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
@@ -92,7 +93,7 @@ export function B2BPartnerDetail({
     onPartnerDeleted(partner.id);
   };
 
-  const phoneDigits = (partner.phone || '').replace(/\D/g, '');
+  const partnerChat = waLink(partner.phone);
   const button = 'inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 cursor-pointer';
   const rowAction = 'text-xs font-medium text-gray-500 hover:text-[#A11212] whitespace-nowrap cursor-pointer disabled:opacity-40';
 
@@ -135,8 +136,8 @@ export function B2BPartnerDetail({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {phoneDigits && (
-            <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noreferrer" className={button}>
+          {partnerChat && (
+            <a href={partnerChat} target="_blank" rel="noreferrer" className={button}>
               <MessageCircle size={15} className="text-green-600" /> WhatsApp
             </a>
           )}

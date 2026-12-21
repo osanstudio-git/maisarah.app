@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import PeriodPicker from '../../components/common/PeriodPicker';
 import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
@@ -3427,8 +3428,7 @@ const ClientManager = () => {
                     ? `مرحباً ${successTicket.company}،\n\nيسعدنا انضمامكم إلى منصة ميسرة. إليكم بيانات الدخول الخاصة بكم:\n\n📧 البريد: ${successTicket.email}\n🔑 كلمة المرور: ${successTicket.pass}\n\nيمكنكم تسجيل الدخول من هنا: ${window.location.origin}/login`
                     : `Hi ${successTicket.company},\n\nWelcome to Maisarah Platform! Your account is ready. Here are your credentials:\n\n📧 Email: ${successTicket.email}\n🔑 Password: ${successTicket.pass}\n\nLogin here: ${window.location.origin}/login`;
 
-                  const cleanPhone = (successTicket.phone || '').replace(/\s+/g, '').replace('+', '');
-                  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+                  window.open(waLink(successTicket.phone, msg) || waLink(null, msg), '_blank');
                 }}
                 className="w-full py-4 bg-[#25D366] text-white font-black uppercase tracking-widest rounded-2xl hover:bg-[#128C7E] transition-all flex items-center justify-center gap-3 shadow-lg shadow-green-500/20"
               >

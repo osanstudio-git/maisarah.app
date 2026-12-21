@@ -1,3 +1,4 @@
+import { waNumber } from '../../../utils/whatsapp';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import { ROLES } from './data';
@@ -149,7 +150,7 @@ export function LoginDetails({ login, isAr, onClose }: { login: Login; isAr: boo
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}/login`;
   const text = `Hi ${login.name},\n\nYour Maisarah portal account is ready.\nLogin: ${url}\nEmail: ${login.email}\nPassword: ${login.password}`;
-  const phone = login.phone.replace(/\D/g, '');
+  const phone = waNumber(login.phone);
 
   return (
     <Modal

@@ -1,3 +1,4 @@
+import { waLink, waNumber } from '../utils/whatsapp';
 import { useCallback, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { useAuth } from './useAuth';
@@ -31,7 +32,7 @@ async function readContact(): Promise<ClientContact | null> {
     clientId: String(data.client_id),
     companyName: data.company_name || '',
     name: data.name || '',
-    phone: (data.phone || '').replace(/\D/g, ''),
+    phone: waNumber(data.phone),
   };
 }
 
@@ -111,7 +112,7 @@ export function useWhatsAppRouter() {
         ? `Hello ${toContact && known!.name ? known!.name : 'Maisarah Team'},\nI would like to request this service: *${options.serviceName}*.\n\n${details}`
         : `Hello Maisarah Team,\nI would like to know more about *${options.serviceName}*.\n\n${details}`;
 
-    const whatsappUrl = repeated || `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`;
+    const whatsappUrl = repeated || waLink(targetPhone, message);
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
     const result = { trackingRef, targetPhone, routedRole, whatsappUrl };
     if (repeated) return result;

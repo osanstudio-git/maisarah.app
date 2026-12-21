@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createClient } from '@supabase/supabase-js';
@@ -306,9 +307,8 @@ export default function HREmployees() {
 
   const handleShareWhatsApp = () => {
     if (!createdCredentials) return;
-    const phone = formData.phone ? formData.phone.replace(/\s+/g, '') : '';
     const text = `مرحباً ${createdCredentials.name}،\n\nتم إنشاء وتفعيل حسابك في منصة ميسرة بنجاح.\nالبريد الإلكتروني: ${createdCredentials.email}\nكلمة المرور المؤقتة: ${createdCredentials.password}\nالقسم: ${createdCredentials.dept}\nرابط تسجيل الدخول: ${window.location.origin}/login\n\nيرجى تغيير كلمة المرور عند تسجيل الدخول لأول مرة.`;
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+    window.open(waLink(formData.phone, text) || waLink(null, text), '_blank');
   };
 
   const [editFor, setEditFor] = useState('');

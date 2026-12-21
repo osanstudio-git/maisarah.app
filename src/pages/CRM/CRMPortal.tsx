@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import QuotationStudioModal from '../../components/crm/QuotationStudioModal';
 import { ServiceMultiSelect, ServiceSelect } from '../../components/common/ServicePicker';
 import { departmentOfService } from '../../utils/serviceCatalog';
@@ -2103,8 +2104,8 @@ This will add the client (if not already registered), a job task and an unpaid D
 
   const handleOpenWhatsAppWeb = () => {
     const text = getInterpolatedWhatsAppText();
-    const phone = whatsAppBroadcastMode ? '' : (whatsAppTargetUser?.phone || '').replace(/[^0-9]/g, '');
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+    const url = (whatsAppBroadcastMode ? '' : waLink(whatsAppTargetUser?.phone, text)) || waLink(null, text);
+    window.open(url, '_blank');
   };
 
   const startWhatsAppSimulation = () => {

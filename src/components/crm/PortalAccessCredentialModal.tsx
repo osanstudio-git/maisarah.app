@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -149,26 +150,15 @@ Temporary Password: ${tempPass}
   const previewUrl = typeof window !== 'undefined' ? `${window.location.origin}/business-club?ref=${target.id}` : `https://maisarah.om/business-club?ref=${target.id}`;
 
   const handleSharePreviewLink = () => {
-    const rawPhone = target.phone || '';
-    const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
-    const targetPhone = cleanPhone.startsWith('968') ? cleanPhone : cleanPhone ? `968${cleanPhone}` : '';
     const msg = isAr
       ? `🏛️ مرحباً ${target.name}،\nندعوك لتصفح نادي أعمال ميسرة والاطلاع على أحدث تعاميم الضرائب والندوات التنفيذية عبر الرابط المخصص لك:\n${previewUrl}`
       : `🏛️ Hello ${target.name},\nYou are invited to preview the Maisarah Business Club — direct access to Oman tax circulars, VAT updates, and executive masterclasses:\n${previewUrl}`;
-    const waUrl = targetPhone
-      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(waUrl, '_blank');
+    window.open(waLink(target.phone, msg) || waLink(null, msg), '_blank');
   };
 
   const handleShareWhatsApp = () => {
-    const rawPhone = target.phone || '';
-    const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
-    const targetPhone = cleanPhone.startsWith('968') ? cleanPhone : cleanPhone ? `968${cleanPhone}` : '';
     const msg = getCredentialsCopyText();
-    const waUrl = targetPhone
-      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    const waUrl = waLink(target.phone, msg) || waLink(null, msg);
     window.open(waUrl, '_blank');
   };
 

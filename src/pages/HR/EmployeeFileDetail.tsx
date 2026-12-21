@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import { hrConfirm } from '../../components/common/confirm';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -229,7 +230,7 @@ export default function EmployeeFileDetail({ emp, isAr, menu, schedule, onPatch,
       : { text: L('Active', 'نشط'), cls: 'bg-emerald-50 text-emerald-700' };
 
   const phoneDigits = (emp.phone || '').replace(/[^\d]/g, '');
-  const whatsapp = phoneDigits ? `https://wa.me/${phoneDigits.length === 8 ? `968${phoneDigits}` : phoneDigits}` : '';
+  const whatsapp = phoneDigits ? waLink(phoneDigits) : '';
 
   /** Saves one field on the HR record and on the screen. Returns an error text, or '' when saved. */
   const savePatch = async (columns: Record<string, unknown>, local: Partial<FileEmployee>, after?: () => Promise<void>) => {

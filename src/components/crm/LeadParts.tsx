@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 /** Pieces shared by the lead board and the lead list */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -30,8 +31,7 @@ export const isLocked = (l: CRMLead) => !!l.converted_client_id && l.status === 
 export const servicesOf = (l: CRMLead) => (l.services?.length ? l.services : l.interested_service ? [l.interested_service] : []);
 
 export const whatsAppLink = (phone?: string | null) => {
-  const digits = (phone || '').replace(/\D/g, '');
-  return digits ? `https://wa.me/${digits.length === 8 ? `968${digits}` : digits}` : '';
+  return phone ? waLink(phone) : '';
 };
 
 /** Whole days from today to a YYYY-MM-DD date (negative = late). */

@@ -1,3 +1,4 @@
+import { waLink } from '../../utils/whatsapp';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -162,15 +163,12 @@ export default function FinancialControl() {
   const rowsTotal = total(rows, list === 'collect' ? balanceOf : dsrCollectedAmount);
 
   const remind = (d: DSREntry) => {
-    const digits = phoneOf(d).replace(/\D/g, '');
-    if (!digits) return;
-    const number = digits.length === 8 ? `968${digits}` : digits;
     const forCompany = d.b2b_partner_name ? ` (${d.company_name})` : '';
     const text = L(
       `Dear ${payerOf(d)},\n\nGreetings from Maisarah. This is a friendly reminder of the balance of ${omr(balanceOf(d))} OMR for ${d.service}${forCompany}, dated ${shortDate(d.date)}.\n\nThank you.`,
       `تحية طيبة من ميسرة.\n\nنود تذكيركم بالمبلغ المتبقي (${omr(balanceOf(d))} ر.ع) مقابل ${d.service}${forCompany} بتاريخ ${shortDate(d.date)}.\n\nشاكرين لكم.`,
     );
-    window.open(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, '_blank');
+    window.open(waLink(phoneOf(d), text) || waLink(null, text), '_blank');
   };
 
   const exportRows = () => {

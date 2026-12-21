@@ -1,3 +1,4 @@
+import { waLink } from '../../../utils/whatsapp';
 import React from 'react';
 import { X } from 'lucide-react';
 
@@ -92,10 +93,7 @@ export const formatDate = (value?: string | null, withTime = false) => {
 
 /** WhatsApp link for an Omani or international number, or '' when there is no number */
 export const whatsAppLink = (phone: string | null | undefined, message: string) => {
-  let digits = (phone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.length === 8) digits = `968${digits}`;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+  return phone ? waLink(phone, message) : '';
 };
 
 export const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]';
