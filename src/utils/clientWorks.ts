@@ -15,6 +15,12 @@ export interface ClientWork {
   /** From the Sales Register. Empty when no sale is linked to the work */
   received?: number | null;
   owing?: number | null;
+  /** Paid, but the accountant has not verified it yet. It still counts in `owing`. */
+  checking?: number | null;
+  /** Payments the accountant verified */
+  payments?: { date: string | null; amount: number }[];
+  /** Tally invoices of the work. `path` is the PDF, when accounts added one. */
+  invoices?: { number: string; path: string | null }[];
   /** What the office is waiting for, when staff chose to show it */
   need?: { reason: string | null; note: string; since: string; answered_at: string | null } | null;
   created_at: string;

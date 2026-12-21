@@ -31,6 +31,8 @@ export interface DSREntry {
   accountant_note: string;
   invoice_issued: boolean;
   invoice_number?: string;
+  /** PDF of the Tally invoice, in the client's invoices folder */
+  invoice_file_path?: string | null;
   receipt_number?: string;
   payment_reference?: string;
   verified_by_accountant?: boolean;
@@ -464,6 +466,7 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             accountant_note: noteText,
             invoice_issued: Boolean(row.invoice_issued),
             invoice_number: row.invoice_number || matchedLocal?.invoice_number || '',
+            invoice_file_path: row.invoice_file_path || null,
             receipt_number: row.receipt_number || matchedLocal?.receipt_number || '',
             payment_reference: refText,
             verified_by_accountant: Boolean(row.verified_by_accountant),

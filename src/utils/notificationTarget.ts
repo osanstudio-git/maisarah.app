@@ -24,6 +24,9 @@ export function notificationTarget(n: Target, role?: string | null): string | nu
       return role === 'sales' ? '/sales' : role === 'crm' ? '/crm/leads' : null;
     case 'document_files':
       return role === 'client' ? '/client/documents' : null;
+    case 'dsr_entries':
+      // "Payment confirmed"
+      return role === 'client' ? '/client/payments' : null;
     case 'work_feedback':
     case 'client_requests':
       if (role === 'client') return '/client';

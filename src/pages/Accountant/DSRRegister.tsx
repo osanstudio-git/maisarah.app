@@ -22,6 +22,7 @@ import {
 } from '../../utils/dsrSync';
 import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
+import TallyInvoiceDialog from '../../components/accounts/TallyInvoiceDialog';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
 import NumericInput from '../../components/common/NumericInput';
 import { DateDMYInput, formatDateDMY } from '../../components/common/DateDMYInput';
@@ -134,6 +135,8 @@ export default function DSRRegister() {
   const staff = useStaffList();
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  // The line whose Tally invoice is being added or changed
+  const [invoiceFor, setInvoiceFor] = useState<DSREntry | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Modals
@@ -454,15 +457,11 @@ export default function DSRRegister() {
   }, [filteredEntries]);
 
   // Toggle Tally Invoice Status (Created / Not Created)
-  const handleToggleTallyInvoice = async (entry: DSREntry) => {
-    const nextVal = !entry.invoice_issued;
-    setEntries(prev => prev.map(item => item.id === entry.id ? { ...item, invoice_issued: nextVal } : item));
-    const { error } = await updateDSREntryAsync(entry.id, { invoice_issued: nextVal });
-    if (error) {
-      notifyError(isAr ? `تعذر تحديث حالة فاتورة Tally: ${error}` : `Failed to update Tally invoice status: ${error}`);
-    }
-    loadData();
-  };
+  // The Tally invoice of a line: its number and PDF, which the client sees on the Payments page
+  const handleToggleTallyInvoice = (entry: DSREntry) => setInvoiceFor(entry);
+  const tallyLabel = (entry: DSREntry, short = false) => entry.invoice_issued
+    ? `✓ ${entry.invoice_number || (short ? (isAr ? 'تم الإنشاء' : 'Created') : (isAr ? 'فاتورة Tally' : 'Tally invoice'))}${entry.invoice_file_path ? ' · PDF' : ''}`
+    : (short ? (isAr ? 'لم تُنشأ' : 'Not Created') : (isAr ? 'فاتورة Tally: لم تُنشأ' : 'Tally invoice: not created'));
 
   // Work referred by a B2B partner is billed to the partner, naming the company it was done for
   const billTo = (x: DSREntry) =>
@@ -1280,7 +1279,7 @@ export default function DSRRegister() {
                     </button>
                   )}
                   <button type="button" onClick={() => handleToggleTallyInvoice(e)} className={`inline-flex min-h-10 cursor-pointer items-center rounded-lg border px-3 text-xs font-bold ${e.invoice_issued ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-gray-100 text-gray-600'}`}>
-                    {e.invoice_issued ? (isAr ? '✓ فاتورة Tally' : '✓ Tally invoice') : (isAr ? 'فاتورة Tally: لم تُنشأ' : 'Tally invoice: not created')}
+                    {tallyLabel(e)}
                   </button>
                   <span className="ms-auto flex items-center gap-1">
                     {dsrCollectedAmount(e) > 0 && (
@@ -1460,16 +1459,14 @@ export default function DSRRegister() {
                       <button
                         type="button"
                         onClick={() => handleToggleTallyInvoice(e)}
-                        title={isAr ? 'انقر لتغيير حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
+                        title={isAr ? 'رقم فاتورة Tally وملف PDF' : 'Tally invoice number and PDF'}
                         className={`font-bold px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer ${
                           e.invoice_issued
                             ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
                             : 'text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200'
                         }`}
                       >
-                        {e.invoice_issued
-                          ? (isAr ? '✓ تم الإنشاء' : '✓ Created')
-                          : (isAr ? 'لم تُنشأ' : 'Not Created')}
+                        {tallyLabel(e, true)}
                       </button>
                     </td>
 
@@ -1941,6 +1938,14 @@ export default function DSRRegister() {
       )}
 
       {/* Payment Receipt Modal */}
+      {invoiceFor && (
+        <TallyInvoiceDialog
+          line={{ id: invoiceFor.id, client_id: invoiceFor.client_id, company_name: invoiceFor.company_name, service: invoiceFor.service, invoice_issued: invoiceFor.invoice_issued, invoice_number: invoiceFor.invoice_number, invoice_file_path: invoiceFor.invoice_file_path, b2b_partner_name: invoiceFor.b2b_partner_name }}
+          isAr={isAr}
+          onClose={() => setInvoiceFor(null)}
+          onSaved={() => void loadData()}
+        />
+      )}
       {showReceiptModal && modalClientData && (
         <PaymentReceiptModal
           isOpen={showReceiptModal}
