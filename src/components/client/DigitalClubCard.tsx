@@ -4,15 +4,11 @@ import { Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ClubMembership } from '../../hooks/useClientAccount';
 
-/** The membership card with its code, and the member's own invite link. */
-export const DigitalClubCard = ({ member }: { member: ClubMembership }) => {
-  const { i18n } = useTranslation();
-  const isAr = i18n.language === 'ar';
-  const L = (en: string, ar: string) => (isAr ? ar : en);
-  const [copied, setCopied] = useState<'' | 'number' | 'invite'>('');
-
-  // Scanning opens a page that says whether the membership is active (anyone can check it at an event).
-  // A card from before club_fixes.sql has no code yet: it opens the staff page as before.
+/**
+ * The picture of the card's code. Scanning opens a page that says whether the membership is active
+ * (anyone can check it at an event). A card from before club_fixes.sql has no code yet: it opens the staff page as before.
+ */
+export function useMemberQr(member: ClubMembership): string {
   const [qrImage, setQrImage] = useState('');
   useEffect(() => {
     const url = member.qr_code_token
@@ -20,13 +16,47 @@ export const DigitalClubCard = ({ member }: { member: ClubMembership }) => {
       : `${window.location.origin}/crm/club?member=${encodeURIComponent(member.membership_number)}`;
     QRCode.toDataURL(url, { width: 480, margin: 1 }).then(setQrImage).catch(() => setQrImage(''));
   }, [member.membership_number, member.qr_code_token]);
+  return qrImage;
+}
 
-  const copy = (what: 'number' | 'invite', text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(what);
-      setTimeout(() => setCopied(''), 2000);
-    });
-  };
+/** The member's own link to invite a friend */
+export const InviteFriend = ({ member, className = '' }: { member: ClubMembership; className?: string }) => {
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const [copied, setCopied] = useState(false);
+  if (!member.referral_code) return null;
+  const copy = () => void navigator.clipboard.writeText(`${window.location.origin}/business-club?ref=${encodeURIComponent(member.referral_code)}`).then(() => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  });
+  return (
+    <div className={`rounded-xl border border-gray-200 bg-white p-4 ${className}`}>
+      <p className="text-sm font-semibold text-gray-900">{L('Invite a friend', 'ادعُ صديقاً')}</p>
+      <p className="mt-0.5 text-sm text-gray-500">{L('Send them your link, so we know you invited them.', 'أرسل له رابطك لنعرف أنك دعوته.')}</p>
+      <button type="button" onClick={copy} className="mt-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50">
+        <bdi dir="ltr" className="font-semibold text-gray-900">{member.referral_code}</bdi>
+        <span className="flex items-center gap-1.5 text-gray-600">
+          {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+          {copied ? L('Copied', 'تم النسخ') : L('Copy link', 'نسخ الرابط')}
+        </span>
+      </button>
+    </div>
+  );
+};
+
+/** The membership card with its code, and the member's own invite link. */
+export const DigitalClubCard = ({ member }: { member: ClubMembership }) => {
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const [copied, setCopied] = useState(false);
+  const qrImage = useMemberQr(member);
+
+  const copyNumber = () => void navigator.clipboard.writeText(member.membership_number).then(() => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  });
 
   return (
     <div className="space-y-3">
@@ -40,8 +70,8 @@ export const DigitalClubCard = ({ member }: { member: ClubMembership }) => {
               <dt className="text-xs text-white/80">{L('Member number', 'رقم العضوية')}</dt>
               <dd className="flex items-center gap-1 font-semibold">
                 <bdi dir="ltr">{member.membership_number}</bdi>
-                <button type="button" onClick={() => copy('number', member.membership_number)} aria-label={L('Copy member number', 'نسخ رقم العضوية')} className="cursor-pointer rounded p-1 text-white/80 hover:bg-white/10">
-                  {copied === 'number' ? <Check size={14} /> : <Copy size={14} />}
+                <button type="button" onClick={copyNumber} aria-label={L('Copy member number', 'نسخ رقم العضوية')} className="cursor-pointer rounded p-1 text-white/80 hover:bg-white/10">
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
                 </button>
               </dd>
             </div>
@@ -57,23 +87,7 @@ export const DigitalClubCard = ({ member }: { member: ClubMembership }) => {
         </div>
       </div>
 
-      {member.referral_code && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-sm font-semibold text-gray-900">{L('Invite a friend', 'ادعُ صديقاً')}</p>
-          <p className="mt-0.5 text-sm text-gray-500">{L('Send them your link, so we know you invited them.', 'أرسل له رابطك لنعرف أنك دعوته.')}</p>
-          <button
-            type="button"
-            onClick={() => copy('invite', `${window.location.origin}/business-club?ref=${encodeURIComponent(member.referral_code)}`)}
-            className="mt-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50"
-          >
-            <bdi dir="ltr" className="font-semibold text-gray-900">{member.referral_code}</bdi>
-            <span className="flex items-center gap-1.5 text-gray-600">
-              {copied === 'invite' ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-              {copied === 'invite' ? L('Copied', 'تم النسخ') : L('Copy link', 'نسخ الرابط')}
-            </span>
-          </button>
-        </div>
-      )}
+      <InviteFriend member={member} />
     </div>
   );
 };

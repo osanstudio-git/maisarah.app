@@ -75,12 +75,13 @@ const FieldSalesPortal = lazy(() => import('./pages/Sales/FieldSalesPortal'));
 
 // Client Views
 const ClientDashboard = lazy(() => import('./pages/Client/ClientDashboard'));
-const clientPage = (name: 'ClientWorks' | 'ClientPayments' | 'ClientServices' | 'ClientClub') =>
+const clientPage = (name: 'ClientWorks' | 'ClientPayments' | 'ClientServices' | 'ClientClub' | 'ClientRequestsPage') =>
   lazy(() => import('./pages/Client/ClientPages').then(m => ({ default: m[name] })));
 const ClientWorks = clientPage('ClientWorks');
 const PortalPayments = clientPage('ClientPayments');
 const ClientServices = clientPage('ClientServices');
 const ClientClub = clientPage('ClientClub');
+const ClientRequestsPage = clientPage('ClientRequestsPage');
 
 // Shared Views
 const Messaging = lazy(() => import('./pages/Shared/Messaging'));
@@ -239,6 +240,7 @@ function App() {
               <Route path="/client/payments" element={<PortalPayments />} />
               <Route path="/client/services" element={<ClientServices />} />
               <Route path="/client/club" element={<ClientClub />} />
+              <Route path="/client/requests" element={<ClientRequestsPage />} />
               <Route path="/client/messages" element={<ClientChat />} />
               <Route path="/client/documents" element={<ClientVault />} />
               <Route path="/client/company" element={<MyCompany />} />

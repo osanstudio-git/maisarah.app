@@ -37,6 +37,20 @@ export const ClientWorks = () => {
   );
 };
 
+/** Every service request with its stage and quotations, for club members and clients */
+export const ClientRequestsPage = () => {
+  const L = useL();
+  return (
+    <ClientPage
+      title={L('My requests', 'طلباتي')}
+      intro={L('Each service you asked for, its quotation and its stage.', 'كل خدمة طلبتها وعرض سعرها ومرحلتها.')}
+      action={<Link to="/client/services" className={plainButton}><Plus size={15} />{L('Request a service', 'اطلب خدمة')}</Link>}
+    >
+      <MyRequests noTitle />
+    </ClientPage>
+  );
+};
+
 export const ClientPayments = () => {
   const L = useL();
   return (

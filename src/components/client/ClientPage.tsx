@@ -6,8 +6,10 @@ import { useClientAccount } from '../../hooks/useClientAccount';
 import { LoadProblem } from './states';
 
 /** The frame of every client page: title, one action, the account message and the first load. */
-export default function ClientPage({ title, intro, action, clientsOnly, children }: {
+export default function ClientPage({ title, intro, action, clientsOnly, hideHeader, children }: {
   title: ReactNode;
+  /** The page shows its own big title (the home page); the title above is then kept for screen readers */
+  hideHeader?: boolean;
   intro?: ReactNode;
   action?: ReactNode;
   /** Club members who are not clients are sent home */
@@ -22,13 +24,15 @@ export default function ClientPage({ title, intro, action, clientsOnly, children
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-6" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="break-words text-xl font-semibold text-gray-900">{title}</h1>
-          {intro && <p className="mt-0.5 text-sm text-gray-500">{intro}</p>}
+      {hideHeader && !failed ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="break-words text-xl font-semibold text-gray-900">{title}</h1>
+            {intro && <p className="mt-0.5 text-sm text-gray-500">{intro}</p>}
+          </div>
+          {!failed && action}
         </div>
-        {!failed && action}
-      </div>
+      )}
       {notice && (
         <MessageBar tone={notice.ok ? 'success' : 'error'} onClose={() => setNotice(null)} closeLabel={isAr ? 'إغلاق' : 'Close'}>{notice.text}</MessageBar>
       )}

@@ -137,6 +137,30 @@ export interface MyRequest {
 /** A quotation still waiting for the client's answer */
 export const quoteOpen = (q: ClientQuote) => !q.decision && !q.expired && ['sent', 'pending'].includes(q.status);
 
+/** The steps of a request, from asking to the finished work */
+export const REQUEST_STAGES: [string, string][] = [
+  ['Sent', 'أُرسل'],
+  ['Quotation', 'عرض السعر'],
+  ['Accepted', 'مقبول'],
+  ['In progress', 'قيد التنفيذ'],
+  ['Completed', 'مكتمل'],
+];
+
+export const quoteAccepted = (q: ClientQuote) => q.decision === 'accepted' || ['approved', 'invoiced'].includes(q.status);
+
+/** Index in REQUEST_STAGES */
+export function requestStage(r: MyRequest, quotes: ClientQuote[]): number {
+  if (r.work_status === 'completed') return 4;
+  if (r.work_status) return 3;
+  if (quotes.some(quoteAccepted)) return 2;
+  if (quotes.length) return 1;
+  return 0;
+}
+
+/** Still going on: not finished, and new, being worked on or with a quotation to answer */
+export const requestOpen = (r: MyRequest, quotes: ClientQuote[]) =>
+  r.work_status !== 'completed' && (r.status === 'new' || !!r.work_status || quotes.some(quoteOpen));
+
 /** The client's service requests and quotations. Empty until client_requests_quotes.sql has been run. */
 export function useMyRequestsAndQuotes(userId: string | undefined) {
   const [data, setData] = useState<{ requests: MyRequest[]; quotations: ClientQuote[] } | null>(null);

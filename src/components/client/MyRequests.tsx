@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, FileText, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
-import { decideQuotation, quoteOpen, useMyRequestsAndQuotes, type ClientQuote, type MyRequest } from '../../utils/clientRequests';
+import { REQUEST_STAGES as STAGES, decideQuotation, quoteAccepted as accepted, quoteOpen, requestOpen, requestStage as stageOf, useMyRequestsAndQuotes, type ClientQuote, type MyRequest } from '../../utils/clientRequests';
 import { clientDay, currencyLabel, friendlyError } from '../../utils/clientText';
 import { hrConfirm } from '../common/confirm';
 import { MessageBar, StatusBadge } from '../common/uiParts';
@@ -15,27 +15,9 @@ import { LoadProblem, RowsSkeleton } from './states';
  * `home`: only what is still open, and nothing at all when there is none.
  */
 
-const STAGES: [string, string][] = [
-  ['Sent', 'أُرسل'],
-  ['Quotation', 'عرض السعر'],
-  ['Accepted', 'مقبول'],
-  ['In progress', 'قيد التنفيذ'],
-  ['Completed', 'مكتمل'],
-];
-
-const accepted = (q: ClientQuote) => q.decision === 'accepted' || ['approved', 'invoiced'].includes(q.status);
-
-function stageOf(r: MyRequest, quotes: ClientQuote[]): number {
-  if (r.work_status === 'completed') return 4;
-  if (r.work_status) return 3;
-  if (quotes.some(accepted)) return 2;
-  if (quotes.length) return 1;
-  return 0;
-}
-
 const money = (n: number | null | undefined) => Number(n || 0).toFixed(3);
 
-export default function MyRequests({ home }: { home?: boolean }) {
+export default function MyRequests({ home, noTitle }: { home?: boolean; noTitle?: boolean }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -43,7 +25,7 @@ export default function MyRequests({ home }: { home?: boolean }) {
   const { requests, quotations, loaded, error, reload } = useMyRequestsAndQuotes(user?.id);
 
   const quotesOf = (id: string) => quotations.filter(q => q.request_id === id);
-  const open = (r: MyRequest) => r.work_status !== 'completed' && (r.status === 'new' || !!r.work_status || quotesOf(r.id).some(quoteOpen));
+  const open = (r: MyRequest) => requestOpen(r, quotesOf(r.id));
   const shownRequests = home ? requests.filter(open) : requests;
   const loose = quotations.filter(q => !q.request_id || !requests.some(r => r.id === q.request_id));
   const shownLoose = home ? loose.filter(quoteOpen) : loose;
@@ -62,7 +44,7 @@ export default function MyRequests({ home }: { home?: boolean }) {
   const waiting = (r: MyRequest) => Number(quotesOf(r.id).some(quoteOpen));
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold text-gray-900">{L('My requests', 'طلباتي')}</h2>
+      {!noTitle && <h2 className="text-sm font-semibold text-gray-900">{L('My requests', 'طلباتي')}</h2>}
       <ul className="space-y-3">
         {shownLoose.map(q => (
           <li key={q.id} className="rounded-xl border border-gray-200 bg-white p-4">

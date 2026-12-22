@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ChevronRight, FileText, MessageCircle, Search } from 'lucide-react';
+import { ChevronRight, ClipboardList, FileText, MessageCircle, Plus, Search, Star, Ticket } from 'lucide-react';
 import CallRequest from '../../components/client/CallRequest';
 import ClientPage from '../../components/client/ClientPage';
 import { ClubFeed } from '../../components/client/ClubFeed';
-import { DigitalClubCard } from '../../components/client/DigitalClubCard';
+import { InviteFriend } from '../../components/client/DigitalClubCard';
+import { HomeSection, MemberCardHero, NextEventCard, StatTile, darkButton, outlineButton } from '../../components/client/home/HomeParts';
+import { RequestRows, openRequests } from '../../components/client/home/RequestRows';
 import JoinClub from '../../components/client/JoinClub';
 import MyRequests from '../../components/client/MyRequests';
 import PaperList from '../../components/client/PaperList';
@@ -19,7 +21,8 @@ import { plainButton, primaryButton } from '../../components/crm/club/shared';
 import { useAuth } from '../../hooks/useAuth';
 import { useClientAccount } from '../../hooks/useClientAccount';
 import { papersDue, useMyCompany } from '../../utils/clientCompany';
-import { useMyRequests } from '../../utils/clientRequests';
+import { useMyRequests, useMyRequestsAndQuotes } from '../../utils/clientRequests';
+import { useClubSummary } from '../../utils/clubSummary';
 import { clientDay } from '../../utils/clientText';
 import { filesToSend, needsPayment, useMyWorks } from '../../utils/clientWorks';
 import { openDocument, useDocumentFiles, versionText } from '../../utils/documentFiles';
@@ -188,24 +191,52 @@ const ClientHome = () => {
   );
 };
 
-/** Home for someone who only joined the Business Club. */
+/** Home for someone who only joined the Business Club: card, three numbers, requests and the next workshop. */
 const ClubHome = () => {
-  const { L } = useL();
-  const { member } = useClientAccount();
+  const { isAr, L } = useL();
+  const { member, displayName } = useClientAccount();
+  const { user } = useAuth();
+  const { requests, quotations, loaded } = useMyRequestsAndQuotes(user?.id);
+  const club = useClubSummary(member?.id);
+  const firstName = (member?.full_name || displayName || '').trim().split(/\s+/)[0];
+  const active = loaded ? openRequests(requests, quotations).count : '–';
+
   return (
-    <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      <div className="space-y-5 md:order-2">
-        {member ? <DigitalClubCard member={member} /> : <JoinClub />}
-        <section className="rounded-xl border border-gray-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-gray-900">{L('Need a service?', 'تحتاج خدمة؟')}</h2>
-          <p className="mt-0.5 text-sm text-gray-600">{L('Tax, audit, accounting and company formation.', 'الضرائب والتدقيق والمحاسبة وتأسيس الشركات.')}</p>
-          <Link to="/client/services" className={`${plainButton} mt-3 w-full`}><Search size={15} />{L('See our services', 'تصفح خدماتنا')}</Link>
-        </section>
+    <div className="space-y-7 sm:space-y-9">
+      <section className="grid items-center gap-2 md:grid-cols-[1fr_minmax(0,380px)] md:gap-8">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <h1 className="break-words text-[28px] font-extrabold leading-tight tracking-tight text-gray-900 sm:text-[40px]">
+            {firstName ? L(`Welcome back, ${firstName}`, `أهلاً بعودتك، ${firstName}`) : L('Welcome back', 'أهلاً بعودتك')}
+          </h1>
+          {member?.company_name && <p className="-mt-2 break-words text-sm text-gray-500 sm:-mt-3">{member.company_name}</p>}
+          <div className="hidden flex-wrap gap-3 md:flex">
+            <Link to="/client/services" className={darkButton}><Plus size={17} />{L('Request a service', 'اطلب خدمة')}</Link>
+            <Link to="/client/requests" className={outlineButton}>{L('My requests', 'طلباتي')}</Link>
+          </div>
+        </div>
+        {member ? <MemberCardHero member={member} isAr={isAr} /> : <JoinClub />}
+        <div className="grid grid-cols-2 gap-3 md:hidden">
+          <Link to="/client/services" className={darkButton}><Plus size={17} />{L('Request a service', 'اطلب خدمة')}</Link>
+          <Link to="/client/requests" className={outlineButton}>{L('My requests', 'طلباتي')}</Link>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <StatTile to="/client/requests" label={L('Active requests', 'طلبات جارية')} value={active} icon={<ClipboardList size={26} strokeWidth={1.6} className="sm:h-12 sm:w-12" />} />
+        <StatTile to="/client/club" label={L('My bookings', 'حجوزاتي')} value={club.loaded ? club.booked : '–'} tone={club.booked ? 'red' : 'plain'} icon={<Ticket size={26} strokeWidth={1.6} className="sm:h-12 sm:w-12" />} />
+        <StatTile to="/client/club" label={L('Points', 'النقاط')} value={(member?.loyalty_points ?? 0).toLocaleString('en')} tone="dark" icon={<Star size={26} strokeWidth={1.6} className="sm:h-12 sm:w-12" />} />
       </div>
-      <div className="min-w-0 space-y-5 md:order-1 xl:col-span-2">
-        <MyRequests home />
-        <ClubFeed memberId={member?.id} />
+
+      <div className="grid gap-7 md:grid-cols-2 md:gap-6">
+        <HomeSection title={L('My requests', 'طلباتي')} to="/client/requests" more={L('View all', 'عرض الكل')}>
+          <RequestRows requests={requests} quotations={quotations} loaded={loaded} isAr={isAr} to="/client/requests" />
+        </HomeSection>
+        <HomeSection title={L('Next workshop', 'الورشة القادمة')} to="/client/club" more={L('All events', 'كل الفعاليات')}>
+          {club.loaded ? <NextEventCard event={club.next} booked={club.nextBooked} isAr={isAr} /> : <Skeleton className="h-40 w-full rounded-2xl" />}
+        </HomeSection>
       </div>
+
+      {member && <InviteFriend member={member} className="rounded-2xl" />}
     </div>
   );
 };
@@ -215,6 +246,7 @@ const ClientDashboard = () => {
   const { displayName, isFullClient } = useClientAccount();
   return (
     <ClientPage
+      hideHeader={!isFullClient}
       title={displayName ? L(`Welcome, ${displayName}`, `مرحباً، ${displayName}`) : L('Welcome', 'مرحباً')}
       intro={isFullClient ? L('Your works, payments and documents in one place.', 'أعمالك ومدفوعاتك ومستنداتك في مكان واحد.') : L('Club events, news and your membership card.', 'فعاليات النادي وأخباره وبطاقة عضويتك.')}
     >

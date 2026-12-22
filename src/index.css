@@ -76,3 +76,8 @@ body {
   scrollbar-width: thin;
   scrollbar-color: #94a3b8 #f1f5f9;
 }
+
+/* A sheet that slides up from the bottom, as on a phone */
+@keyframes sheet-up { from { transform: translateY(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-up { animation: sheet-up 0.22s ease-out; }
+@media (prefers-reduced-motion: reduce) { .sheet-up { animation: none; } }

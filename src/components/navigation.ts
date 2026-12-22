@@ -142,7 +142,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
       ];
     case 'client':
       // Every client page, for the title in the top bar. The menu itself is clientMenu().
-      return [...clientMenu(isAr, true), { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }];
+      return [...clientMenu(isAr, true), { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }, { title: L('My requests', 'طلباتي'), icon: Layers, path: '/client/requests' }];
     default:
       return []; // Fallback for no role / loading
   }
