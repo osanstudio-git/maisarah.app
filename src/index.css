@@ -81,3 +81,22 @@ body {
 @keyframes sheet-up { from { transform: translateY(28px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet-up { animation: sheet-up 0.22s ease-out; }
 @media (prefers-reduced-motion: reduce) { .sheet-up { animation: none; } }
+
+/* Cards that rise in one after another when a page opens (delay set with --i) */
+@keyframes rise-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+.rise-in { animation: rise-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(min(var(--i, 0), 8) * 45ms); }
+/* The coloured part of a department drawing floats gently */
+@keyframes art-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+.art-float { animation: art-float 3.2s ease-in-out infinite; transform-box: fill-box; }
+/* The red line under the open tab grows in */
+@keyframes tab-line { from { transform: scaleX(0.3); opacity: 0; } to { transform: none; opacity: 1; } }
+.tab-line { animation: tab-line 0.25s ease-out; }
+/* The tick after a request is sent: the circle pops, then the tick draws itself */
+@keyframes tick-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.06); } 100% { transform: none; opacity: 1; } }
+@keyframes tick-draw { to { stroke-dashoffset: 0; } }
+.tick-pop { animation: tick-pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: center; }
+.tick-draw { stroke-dasharray: 30; stroke-dashoffset: 30; animation: tick-draw 0.35s 0.3s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .rise-in, .art-float, .tab-line, .tick-pop { animation: none; }
+  .tick-draw { animation: none; stroke-dashoffset: 0; }
+}

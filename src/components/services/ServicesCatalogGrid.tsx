@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { ServiceDetailModal, type CatalogServiceItem } from './ServiceDetailModal';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
 import { clientDepartments } from '../../config/clientServices';
+import { DeptArt } from './DeptArt';
 
 const DEPT_ICON: Record<string, React.FC<{ size?: number; className?: string }>> = {
   tax_vat: Receipt,
@@ -149,10 +150,8 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
           const tone = DEPT_TONE[dept.id] || 'bg-gray-100 text-gray-700';
           return (
             <section key={dept.id} aria-labelledby={`dept-${dept.id}`} className="space-y-3">
-              <header className="flex items-start gap-3">
-                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${tone}`}>
-                  <Icon size={22} />
-                </span>
+              <header className="flex items-center gap-3">
+                <DeptArt dept={dept.id} size={52} />
                 <div className="min-w-0">
                   <h2 id={`dept-${dept.id}`} className="text-lg font-extrabold tracking-tight text-gray-900">
                     {isAr ? dept.name_ar : dept.name_en}
@@ -163,7 +162,7 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
               </header>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {dept.services.map(service => {
+                {dept.services.map((service, index) => {
                   const title = isAr ? service.name_ar : service.name_en;
                   const often = isAr ? service.how_often_ar : service.how_often_en;
                   return (
@@ -173,7 +172,8 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
                       tabIndex={0}
                       onClick={() => openService(service)}
                       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openService(service); } }}
-                      className={`group flex cursor-pointer flex-col justify-between gap-4 p-4 transition-transform duration-150 hover:ring-black/10 active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A11212]/30 sm:p-5 ${softCard}`}
+                      style={{ '--i': index } as React.CSSProperties}
+                      className={`rise-in group flex cursor-pointer flex-col justify-between gap-4 p-4 transition-transform duration-150 hover:ring-black/10 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A11212]/30 sm:p-5 ${softCard}`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-3">

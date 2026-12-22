@@ -5,8 +5,9 @@ import {
   KeyRound, Lock, Eye, EyeOff, Briefcase, LogOut, User, Crown, ClipboardList, Users, Target, Star
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { getMenuItems } from './navigation';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { clientMenu, getMenuItems } from './navigation';
+import { useClientAccount } from '../hooks/useClientAccount';
 import { useAuth } from '../hooks/useAuth';
 import { supabase } from '../lib/supabaseClient';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -35,6 +36,14 @@ export interface AppNotification {
   created_at: string;
 }
 
+/** Two letters for the round avatar: first and last name, or the start of one word */
+const displayNameInitials = (name: string) => {
+  const words = name.split('@')[0].split(/[\s._-]+/).filter(Boolean);
+  if (!words.length) return 'U';
+  const two = words.length > 1 ? words[0][0] + words[words.length - 1][0] : words[0].slice(0, 2);
+  return two.toUpperCase();
+};
+
 const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   const { t, i18n } = useTranslation();
   const { signOut, user, role, secondaryRoles, switchPortal } = useAuth();
@@ -42,6 +51,12 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isClient = role === 'client';
+  const account = useClientAccount();
+  // Clients and members: the menu sits in this bar on a computer; on a phone it is the bottom bar
+  const tabs = isClient ? clientMenu(isAr, account.isFullClient, account.unread) : [];
+  const topTabs = tabs.slice(0, 5);
+  const moreTabs = tabs.slice(5);
+  const initials = displayNameInitials(user?.user_metadata?.full_name || user?.email || '');
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isPortalDropdownOpen, setIsPortalDropdownOpen] = useState(false);
@@ -225,8 +240,41 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
   return (
     <header 
       dir={isAr ? 'rtl' : 'ltr'}
-      className="sticky top-0 z-50 flex h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] shrink-0 items-center justify-between border-b border-gray-200 bg-white px-4 sm:px-6"
+      className={`sticky top-0 z-50 flex h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] shrink-0 items-center justify-between border-b px-4 sm:px-6 ${
+        isClient ? 'gap-3 border-black/[0.06] bg-white/85 backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter:blur(1px))]:bg-white' : 'border-gray-200 bg-white'
+      }`}
     >
+      {isClient ? (
+        <>
+          <NavLink to="/client" end aria-label={isAr ? 'الرئيسية' : 'Home'} className="flex min-w-0 shrink-0 items-center gap-3">
+            <span className="flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-black/[0.06]">
+              <img src="/logo.png" alt="" className="h-9 w-14 object-cover" />
+            </span>
+            <span aria-hidden className="hidden h-6 w-px bg-gray-200 sm:block" />
+            <span className="hidden truncate text-sm font-bold text-gray-900 sm:block">
+              {account.isFullClient ? (isAr ? 'بوابة العملاء' : 'Client Portal') : (isAr ? 'نادي الأعمال' : 'Business Club')}
+            </span>
+          </NavLink>
+          <nav aria-label={isAr ? 'القائمة' : 'Menu'} className="hidden h-full min-w-0 flex-1 items-stretch justify-center gap-1 lg:flex">
+            {topTabs.map(item => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                end
+                className={({ isActive }) => `relative flex items-center gap-1.5 whitespace-nowrap px-3 text-sm transition-colors ${isActive ? 'font-bold text-gray-900' : 'font-medium text-gray-500 hover:text-gray-900'}`}
+              >
+                {({ isActive }) => (
+                  <>
+                    {item.title}
+                    {!!item.badge && <span className="rounded-full bg-[#A11212] px-1.5 text-[10px] font-semibold leading-4 text-white">{item.badge > 9 ? '9+' : item.badge}</span>}
+                    {isActive && <span aria-hidden className="tab-line absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-[#A11212]" />}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+        </>
+      ) : (
       <div className="flex items-center gap-4">
         {!isClient && (
           <button 
@@ -241,8 +289,9 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
           {page ? page.title : isAr ? `مرحباً، ${displayName}` : `Welcome, ${displayName}`}
         </h2>
       </div>
+      )}
 
-      <div className="flex items-center gap-2 sm:gap-4">
+      <div className={`flex shrink-0 items-center ${isClient ? 'gap-1 sm:gap-2' : 'gap-2 sm:gap-4'}`}>
         {/* Switch Workspace Dropdown */}
         {!isClient && availablePortals.length > 1 && (
           <div className="relative" ref={portalBox}>
@@ -311,12 +360,13 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
               setIsPortalDropdownOpen(false);
             }}
             aria-expanded={isNotificationsOpen}
-            className="relative rounded-lg border border-gray-200 p-2 text-gray-600 transition-colors hover:bg-gray-50 cursor-pointer"
+            className={`relative text-gray-600 transition-colors cursor-pointer ${isClient ? 'flex h-11 w-11 items-center justify-center rounded-full hover:bg-black/[0.05] active:opacity-60' : 'rounded-lg border border-gray-200 p-2 hover:bg-gray-50'}`}
             title={isAr ? 'الإشعارات' : 'Notifications'}
+            aria-label={isAr ? 'الإشعارات' : 'Notifications'}
           >
-            <Bell size={17} />
+            <Bell size={isClient ? 20 : 17} />
             {unreadCount > 0 && (
-              <span className={`absolute top-1 w-4 h-4 bg-red-600 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-white ${isAr ? 'left-2' : 'right-2'}`}>
+              <span className={`absolute ${isClient ? 'top-1.5' : 'top-1'} w-4 h-4 bg-red-600 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-white ${isAr ? 'left-2' : 'right-2'}`}>
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -421,24 +471,29 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
           })()}
         </div>
 
-        <div className="h-8 w-px bg-gray-200 hidden md:block"></div>
+        {!isClient && <div className="h-8 w-px bg-gray-200 hidden md:block"></div>}
 
         {/* User Profile Dropdown */}
         <div className="relative" ref={profileBox}>
           <button
             type="button"
             aria-expanded={isProfileOpen}
-            className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-1.5 md:p-2 rounded-lg"
+            aria-label={isAr ? 'حسابي' : 'My account'}
+            className={isClient ? 'flex items-center rounded-full p-0.5 cursor-pointer active:opacity-60' : 'flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-1.5 md:p-2 rounded-lg'}
             onClick={() => {
               setIsProfileOpen(!isProfileOpen);
               setIsPortalDropdownOpen(false);
               setIsNotificationsOpen(false);
             }}
           >
+            {isClient ? (
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-gray-900 bg-white text-[13px] font-bold text-gray-900">{initials}</span>
+            ) : (
             <div className="w-8 h-8 rounded-full bg-brand-dark flex items-center justify-center text-white font-semibold flex-shrink-0 text-sm">
               {displayName.charAt(0).toUpperCase() || 'U'}
             </div>
-            <div className={`hidden md:block ${isAr ? 'text-right' : 'text-left'}`}>
+            )}
+            <div className={`${isClient ? 'hidden' : 'hidden md:block'} ${isAr ? 'text-right' : 'text-left'}`}>
               <p className="font-semibold text-xs text-gray-800 flex items-center gap-1">
                 {displayName} <ChevronDown size={14} className="text-gray-500" />
               </p>
@@ -461,6 +516,23 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
                 </div>
               </div>
 
+              {moreTabs.length > 0 && (
+                <>
+                  <p className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">{isAr ? 'المزيد' : 'More'}</p>
+                  {moreTabs.map(item => (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      end
+                      onClick={() => setIsProfileOpen(false)}
+                      className={({ isActive }) => `flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-red-50 text-[#A11212]' : 'text-gray-700 hover:bg-gray-50'}`}
+                    >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-600"><item.icon size={16} /></span>
+                      {item.title}
+                    </NavLink>
+                  ))}
+                </>
+              )}
               <p className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">{isAr ? 'الحساب' : 'Account'}</p>
               <button
                 type="button"

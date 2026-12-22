@@ -209,7 +209,15 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
 
           {isClient && (requested || error) && (
             <div ref={chat ? undefined : chatRef}>
-              <MessageBar tone={error ? 'error' : 'success'}>{error || L('We received your request. Our team will contact you.', 'استلمنا طلبك. سيتواصل معك فريقنا.')}</MessageBar>
+              {error ? <MessageBar tone="error">{error}</MessageBar> : (
+                <div role="status" className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
+                  <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden className="tick-pop shrink-0">
+                    <circle cx="22" cy="22" r="20" fill="#059669" />
+                    <path className="tick-draw" d="M13 22.5l6 6 12-13" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <p className="text-sm font-semibold text-emerald-900">{L('We received your request. Our team will contact you.', 'استلمنا طلبك. سيتواصل معك فريقنا.')}</p>
+                </div>
+              )}
             </div>
           )}
 

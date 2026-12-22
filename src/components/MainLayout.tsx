@@ -31,12 +31,12 @@ export const MainLayout = () => {
       style={typingHeight ? { height: typingHeight } : undefined}
       className={`group/portal flex h-screen overflow-hidden bg-gray-50 font-inter supports-[height:100dvh]:h-dvh ${isClient ? 'client-portal touch-friendly' : ''}`}
     >
-      {/* Sidebar */}
-      <Sidebar isOpen={isSidebarOpen} toggleSidebar={toggleSidebar} />
-      
+      {/* Sidebar for staff; clients and members use the tabs in the top bar */}
+      {!isClient && <Sidebar isOpen={isSidebarOpen} toggleSidebar={toggleSidebar} />}
+
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col overflow-hidden w-full 
-        ${isAr ? 'lg:mr-64 lg:ml-0' : 'lg:ml-64 lg:mr-0'} 
+      <div className={`flex-1 flex flex-col overflow-hidden w-full
+        ${isClient ? '' : isAr ? 'lg:mr-64 lg:ml-0' : 'lg:ml-64 lg:mr-0'}
         ${typingHeight ? '' : isClient ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-[env(safe-area-inset-bottom)]' : 'pb-[env(safe-area-inset-bottom)]'}`}
       >
         <TopNav toggleSidebar={toggleSidebar} />
