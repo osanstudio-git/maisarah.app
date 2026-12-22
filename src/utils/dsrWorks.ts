@@ -23,8 +23,8 @@ function workStatusOf(e: Pick<DSREntry, 'work_status'>): string {
 
 async function insertWork(row: Record<string, any>): Promise<string | null> {
   let res = await supabase.from('services').insert([row]).select('id').maybeSingle();
-  if (res.error && /description|employee_id/.test(res.error.message)) {
-    const { description, employee_id, ...basic } = row;
+  if (res.error && /description|employee_id|charge_amount/.test(res.error.message)) {
+    const { description, employee_id, charge_amount, ...basic } = row;
     res = await supabase.from('services').insert([basic]).select('id').maybeSingle();
   }
   if (res.error) {
@@ -140,6 +140,8 @@ export async function ensureWorkForDSR(entry: DSREntry): Promise<{ id: string | 
     department_id: entry.department_id || departmentOfService(entry.service) || 'bookkeeping',
     employee_id: isUUID(entry.employee_id) ? entry.employee_id : null,
     status: workStatusOf(entry),
+    // the fee agreed on the register line, so the work does not show OMR 0
+    charge_amount: Number(entry.total_agreed_amount) || Number(entry.amount) || 0,
   });
   return { id, created: !!id };
 }

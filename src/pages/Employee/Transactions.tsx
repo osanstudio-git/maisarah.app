@@ -292,16 +292,20 @@ export default function Transactions() {
       // money already received, from the Sales Register (read in small groups so the list is never cut off)
       const serviceIds = (rawServices as any[]).map(s => s.id).filter(Boolean);
       const paidMap = new Map<string, number>();
+      // what the register still shows as owed, for a work saved without a fee
+      const owedMap = new Map<string, number>();
       const inRegister = new Set<string>();
       for (let i = 0; i < serviceIds.length; i += 100) {
         const { data: lines, error: linesErr } = await supabase
           .from('dsr_entries')
-          .select('service_id, status, amount, paid_amount')
+          .select('service_id, status, amount, paid_amount, remaining_balance')
           .in('service_id', serviceIds.slice(i, i + 100));
         if (linesErr) { console.warn('Sales Register lines not read:', linesErr.message); continue; }
         (lines || []).forEach((l: any) => {
           inRegister.add(l.service_id);
           paidMap.set(l.service_id, +((paidMap.get(l.service_id) || 0) + dsrCollectedAmount(l)).toFixed(3));
+          const owed = l.status === 'Unpaid' ? Number(l.amount) || 0 : l.status === 'Partial' ? Number(l.remaining_balance) || 0 : 0;
+          owedMap.set(l.service_id, +((owedMap.get(l.service_id) || 0) + owed).toFixed(3));
         });
       }
 
@@ -330,7 +334,9 @@ export default function Transactions() {
         })
         .map((task: any) => {
           const budgetMatch = task.description?.match(/Contract Fee: OMR\s*(\d+(\.\d+)?)/i) || task.description?.match(/Fee: OMR\s*(\d+(\.\d+)?)/i);
-          const parsedBudget = Number(task.charge_amount) || Number(task.budget) || (budgetMatch ? Number(budgetMatch[1]) : 0);
+          // A work started from the register has no fee of its own: the register's lines give it
+          const fromRegister = +((paidMap.get(task.id) || 0) + (owedMap.get(task.id) || 0)).toFixed(3);
+          const parsedBudget = Number(task.charge_amount) || Number(task.budget) || (budgetMatch ? Number(budgetMatch[1]) : 0) || fromRegister;
           return {
             ...task,
             budget: parsedBudget,
