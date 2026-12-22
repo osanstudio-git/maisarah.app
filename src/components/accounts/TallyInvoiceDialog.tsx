@@ -12,6 +12,8 @@ import { MAX_DOCUMENT_MB, openDocument, storageName, uploadDocument } from '../.
 
 export interface InvoiceLine {
   id: string;
+  /** All lines of one payment for several services: one invoice for all of them */
+  lineIds?: string[];
   client_id?: string | null;
   company_name: string;
   service: string;
@@ -66,8 +68,10 @@ export default function TallyInvoiceDialog({ line, isAr, onClose, onSaved }: { l
         await uploadDocument(path, file);
       }
       setBusy(L('Saving…', 'جارٍ الحفظ…'));
-      const { error: failed } = await supabase.rpc('attach_tally_invoice', { p_line: line.id, p_number: number.trim(), p_path: path, p_name: file?.name || null });
-      if (failed) throw new Error(failed.message);
+      for (const id of line.lineIds?.length ? line.lineIds : [line.id]) {
+        const { error: failed } = await supabase.rpc('attach_tally_invoice', { p_line: id, p_number: number.trim(), p_path: path, p_name: file?.name || null });
+        if (failed) throw new Error(failed.message);
+      }
       onSaved();
       onClose();
     } catch (err: any) {
@@ -85,7 +89,10 @@ export default function TallyInvoiceDialog({ line, isAr, onClose, onSaved }: { l
     });
     if (!sure) return;
     setBusy(L('Removing…', 'جارٍ الإزالة…'));
-    const { error: failed } = await supabase.rpc('clear_tally_invoice', { p_line: line.id });
+    let failed: { message: string } | null = null;
+    for (const id of line.lineIds?.length ? line.lineIds : [line.id]) {
+      failed = failed || (await supabase.rpc('clear_tally_invoice', { p_line: id })).error;
+    }
     setBusy('');
     if (failed) return setError(explain(failed.message));
     onSaved();

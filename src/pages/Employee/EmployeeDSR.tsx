@@ -18,7 +18,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { debounce } from '../../utils/debounce';
 import {
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
-  getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
+  getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, generateUUID, type DSREntry
 } from '../../utils/dsrSync';
 import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
@@ -34,6 +34,8 @@ import { useFormDraft } from '../../hooks/useFormDraft';
 import { DraftBanner } from '../../components/common/DraftBanner';
 import { PartnerFields } from '../../components/dsr/PartnerFields';
 import { CrOnlyHint } from '../../components/dsr/CrOnlyHint';
+import ExtraServices from '../../components/dsr/ExtraServices';
+import { applyToGroup, extraServicesError, groupRows, groupTermsError, partsOf, saveExtraServiceLines, type ExtraService, type GroupedEntry } from '../../utils/dsrGroup';
 import { usePartnerFromClient } from '../../hooks/usePartnerFromClient';
 import { ClientNameInput } from '../../components/dsr/ClientNameInput';
 import { askReplaceClientCr, saveClientCr, crHint, crOfEntry, syncCrAfterEdit, type ClientLite, createClientFromDSR, crConflicts, findClientMatches, findExactClient, findOnlyClientByName } from '../../utils/clientMatch';
@@ -113,6 +115,9 @@ export default function EmployeeDSR() {
   const [workId, setWorkId] = useState('');
   useEffect(() => { if (!isAddModalOpen) setWorkId(''); }, [isAddModalOpen]);
   useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
+  // Other services paid in the same payment (one register line each, shown together)
+  const [extraServices, setExtraServices] = useState<ExtraService[]>([]);
+  useEffect(() => { if (!isAddModalOpen) setExtraServices([]); }, [isAddModalOpen]);
   const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>({});
 
   // Local YYYY-MM-DD (Oman local timezone rather than UTC)
@@ -422,6 +427,11 @@ export default function EmployeeDSR() {
       errors.payment_date = isAr ? 'يرجى تحديد تاريخ الدفع' : 'Payment date is required when Paid or Partial';
     }
 
+    if (extraServices.length) {
+      const extraError = extraServicesError(extraServices, isAr) || groupTermsError(newForm.status, newForm.payment_terms, isAr);
+      if (extraError) errors.extra_services = extraError;
+    }
+
     if (Object.keys(errors).length > 0) {
       setAddFormErrors(errors);
       focusFirstErrorField(e.currentTarget, errors);
@@ -430,7 +440,8 @@ export default function EmployeeDSR() {
 
     setAddFormErrors({});
 
-    if (newForm.status !== 'Unpaid' && !confirmedNewWork.current) {
+    // A payment for several services is always new lines, never the earlier unpaid line of one of them
+    if (newForm.status !== 'Unpaid' && !confirmedNewWork.current && !extraServices.length) {
       const norm = (v?: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const company = norm(newForm.company_name);
       const service = norm(newForm.service + taxPeriodSuffix(newForm.service, newForm.tax_year, newForm.tax_quarters));
@@ -504,8 +515,11 @@ Cancel = add "${finalCompanyName}" as a new client`
         ? 0
         : Math.max(0, Number((totalContract - paidNow).toFixed(3)));
 
+      const paymentGroup = extraServices.length ? generateUUID() : undefined;
+      const extrasToSave = extraServices;
       const added = addDSREntry(
         {
+          payment_group: paymentGroup,
           date: newForm.date,
           employee_name: employeeName,
           employee_id: user?.id,
@@ -605,6 +619,13 @@ Cancel = add "${finalCompanyName}" as a new client`
         const lineId = syncRes.dsrId || added.id;
         if (added.status === 'Unpaid' || !workId) await updateDSREntryAsync(lineId, { service_id: linkId });
         await afterSaleLinked(linkId, lineId, { status: added.status, amount: added.amount });
+      }
+
+      // The other services of this payment, each its own line (and work) in the same group
+      if (extrasToSave.length && !syncRes.error) {
+        const notSaved = await saveExtraServiceLines(added, extrasToSave, { clientId: matchedClient?.id, createWorks: alsoCreateTask, fallbackDept: effectiveDeptId });
+        if (notSaved.length) alert(isAr ? `لم تُحفظ هذه الخدمات: ${notSaved.join('، ')}. أضفها مرة أخرى.` : `These services were not saved: ${notSaved.join(', ')}. Please add them again.`);
+        loadData();
       }
 
       // Notify Accounts Portal via Supabase Realtime (non-blocking)
@@ -717,6 +738,9 @@ Cancel = add "${finalCompanyName}" as a new client`
 
       const workBefore = entries.find(x => x.id === editingEntry.id)?.service_id || '';
       const { error: syncErr } = await updateDSREntryAsync(editingEntry.id, patch);
+      // The other services of the same payment get the same payment details
+      const groupErr = syncErr ? undefined : await applyToGroup(editingEntry, entries, patch);
+      if (groupErr) alert(isAr ? `لم تُحدَّث بقية خدمات هذه الدفعة: ${groupErr}` : `The other services of this payment were not updated: ${groupErr}`);
       const linkedTo = editingEntry.service_id || '';
       if (!syncErr && linkedTo && linkedTo !== workBefore && editingEntry.status !== 'Unpaid') {
         await afterSaleLinked(linkedTo, editingEntry.id, { status: editingEntry.status, amount });
@@ -760,13 +784,14 @@ Cancel = add "${finalCompanyName}" as a new client`
     // a line the accountant has verified is a closed money record
     if (deletingDsr.verified_by_accountant) { setDeletingDsr(null); return; }
     setIsDeletingDsr(true);
-    const targetId = deletingDsr.id;
+    // A payment for several services is removed as a whole
+    const targetIds = partsOf(deletingDsr).map(p => p.id);
     try {
       // 1. Instant optimistic UI removal
-      setEntries(prev => prev.filter(item => item.id !== targetId));
+      setEntries(prev => prev.filter(item => !targetIds.includes(item.id)));
 
       // 2. Perform comprehensive deletion across local storage & Supabase
-      await deleteDSREntry(targetId);
+      for (const id of targetIds) await deleteDSREntry(id);
 
       // 3. Close confirmation modal
       setDeletingDsr(null);
@@ -782,7 +807,7 @@ Cancel = add "${finalCompanyName}" as a new client`
 
   // Export to Excel
   const exportToExcel = () => {
-    const dataToExport = filteredEntries.map(e => ({
+    const dataToExport = groupRows(filteredEntries).map(e => ({
       'Date': e.date,
       'Employee': e.employee_name,
       'Service': e.service,
@@ -1162,7 +1187,7 @@ Cancel = add "${finalCompanyName}" as a new client`
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredEntries.map(e => (
+              {groupRows(filteredEntries).map((e: GroupedEntry) => (
                 <tr
                   key={e.id}
                   className={`hover:bg-amber-50/40 transition-colors ${
@@ -1184,7 +1209,18 @@ Cancel = add "${finalCompanyName}" as a new client`
 
                   {/* Service */}
                   <td className="px-3 py-2.5 font-bold text-gray-900">
-                    <div>{e.service}</div>
+                    {e.parts ? (
+                      <div className="space-y-1">
+                        <span className="inline-block rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-bold text-gray-600">{isAr ? `${e.parts.length} خدمات · دفعة واحدة` : `${e.parts.length} services · one payment`}</span>
+                        {e.parts.map(p => (
+                          <div key={p.id} className="flex items-center gap-1.5 text-[11px]">
+                            <span className="min-w-0 flex-1">{p.service}</span>
+                            <span className="whitespace-nowrap font-mono text-[10px] text-gray-500">{p.amount.toFixed(3)}</span>
+                            <button type="button" onClick={() => setEditingEntry({ ...p })} aria-label={isAr ? `تعديل ${p.service}` : `Edit ${p.service}`} className="rounded p-0.5 text-gray-400 hover:bg-blue-50 hover:text-blue-600 cursor-pointer"><Edit2 size={11} /></button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <div>{e.service}</div>}
                     {e.payment_terms && e.payment_terms !== 'Full Upfront' && (
                       <span className="text-[9px] font-semibold text-brand-dark bg-brand-dark/10 px-1.5 py-0.5 rounded inline-block mt-0.5">
                         {e.payment_terms}
@@ -1298,8 +1334,9 @@ Cancel = add "${finalCompanyName}" as a new client`
                       type="button"
                       onClick={async () => {
                         const nextVal = !e.invoice_issued;
-                        setEntries(prev => prev.map(item => item.id === e.id ? { ...item, invoice_issued: nextVal } : item));
-                        await updateDSREntryAsync(e.id, { invoice_issued: nextVal });
+                        const ids = partsOf(e).map(p => p.id);
+                        setEntries(prev => prev.map(item => ids.includes(item.id) ? { ...item, invoice_issued: nextVal } : item));
+                        for (const id of ids) await updateDSREntryAsync(id, { invoice_issued: nextVal });
                         loadData();
                       }}
                       title={isAr ? 'انقر لتحديث حالة فاتورة Tally' : 'Click to toggle Tally invoice status'}
@@ -1319,7 +1356,7 @@ Cancel = add "${finalCompanyName}" as a new client`
                   <td className="sticky end-0 z-[5] bg-white px-3 py-2.5 text-center whitespace-nowrap">
                     <div className="flex items-center justify-center gap-1.5">
                       <button
-                        onClick={() => setEditingEntry({ ...e })}
+                        onClick={() => setEditingEntry({ ...partsOf(e)[0] })}
                         className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer"
                         title={isAr ? 'تعديل وتخصيص البيانات' : 'Edit DSR Details'}
                       >
@@ -1522,6 +1559,15 @@ Cancel = add "${finalCompanyName}" as a new client`
                   suggest
                 />
 
+                <ExtraServices
+                  isAr={isAr}
+                  preferDept={effectiveDeptId}
+                  extras={extraServices}
+                  onChange={next => { setAddFormErrors(prev => ({ ...prev, extra_services: '' })); setExtraServices(next); }}
+                  firstAmount={Number(newForm.amount) || 0}
+                  error={addFormErrors.extra_services}
+                />
+
                 {/* Work Execution Status */}
                 <div className="col-span-2">
                   <label className="font-semibold text-gray-700 block mb-1">
@@ -1657,7 +1703,9 @@ Cancel = add "${finalCompanyName}" as a new client`
                 {/* Amount */}
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">
-                    {newForm.payment_terms === 'Full Upfront' 
+                    {extraServices.length
+                      ? (isAr ? 'مبلغ الخدمة الأولى (ر.ع) *' : 'Amount of the first service (OMR) *')
+                      : newForm.payment_terms === 'Full Upfront' 
                       ? (isAr ? 'المبلغ الإجمالي (ر.ع) *' : 'Total Amount (OMR) *')
                       : (isAr ? 'المبلغ المحصل الآن (ر.ع) *' : 'Collected Now (OMR) *')}
                   </label>

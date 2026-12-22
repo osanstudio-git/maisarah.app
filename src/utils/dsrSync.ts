@@ -36,6 +36,8 @@ export interface DSREntry {
   receipt_number?: string;
   payment_reference?: string;
   verified_by_accountant?: boolean;
+  /** Lines paid together (several services, one payment and one invoice) share this id */
+  payment_group?: string;
   pending_sync?: boolean;
   created_at?: string;
 }
@@ -470,6 +472,7 @@ export async function fetchCloudDSREntries(): Promise<DSREntry[]> {
             receipt_number: row.receipt_number || matchedLocal?.receipt_number || '',
             payment_reference: refText,
             verified_by_accountant: Boolean(row.verified_by_accountant),
+            payment_group: row.payment_group || matchedLocal?.payment_group || undefined,
             pending_sync: false,
             created_at: row.created_at,
           };
@@ -591,6 +594,7 @@ export function addDSREntry(
     receipt_number: entry.receipt_number,
     payment_reference: entry.payment_reference,
     verified_by_accountant: entry.verified_by_accountant || false,
+    payment_group: entry.payment_group,
     pending_sync: entry.pending_sync ?? true,
     created_at: new Date().toISOString(),
   };
@@ -711,6 +715,7 @@ function applyLocalDSRUpdate(
   if (patch.employee_id !== undefined) cloudUpdate.employee_id = isUUID(patch.employee_id) ? patch.employee_id : null;
   if (patch.client_id !== undefined) cloudUpdate.client_id = isUUID(patch.client_id) ? patch.client_id : null;
   if (patch.department_id !== undefined) cloudUpdate.department_id = patch.department_id || null;
+  if (patch.payment_group !== undefined) cloudUpdate.payment_group = isUUID(patch.payment_group) ? patch.payment_group : null;
   if (patch.b2b_partner_name !== undefined) {
     cloudUpdate.b2b_partner_id = patch.b2b_partner_id || null;
     cloudUpdate.b2b_partner_name = patch.b2b_partner_name || null;
@@ -1002,6 +1007,7 @@ async function performDSRSync(entry: DSREntry, clientId?: string): Promise<DSRSy
     if (isUUID(entry.employee_id)) fullPayload.employee_id = entry.employee_id;
     if (isUUID(extractedServiceId)) fullPayload.service_id = extractedServiceId;
     if (entry.department_id) fullPayload.department_id = entry.department_id;
+    if (isUUID(entry.payment_group)) fullPayload.payment_group = entry.payment_group;
     if (entry.b2b_partner_name) {
       fullPayload.b2b_partner_id = entry.b2b_partner_id || null;
       fullPayload.b2b_partner_name = entry.b2b_partner_name || null;

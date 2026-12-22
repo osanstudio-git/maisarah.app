@@ -18,8 +18,10 @@ import {
 import * as XLSX from 'xlsx';
 import {
   getDSREntries, addDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
-  getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, type DSREntry
+  getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, generateUUID, type DSREntry
 } from '../../utils/dsrSync';
+import ExtraServices from '../../components/dsr/ExtraServices';
+import { applyToGroup, extraServicesError, groupRows, groupTermsError, partsOf, saveExtraServiceLines, type ExtraService, type GroupedEntry } from '../../utils/dsrGroup';
 import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import TallyInvoiceDialog from '../../components/accounts/TallyInvoiceDialog';
@@ -148,6 +150,8 @@ export default function DSRRegister() {
   const [addFormErrors, setAddFormErrors] = useState<Record<string, string>>({});
   // "Also create a task" on the new DSR form: always starts unticked
   const [alsoCreateTask, setAlsoCreateTask] = useState(false);
+  // Other services paid in the same payment (new lines only)
+  const [extraServices, setExtraServices] = useState<ExtraService[]>([]);
   const [workId, setWorkId] = useState('');
   useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
   // Receipt
@@ -172,17 +176,19 @@ export default function DSRRegister() {
   }, []);
 
   // Dedicated Delete Handler with instant optimistic UI removal and awaited Supabase sync
-  const handleDeleteEntry = async (entry: DSREntry) => {
-    if (!(await hrConfirm({ message: isAr ? `حذف قيد المبيعات للعميل "${entry.company_name}" بمبلغ ${Number(entry.amount || 0).toFixed(3)} ر.ع نهائياً؟ لا يمكن التراجع.` : `Delete the sale of "${entry.company_name}" (OMR ${Number(entry.amount || 0).toFixed(3)}) for good? This cannot be undone.`, confirmText: isAr ? 'حذف' : 'Delete', tone: 'danger' }))) {
+  const handleDeleteEntry = async (entry: GroupedEntry) => {
+    const ids = partsOf(entry).map(p => p.id);
+    const what = ids.length > 1 ? (isAr ? ` (${ids.length} خدمات)` : ` (${ids.length} services)`) : '';
+    if (!(await hrConfirm({ message: isAr ? `حذف قيد المبيعات للعميل "${entry.company_name}"${what} بمبلغ ${Number(entry.amount || 0).toFixed(3)} ر.ع نهائياً؟ لا يمكن التراجع.` : `Delete the sale of "${entry.company_name}"${what} (OMR ${Number(entry.amount || 0).toFixed(3)}) for good? This cannot be undone.`, confirmText: isAr ? 'حذف' : 'Delete', tone: 'danger' }))) {
       return;
     }
     setDeletingId(entry.id);
     try {
       // 1. Instant optimistic update so the UI immediately feels responsive
-      setEntries(prev => prev.filter(item => item.id !== entry.id));
+      setEntries(prev => prev.filter(item => !ids.includes(item.id)));
 
-      // 2. Await both local and Supabase deletion completely
-      await deleteDSREntry(entry.id);
+      // 2. Await both local and Supabase deletion completely (every line of one payment)
+      for (const id of ids) await deleteDSREntry(id);
 
       // 3. Clean background re-sync
       const cloud = await fetchCloudDSREntries();
@@ -232,12 +238,15 @@ export default function DSRRegister() {
   }, [loadData]);
 
   // Quick 1-Click Verification Handler
-  const handleQuickVerify = async (entry: DSREntry) => {
+  const handleQuickVerify = async (entry: GroupedEntry) => {
     setVerifyingId(entry.id);
     try {
-      const { error: verifyErr } = await updateDSREntryAsync(entry.id, {
-        verified_by_accountant: true,
-      });
+      // One payment for several services is verified as a whole
+      let verifyErr: string | undefined;
+      for (const part of partsOf(entry)) {
+        const { error } = await updateDSREntryAsync(part.id, { verified_by_accountant: true });
+        verifyErr = verifyErr || error;
+      }
       if (verifyErr) {
         notifyError(isAr ? `تعذر اعتماد القيد في السحابة: ${verifyErr}` : `Failed to verify DSR in cloud: ${verifyErr}`);
         return;
@@ -261,10 +270,12 @@ export default function DSRRegister() {
   };
 
   // Quick Unverify / Re-open Handler
-  const handleQuickUnverify = async (entry: DSREntry) => {
-    const { error: unverifyErr } = await updateDSREntryAsync(entry.id, {
-      verified_by_accountant: false,
-    });
+  const handleQuickUnverify = async (entry: GroupedEntry) => {
+    let unverifyErr: string | undefined;
+    for (const part of partsOf(entry)) {
+      const { error } = await updateDSREntryAsync(part.id, { verified_by_accountant: false });
+      unverifyErr = unverifyErr || error;
+    }
     if (unverifyErr) {
       notifyError(isAr ? `تعذر إلغاء الاعتماد في السحابة: ${unverifyErr}` : `Failed to unverify DSR in cloud: ${unverifyErr}`);
     }
@@ -493,11 +504,15 @@ export default function DSRRegister() {
     setWorkId('');
     setNewForm(emptyForm());
     setAddFormErrors({});
+    setExtraServices([]);
     setIsAddModalOpen(true);
   };
 
-  const openEdit = (entry: DSREntry) => {
+  const openEdit = (row: GroupedEntry) => {
+    // A payment for several services: its first line; the others have their own pencil
+    const entry = partsOf(row)[0];
     const initial = formOf(entry, staff);
+    setExtraServices([]);
     setEditing({ entry, initial });
     setWorkId(entry.service_id || '');
     setNewForm(initial);
@@ -584,6 +599,10 @@ export default function DSRRegister() {
     if (status !== 'Unpaid' && !newForm.payment_date && (changed('status') || changed('payment_date'))) {
       errors.payment_date = isAr ? 'يرجى تحديد تاريخ الدفع' : 'Payment date is required when Paid or Partial';
     }
+    if (!editing && extraServices.length) {
+      const extraError = extraServicesError(extraServices, isAr) || groupTermsError(status, undefined, isAr);
+      if (extraError) errors.extra_services = extraError;
+    }
 
     if (Object.keys(errors).length > 0) {
       setAddFormErrors(errors);
@@ -639,6 +658,9 @@ export default function DSRRegister() {
 
         if (Object.keys(patch).length) {
           const { error } = await updateDSREntryAsync(editing.entry.id, patch);
+          // The other services of the same payment get the same payment details
+          const groupErr = error ? undefined : await applyToGroup(editing.entry, entries, patch);
+          if (groupErr) notifyError(isAr ? `لم تُحدَّث بقية خدمات هذه الدفعة: ${groupErr}` : `The other services of this payment were not updated: ${groupErr}`);
           if (error) {
             notifyError(isAr ? `تعذر حفظ التعديل في السحابة: ${error}` : `Could not save the change in the cloud: ${error}`);
           } else if (workChanged && workId && status !== 'Unpaid') {
@@ -659,8 +681,10 @@ export default function DSRRegister() {
 
       const { name: finalCompanyName, client: matchedClient } = await resolveClient(typedName, cleanCR);
 
+      const extrasToSave = extraServices;
       const added = addDSREntry(
         {
+          payment_group: extrasToSave.length ? generateUUID() : undefined,
           date: newForm.date,
           employee_name: newForm.employee_name,
           employee_id: newForm.employee_id,
@@ -712,6 +736,12 @@ export default function DSRRegister() {
         await afterSaleLinked(linkId, lineId, { status, amount: amtNum });
       }
 
+      // The other services of this payment, each its own line (and work) in the same group
+      if (extrasToSave.length && !syncRes.error) {
+        const notSaved = await saveExtraServiceLines(added, extrasToSave, { clientId: matchedClient?.id, createWorks: alsoCreateTask, fallbackDept: newForm.department_id });
+        if (notSaved.length) notifyError(isAr ? `لم تُحفظ هذه الخدمات: ${notSaved.join('، ')}. أضفها مرة أخرى.` : `These services were not saved: ${notSaved.join(', ')}. Please add them again.`);
+      }
+
       setIsAddModalOpen(false);
       await loadData();
     } finally {
@@ -723,9 +753,11 @@ export default function DSRRegister() {
   useEffect(() => {
     setPage(1);
   }, [searchTerm, employeeFilter, statusFilter, invoiceFilter, verificationFilter, serviceFilter, partnerFilter, methodFilter, overdueOnly, datePreset, customStartDate, customEndDate, dateFieldTarget]);
-  const pageCount = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  // A payment for several services is one row
+  const rows = useMemo(() => groupRows(filteredEntries), [filteredEntries]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
-  const pageRows = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   /* ── Sales by employee and by department ── */
   const thisYear = new Date().getFullYear();
@@ -793,7 +825,7 @@ export default function DSRRegister() {
     const workbook = XLSX.utils.book_new();
 
     // 1. Raw DSR Register Sheet
-    const dataToExport = filteredEntries.map(e => ({
+    const dataToExport = groupRows(filteredEntries).map(e => ({
       'Date': e.date,
       'Employee': e.employee_name,
       'Service': e.service,
@@ -1253,7 +1285,7 @@ export default function DSRRegister() {
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-gray-900">{e.company_name}</p>
                     {e.b2b_partner_name && <p className="text-xs font-semibold text-purple-700">via {e.b2b_partner_name}</p>}
-                    <p className="text-xs text-gray-600">{e.service}</p>
+                    <p className="text-xs text-gray-600">{e.parts ? e.parts.map(p => `${p.service} (${p.amount.toFixed(3)})`).join(' + ') : e.service}</p>
                     <p className="text-xs text-gray-400">{formatDateDMY(e.date)} · {e.employee_name || 'Staff Member'}</p>
                   </div>
                   <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-bold ${e.status === 'Paid' ? 'bg-emerald-500 text-white' : e.status === 'Unpaid' ? 'bg-red-600 text-white' : 'bg-amber-400 text-gray-900'}`}>
@@ -1359,7 +1391,18 @@ export default function DSRRegister() {
 
                     {/* Service */}
                     <td className="px-3 py-2.5 font-medium text-gray-800 border-e border-gray-200">
-                      {e.service}
+                      {e.parts ? (
+                        <div className="space-y-1">
+                          <span className="inline-block rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{isAr ? `${e.parts.length} خدمات · دفعة واحدة` : `${e.parts.length} services · one payment`}</span>
+                          {e.parts.map(p => (
+                            <div key={p.id} className="flex items-center gap-1.5">
+                              <span className="min-w-0 flex-1">{p.service}</span>
+                              <span className="whitespace-nowrap font-mono text-[11px] text-gray-500">{p.amount.toFixed(3)}</span>
+                              <button type="button" onClick={() => openEdit(p)} aria-label={isAr ? `تعديل ${p.service}` : `Edit ${p.service}`} className="cursor-pointer rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"><Edit2 size={11} /></button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : e.service}
                     </td>
 
                     {/* Company Name */}
@@ -1516,7 +1559,7 @@ export default function DSRRegister() {
         {filteredEntries.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-sm text-gray-600">
             <span>
-              {(currentPage - 1) * PAGE_SIZE + 1}–{(currentPage - 1) * PAGE_SIZE + pageRows.length} {isAr ? 'من' : 'of'} {filteredEntries.length}
+              {(currentPage - 1) * PAGE_SIZE + 1}–{(currentPage - 1) * PAGE_SIZE + pageRows.length} {isAr ? 'من' : 'of'} {rows.length}
             </span>
             <div className="flex items-center gap-2">
               <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="cursor-pointer rounded-lg border border-gray-200 px-3 py-1.5 font-medium hover:bg-gray-50 disabled:cursor-default disabled:opacity-40">
@@ -1735,6 +1778,26 @@ export default function DSRRegister() {
                   suggest={!editing}
                 />
 
+                {editing ? (() => {
+                  const others = editing.entry.payment_group ? entries.filter(x => x.payment_group === editing.entry.payment_group && x.id !== editing.entry.id) : [];
+                  return others.length > 0 && (
+                    <p className="col-span-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                      {isAr
+                        ? `هذه الخدمة جزء من دفعة واحدة مع: ${others.map(o => o.service).join('، ')}. تغيير التاريخ أو حالة الدفع أو طريقته أو المرجع أو العميل يُطبّق عليها كلها. الخدمة والمبلغ لهذه الخدمة فقط.`
+                        : `This service is part of one payment with: ${others.map(o => o.service).join(', ')}. A change to the date, payment status, method, reference or client is made on all of them. Service and amount are for this one only.`}
+                    </p>
+                  );
+                })() : (
+                  <ExtraServices
+                    isAr={isAr}
+                    preferDept={newForm.department_id}
+                    extras={extraServices}
+                    onChange={next => { setAddFormErrors(prev => ({ ...prev, extra_services: '' })); setExtraServices(next); }}
+                    firstAmount={Number(newForm.amount) || 0}
+                    error={addFormErrors.extra_services}
+                  />
+                )}
+
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'السجل التجاري' : 'CR Number'}</label>
                   <input
@@ -1758,7 +1821,7 @@ export default function DSRRegister() {
 
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">
-                    {newForm.status === 'Partial' ? (isAr ? 'المبلغ المستلم (OMR)' : 'Received (OMR)') : (isAr ? 'المبلغ (OMR)' : 'Amount (OMR)')}
+                    {!editing && extraServices.length ? (isAr ? 'مبلغ الخدمة الأولى (OMR)' : 'Amount of the first service (OMR)') : newForm.status === 'Partial' ? (isAr ? 'المبلغ المستلم (OMR)' : 'Received (OMR)') : (isAr ? 'المبلغ (OMR)' : 'Amount (OMR)')}
                   </label>
                   <NumericInput
                     data-field="amount"
@@ -1942,7 +2005,7 @@ export default function DSRRegister() {
       {/* Payment Receipt Modal */}
       {invoiceFor && (
         <TallyInvoiceDialog
-          line={{ id: invoiceFor.id, client_id: invoiceFor.client_id, company_name: invoiceFor.company_name, service: invoiceFor.service, invoice_issued: invoiceFor.invoice_issued, invoice_number: invoiceFor.invoice_number, invoice_file_path: invoiceFor.invoice_file_path, b2b_partner_name: invoiceFor.b2b_partner_name }}
+          line={{ id: invoiceFor.id, lineIds: partsOf(invoiceFor).map(p => p.id), client_id: invoiceFor.client_id, company_name: invoiceFor.company_name, service: invoiceFor.service, invoice_issued: invoiceFor.invoice_issued, invoice_number: invoiceFor.invoice_number, invoice_file_path: invoiceFor.invoice_file_path, b2b_partner_name: invoiceFor.b2b_partner_name }}
           isAr={isAr}
           onClose={() => setInvoiceFor(null)}
           onSaved={() => void loadData()}
