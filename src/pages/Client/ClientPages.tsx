@@ -12,7 +12,7 @@ import JoinClub from '../../components/client/JoinClub';
 import MyRequests from '../../components/client/MyRequests';
 import { Skeleton } from '../../components/common/uiParts';
 import { plainButton } from '../../components/crm/club/shared';
-import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
+import { ServicesFolders } from '../../components/services/ServicesFolders';
 import { useClientAccount, type ClubMembership } from '../../hooks/useClientAccount';
 
 /** The smaller client pages: each is a title around one list. */
@@ -65,8 +65,8 @@ export const ClientPayments = () => {
 export const ClientServices = () => {
   const L = useL();
   return (
-    <ClientPage title={L('Our services', 'خدماتنا')} intro={L('Open a service to read about it, or ask us on WhatsApp.', 'افتح أي خدمة لمعرفة تفاصيلها أو اسألنا عبر واتساب.')}>
-      <ServicesCatalogGrid />
+    <ClientPage hideHeader title={L('Our services', 'خدماتنا')} intro={L('Open a service to read about it, or ask us on WhatsApp.', 'افتح أي خدمة لمعرفة تفاصيلها أو اسألنا عبر واتساب.')}>
+      <ServicesFolders />
     </ClientPage>
   );
 };

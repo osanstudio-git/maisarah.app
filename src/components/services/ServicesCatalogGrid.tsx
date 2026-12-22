@@ -47,6 +47,70 @@ interface ServicesCatalogGridProps {
   className?: string;
 }
 
+/** One service: icon, how often, name, a short line, then Request and WhatsApp. `surface` changes the card's colour. */
+export const ServiceCard: React.FC<{
+  service: CatalogServiceItem;
+  dept: string;
+  index?: number;
+  onOpen: (service: CatalogServiceItem) => void;
+  surface?: string;
+}> = ({ service, dept, index = 0, onOpen, surface = softCard }) => {
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+  const L = (en: string, ar: string) => (isAr ? ar : en);
+  const { routeWhatsApp } = useWhatsAppRouter();
+  const Icon = DEPT_ICON[dept] || Briefcase;
+  const tone = DEPT_TONE[dept] || 'bg-gray-100 text-gray-700';
+  const title = isAr ? service.name_ar : service.name_en;
+  const often = isAr ? service.how_often_ar : service.how_often_en;
+  const ask = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    routeWhatsApp({ serviceId: service.id, serviceName: title, mode: 'presales' });
+  };
+  return (
+    <article
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(service)}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(service); } }}
+      style={{ '--i': index } as React.CSSProperties}
+      className={`rise-in group flex cursor-pointer flex-col justify-between gap-4 p-4 transition-transform duration-150 hover:ring-black/10 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A11212]/30 sm:p-5 ${surface}`}
+    >
+      <div>
+        <div className="flex items-start justify-between gap-3">
+          <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={19} /></span>
+          {often && (
+            <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-medium text-gray-600">
+              <Repeat size={12} className="shrink-0" />{often}
+            </span>
+          )}
+        </div>
+        <h3 className="mt-3 text-[15px] font-bold leading-snug text-gray-900 group-hover:text-[#A11212]">{title}</h3>
+        <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-gray-500">{isAr ? service.description_ar : service.description_en}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={e => { e.stopPropagation(); onOpen(service); }}
+          aria-label={L(`Request ${title}`, `اطلب ${title}`)}
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gray-900 px-3 text-sm font-semibold text-white transition-transform hover:bg-black active:scale-[0.98]"
+        >
+          {L('Request', 'اطلب')}
+        </button>
+        <button
+          type="button"
+          onClick={ask}
+          title={L('Ask on WhatsApp', 'اسأل عبر واتساب')}
+          aria-label={L(`Ask about ${title} on WhatsApp`, `اسأل عن ${title} عبر واتساب`)}
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-700 transition-transform hover:bg-emerald-100 active:scale-[0.98]"
+        >
+          <MessageCircle size={16} />WhatsApp
+        </button>
+      </div>
+    </article>
+  );
+};
+
 /** "Our services": the office's departments and services, grouped and searchable, in English and Arabic */
 export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
   onServiceSelect,
@@ -58,8 +122,6 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
-  const { routeWhatsApp } = useWhatsAppRouter();
-
   const departments = useMemo(() => clientDepartments(), []);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(departments.some(d => d.id === initialCategory) ? initialCategory : 'all');
@@ -85,11 +147,6 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
   const openService = (service: CatalogServiceItem) => {
     setOpen(service);
     onServiceSelect?.(service);
-  };
-
-  const ask = (e: React.MouseEvent, service: CatalogServiceItem) => {
-    e.stopPropagation();
-    routeWhatsApp({ serviceId: service.id, serviceName: isAr ? service.name_ar : service.name_en, mode: 'presales' });
   };
 
   const tab = (id: string, label: string, count: number) => {
@@ -146,8 +203,6 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
         </div>
       ) : (
         shown.map(dept => {
-          const Icon = DEPT_ICON[dept.id] || Briefcase;
-          const tone = DEPT_TONE[dept.id] || 'bg-gray-100 text-gray-700';
           return (
             <section key={dept.id} aria-labelledby={`dept-${dept.id}`} className="space-y-3">
               <header className="flex items-center gap-3">
@@ -162,53 +217,9 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
               </header>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {dept.services.map((service, index) => {
-                  const title = isAr ? service.name_ar : service.name_en;
-                  const often = isAr ? service.how_often_ar : service.how_often_en;
-                  return (
-                    <article
-                      key={service.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => openService(service)}
-                      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openService(service); } }}
-                      style={{ '--i': index } as React.CSSProperties}
-                      className={`rise-in group flex cursor-pointer flex-col justify-between gap-4 p-4 transition-transform duration-150 hover:ring-black/10 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A11212]/30 sm:p-5 ${softCard}`}
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-3">
-                          <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={19} /></span>
-                          {often && (
-                            <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-medium text-gray-600">
-                              <Repeat size={12} className="shrink-0" />{often}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="mt-3 text-[15px] font-bold leading-snug text-gray-900 group-hover:text-[#A11212]">{title}</h3>
-                        <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-gray-500">{isAr ? service.description_ar : service.description_en}</p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={e => { e.stopPropagation(); openService(service); }}
-                          aria-label={L(`Request ${title}`, `اطلب ${title}`)}
-                          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gray-900 px-3 text-sm font-semibold text-white transition-transform hover:bg-black active:scale-[0.98]"
-                        >
-                          {L('Request', 'اطلب')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={e => ask(e, service)}
-                          title={L('Ask on WhatsApp', 'اسأل عبر واتساب')}
-                          aria-label={L(`Ask about ${title} on WhatsApp`, `اسأل عن ${title} عبر واتساب`)}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-700 transition-transform hover:bg-emerald-100 active:scale-[0.98]"
-                        >
-                          <MessageCircle size={16} />WhatsApp
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                {dept.services.map((service, index) => (
+                  <ServiceCard key={service.id} service={service} dept={dept.id} index={index} onOpen={openService} />
+                ))}
               </div>
             </section>
           );
