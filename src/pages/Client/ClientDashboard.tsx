@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ChevronRight, ClipboardList, FileText, MessageCircle, Plus, Search, Star, Ticket } from 'lucide-react';
+import { Building2, ChevronRight, ClipboardList, FileText, FolderOpen, MessageCircle, Plus, Search, Star, Ticket, Wallet } from 'lucide-react';
 import CallRequest from '../../components/client/CallRequest';
 import ClientPage from '../../components/client/ClientPage';
-import { ClubFeed } from '../../components/client/ClubFeed';
 import { InviteFriend } from '../../components/client/DigitalClubCard';
-import { HomeSection, MemberCardHero, NextEventCard, StatTile, darkButton, outlineButton } from '../../components/client/home/HomeParts';
+import { HomeSection, MemberCardHero, NextEventCard, StatTile, darkButton, outlineButton, softCard } from '../../components/client/home/HomeParts';
 import { RequestRows, openRequests } from '../../components/client/home/RequestRows';
 import JoinClub from '../../components/client/JoinClub';
 import MyRequests from '../../components/client/MyRequests';
@@ -23,7 +22,7 @@ import { useClientAccount } from '../../hooks/useClientAccount';
 import { papersDue, useMyCompany } from '../../utils/clientCompany';
 import { useMyRequests, useMyRequestsAndQuotes } from '../../utils/clientRequests';
 import { useClubSummary } from '../../utils/clubSummary';
-import { clientDay } from '../../utils/clientText';
+import { clientDay, currencyLabel } from '../../utils/clientText';
 import { filesToSend, needsPayment, useMyWorks } from '../../utils/clientWorks';
 import { openDocument, useDocumentFiles, versionText } from '../../utils/documentFiles';
 
@@ -33,26 +32,33 @@ const useL = () => {
   return { isAr, L: (en: string, ar: string) => (isAr ? ar : en) };
 };
 
-const Section = ({ title, to, more, children }: { title: string; to: string; more: string; children: ReactNode }) => (
-  <section className="space-y-2">
-    <div className="flex items-center justify-between gap-3">
-      <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-      <Link to={to} className="tap flex items-center justify-end gap-0.5 text-sm font-medium text-[#A11212] hover:underline">
-        {more}<ChevronRight size={15} className="rtl:rotate-180" />
-      </Link>
-    </div>
-    {children}
-  </section>
-);
-
 const Quiet = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-xl border border-dashed border-gray-200 bg-white p-6 text-center text-sm text-gray-500">{children}</p>
+  <p className={`${softCard} p-6 text-center text-sm text-gray-500`}>{children}</p>
 );
 
-/** Home for a client: their works first, the club last. */
+/** Welcome, the member card when there is one, and the two main buttons */
+const HomeHero = ({ name, sub, buttons }: { name: string; sub?: string; buttons: ReactNode }) => {
+  const { isAr, L } = useL();
+  const { member } = useClientAccount();
+  return (
+    <section className={`grid items-center gap-2 ${member ? 'md:grid-cols-[1fr_minmax(0,380px)] md:gap-8' : ''}`}>
+      <div className="min-w-0 space-y-4 sm:space-y-5">
+        <h1 className="break-words text-[28px] font-extrabold leading-tight tracking-tight text-gray-900 sm:text-[40px]">
+          {name ? L(`Welcome back, ${name}`, `أهلاً بعودتك، ${name}`) : L('Welcome back', 'أهلاً بعودتك')}
+        </h1>
+        {sub && <p className="-mt-2 break-words text-sm text-gray-500 sm:-mt-3">{sub}</p>}
+        <div className={`${member ? 'hidden md:flex' : 'flex'} flex-wrap gap-3`}>{buttons}</div>
+      </div>
+      {member && <MemberCardHero member={member} isAr={isAr} />}
+      {member && <div className="grid grid-cols-2 gap-3 md:hidden">{buttons}</div>}
+    </section>
+  );
+};
+
+/** Home for a client: what to do first, three numbers, then works, documents and the club. */
 const ClientHome = () => {
   const { isAr, L } = useL();
-  const { clientId, member, unread, contactName, loading: accountLoading } = useClientAccount();
+  const { clientId, member, unread, contactName, displayName, loading: accountLoading } = useClientAccount();
   const { works, error, loading, reload } = useMyWorks();
   const [fileError, setFileError] = useState(false);
   const { files, error: filesProblem, loaded: filesLoaded, reload: reloadFiles } = useDocumentFiles(clientId);
@@ -75,70 +81,80 @@ const ClientHome = () => {
     .filter(f => f.shared && !f.path.includes('/uploads/') && !f.replaced_by)
     .sort((a, b) => (b.issued_at || b.created_at).localeCompare(a.issued_at || a.created_at))
     .slice(0, 3);
+  const club = useClubSummary(member?.id);
 
+  // Files still to send, and questions not answered yet
+  const toDo = fileWorks.reduce((n, w) => n + filesToSend(w).length, 0) + needs.filter(w => !w.need?.answered_at).length;
+  const balance = toPay.reduce((sum, w) => sum + (Number(w.owing) || 0), 0);
   const count = (n: number) => (works ? n : '–');
-  const figures = [
-    { to: '/client/works', label: L('Works in progress', 'أعمال جارية'), value: count(open.length), alert: false },
-    { to: '/client/payments', label: L('Works to pay', 'أعمال بانتظار الدفع'), value: count(toPay.length), alert: toPay.length > 0 },
-    { to: '/client/messages', label: L('New messages', 'رسائل جديدة'), value: unread, alert: unread > 0 },
-  ];
+  const icon = 'sm:h-12 sm:w-12';
 
   return (
-    <>
+    <div className="space-y-7 sm:space-y-9">
+      <HomeHero
+        name={displayName}
+        buttons={<>
+          <Link to="/client/services" className={darkButton}><Plus size={17} />{L('Request a service', 'اطلب خدمة')}</Link>
+          <Link to="/client/documents" className={outlineButton}>{L('My documents', 'مستنداتي')}</Link>
+        </>}
+      />
+
       {!!error && <LoadProblem error={error} onRetry={reload} busy={loading} />}
-      {needs.length + fileWorks.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-gray-900">{L('What we need from you', 'ما نحتاجه منك')}</h2>
-          <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}{fileWorks.map(w => <WorkFiles key={`files-${w.id}`} work={w} showTitle onSent={reload} />)}</div>
-        </section>
-      )}
-      <MyRequests home />
-      {due.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-gray-900">{L('Papers to renew', 'مستندات تحتاج إلى تجديد')}</h2>
-          <PaperList papers={due} />
-        </section>
-      )}
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        {figures.map(f => (
-          <Link key={f.to} to={f.to} className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-3 hover:border-gray-300 sm:p-4">
-            <p className="text-xs text-gray-500 sm:text-sm">{f.label}</p>
-            <p className={`mt-1 text-2xl font-semibold ${f.alert ? 'text-[#A11212]' : 'text-gray-900'}`}>{f.value}</p>
-          </Link>
-        ))}
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <StatTile to="/client/works" label={L('Active works', 'أعمال جارية')} value={count(open.length)} icon={<ClipboardList size={26} strokeWidth={1.6} className={icon} />} />
+        <StatTile to="/client/works" label={L('Documents needed', 'مستندات مطلوبة')} value={count(toDo)} tone={toDo > 0 ? 'red' : 'plain'} icon={<FolderOpen size={26} strokeWidth={1.6} className={icon} />} />
+        <StatTile
+          to="/client/payments"
+          label={`${L('Balance due', 'المبلغ المستحق')} (${currencyLabel(isAr)})`}
+          value={works ? balance.toLocaleString('en', { maximumFractionDigits: 3 }) : '–'}
+          tone="dark"
+          icon={<Wallet size={26} strokeWidth={1.6} className={icon} />}
+        />
       </div>
 
-      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        <div className="min-w-0 space-y-5 xl:col-span-2">
-          <Section title={L('My works', 'أعمالي')} to="/client/works" more={L('See all', 'عرض الكل')}>
+      {needs.length + fileWorks.length > 0 && (
+        <HomeSection title={L('What we need from you', 'ما نحتاجه منك')}>
+          <div className="grid gap-3 md:grid-cols-2">{needs.map(w => <WorkNeed key={w.id} work={w} showTitle onAnswered={reload} />)}{fileWorks.map(w => <WorkFiles key={`files-${w.id}`} work={w} showTitle onSent={reload} />)}</div>
+        </HomeSection>
+      )}
+      <MyRequests home bigTitle />
+      {due.length > 0 && (
+        <HomeSection title={L('Papers to renew', 'مستندات تحتاج إلى تجديد')}>
+          <PaperList papers={due} />
+        </HomeSection>
+      )}
+
+      <div className="grid gap-7 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+        <div className="min-w-0 space-y-7 xl:col-span-2">
+          <HomeSection title={L('My works', 'أعمالي')} to="/client/works" more={L('View all', 'عرض الكل')}>
             {!works ? !error && <WorksSkeleton boxed={false} /> : open.length === 0 ? (
               <Quiet>
                 {works.length ? L('All your works are completed.', 'جميع أعمالك مكتملة.') : L('No works yet. They will appear here when the office adds them.', 'لا توجد أعمال بعد. ستظهر هنا عندما يضيفها المكتب.')}
               </Quiet>
             ) : (
-              <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+              <ul className={`${softCard} divide-y divide-gray-100 overflow-hidden`}>
                 {open.slice(0, 3).map(w => (
-                  <li key={w.id} className="p-4">
-                    <p className="break-words text-sm font-semibold text-gray-900">{w.title}</p>
+                  <li key={w.id} className="p-4 sm:px-5">
+                    <p className="break-words text-[15px] font-bold text-gray-900">{w.title}</p>
                     <WorkStages status={w.status} isAr={isAr} />
                   </li>
                 ))}
               </ul>
             )}
-          </Section>
+          </HomeSection>
 
-          <Section title={L('Documents from Maisarah', 'مستندات من ميسرة')} to="/client/documents" more={L('See all', 'عرض الكل')}>
+          <HomeSection title={L('Documents from Maisarah', 'مستندات من ميسرة')} to="/client/documents" more={L('View all', 'عرض الكل')}>
             {fileError && <MessageBar tone="error" onClose={() => setFileError(false)}>{L('Could not open the file.', 'تعذر فتح الملف.')}</MessageBar>}
             {filesProblem ? <LoadProblem error={filesProblem} onRetry={reloadFiles} /> : !filesLoaded ? <RowsSkeleton count={2} /> : recent.length === 0 ? <Quiet>{L('Nothing has been shared with you yet.', 'لم تتم مشاركة أي ملف معك بعد.')}</Quiet> : (
-              <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
+              <ul className={`${softCard} divide-y divide-gray-100 overflow-hidden`}>
                 {recent.map(f => (
                   <li key={f.path}>
                     <button
                       type="button"
                       onClick={async () => { if (!(await openDocument(f.path))) setFileError(true); }}
-                      className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-start hover:bg-gray-50"
+                      className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-start transition-colors hover:bg-gray-50 active:bg-gray-100 sm:px-5"
                     >
-                      <FileText size={17} className="shrink-0 text-gray-500" />
+                      <FileText size={18} className="shrink-0 text-gray-500" />
                       <bdi className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">{f.file_name}</bdi>
                       {!!f.replaces && <span className="shrink-0 rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-800">{L('Corrected', 'مصححة')} · {versionText(f)}</span>}
                       <span className="shrink-0 text-xs text-gray-500">{clientDay(f.issued_at || f.created_at, isAr)}</span>
@@ -147,23 +163,31 @@ const ClientHome = () => {
                 ))}
               </ul>
             )}
-          </Section>
+          </HomeSection>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-7">
+          {member && (
+            <HomeSection title={L('Next workshop', 'الورشة القادمة')} to="/client/club" more={L('All events', 'كل الفعاليات')}>
+              {club.loaded ? <NextEventCard event={club.next} booked={club.nextBooked} isAr={isAr} /> : <Skeleton className="h-40 w-full rounded-2xl" />}
+            </HomeSection>
+          )}
           {toRate && (
-            <section className="rounded-xl border border-gray-200 bg-white p-4">
+            <section className={`${softCard} p-4 sm:p-5`}>
               <p className="mb-2 break-words text-sm text-gray-600">{L('Completed', 'اكتمل')}: {toRate.title}</p>
               <RateWork key={toRate.id} workId={toRate.id} onSaved={() => void reloadRatings()} />
             </section>
           )}
-          <section className="rounded-xl border border-gray-200 bg-white p-4">
-            <h2 className="text-sm font-semibold text-gray-900">{contactName ? L('Your contact at Maisarah', 'مسؤول حسابك في ميسرة') : L('Need help?', 'تحتاج مساعدة؟')}</h2>
+          <section className={`${softCard} p-4 sm:p-5`}>
+            <h2 className="text-base font-bold text-gray-900">{contactName ? L('Your contact at Maisarah', 'مسؤول حسابك في ميسرة') : L('Need help?', 'تحتاج مساعدة؟')}</h2>
             <p className="mt-0.5 break-words text-sm text-gray-600">{contactName || L('Our team answers your questions here.', 'فريقنا يجيب عن أسئلتك هنا.')}</p>
             <div className="mt-3 grid gap-2">
-              <Link to="/client/messages" className={primaryButton}><MessageCircle size={15} />{L('Send a message', 'أرسل رسالة')}</Link>
-              <CallRequest className={plainButton} />
-              <Link to="/client/services" className={plainButton}><Search size={15} />{L('See our services', 'تصفح خدماتنا')}</Link>
+              <Link to="/client/messages" className={`${primaryButton} min-h-[44px] rounded-xl`}>
+                <MessageCircle size={15} />{L('Send a message', 'أرسل رسالة')}
+                {unread > 0 && <span className="ms-1 rounded-full bg-white px-1.5 text-xs font-bold text-[#A11212]">{unread}</span>}
+              </Link>
+              <CallRequest className={`${plainButton} min-h-[44px] rounded-xl`} />
+              <Link to="/client/services" className={`${plainButton} min-h-[44px] rounded-xl`}><Search size={15} />{L('See our services', 'تصفح خدماتنا')}</Link>
             </div>
             {requests.length > 0 && (
               <div className="mt-4 border-t border-gray-100 pt-3">
@@ -179,15 +203,18 @@ const ClientHome = () => {
               </div>
             )}
           </section>
-          <Section title={L('My company', 'شركتي')} to="/client/company" more={L('Open', 'فتح')}>
-            <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-600">{L('Your details, official papers and their expiry dates.', 'بياناتك ومستنداتك الرسمية وتواريخ انتهائها.')}</p>
-          </Section>
-          <Section title={L('Business Club', 'نادي الأعمال')} to="/client/club" more={L('Open', 'فتح')}>
-            {accountLoading ? <Skeleton className="h-24 w-full" /> : member ? <ClubFeed memberId={member.id} eventsOnly /> : <JoinClub />}
-          </Section>
+          <Link to="/client/company" className={`${softCard} flex items-center gap-3 p-4 transition-transform active:scale-[0.98] sm:p-5`}>
+            <Building2 size={22} className="shrink-0 text-gray-700" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-bold text-gray-900">{L('My company', 'شركتي')}</span>
+              <span className="block text-sm text-gray-600">{L('Your details, official papers and their expiry dates.', 'بياناتك ومستنداتك الرسمية وتواريخ انتهائها.')}</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-gray-400 rtl:rotate-180" />
+          </Link>
+          {!member && !accountLoading && <JoinClub />}
         </div>
       </div>
-    </>
+    </div>
   );
 };
 
@@ -203,23 +230,15 @@ const ClubHome = () => {
 
   return (
     <div className="space-y-7 sm:space-y-9">
-      <section className="grid items-center gap-2 md:grid-cols-[1fr_minmax(0,380px)] md:gap-8">
-        <div className="min-w-0 space-y-4 sm:space-y-5">
-          <h1 className="break-words text-[28px] font-extrabold leading-tight tracking-tight text-gray-900 sm:text-[40px]">
-            {firstName ? L(`Welcome back, ${firstName}`, `أهلاً بعودتك، ${firstName}`) : L('Welcome back', 'أهلاً بعودتك')}
-          </h1>
-          {member?.company_name && <p className="-mt-2 break-words text-sm text-gray-500 sm:-mt-3">{member.company_name}</p>}
-          <div className="hidden flex-wrap gap-3 md:flex">
-            <Link to="/client/services" className={darkButton}><Plus size={17} />{L('Request a service', 'اطلب خدمة')}</Link>
-            <Link to="/client/requests" className={outlineButton}>{L('My requests', 'طلباتي')}</Link>
-          </div>
-        </div>
-        {member ? <MemberCardHero member={member} isAr={isAr} /> : <JoinClub />}
-        <div className="grid grid-cols-2 gap-3 md:hidden">
+      <HomeHero
+        name={firstName}
+        sub={member?.company_name}
+        buttons={<>
           <Link to="/client/services" className={darkButton}><Plus size={17} />{L('Request a service', 'اطلب خدمة')}</Link>
           <Link to="/client/requests" className={outlineButton}>{L('My requests', 'طلباتي')}</Link>
-        </div>
-      </section>
+        </>}
+      />
+      {!member && <JoinClub />}
 
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         <StatTile to="/client/requests" label={L('Active requests', 'طلبات جارية')} value={active} icon={<ClipboardList size={26} strokeWidth={1.6} className="sm:h-12 sm:w-12" />} />
@@ -246,7 +265,7 @@ const ClientDashboard = () => {
   const { displayName, isFullClient } = useClientAccount();
   return (
     <ClientPage
-      hideHeader={!isFullClient}
+      hideHeader
       title={displayName ? L(`Welcome, ${displayName}`, `مرحباً، ${displayName}`) : L('Welcome', 'مرحباً')}
       intro={isFullClient ? L('Your works, payments and documents in one place.', 'أعمالك ومدفوعاتك ومستنداتك في مكان واحد.') : L('Club events, news and your membership card.', 'فعاليات النادي وأخباره وبطاقة عضويتك.')}
     >

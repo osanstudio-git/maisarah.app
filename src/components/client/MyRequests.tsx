@@ -17,7 +17,7 @@ import { LoadProblem, RowsSkeleton } from './states';
 
 const money = (n: number | null | undefined) => Number(n || 0).toFixed(3);
 
-export default function MyRequests({ home, noTitle }: { home?: boolean; noTitle?: boolean }) {
+export default function MyRequests({ home, noTitle, bigTitle }: { home?: boolean; noTitle?: boolean; /** The red label of the home page */ bigTitle?: boolean }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -43,8 +43,9 @@ export default function MyRequests({ home, noTitle }: { home?: boolean; noTitle?
   // Quotations waiting for an answer first
   const waiting = (r: MyRequest) => Number(quotesOf(r.id).some(quoteOpen));
   return (
-    <section className="space-y-2">
-      {!noTitle && <h2 className="text-sm font-semibold text-gray-900">{L('My requests', 'طلباتي')}</h2>}
+    <section className={bigTitle ? 'space-y-3' : 'space-y-2'}>
+      {bigTitle ? <h2 className="inline-block rounded-lg bg-[#A11212] px-3 py-1 text-base font-bold text-white">{L('My requests', 'طلباتي')}</h2>
+        : !noTitle && <h2 className="text-sm font-semibold text-gray-900">{L('My requests', 'طلباتي')}</h2>}
       <ul className="space-y-3">
         {shownLoose.map(q => (
           <li key={q.id} className="rounded-xl border border-gray-200 bg-white p-4">
