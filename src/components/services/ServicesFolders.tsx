@@ -118,10 +118,10 @@ export const ServicesFolders: React.FC = () => {
               onChange={e => setQuery(e.target.value)}
               placeholder={L('Search services (VAT, audit, CR...)', 'ابحث عن خدمة (القيمة المضافة، تدقيق، سجل...)')}
               aria-label={L('Search services', 'البحث في الخدمات')}
-              className="w-full rounded-2xl border-0 bg-white py-3 pe-12 ps-11 text-gray-900 outline-none placeholder:text-gray-500 focus:ring-4 focus:ring-[#A11212]/40"
+              className="w-full rounded-xl border border-transparent bg-white py-3 pe-12 ps-11 text-gray-900 shadow-sm outline-none transition-shadow placeholder:text-gray-400 focus:border-white focus:shadow-[0_0_0_3px_rgba(255,255,255,0.18)] focus:ring-0 [&::-webkit-search-cancel-button]:appearance-none"
             />
             {query && (
-              <button type="button" onClick={() => setQuery('')} aria-label={L('Clear search', 'مسح البحث')} className="absolute end-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-gray-400 hover:text-gray-700">
+              <button type="button" onClick={() => setQuery('')} aria-label={L('Clear search', 'مسح البحث')} className="absolute end-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-gray-400 hover:text-gray-700">
                 <X size={16} />
               </button>
             )}
