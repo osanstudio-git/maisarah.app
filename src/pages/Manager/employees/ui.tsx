@@ -1,4 +1,4 @@
-import { waNumber } from '../../../utils/whatsapp';
+import { waLink, waNumber } from '../../../utils/whatsapp';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import { ROLES } from './data';
@@ -170,7 +170,7 @@ export function LoginDetails({ login, isAr, onClose }: { login: Login; isAr: boo
             </span>
           </button>
           {phone && (
-            <a className={plainButton} target="_blank" rel="noreferrer" href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`}>
+            <a className={plainButton} target="_blank" rel="noreferrer" href={waLink(phone, text)}>
               WhatsApp
             </a>
           )}

@@ -1,4 +1,4 @@
-import { waNumber } from '../../utils/whatsapp';
+import { waLink } from '../../utils/whatsapp';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -807,7 +807,7 @@ export default function FieldSalesPortal() {
                   <div className="flex flex-wrap items-center gap-2">
                     {l.phone ? (<>
                       <a href={`tel:${l.phone.replace(/\s/g, '')}`} className={`${PRIMARY} !py-2`}><Phone size={13} />{t('Call', 'اتصال')}</a>
-                      <a href={`https://wa.me/${waNumber(l.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
+                      <a href={waLink(l.phone)} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
                     </>) : (
                       <a href={`mailto:${l.email}`} className={`${PRIMARY} !py-2`}>{t('Send email', 'إرسال بريد')}</a>
                     )}
@@ -882,7 +882,7 @@ export default function FieldSalesPortal() {
                       <p className="whitespace-nowrap font-black text-gray-900">OMR {l.value.toFixed(3)}</p>
                       <div className="flex justify-end gap-1.5 md:justify-start">
                         {l.phone && <a href={`tel:${l.phone}`} title={l.phone} aria-label={t('Call', 'اتصال')} className={BUTTON}><Phone size={13} /></a>}
-                        {l.phone && <a href={`https://wa.me/${waNumber(l.phone)}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" className={BUTTON}><MessageCircle size={13} /></a>}
+                        {l.phone && <a href={waLink(l.phone)} target="_blank" rel="noreferrer" aria-label="WhatsApp" className={BUTTON}><MessageCircle size={13} /></a>}
                         <button type="button" className={BUTTON} aria-expanded={shown} onClick={() => { setOpenId(shown ? '' : l.id); setNote(''); }}>{shown ? t('Close', 'إغلاق') : t('Details', 'التفاصيل')}</button>
                       </div>
                     </div>
@@ -1070,7 +1070,7 @@ export default function FieldSalesPortal() {
             {detail.phone && (
               <div className="grid grid-cols-2 gap-2">
                 <a href={`tel:${detail.phone.replace(/\s/g, '')}`} className={PRIMARY}><Phone size={13} />{t('Call', 'اتصال')}</a>
-                <a href={`https://wa.me/${waNumber(detail.phone)}`} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
+                <a href={waLink(detail.phone)} target="_blank" rel="noreferrer" className={BUTTON}><MessageCircle size={13} />WhatsApp</a>
               </div>
             )}
             {detail.call && !['interested', 'won'].includes(outcomeOf(detail.call, detail.stage)) && callPanel(detail)}

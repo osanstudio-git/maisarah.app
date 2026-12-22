@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, Download, MessageCircle } from 'lucide-react';
 import { Modal, plainButton, primaryButton, whatsAppButton } from './shared';
+import { waLink } from '../../../utils/whatsapp';
 
 /** QR code and link that anyone can use to join the club */
 export function ShareClubModal({ isAr, onClose }: { isAr: boolean; onClose: () => void }) {
@@ -31,7 +32,7 @@ export function ShareClubModal({ isAr, onClose }: { isAr: boolean; onClose: () =
         {image && <img src={image} alt="QR" className="mx-auto w-56 rounded-lg border border-gray-200" />}
         <p className="break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-600" dir="ltr">{url}</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" className={whatsAppButton}>
+          <a href={waLink(null, message)} target="_blank" rel="noreferrer" className={whatsAppButton}>
             <MessageCircle size={15} /> {L('Share on WhatsApp', 'مشاركة بالواتساب')}
           </a>
           <button type="button" onClick={copy} className={plainButton}>

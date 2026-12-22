@@ -7,6 +7,7 @@ import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
 import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
+import { waLink } from '../../utils/whatsapp';
 import { CATEGORIES, labelOf } from '../../components/crm/club/shared';
 
 interface ClubAnnouncement {
@@ -441,7 +442,7 @@ export const BusinessClubLanding = () => {
         <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-8 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p className="font-bold text-white">{L('Maisarah Business Club', 'نادي أعمال ميسرة')}</p>
           <div className="flex flex-wrap gap-5">
-            <a href="https://wa.me/96872596534" target="_blank" rel="noreferrer" className="hover:text-white" dir="ltr">+968 7259 6534</a>
+            <a href={waLink('96872596534')} target="_blank" rel="noreferrer" className="hover:text-white" dir="ltr">+968 7259 6534</a>
             <a href="https://maisarah.net" target="_blank" rel="noreferrer" className="hover:text-white">maisarah.net</a>
           </div>
         </div>
