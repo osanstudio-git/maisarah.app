@@ -8,11 +8,12 @@ import { MUSCAT } from '../../utils/muscatTime';
 import { hrConfirm } from '../common/confirm';
 import { MessageBar, Skeleton, StatusBadge } from '../common/uiParts';
 import { LoadProblem } from './states';
+import { softCard } from './home/HomeParts';
 import { CATEGORIES, EVENT_TYPES, labelOf, plainButton, primaryButton, type ClubEvent, type ClubPost } from '../crm/club/shared';
 
 type Event = ClubEvent & { is_free?: boolean | null };
 type Post = ClubPost & { attachment_url?: string | null };
-type Filter = 'all' | 'events' | 'tax' | 'deadlines' | 'other';
+type Filter = 'all' | 'events' | 'booked' | 'tax' | 'deadlines' | 'other';
 
 const groupOf = (category: string): Filter =>
   category === 'vat_announcement' || category === 'tax_update' ? 'tax' : category === 'compliance_deadline' ? 'deadlines' : 'other';
@@ -105,12 +106,13 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
   const filters: [Filter, string][] = [
     ['all', L('All', 'الكل')],
     ['events', L('Events', 'الفعاليات')],
+    ...(memberId ? [['booked', L('My bookings', 'حجوزاتي')] as [Filter, string]] : []),
     ['tax', L('Tax and VAT', 'الضرائب والقيمة المضافة')],
     ['deadlines', L('Deadlines', 'المواعيد النهائية')],
     ['other', L('Tips, law and offers', 'نصائح وتشريعات وعروض')],
   ];
-  const shownEvents = eventsOnly ? events.slice(0, 1) : filter === 'all' || filter === 'events' ? events : [];
-  const shownPosts = eventsOnly || filter === 'events' ? [] : posts.filter(p => filter === 'all' || groupOf(p.category) === filter);
+  const shownEvents = eventsOnly ? events.slice(0, 1) : filter === 'booked' ? events.filter(e => booked.has(e.id)) : filter === 'all' || filter === 'events' ? events : [];
+  const shownPosts = eventsOnly || filter === 'events' || filter === 'booked' ? [] : posts.filter(p => filter === 'all' || groupOf(p.category) === filter);
 
   const eventCard = (event: Event) => {
     const date = new Date(event.event_date);
@@ -120,14 +122,14 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
     const full = !isBooked && left === 0;
     const description = isAr ? event.description_ar || event.description : event.description;
     return (
-      <li key={event.id} className="flex gap-4 p-4">
-        <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-red-50 text-[#A11212]">
-          <span className="text-xs">{date.toLocaleDateString(locale, { month: 'short', timeZone: MUSCAT })}</span>
-          <span className="text-lg font-semibold leading-tight">{date.toLocaleDateString(locale, { day: 'numeric', timeZone: MUSCAT })}</span>
+      <li key={event.id} className={`${softCard} flex gap-4 p-4 sm:p-5`}>
+        <div className="flex h-16 w-14 shrink-0 flex-col overflow-hidden rounded-xl bg-white text-center ring-1 ring-black/10">
+          <span className="bg-[#A11212] py-0.5 text-[11px] font-semibold text-white">{date.toLocaleDateString(locale, { month: 'short', timeZone: MUSCAT })}</span>
+          <span className="flex flex-1 items-center justify-center text-xl font-extrabold text-gray-900">{date.toLocaleDateString(locale, { day: 'numeric', timeZone: MUSCAT })}</span>
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div>
-            <p className="break-words text-sm font-semibold text-gray-900">{isAr ? event.title_ar || event.title : event.title}</p>
+            <p className="break-words text-[15px] font-bold text-gray-900">{isAr ? event.title_ar || event.title : event.title}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
               <span>{labelOf(EVENT_TYPES, event.event_type, isAr)}</span>
               <span className="flex items-center gap-1"><Clock size={13} />{date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: MUSCAT })} {L('Muscat time', 'بتوقيت مسقط')}</span>
@@ -143,10 +145,10 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
           <div className="flex flex-wrap items-center gap-2">
             {isBooked && <StatusBadge tone="green"><CheckCircle2 size={12} className="me-1 inline" />{L('Seat booked', 'تم حجز المقعد')}</StatusBadge>}
             {isBooked && isLink(links.get(event.id)) && (
-              <a href={links.get(event.id)} target="_blank" rel="noreferrer" className={primaryButton}><Video size={15} />{L('Open meeting link', 'فتح رابط الاجتماع')}</a>
+              <a href={links.get(event.id)} target="_blank" rel="noreferrer" className={`${primaryButton} min-h-[44px] rounded-xl`}><Video size={15} />{L('Open meeting link', 'فتح رابط الاجتماع')}</a>
             )}
             {closed ? <StatusBadge tone="grey">{L('Booking closed', 'انتهى الحجز')}</StatusBadge> : full ? null : (
-              <button type="button" onClick={() => void toggleBooking(event)} disabled={busy === event.id} className={isBooked ? plainButton : primaryButton}>
+              <button type="button" onClick={() => void toggleBooking(event)} disabled={busy === event.id} className={`${isBooked ? plainButton : primaryButton} min-h-[44px] rounded-xl`}>
                 {!isBooked && <Calendar size={15} />}
                 {busy === event.id ? L('Saving…', 'جارٍ الحفظ…') : isBooked ? L('Cancel booking', 'إلغاء الحجز') : L('Book a seat', 'احجز مقعداً')}
               </button>
@@ -157,8 +159,9 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
     );
   };
 
-  const list = 'divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white';
-  const empty = (text: string) => <p className="rounded-xl border border-dashed border-gray-200 bg-white p-6 text-center text-sm text-gray-500">{text}</p>;
+  const list = 'space-y-3';
+  const empty = (text: string) => <p className={`${softCard} p-6 text-center text-sm text-gray-500`}>{text}</p>;
+  const label = 'inline-block rounded-lg bg-[#A11212] px-3 py-1 text-base font-bold text-white';
 
   if (loading) return <Skeleton className="h-40 w-full" />;
 
@@ -172,7 +175,7 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
               type="button"
               aria-pressed={filter === id}
               onClick={() => setFilter(id)}
-              className={`shrink-0 cursor-pointer whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-medium ${filter === id ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}
+              className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold transition-colors active:opacity-70 ${filter === id ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
             >
               {label}
             </button>
@@ -183,26 +186,26 @@ export const ClubFeed = ({ memberId, eventsOnly }: { memberId?: string; eventsOn
       {message && <MessageBar tone="error" onClose={() => setMessage('')} closeLabel={L('Close', 'إغلاق')}>{message}</MessageBar>}
 
       {shownEvents.length > 0 ? (
-        <section className="space-y-2">
-          {!eventsOnly && <h2 className="text-sm font-semibold text-gray-900">{L('Coming events', 'الفعاليات القادمة')}</h2>}
+        <section className="space-y-3">
+          {!eventsOnly && <h2 className={label}>{filter === 'booked' ? L('My bookings', 'حجوزاتي') : L('Coming events', 'الفعاليات القادمة')}</h2>}
           <ul className={list}>{shownEvents.map(eventCard)}</ul>
         </section>
-      ) : !error && (eventsOnly || filter === 'events') && empty(L('No coming events right now.', 'لا توجد فعاليات قادمة حالياً.'))}
+      ) : !error && (eventsOnly || filter === 'events' || filter === 'booked') && empty(filter === 'booked' ? L('You have not booked a coming event yet.', 'لم تحجز أي فعالية قادمة بعد.') : L('No coming events right now.', 'لا توجد فعاليات قادمة حالياً.'))}
 
-      {!eventsOnly && filter !== 'events' && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-gray-900">{L('News', 'الأخبار')}</h2>
+      {!eventsOnly && filter !== 'events' && filter !== 'booked' && (
+        <section className="space-y-3">
+          <h2 className={label}>{L('News and offers', 'الأخبار والعروض')}</h2>
           {shownPosts.length === 0 ? !error && empty(L('No news here yet.', 'لا توجد أخبار هنا بعد.')) : (
             <ul className={list}>
               {shownPosts.map(post => (
-                <li key={post.id} className="space-y-1.5 p-4">
+                <li key={post.id} className={`${softCard} space-y-1.5 p-4 sm:p-5`}>
                   <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
                     <StatusBadge tone={post.priority === 'urgent' ? 'red' : 'grey'}>
                       {post.priority === 'urgent' ? `${L('Urgent', 'عاجل')} · ` : ''}{labelOf(CATEGORIES, post.category, isAr)}
                     </StatusBadge>
                     {new Date(post.published_at).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}
                   </p>
-                  <p className="break-words text-sm font-semibold text-gray-900">{isAr ? post.title_ar || post.title : post.title}</p>
+                  <p className="break-words text-[15px] font-bold text-gray-900">{isAr ? post.title_ar || post.title : post.title}</p>
                   <p className="whitespace-pre-line break-words text-sm text-gray-600">{isAr ? post.content_ar || post.content : post.content}</p>
                   {isLink(post.attachment_url) && (
                     <a href={post.attachment_url} target="_blank" rel="noreferrer" className="tap inline-flex items-center gap-1.5 text-sm font-medium text-[#A11212] hover:underline">

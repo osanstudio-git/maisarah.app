@@ -1,5 +1,5 @@
 import {
-  Activity, AlertOctagon, BarChart2, Briefcase, Building2, Calendar, ClipboardCheck, Clock, CreditCard, DoorOpen,
+  Activity, AlertOctagon, BarChart2, Briefcase, Building2, Calendar, ClipboardCheck, ClipboardList, Clock, CreditCard, DoorOpen,
   Eye, FileBarChart, FileCheck, FileSpreadsheet, FileText, Folder, Home, Layers, MessageCircle, Send, Star,
   Target, UserPlus, Users, Wallet,
 } from 'lucide-react';
@@ -18,7 +18,14 @@ export function clientMenu(isAr: boolean, isFullClient: boolean, unread = 0): Me
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const home = { title: L('Home', 'الرئيسية'), icon: Home, path: '/client' };
   const club = { title: L('Business Club', 'نادي الأعمال'), icon: Star, path: '/client/club' };
-  if (!isFullClient) return [home, { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }, club];
+  if (!isFullClient) {
+    return [
+      home,
+      { title: L('Services', 'الخدمات'), icon: Layers, path: '/client/services' },
+      { title: L('My requests', 'طلباتي'), icon: ClipboardList, path: '/client/requests' },
+      { ...club, title: L('Club', 'النادي') },
+    ];
+  }
   return [
     home,
     { title: L('My works', 'أعمالي'), icon: Briefcase, path: '/client/works' },
@@ -142,7 +149,7 @@ export function getMenuItems(role: string | null | undefined, isAr: boolean, t: 
       ];
     case 'client':
       // Every client page, for the title in the top bar. The menu itself is clientMenu().
-      return [...clientMenu(isAr, true), { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }, { title: L('My requests', 'طلباتي'), icon: Layers, path: '/client/requests' }];
+      return [...clientMenu(isAr, true), { title: L('Our services', 'خدماتنا'), icon: Layers, path: '/client/services' }, { title: L('My requests', 'طلباتي'), icon: ClipboardList, path: '/client/requests' }];
     default:
       return []; // Fallback for no role / loading
   }

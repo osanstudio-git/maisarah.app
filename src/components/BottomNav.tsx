@@ -11,14 +11,14 @@ const BottomNav = () => {
   const items = clientMenu(i18n.language === 'ar', isFullClient, unread).slice(0, 5);
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.08] bg-white/85 backdrop-blur-xl backdrop-saturate-150 supports-[not(backdrop-filter:blur(1px))]:bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden">
       <ul className="flex h-16 items-stretch px-1">
         {items.map(item => (
           <li key={item.path} className="min-w-0 flex-1">
             <NavLink
               to={item.path}
               end
-              className={({ isActive }) => `flex h-full flex-col items-center justify-center gap-1 ${isActive ? 'font-semibold text-[#A11212]' : 'font-medium text-gray-500'}`}
+              className={({ isActive }) => `flex h-full flex-col items-center justify-center gap-1 transition-colors active:opacity-60 ${isActive ? 'font-semibold text-[#A11212]' : 'font-medium text-gray-500'}`}
             >
               <span className="relative">
                 <item.icon size={20} strokeWidth={1.8} />

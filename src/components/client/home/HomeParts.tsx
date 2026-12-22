@@ -96,7 +96,7 @@ export const MemberCardHero = ({ member, isAr }: { member: ClubMembership; isAr:
 };
 
 /** The member code big: slides up from the bottom on a phone, in the middle on a computer */
-const MemberCodeSheet = ({ member, qr, isAr, onClose }: { member: ClubMembership; qr: string; isAr: boolean; onClose: () => void }) => {
+export const MemberCodeSheet = ({ member, qr, isAr, onClose }: { member: ClubMembership; qr: string; isAr: boolean; onClose: () => void }) => {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
