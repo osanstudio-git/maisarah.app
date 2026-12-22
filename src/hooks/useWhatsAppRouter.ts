@@ -124,7 +124,8 @@ export function useWhatsAppRouter() {
     }
 
     void supabase.from('lead_activity_logs').insert({
-      service_id: options.serviceId || null,
+      // The log keeps a work or catalog id; a service from the list ("vat-filing") goes in metadata
+      service_id: options.serviceId && /^[0-9a-f-]{36}$/i.test(options.serviceId) ? options.serviceId : null,
       lead_id: options.leadId || null,
       client_id: operational ? known?.clientId || null : null,
       event_type: operational ? 'whatsapp_ops_click' : 'whatsapp_presales_click',
@@ -138,6 +139,7 @@ export function useWhatsAppRouter() {
       metadata: {
         trackingRef,
         serviceName: options.serviceName,
+        serviceKey: options.serviceId || null,
         companyName: company,
         contactName: person,
         refCode: utms.ref,

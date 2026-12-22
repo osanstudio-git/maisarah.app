@@ -26,6 +26,12 @@ export interface CatalogServiceItem {
   typical_turnaround?: string;
   icon_name?: string;
   badge_tag?: string | null;
+  department_en?: string;
+  department_ar?: string;
+  authority_en?: string;
+  authority_ar?: string;
+  how_often_en?: string;
+  how_often_ar?: string;
 }
 
 interface ServiceDetailModalProps {
@@ -82,7 +88,9 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
   const requiredDocs = (isAr ? service.required_docs_ar : service.required_docs_en) || [];
   const deadline = isAr ? service.statutory_deadline_ar : service.statutory_deadline_en;
   const facts = [
-    { label: L('Authority', 'الجهة الرسمية'), value: service.governing_authority },
+    { label: L('Department', 'القسم'), value: isAr ? service.department_ar : service.department_en },
+    { label: L('How often', 'التكرار'), value: isAr ? service.how_often_ar : service.how_often_en },
+    { label: L('Authority', 'الجهة الرسمية'), value: (isAr ? service.authority_ar : service.authority_en) || service.governing_authority },
     { label: L('Usual time', 'المدة المعتادة'), value: service.typical_turnaround },
   ].filter(f => f.value);
 
