@@ -38,7 +38,7 @@ import PeriodGrid from '../../components/common/PeriodGrid';
 import { needsPeriod, periodText } from '../../utils/workPeriod';
 import { taxServiceKind } from '../../utils/taxPeriod';
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
-import { createLeadForQuote } from '../../utils/quoteLead';
+import { createLeadForQuote, findOpenLeadFor, markLeadQuotedById } from '../../utils/quoteLead';
 import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import { draftNumber, isEngagementNotes, savedStudio, sendDraft, studioNotes } from '../../utils/draftDocs';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
@@ -770,6 +770,57 @@ export default function CRMPortal() {
     }
   };
 
+  // A quotation saved without a lead: offer the open lead it most likely belongs to,
+  // so the lead, quotation and conversion stay one record (no second lead)
+  const askLinkOpenLead = async (p: { company?: string; contact?: string; phone?: string }): Promise<string | null> => {
+    const match = await findOpenLeadFor(p);
+    if (!match) return null;
+    const ok = window.confirm(isAr
+      ? `هذه الجهة موجودة كفرصة مفتوحة:\n${match.name}${match.owner ? `\nالمسؤول: ${match.owner}` : ''}\n\nربط هذا العرض بهذه الفرصة؟`
+      : `This matches an open lead:\n${match.name}${match.owner ? `\nOwner: ${match.owner}` : ''}\n\nLink this quotation to that lead?`);
+    return ok ? match.id : null;
+  };
+
+  // "Make quotation" / "Engagement letter" on a lead (/crm/quotations?lead=…&doc=letter):
+  // the document opens filled from the lead and is saved linked to it
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const leadId = params.get('lead');
+    if (!leadId) return;
+    const asLetter = params.get('doc') === 'letter';
+    navigate('/crm/quotations', { replace: true });
+    void supabase.from('crm_leads').select('*').eq('id', leadId).maybeSingle().then(({ data: l, error }) => {
+      if (error || !l) { alert(error?.message || (isAr ? 'لم يتم العثور على الفرصة.' : 'The lead was not found.')); return; }
+      const { meta } = parseLeadNotes(l.notes);
+      const company = (l.company_name || '').trim();
+      const person = (l.contact_name || '').trim();
+      const cr = String(meta.cr_number || l.notes?.match(/CR Number:\s*(\d{7})/i)?.[1] || '');
+      const value = Number(l.estimated_value) || 0;
+      const service = (meta.services && meta.services[0]) || l.interested_service || '';
+      if (asLetter) {
+        handleOpenCreateEngagementLetter({ companyName: company || person, crNumber: cr, email: l.email || '', phone: l.phone || '', ...(value > 0 ? { amount: value, subtotal: value } : {}) });
+        setActiveDocumentClient((prev: any) => ({ ...(prev || {}), leadId: l.id }));
+        return;
+      }
+      openQuotationModalForLead();
+      setQuoteForm(prev => ({
+        ...prev,
+        leadId: l.id,
+        clientName: company && person ? `${person} (${company})` : company || person,
+        representativeName: person,
+        companyName: company,
+        email: l.email || '',
+        phone: l.phone || '',
+        clientType: company ? 'B2B' : 'B2C',
+        activity: company ? 'Corporate Business Advisory' : 'Individual Financial Services',
+        services: service ? [service] : prev.services,
+        baseAmount: value > 0 ? String(value) : prev.baseAmount,
+      }));
+      if (service || value > 0) setQuoteLineItems([{ id: '1', description: service || 'Professional services', qty: 1, rate: value }]);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
+
   // "New quotation" on a client request: the form opens filled from the request
   useEffect(() => {
     const requestId = new URLSearchParams(location.search).get('request');
@@ -1182,7 +1233,16 @@ export default function CRMPortal() {
           const num = `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
           if (await sendDraft(editingQuoteId, 'sent', num)) {
             const cid = clientIdForQuoteName(finalClientName, allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
-            let leadId: string | null = quoteForm.leadId || null;
+            const draftRow = quotations.find(q => q.id === editingQuoteId);
+            let leadId: string | null = quoteForm.leadId || draftRow?.leadId || null;
+            let linkedNow = false;
+            if (!leadId) {
+              leadId = await askLinkOpenLead({ company: quoteForm.companyName, contact: quoteForm.representativeName || quoteForm.clientName, phone: quoteForm.phone });
+              if (leadId) {
+                linkedNow = true;
+                await supabase.from('quotations').update({ lead_id: leadId }).eq('id', editingQuoteId);
+              }
+            }
             if (!leadId && !cid) {
               const { data: auth } = await supabase.auth.getUser();
               leadId = await createLeadForQuote({
@@ -1191,7 +1251,7 @@ export default function CRMPortal() {
               });
               if (leadId) await supabase.from('quotations').update({ lead_id: leadId }).eq('id', editingQuoteId);
             }
-            if (leadId && quoteForm.leadId) await markLeadQuoted(leadId, num);
+            if (leadId && (quoteForm.leadId || linkedNow)) await markLeadQuoted(leadId, num);
             alert(isAr ? `تم إنشاء عرض السعر برقم ${num}.` : `Quotation #${num} created from your draft.`);
           } else {
             alert(isAr ? 'تم تحديث عرض السعر بنجاح!' : 'Quotation updated successfully!');
@@ -1203,7 +1263,12 @@ export default function CRMPortal() {
         const quoteClientId = quoteRequest?.clientId || clientIdForQuoteName(finalClientName, allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber })));
         // Not from a lead and not a registered client: add it to the lead pipeline
         let quoteLeadId: string | null = quoteForm.leadId || null;
+        let linkedNow = false;
         const { data: auth } = await supabase.auth.getUser();
+        if (!asDraft && !quoteLeadId) {
+          quoteLeadId = await askLinkOpenLead({ company: quoteForm.companyName, contact: quoteForm.representativeName || quoteForm.clientName, phone: quoteForm.phone });
+          linkedNow = !!quoteLeadId;
+        }
         if (!asDraft && !quoteLeadId && !quoteClientId) {
           quoteLeadId = await createLeadForQuote({
             contactName: quoteForm.clientName,
@@ -1237,7 +1302,7 @@ export default function CRMPortal() {
 
         if (error) throw error;
 
-        if (!asDraft && quoteForm.leadId) await markLeadQuoted(quoteForm.leadId, quoteNum);
+        if (!asDraft && quoteLeadId && (quoteForm.leadId || linkedNow)) await markLeadQuoted(quoteLeadId, quoteNum);
 
         alert(asDraft
           ? (isAr ? 'تم حفظ المسودة.' : 'Draft saved.')
@@ -4807,13 +4872,20 @@ This will add the client (if not already registered), a job task and an unpaid D
               else await sendDraft(editingLetterId, 'pending', `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
             } else {
               const { data: auth } = await supabase.auth.getUser();
+              // The lead it was made from ("Engagement letter" on a lead), or the open lead it matches
+              let letterLeadId: string | null = activeDocumentClient?.leadId || null;
+              if (!asDraft && !letterLeadId) {
+                letterLeadId = await askLinkOpenLead({ company: letterData.clientName, phone: activeDocumentClient?.phone });
+              }
               const { error } = await supabase.from('quotations').insert({
                 ...row,
+                ...(letterLeadId ? { lead_id: letterLeadId } : {}),
                 quote_number: asDraft ? draftNumber('EL') : (activeDocumentClient?.quoteNumber || `EL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`),
                 status: asDraft ? 'draft' : 'pending',
                 created_by: auth.user?.id || null,
               });
               if (error) throw error;
+              if (!asDraft && letterLeadId) await markLeadQuotedById(letterLeadId, fee);
             }
             fetchAll(false);
             setEngagementModalOpen(false);

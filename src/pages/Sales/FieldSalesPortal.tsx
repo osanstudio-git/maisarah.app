@@ -412,18 +412,8 @@ export default function FieldSalesPortal() {
     }
   };
 
-  const askQuotation = (l: Lead) => run(async () => {
-    const stage: SalesStage = l.stage === 'new' ? 'contacted' : l.stage;
-    const error = await saveLead(l, { stage, log: ['Quotation requested', service(l.service)] });
-    if (error) return error;
-    const crm = (await loadStaff()).filter(s => s.roles.includes('crm') && s.id !== user?.id);
-    await sendWorkNotices(crm.map(s => ({
-      recipientId: s.id,
-      title: t('Quotation requested', 'طلب عرض سعر'),
-      message: `${l.company || l.contact} · ${l.service} · ${myName}`,
-    })));
-    return '';
-  }, t('CRM has been asked for a quotation.', 'تم إرسال الطلب إلى CRM.'));
+  // The quotation (or audit engagement letter) is made from this lead and saved linked to it
+  const makeQuotation = (l: Lead, letter = false) => navigate(`/crm/quotations?lead=${l.id}${letter ? '&doc=letter' : ''}`);
 
   const typed = { name: client?.company || '', cr: client?.cr || '', phone: phoneOf(client?.phone || ''), email: client?.email || '' };
   const duplicates = useDuplicateCheck(!!client, typed);
@@ -897,7 +887,8 @@ export default function FieldSalesPortal() {
                         <div className="flex flex-wrap gap-1.5">
                           <button type="button" className={BUTTON} onClick={() => { setTab('visits'); setVisit({ ...emptyVisit(), leadId: l.id, client: l.company || l.contact }); }}><MapPin size={13} />{t('Log visit', 'تسجيل زيارة')}</button>
                           {!l.clientId && l.stage !== 'lost' && <button type="button" className={BUTTON} onClick={() => openRegister(l)}><UserCheck size={13} />{t('Register client', 'تسجيل عميل')}</button>}
-                          {!quote && isOpen(l) && <button type="button" className={BUTTON} disabled={busy} onClick={() => askQuotation(l)}>{t('Ask CRM for a quotation', 'طلب عرض سعر من CRM')}</button>}
+                          {!quote && isOpen(l) && <button type="button" className={BUTTON} disabled={busy} onClick={() => makeQuotation(l)}>{t('Make quotation', 'إنشاء عرض سعر')}</button>}
+                          {!quote && isOpen(l) && departmentOfService(l.service) === 'audit' && <button type="button" className={BUTTON} disabled={busy} onClick={() => makeQuotation(l, true)}>{t('Engagement letter', 'خطاب التكليف')}</button>}
                         </div>
                         {quote && <p><b>{t('Quotation', 'عرض السعر')}:</b> {quote.quotation_number} · OMR {Number(quote.total_amount || 0).toFixed(3)} · {quote.status}</p>}
                         <form className="flex gap-2" onSubmit={async e => {
