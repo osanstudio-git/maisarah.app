@@ -17,6 +17,10 @@ interface Props {
   bookEventId?: string;
   /** Shown above the form, e.g. why an emailed link did not work */
   notice?: string;
+  /** Email to fill in, e.g. what was typed on the login page */
+  initialEmail?: string;
+  /** Where to go after signing in (default /client). /login sends each role to its own home. */
+  afterSignInPath?: string;
 }
 
 const RESEND_SECONDS = 60;
@@ -32,8 +36,8 @@ const INTERESTS = [
 const input = 'w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#A11212]';
 const label = 'mb-1 block text-xs font-semibold text-gray-700';
 
-/** Join the Business Club, or sign back in. No password: a link is sent by email. */
-export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, initialMode = 'join', referralCode, bookEventId, notice }) => {
+/** Join the Business Club, or sign back in. No password: a 6-digit code (and a backup link) is sent by email. */
+export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, initialMode = 'join', referralCode, bookEventId, notice, initialEmail, afterSignInPath = '/client' }) => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -63,11 +67,12 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
     setSent(false);
     setCode('');
     setError('');
-  }, [isOpen, initialMode]);
+    if (initialEmail) setEmail(initialEmail);
+  }, [isOpen, initialMode, initialEmail]);
 
   if (!isOpen) return null;
 
-  const destination = `${window.location.origin}/client${bookEventId ? `?book=${bookEventId}` : ''}`;
+  const destination = `${window.location.origin}${afterSignInPath}${bookEventId ? `?book=${bookEventId}` : ''}`;
   const cleanEmail = email.trim().toLowerCase();
 
   const sendLink = async () => {
@@ -161,7 +166,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
             </h3>
             {!sent && (
               <p className="mt-0.5 text-sm text-gray-500">
-                {mode === 'join' ? L('Free. No password needed.', 'مجاناً. بدون كلمة مرور.') : L('We will email you a sign-in code.', 'سنرسل لك رمز الدخول بالبريد.')}
+                {mode === 'join' ? L('Free. No password needed: we email you a 6-digit code.', 'مجاناً. بدون كلمة مرور: نرسل لك رمزاً من 6 أرقام.') : L('We will email you a 6-digit sign-in code.', 'سنرسل لك رمز دخول من 6 أرقام بالبريد.')}
               </p>
             )}
           </div>
@@ -178,10 +183,10 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
             <div className="space-y-4 text-center">
               <MailCheck size={40} className="mx-auto text-emerald-600" />
               <p className="text-sm text-gray-700">
-                {L('We sent an email to', 'أرسلنا رسالة إلى')} <strong dir="ltr">{cleanEmail}</strong>
+                {L('We sent a 6-digit code to', 'أرسلنا رمزاً من 6 أرقام إلى')} <strong dir="ltr">{cleanEmail}</strong>
               </p>
               <form onSubmit={verifyCode} className="space-y-2">
-                <label htmlFor="club-code" className={label}>{L('Enter the code from the email', 'أدخل الرمز الموجود في الرسالة')}</label>
+                <label htmlFor="club-code" className={label}>{L('Enter the 6-digit code', 'أدخل الرمز المكوّن من 6 أرقام')}</label>
                 <div className="flex gap-2" dir="ltr">
                   <input id="club-code" autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="one-time-code" className={`${input} text-center tracking-widest`} placeholder="123456" />
                   <button type="submit" disabled={busy || code.length < 6} className="rounded-xl bg-[#A11212] px-4 text-sm font-semibold text-white disabled:opacity-40 cursor-pointer">
@@ -190,7 +195,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                 </div>
               </form>
               <p className="text-xs text-gray-500">
-                {L('You can also press the sign-in link in the email, but only in this same browser.', 'يمكنك أيضاً الضغط على رابط الدخول في الرسالة، ولكن في هذا المتصفح فقط.')}
+                {L('The email also has a sign-in link. It works only on this same device and browser, so the code is easier.', 'تحتوي الرسالة أيضاً على رابط دخول، لكنه يعمل فقط على هذا الجهاز وهذا المتصفح، لذلك الرمز أسهل.')}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-gray-100 pt-3 text-sm">
                 <button type="button" onClick={resend} disabled={busy || wait > 0} className="font-semibold text-[#A11212] hover:underline disabled:text-gray-400 disabled:no-underline cursor-pointer disabled:cursor-default">
@@ -252,7 +257,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                   {mode === 'join' ? L('Already a member? Sign in', 'عضو بالفعل؟ سجّل الدخول') : L('New here? Join free', 'جديد هنا؟ انضم مجاناً')}
                 </button>
               </p>
-              {mode === 'login' && (
+              {mode === 'login' && afterSignInPath !== '/login' && (
                 <p className="text-center text-xs text-gray-500">
                   {L('Client with a password?', 'عميل ولديك كلمة مرور؟')} <Link to="/login" className="underline">{L('Sign in here', 'ادخل من هنا')}</Link>
                 </p>

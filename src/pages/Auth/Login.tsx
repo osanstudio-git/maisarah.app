@@ -2,11 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabaseClient';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
-import { isInstalledApp } from '../../utils/pwa';
-import { Lock, Mail, AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
+import { Lock, Mail, AlertTriangle, CheckCircle2, X, KeyRound } from 'lucide-react';
 
 // The emailed reset link must work on any phone or computer. The app's normal ("pkce") links only
 // work in the browser that asked for them, so the request is sent through a client of its own.
@@ -27,6 +27,8 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<LoginError>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Emailed-code window: sign in, or join the club
+  const [codeModal, setCodeModal] = useState<ClubModalMode | null>(null);
 
   // Forgot Password Modal State (opened directly when coming from an expired reset link)
   const location = useLocation();
@@ -150,15 +152,39 @@ const Login = () => {
         </button>
       </form>
 
-      {/* The installed app opens here, and members (who sign in with an emailed code) need a way through */}
-      {isInstalledApp() && (
-        <p className="mt-6 border-t border-gray-100 pt-5 text-center text-sm text-gray-600">
-          {isAr ? 'عضو في نادي الأعمال؟' : 'Business Club member?'}{' '}
-          <Link to="/business-club" className="font-bold text-brand-dark hover:underline">
-            {isAr ? 'ادخل من هنا' : 'Sign in here'}
-          </Link>
+      {/* Members join without a password, so they sign in with an emailed 6-digit code */}
+      <div className="mt-6">
+        <div className="flex items-center gap-3 text-xs font-medium text-gray-400">
+          <span className="h-px flex-1 bg-gray-200" />
+          {isAr ? 'أو' : 'or'}
+          <span className="h-px flex-1 bg-gray-200" />
+        </div>
+        <button
+          type="button"
+          onClick={() => setCodeModal('login')}
+          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-bold text-gray-800 transition-colors hover:border-gray-900 cursor-pointer"
+        >
+          <KeyRound size={17} className="text-brand-dark" />
+          {isAr ? 'أرسل لي رمز دخول بالبريد' : 'Email me a sign-in code'}
+        </button>
+        <p className="mt-2 text-center text-xs text-gray-500">
+          {isAr ? 'لأعضاء نادي الأعمال: بدون كلمة مرور.' : 'For Business Club members: no password needed.'}
         </p>
-      )}
+        <p className="mt-5 border-t border-gray-100 pt-4 text-center text-sm text-gray-600">
+          {isAr ? 'لست عضواً بعد؟' : 'Not a member yet?'}{' '}
+          <button type="button" onClick={() => setCodeModal('join')} className="font-bold text-brand-dark hover:underline cursor-pointer">
+            {isAr ? 'انضم مجاناً' : 'Join free'}
+          </button>
+        </p>
+      </div>
+
+      <ClubInboundRegisterModal
+        isOpen={codeModal !== null}
+        onClose={() => setCodeModal(null)}
+        initialMode={codeModal || 'login'}
+        initialEmail={email.trim() || undefined}
+        afterSignInPath={codeModal === 'join' ? '/client' : '/login'}
+      />
 
       {showForgotModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
