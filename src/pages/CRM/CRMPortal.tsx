@@ -222,6 +222,8 @@ export default function CRMPortal() {
   const [quoteLimit, setQuoteLimit] = useState(50);
   const [selectedB2BFilter, setSelectedB2BFilter] = useState('all');
   const [clientManagerFilter, setClientManagerFilter] = useState('all');
+  // Direct clients tab: everyone, login sent, or no login yet
+  const [portalFilter, setPortalFilter] = useState<'all' | 'sent' | 'none'>('all');
   const [showDsrWorksImport, setShowDsrWorksImport] = useState(false);
 
   // Sync route (/crm/b2b vs /crm/clients) with the sub-view
@@ -310,7 +312,7 @@ export default function CRMPortal() {
       activityHistory: row.activity_history ?? [],
       contractExpiryDate: row.contract_expiry_date ?? undefined,
       isClubMember: row.is_club_member ?? false,
-      portal_access_sent: row.portal_access_sent ?? !!row.portal_user_id,
+      portal_access_sent: !!row.portal_access_sent || !!row.portal_user_id,
       portal_sent_at: row.portal_sent_at ?? undefined,
       portal_user_id: row.portal_user_id ?? undefined,
     };
@@ -2207,6 +2209,8 @@ This will add the client (if not already registered), a job task and an unpaid D
         if (!isPartnerClient(c)) return false;
       } else if (clientHubView === 'direct_clients') {
         if (isPartnerClient(c)) return false;
+        if (portalFilter === 'sent' && !c.portal_access_sent) return false;
+        if (portalFilter === 'none' && c.portal_access_sent) return false;
       } else if (clientHubView === 'referred_clients') {
         if (sourceKind(c) !== 'referral') return false;
       }
@@ -2237,7 +2241,7 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       return true;
     });
-  }, [clients, clientHubView, selectedB2BFilter, clientManagerFilter, deferredClientSearch]);
+  }, [clients, clientHubView, portalFilter, selectedB2BFilter, clientManagerFilter, deferredClientSearch]);
 
   // Client opened from the list (route: /crm/clients/:clientId)
   const selectedClientDetail = routeClientId ? clients.find(c => c.id === routeClientId) || null : null;
@@ -2335,12 +2339,18 @@ This will add the client (if not already registered), a job task and an unpaid D
 
       {(activeTab === 'clients' || activeTab === 'b2b') && !routeClientId && (() => {
         const hubTabs: { id: typeof clientHubView; en: string; ar: string; count: number; path: string }[] = [
-          { id: 'all_clients', en: 'Clients', ar: 'العملاء', count: clients.length, path: '/crm/clients' },
+          { id: 'all_clients', en: 'All clients', ar: 'كل العملاء', count: clients.length, path: '/crm/clients' },
+          { id: 'direct_clients', en: 'Direct clients', ar: 'العملاء المباشرون', count: clients.filter(c => !isPartnerClient(c)).length, path: '/crm/clients' },
+          { id: 'b2b_clients', en: 'Via partners', ar: 'عن طريق الشركاء', count: clients.filter(isPartnerClient).length, path: '/crm/clients' },
           { id: 'b2b_partners', en: 'B2B partners', ar: 'شركاء B2B', count: b2bPartnersList.length, path: '/crm/b2b' },
         ];
         const fmtOmr = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 3 });
         const isPartnersTab = activeTab === 'b2b';
-        const hubView: typeof clientHubView = isPartnersTab ? 'b2b_partners' : 'all_clients';
+        const hubView: typeof clientHubView = isPartnersTab
+          ? 'b2b_partners'
+          : clientHubView === 'direct_clients' || clientHubView === 'b2b_clients' ? clientHubView : 'all_clients';
+        const directRows = clients.filter(c => !isPartnerClient(c));
+        const directSent = directRows.filter(c => c.portal_access_sent).length;
 
         if (routePartnerId) {
           return (
@@ -2387,6 +2397,9 @@ This will add the client (if not already registered), a job task and an unpaid D
                   type="button"
                   onClick={() => {
                     setClientHubView(t.id);
+                    setPortalFilter('all');
+                    setClientLimit(50);
+                    if (t.id !== 'b2b_clients' && t.id !== 'all_clients') setSelectedB2BFilter('all');
                     if (t.path === '/crm/b2b' && activeTab !== 'b2b') navigate('/crm/b2b');
                     if (t.path === '/crm/clients' && activeTab !== 'clients') navigate('/crm/clients');
                   }}
@@ -2428,17 +2441,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={clientHubView === 'b2b_partners' ? 'all_clients' : clientHubView}
-                      onChange={(e) => setClientHubView(e.target.value as typeof clientHubView)}
-                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
-                    >
-                      <option value="all_clients">{isAr ? 'كل المصادر' : 'All sources'}</option>
-                      <option value="b2b_clients">{isAr ? 'عملاء الشركاء (B2B)' : 'Partner clients (B2B)'} ({clients.filter(isPartnerClient).length})</option>
-                      <option value="direct_clients">{isAr ? 'عملاؤنا المباشرون' : 'Our own clients'} ({clients.filter(c => !isPartnerClient(c)).length})</option>
-                      <option value="referred_clients">{isAr ? 'محال إلينا' : 'Referred'} ({clients.filter(c => sourceKind(c) === 'referral').length})</option>
-                    </select>
-                    <select
+                    {hubView !== 'direct_clients' && <select
                       value={selectedB2BFilter}
                       onChange={(e) => setSelectedB2BFilter(e.target.value)}
                       className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#A11212] cursor-pointer"
@@ -2447,7 +2450,7 @@ This will add the client (if not already registered), a job task and an unpaid D
                       {b2bPartnersList.map(p => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
-                    </select>
+                    </select>}
                     <select
                       value={clientManagerFilter}
                       onChange={(e) => setClientManagerFilter(e.target.value)}
@@ -2476,6 +2479,34 @@ This will add the client (if not already registered), a job task and an unpaid D
                     </button>
                   </div>
                 </div>
+
+                {/* Direct clients: who can get notifications (portal login) */}
+                {hubView === 'direct_clients' && (
+                  <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-2.5">
+                    {([
+                      ['all', isAr ? 'الكل' : 'All', directRows.length, ''],
+                      ['sent', isAr ? 'تم إرسال الدخول' : 'Login sent', directSent, 'bg-green-500'],
+                      ['none', isAr ? 'بدون دخول بعد' : 'No login yet', directRows.length - directSent, 'bg-gray-300'],
+                    ] as ['all' | 'sent' | 'none', string, number, string][]).map(([id, text, count, dot]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={portalFilter === id}
+                        onClick={() => { setPortalFilter(id); setClientLimit(50); }}
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer ${portalFilter === id
+                          ? 'border-gray-900 bg-gray-900 text-white'
+                          : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400'}`}
+                      >
+                        {dot && <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
+                        {text}
+                        <span className={portalFilter === id ? 'text-white/70' : 'text-gray-400'}>{count}</span>
+                      </button>
+                    ))}
+                    <span className="text-xs text-gray-500 sm:ms-2">
+                      {isAr ? 'الإشعارات والرسائل تصل فقط للعملاء الذين لديهم دخول للبوابة.' : 'Notifications and messages only reach clients with a portal login.'}
+                    </span>
+                  </div>
+                )}
 
                 {/* Table */}
                 <div className="overflow-x-auto">
@@ -2544,13 +2575,24 @@ This will add the client (if not already registered), a job task and an unpaid D
                             ) : client.portal_access_sent ? (
                               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700">
                                 <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                                {isAr ? 'مفعلة' : 'Active'}
+                                {isAr ? 'تم إرسال الدخول' : 'Login sent'}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
-                                <span className="h-1.5 w-1.5 rounded-full bg-gray-300" />
-                                {isAr ? 'غير مرسلة' : 'Not sent'}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-gray-300" />
+                                  {isAr ? 'غير مرسلة' : 'Not sent'}
+                                </span>
+                                {hubView === 'direct_clients' && (
+                                  <button
+                                    type="button"
+                                    onClick={e => { e.stopPropagation(); openPortalAccessForClient(client); }}
+                                    className="rounded-lg border border-[#A11212]/30 bg-red-50 px-2.5 py-1 text-xs font-medium text-[#A11212] hover:bg-red-100 cursor-pointer"
+                                  >
+                                    {isAr ? 'إرسال دخول البوابة' : 'Send portal access'}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="pe-3 text-end">
