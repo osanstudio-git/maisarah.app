@@ -1268,6 +1268,33 @@ export default function CRMPortal() {
 
   const handleClientAcceptsQuote = async (quotation: Quotation) => {
     const who = quotation.companyName || quotation.clientName;
+    const ref = quotation.quoteNumber || quotation.id;
+
+    // Accepted before (then re-opened): only put the status back, with the first acceptance date.
+    // A new job, DSR entry and conversion date would all be duplicates.
+    const { data: earlierJobs, error: jobsError } = await supabase
+      .from('client_jobs')
+      .select('id, created_at')
+      .eq('quotation_id', quotation.id)
+      .order('created_at', { ascending: true })
+      .limit(1);
+    if (jobsError) {
+      alert(isAr ? 'تعذر التحقق من الأعمال السابقة لهذا العرض. حاول مرة أخرى.' : 'Could not check the earlier works of this quotation. Please try again.');
+      return;
+    }
+    const firstAccepted = earlierJobs?.[0]?.created_at as string | undefined;
+    if (firstAccepted) {
+      const when = new Date(firstAccepted).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      if (!window.confirm(isAr
+        ? `عرض السعر ${ref} مقبول سابقاً بتاريخ ${when}.\n\nإعادته إلى "مقبول" فقط، بنفس التاريخ القديم؟\nلن يتم إنشاء عمل جديد أو قيد DSR جديد.`
+        : `Quotation ${ref} was already accepted on ${when}.\n\nOnly mark it accepted again, with the old date?\nNo new work, DSR entry or date will be made.`)) return;
+      const { error } = await supabase.from('quotations').update({ status: 'approved', approved_at: firstAccepted }).eq('id', quotation.id);
+      if (error) { alert(error.message); return; }
+      alert(isAr ? `عاد عرض السعر ${ref} إلى "مقبول" بتاريخه القديم.` : `Quotation ${ref} is accepted again, with its old date.`);
+      fetchAll();
+      return;
+    }
+
     const ok = window.confirm(isAr
       ? `تأكيد قبول العميل "${who}"؟
 سيتم إنشاء العميل ومهمة وقيد DSR وإشعار رئيس القسم والمحاسب.`
@@ -1371,8 +1398,14 @@ This will add the client (if not already registered), a job task and an unpaid D
   };
 
   const handleResetQuoteStatus = async (quotation: Quotation) => {
+    const ref = quotation.quoteNumber || quotation.id;
+    const who = quotation.companyName || quotation.clientName;
+    if (!window.confirm(isAr
+      ? `إعادة فتح عرض السعر ${ref} (${who})؟\n\nسيعود إلى "مرسل" ويخرج من المبيعات المقبولة حتى يُقبل مرة أخرى.\nالعميل والأعمال وقيود DSR تبقى كما هي.`
+      : `Re-open quotation ${ref} (${who})?\n\nIt goes back to Sent and leaves the accepted sales until it is accepted again.\nThe client, works and DSR entries stay as they are.`)) return;
     try {
-      await supabase.from('quotations').update({ status: 'sent' }).eq('id', quotation.id);
+      const { error } = await supabase.from('quotations').update({ status: 'sent' }).eq('id', quotation.id);
+      if (error) throw error;
       alert(isAr ? 'تم إعادة تعيين حالة عرض السعر إلى "معلق/مرسل"!' : 'Quotation status reset to Pending/Sent!');
       fetchAll();
     } catch (err: any) {

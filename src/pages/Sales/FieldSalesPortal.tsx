@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, MapPin, MessageCircle, Phone, Plus, Search, UserCheck, UserPlus } from 'lucide-react';
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
+import { LeadDuplicateList, useLeadDuplicateCheck } from '../../components/crm/LeadDuplicates';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import PhoneInputWithCode from '../../components/common/PhoneInputWithCode';
 import { ClientSourceFields } from '../../components/common/ClientSourceFields';
@@ -519,11 +520,14 @@ export default function FieldSalesPortal() {
     );
   };
 
-  const duplicateLead = useMemo(() => {
-    const phone = digits(lead.phone);
-    return leads.find(l => (phone.length >= 8 && digits(l.phone).slice(-8) === phone.slice(-8))
-      || (lead.cr.length === 7 && (l.raw.notes || '').includes(lead.cr)));
-  }, [leads, lead.phone, lead.cr]);
+  // New lead: is it already a lead (anyone's) or a client? Names without capital/small letter differences
+  const leadDuplicates = useLeadDuplicateCheck(addOpen, {
+    company: lead.company,
+    contact: lead.contact,
+    phone: lead.phone,
+    email: lead.email,
+    cr: lead.cr,
+  });
 
   /** Note box and the four call results, shown on the card and in the details window */
   const callPanel = (l: Lead) => (
@@ -944,11 +948,9 @@ export default function FieldSalesPortal() {
               {label(t('Note', 'ملاحظة'), <textarea rows={2} value={lead.note} onChange={e => setLead({ ...lead, note: e.target.value })} className={FIELD} />, true)}
             </>
           )}
-          {duplicateLead && (
-            <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900 sm:col-span-2">
-              {t('A lead with this phone or CR already exists:', 'توجد فرصة بنفس الهاتف أو السجل:')} {duplicateLead.contact} {duplicateLead.company}
-            </p>
-          )}
+          <div className="sm:col-span-2">
+            <LeadDuplicateList isAr={isAr} {...leadDuplicates} />
+          </div>
           <button type="submit" className={`${PRIMARY} sm:col-span-2`} disabled={busy}><Plus size={14} />{t('Save lead', 'حفظ الفرصة')}</button>
         </form>
         </Modal>

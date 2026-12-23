@@ -29,6 +29,7 @@ import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import ScopeSwitch from '../common/ScopeSwitch';
 import HandedOverLeads from './HandedOverLeads';
+import { LeadDuplicateList, useLeadDuplicateCheck } from './LeadDuplicates';
 import ConvertedLeads from './ConvertedLeads';
 import { wonValues } from '../../utils/wonValue';
 import { useMyScope } from '../../utils/myScope';
@@ -228,6 +229,14 @@ export default function CRMLeadManagement() {
     next_followup: '',
     priority: 'medium' as LeadPriority,
     notes: ''
+  });
+
+  // New lead: is it already a lead or a client? (names without capital/small letter differences)
+  const leadDuplicates = useLeadDuplicateCheck(isAddModalOpen && !editingLead, {
+    company: leadForm.company_name,
+    contact: leadForm.contact_name,
+    phone: leadForm.phone,
+    email: leadForm.email,
   });
 
   // Quotation Modal State
@@ -919,6 +928,16 @@ export default function CRMLeadManagement() {
     if (newStatus === 'won' && !targetLead.converted_client_id) {
       setConvertLead(targetLead);
       return;
+    }
+
+    // Lost closes the deal and changes the win rate and figures, so ask first (and when undoing it)
+    if (newStatus === 'lost' || targetLead.status === 'lost') {
+      const who = targetLead.company_name || targetLead.contact_name;
+      const to = isAr ? STAGE_CONFIG[newStatus]?.labelAr : STAGE_CONFIG[newStatus]?.labelEn;
+      const ok = window.confirm(newStatus === 'lost'
+        ? (isAr ? `نقل "${who}" إلى "خاسرة"؟\n\nستُغلق الفرصة وتتغير نسبة الفوز والأرقام.` : `Move "${who}" to Lost?\n\nThe lead is closed, and the win rate and figures change.`)
+        : (isAr ? `إعادة فتح "${who}" ونقلها إلى "${to}"؟` : `Re-open "${who}" and move it to "${to}"?`));
+      if (!ok) return;
     }
 
     const now = new Date().toISOString();
@@ -2242,6 +2261,17 @@ export default function CRMLeadManagement() {
                     />
                   </div>
                 </div>
+                {!editingLead && (
+                  <LeadDuplicateList
+                    isAr={isAr}
+                    {...leadDuplicates}
+                    onOpenLead={id => {
+                      const found = leads.find(l => l.id === id);
+                      if (found) handleOpenEditModal(found);
+                    }}
+                    onOpenClient={id => { setIsAddModalOpen(false); navigate(`/crm/clients/${id}`); }}
+                  />
+                )}
               </div>
 
               {/* Section 2: Services (Tick as many as apply or leave empty for "To be decided") */}
