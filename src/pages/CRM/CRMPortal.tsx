@@ -1633,7 +1633,7 @@ This will add the client (if not already registered), a job task and an unpaid D
             status: 'pending',
             assigned_employee: row.employeeId,
             amount: fee,
-            vat_amount: +(fee * 0.05).toFixed(3),
+            vat_amount: 0, // no VAT on office work
             description: `${title} for ${company}${notesSuffix}`,
           }]);
           if (job.error) console.warn('client_jobs not saved:', job.error.message);
@@ -2099,7 +2099,7 @@ This will add the client (if not already registered), a job task and an unpaid D
         billing_type: 'one_time',
         status: 'pending',
         amount: billing,
-        vat_amount: +(billing * 0.05).toFixed(3),
+        vat_amount: 0, // no VAT on office work
         description: convertForm.workScopeNotes || `Converted Lead Job Task: ${detailedService}`,
         deadline: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
       }]);

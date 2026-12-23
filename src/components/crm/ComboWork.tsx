@@ -381,7 +381,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         status: 'in_progress',
         assigned_employee: row.employeeId,
         amount: fee,
-        vat_amount: +(fee * 0.05).toFixed(3),
+        vat_amount: 0, // no VAT on office work
         description: payload.description,
       }]);
       if (job.error) { billingFailed = true; console.warn('client_jobs not saved:', job.error.message); }
