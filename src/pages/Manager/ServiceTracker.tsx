@@ -7,7 +7,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { getAllDepartments } from '../../config/departments';
 import { departmentOfJob, loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
 import { workDays, isOpenOld, OLD_DAYS } from '../../utils/workAge';
-import { isWaiting, reasonText } from '../../utils/workWaiting';
+import { isWaiting, needsFollowUp, reasonText, waitingDays } from '../../utils/workWaiting';
 import { getLocalTodayDate } from '../../utils/dsrSync';
 
 interface Work {
@@ -168,7 +168,8 @@ export default function ManagerServiceTracker() {
   const shown = works
     .filter(w => {
       if (!inView[view](w)) return false;
-      if (status !== 'any' && w.status !== status) return false;
+      if (status === 'waiting') { if (w.status === 'completed' || !isWaiting(w as any)) return false; }
+      else if (status !== 'any' && w.status !== status) return false;
       if (department !== 'any' && departmentOf(w) !== department) return false;
       if (person === 'none' && w.employee_id) return false;
       if (person !== 'any' && person !== 'none' && w.employee_id !== person) return false;
@@ -351,6 +352,7 @@ export default function ManagerServiceTracker() {
           <select aria-label={L('Status', 'الحالة')} value={status} onChange={e => { setStatus(e.target.value); if (e.target.value !== 'any') setView('all'); }} className={control}>
             <option value="any">{L('Any status', 'كل الحالات')}</option>
             {['pending', 'ongoing', 'under_review', 'delayed', 'completed'].map(s => <option key={s} value={s}>{statusLabel[s].text}</option>)}
+            <option value="waiting">{L('Waiting for client', 'بانتظار العميل')}</option>
           </select>
           <select aria-label={L('Department', 'القسم')} value={department} onChange={e => setDepartment(e.target.value)} className={control}>
             <option value="any">{L('All departments', 'كل الأقسام')}</option>
@@ -400,7 +402,11 @@ export default function ManagerServiceTracker() {
                     <td className={`px-3 py-3 ${w.employee_id ? 'text-gray-700' : 'font-medium text-amber-700'}`}>
                       {staffName(w.employee_id) || L('Not assigned', 'غير معين')}
                     </td>
-                    <td className={`hidden whitespace-nowrap px-3 py-3 sm:table-cell ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-600'}`}>{ageText(w)}{isWaiting(w as any) && w.status !== 'completed' && <span className="block text-xs font-normal text-amber-700">{reasonText((w as any).wait_reason, isAr)}</span>}</td>
+                    <td className={`hidden whitespace-nowrap px-3 py-3 sm:table-cell ${isOpenOld(w) ? 'font-semibold text-red-600' : 'text-gray-600'}`}>{ageText(w)}{isWaiting(w as any) && w.status !== 'completed' && (
+                      <span className={`block text-xs font-normal ${needsFollowUp(w as any) ? 'text-red-700' : 'text-amber-700'}`}>
+                        {reasonText((w as any).wait_reason, isAr)}{waitingDays(w as any) > 0 ? ` · ${waitingDays(w as any)} ${L('days', 'يوم')}` : ''}
+                      </span>
+                    )}</td>
                     <td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${state.tone}`}>{state.text}</span></td>
                     <td className="whitespace-nowrap px-3 py-3 text-end">
                       {w.status !== 'completed' && (

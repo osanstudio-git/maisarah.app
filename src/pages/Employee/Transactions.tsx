@@ -1,7 +1,7 @@
 import PeriodPicker from '../../components/common/PeriodPicker';
 import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
-import React, { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +37,8 @@ import {
 import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry, dsrCollectedAmount } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { WAIT_REASONS, clientAnswered, reasonOf, endWaiting, isWaiting, reasonText, startWaiting, waitingDays } from '../../utils/workWaiting';
+import { WAIT_REASONS, FOLLOW_UP_DAYS, clientAnswered, needsFollowUp, reasonOf, endWaiting, isWaiting, reasonText, signedDraftMessage, startWaiting, waitingDays } from '../../utils/workWaiting';
+import { waLink } from '../../utils/whatsapp';
 import { completeWork, headsOf, reviewersOf, sendBack, sendForReview, saveWork } from '../../utils/workReview';
 import { getAllDepartments } from '../../config/departments';
 import NumericInput from '../../components/common/NumericInput';
@@ -208,6 +209,10 @@ export default function Transactions() {
     choices?: { id: string; label: string }[];
     /** Offers to show the reason to the client, with a message */
     askClient?: boolean;
+    /** A ready client message for a reason, filled in when that reason is chosen */
+    clientTemplates?: Record<string, string>;
+    /** The client's phone, to send the same message on WhatsApp */
+    whatsappPhone?: string | null;
     /** Offers an expected date for the client (optional) */
     askDate?: boolean;
     alt?: { label: string; run: () => void };
@@ -393,7 +398,38 @@ export default function Transactions() {
     };
   }, [fetchTasks]);
 
-  const linkedTaskLoaded = !!linkedTaskId && tasks.some(task => task.id === linkedTaskId);
+  // Reminder: my works waiting 7+ days for a signed draft get one bell notice, then again every 7 days
+  const remindedNow = useRef(new Set<string>());
+  useEffect(() => {
+    const me = user?.id;
+    if (!me) return;
+    const due = tasks.filter(t => t.employee_id === me && t.status !== 'completed' && t.status !== 'cancelled'
+      && needsFollowUp(t as any) && !clientAnswered(t as any) && !remindedNow.current.has(t.id));
+    if (!due.length) return;
+    // marked at once, so a quick reload does not send the same reminder twice
+    due.forEach(t => remindedNow.current.add(t.id));
+    const title = 'Follow up: signed draft / متابعة: المسودة الموقعة';
+    void (async () => {
+      const since = new Date(Date.now() - (FOLLOW_UP_DAYS - 1) * 86400000).toISOString();
+      const { data, error } = await supabase.from('notifications').select('ref_id')
+        .eq('recipient_id', me).eq('title', title).gte('created_at', since).in('ref_id', due.map(t => t.id));
+      if (error) return;
+      const reminded = new Set((data || []).map((r: any) => r.ref_id));
+      const fresh = due.filter(t => !reminded.has(t.id));
+      if (!fresh.length) return;
+      await sendWorkNotices(fresh.map(t => ({
+        recipientId: me,
+        serviceId: t.id,
+        title,
+        message: isAr
+          ? `${[t.title, t.clients?.company_name].filter(Boolean).join(' — ')} · لم تصل المسودة الموقعة منذ ${waitingDays(t as any)} يوم. تابع مع العميل.`
+          : `${[t.title, t.clients?.company_name].filter(Boolean).join(' — ')} · no signed draft for ${waitingDays(t as any)} days. Please follow up with the client.`,
+      })));
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, user?.id]);
+
+  const linkedTaskLoaded =!!linkedTaskId && tasks.some(task => task.id === linkedTaskId);
   useEffect(() => {
     if (!linkedTaskLoaded) return;
     const timer = setTimeout(() => {
@@ -579,6 +615,8 @@ export default function Transactions() {
     askNote: true,
     notePlaceholder: L2('Private note for the office (optional)', 'ملاحظة خاصة بالمكتب (اختياري)'),
     askClient: true,
+    clientTemplates: { signed_draft: signedDraftMessage(task.title, isAr) },
+    whatsappPhone: task.clients?.phone || null,
     label: L2('Save', 'حفظ'),
     run: async (note: string, reason: string, toClient: string | null) => {
       const error = await startWaiting(task.id, reason, note, toClient);
@@ -815,6 +853,16 @@ export default function Transactions() {
         {reasonText(w.wait_reason, isAr)}{days > 0 ? (isAr ? ` · منذ ${days} يوم` : ` · ${days} day(s)`) : ''}
         {w.wait_note ? ` · ${w.wait_note}` : ''}
         {w.wait_client_note != null && <span className="block">{isAr ? 'يراه العميل' : 'Client sees this'}{w.wait_client_note ? `: ${w.wait_client_note}` : ''}</span>}
+        {needsFollowUp(w) && !clientAnswered(w) && (
+          <span className="mt-1 block font-semibold text-red-700">
+            {isAr ? `تابع مع العميل: لم تصل المسودة الموقعة منذ ${days} يوم.` : `Follow up with the client: no signed draft for ${days} days.`}
+            {task.clients?.phone && (
+              <a href={waLink(task.clients.phone, signedDraftMessage(task.title, isAr))} target="_blank" rel="noreferrer" className="ms-1.5 underline">
+                {isAr ? 'واتساب' : 'WhatsApp'}
+              </a>
+            )}
+          </span>
+        )}
         {clientAnswered(w) && <span className="block font-semibold text-emerald-700">{isAr ? 'ردّ العميل. راجع الرسائل والمستندات ثم تابع العمل.' : 'Client answered. Check Messages and Documents, then continue the work.'}</span>}
       </p>
     );
@@ -1476,7 +1524,13 @@ export default function Transactions() {
             </div>
             {confirmBox.warn && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{confirmBox.warn}</p>}
             {confirmBox.choices && (
-              <select value={confirmChoice} onChange={e => setConfirmChoice(e.target.value)} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]">
+              <select value={confirmChoice} onChange={e => {
+                const next = e.target.value;
+                const templates = confirmBox.clientTemplates || {};
+                // Fill in the ready message, unless the employee already wrote their own
+                if (!clientNote.trim() || Object.values(templates).includes(clientNote)) setClientNote(templates[next] || '');
+                setConfirmChoice(next);
+              }} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]">
                 {confirmBox.choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             )}
@@ -1512,6 +1566,19 @@ export default function Transactions() {
                     placeholder={isAr ? 'رسالة للعميل: ما الذي تحتاجه منه بالضبط؟' : 'Message to the client: what exactly do you need?'}
                     className="w-full resize-none rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#A11212]"
                   />
+                )}
+                <p className="text-xs text-gray-500">
+                  {isAr ? 'يظهر فقط للعملاء الذين لديهم دخول للبوابة. للآخرين أرسله بالواتساب.' : 'Only clients with a portal login see this. For others, send it on WhatsApp.'}
+                </p>
+                {confirmBox.whatsappPhone && clientNote.trim() && (
+                  <a
+                    href={waLink(confirmBox.whatsappPhone, clientNote.trim())}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                  >
+                    {isAr ? 'إرسال نفس الرسالة بالواتساب' : 'Send this message on WhatsApp'}
+                  </a>
                 )}
               </div>
             )}

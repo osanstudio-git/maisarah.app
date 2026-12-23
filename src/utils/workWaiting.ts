@@ -9,6 +9,7 @@ export const WAIT_REASONS = [
   { id: 'documents', client: true, en: 'Client documents not received', ar: 'لم تصل مستندات العميل' },
   { id: 'information', client: true, en: 'Client information not received', ar: 'لم تصل بيانات العميل' },
   { id: 'approval', client: true, en: 'Waiting for client approval', ar: 'بانتظار موافقة العميل' },
+  { id: 'signed_draft', client: true, en: 'Draft shared, waiting for signed draft', ar: 'تم إرسال المسودة، بانتظار المسودة الموقعة' },
   { id: 'payment', client: true, en: 'Waiting for client payment', ar: 'بانتظار دفعة العميل' },
   { id: 'busy', client: false, en: 'Heavy workload, not started yet', ar: 'ضغط عمل، لم يبدأ بعد' },
   { id: 'other', client: true, en: 'Other reason (write it below)', ar: 'سبب آخر (اكتبه أدناه)' },
@@ -36,6 +37,18 @@ export const clientAnswered = (w: WaitFields) => isWaiting(w) && !!w.wait_answer
 
 /** Days the current wait has lasted */
 export const waitingDays = (w: WaitFields) => (isWaiting(w) ? daysSince(w.wait_since) : 0);
+
+/** A signed draft not back after this many days: the employee is reminded to follow up (again every 7 days) */
+export const FOLLOW_UP_DAYS = 7;
+export const needsFollowUp = (w: WaitFields) => w.wait_reason === 'signed_draft' && waitingDays(w) >= FOLLOW_UP_DAYS;
+
+/** Ready message for the client, for the portal or WhatsApp */
+export function signedDraftMessage(work: string, isAr: boolean): string {
+  const today = new Date().toLocaleDateString(isAr ? 'ar-OM-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  return isAr
+    ? `أرسلنا لكم مسودة ${work} بتاريخ ${today}. يرجى مراجعتها وتوقيعها وإرسالها إلينا لنكمل العمل. شكراً لكم.`
+    : `We shared the draft of your ${work} on ${today}. Please review, sign and send it back to us so we can finish your work. Thank you.`;
+}
 
 const MISSING = 'Run add_waiting_client.sql in Supabase first, then try again.';
 const explain = (message: string) => (/wait_(client_note|answered_at)/.test(message)
