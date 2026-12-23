@@ -1272,7 +1272,7 @@ const ClientManager = () => {
       );
       const clientIds = new Set(referredClients.map(c => c.id));
 
-      const jobs = b2bJobs.filter(j => clientIds.has(j.client_id));
+      const jobs = b2bJobs.filter(j => clientIds.has(j.client_id) && j.status !== 'cancelled');
       const completed = jobs.filter(j => j.status === 'completed').length;
       const inProgress = jobs.filter(j => j.status === 'in_progress' || j.status === 'ongoing').length;
       const pending = jobs.filter(j => j.status === 'pending' || j.status === 'under_review').length;

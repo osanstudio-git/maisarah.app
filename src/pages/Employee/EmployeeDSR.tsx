@@ -606,11 +606,13 @@ Cancel = add "${finalCompanyName}" as a new client`
       }
 
       let linkId = workId;
-      if (alsoCreateTask) {
+      // Money still owed: the rest will be paid later and must land on the same work, so it always needs one
+      const owesMore = added.status === 'Unpaid' || Number(added.remaining_balance) > 0;
+      if (alsoCreateTask || (owesMore && !workId)) {
         const work = await ensureWorkForDSR({ ...added, client_id: matchedClient?.id });
         if (!work.id) {
-          alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
-        } else if (!work.created && !workId) {
+          if (alsoCreateTask || matchedClient?.id) alert(isAr ? 'تم حفظ قيد DSR، لكن تعذر إنشاء المهمة.' : 'The DSR entry was saved, but the task could not be created.');
+        } else if (!work.created && !workId && alsoCreateTask) {
           alert(isAr ? 'لدى هذا العميل مهمة لنفس الخدمة، لذلك لم تُنشأ مهمة جديدة.' : 'This client already has a task for this service, so no new task was created.');
         }
         linkId = linkId || work.id || '';

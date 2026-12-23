@@ -33,7 +33,7 @@ import { clientSplitText, copyLeadSource, emptySource, isPartnerClient, isReferr
 import { B2BPartnerForm } from '../../components/crm/B2BPartnerForm';
 import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
-import { clientIdForQuoteName } from '../../utils/clientMatch';
+import { clientIdForQuoteName, findSavedClient } from '../../utils/clientMatch';
 import PeriodGrid from '../../components/common/PeriodGrid';
 import { needsPeriod, periodText } from '../../utils/workPeriod';
 import { taxServiceKind } from '../../utils/taxPeriod';
@@ -43,7 +43,7 @@ import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import { draftNumber, isEngagementNotes, savedStudio, sendDraft, studioNotes } from '../../utils/draftDocs';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
 import { addDSREntry } from '../../utils/dsrSync';
-import { loadStaff, notifyHeadsOfServices, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
+import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import ComboWork from '../../components/crm/ComboWork';
 import { debounce } from '../../utils/debounce';
@@ -428,7 +428,8 @@ export default function CRMPortal() {
 
       if (clientJobsRes.data) {
         for (const job of clientJobsRes.data) {
-          if (!job.client_id) continue;
+          // a cancelled job (duplicate or dropped deal) adds no service and no billing
+          if (!job.client_id || job.status === 'cancelled') continue;
           if (job.service_type) {
             const types = job.service_type.split(',').map((t: string) => t.trim()).filter(Boolean);
             const list = clientServicesMap.get(job.client_id) || [];
@@ -1377,15 +1378,19 @@ This will add the client (if not already registered), a job task and an unpaid D
         ]);
       }
 
+      // Look in the saved clients themselves (CR, then name in any letter case), not only this screen's list,
+      // so accepting a quotation never adds the same company twice
       const existingClientId = clientIdForQuoteName(
         quotation.companyName || quotation.clientName,
         allClients.map(c => ({ id: c.id, company_name: c.companyName || c.name, cr_number: c.registrationNumber }))
-      );
+      ) || (await findSavedClient(quotation.companyName || quotation.clientName, quotation.registrationNumber, isAr))?.id || null;
       let newClient: { id: string } | null = existingClientId ? { id: existingClientId } : null;
       if (!newClient) {
         const { data: created, error: clientErr } = await supabase.from('clients').insert([{
           company_name: quotation.companyName || quotation.clientName,
           contact_person: quotation.representativeName || quotation.clientName,
+          // the CR lets the next quotation or DSR entry find this client
+          cr_number: (quotation.registrationNumber || '').replace(/\D/g, '').length === 7 ? (quotation.registrationNumber || '').replace(/\D/g, '') : null,
           email: quotation.email || '',
           phone: quotation.phone || '',
           monthly_billing: quotation.budget,
@@ -1765,11 +1770,8 @@ This will add the client (if not already registered), a job task and an unpaid D
 
         // 3. Insert into services table for immediate tracking
         for (const srv of directClientForm.services) {
-          let dept = 'accounting';
-          const srvLower = srv.toLowerCase();
-          if (srvLower.includes('audit')) dept = 'audit';
-          else if (srvLower.includes('vat') || srvLower.includes('tax')) dept = 'tax';
-          else if (srvLower.includes('advisory')) dept = 'advisory';
+          // the same department names the department pages filter on (tax_vat, income_tax, bookkeeping ...)
+          const dept = departmentOfJob({ title: srv }) || 'bookkeeping';
 
           await supabase.from('services').insert([{
             client_id: newClient ? newClient.id : null,
@@ -1977,11 +1979,8 @@ This will add the client (if not already registered), a job task and an unpaid D
       if (onboardForm.servicePackage.length > 0) {
         for (const serviceName of onboardForm.servicePackage) {
           const rate = 0;
-          const sLower = serviceName.toLowerCase();
-          const deptId = sLower.includes('tax') || sLower.includes('vat') ? 'tax'
-            : sLower.includes('bookkeeping') || sLower.includes('accounting') ? 'bookkeeping'
-              : sLower.includes('corporate') ? 'corporate'
-                : 'audit';
+          // the same department names the department pages filter on (tax_vat, income_tax, bookkeeping ...)
+          const deptId = departmentOfJob({ title: serviceName }) || 'audit';
 
           secondaryTasks.push(
             Promise.resolve(supabase.from('client_jobs').insert([{

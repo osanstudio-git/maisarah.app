@@ -141,6 +141,30 @@ export function dsrBelongsToClient(
 }
 
 /**
+ * The client already saved for this company, looked up in the database itself (archived ones too),
+ * so a stale or filtered list on screen cannot cause a second client row.
+ * CR first, then the name (case, spaces, "LLC/Trading" ignored); a close name is confirmed with the user.
+ * Returns null only when no client matches, or the user says it is a different company.
+ */
+export async function findSavedClient(name: string, cr: string | null | undefined, isAr: boolean): Promise<ClientLite | null> {
+  const base = (name || '').replace(/\s*\(.*\)\s*$/, '').trim();
+  if (!base && digitsOnly(cr).length !== 7) return null;
+  const { data, error } = await supabase.from('clients').select('id, company_name, cr_number').limit(5000);
+  if (error || !data) return null;
+  const list = data as ClientLite[];
+  const exact = findExactClient(base, cr || '', list) || findOnlyClientByName(base, list);
+  if (exact) return exact;
+  const near = findClientMatches(base, list, 1)[0];
+  if (near && near.score >= 0.8 && !crConflicts(cr, near.client)) {
+    const same = window.confirm(isAr
+      ? `يوجد عميل مشابه: "${near.client.company_name}".\n\nموافق = نفس العميل (لا يُنشأ عميل جديد)\nإلغاء = شركة مختلفة، أضف "${base}" كعميل جديد`
+      : `A similar client already exists: "${near.client.company_name}".\n\nOK = the same client (no new client is added)\nCancel = a different company, add "${base}" as a new client`);
+    if (same) return near.client;
+  }
+  return null;
+}
+
+/**
  * Add a brand-new client (as Tally does with ledgers) the first time its name is used in a DSR.
  * Returns the created row, or null if the insert was refused (DSR is still saved by the caller).
  */
