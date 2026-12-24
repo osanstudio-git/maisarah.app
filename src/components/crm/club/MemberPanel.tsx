@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, MessageCircle } from 'lucide-react';
 import { supabase } from '../../../lib/supabaseClient';
+import { PointsHistory } from '../../club/PointsHistory';
 import {
   Badge, Modal, formatDate, input, plainButton, primaryButton, whatsAppButton, whatsAppLink,
   type Booking, type ClubEvent, type ClubMember,
@@ -23,6 +24,8 @@ export function MemberPanel({ member, bookings, events, members = [], isAr, onCl
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const navigate = useNavigate();
   const [points, setPoints] = useState('');
+  const [reason, setReason] = useState('');
+  const [historyKey, setHistoryKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -57,11 +60,27 @@ export function MemberPanel({ member, bookings, events, members = [], isAr, onCl
     else onChanged(L('Member deleted', 'تم حذف العضو'));
   };
 
+  // With a reason, written into the points history (club_points_history.sql)
   const changePoints = async (sign: 1 | -1) => {
     const amount = Math.abs(Math.round(Number(points)));
     if (!amount) return;
-    await update({ loyalty_points: Math.max(0, (member.loyalty_points || 0) + sign * amount) }, L('Points updated', 'تم تحديث النقاط'));
+    if (!reason.trim()) { setError(L('Write why the points change.', 'اكتب سبب تغيير النقاط.')); return; }
+    setBusy(true);
+    setError('');
+    const { error: rpcError } = await supabase.rpc('club_adjust_points', { p_member_id: member.id, p_change: sign * amount, p_reason: reason.trim() });
+    setBusy(false);
+    if (rpcError && /club_adjust_points|function/i.test(rpcError.message)) {
+      // the SQL is not run yet: change the total as before
+      await update({ loyalty_points: Math.max(0, (member.loyalty_points || 0) + sign * amount) }, L('Points updated', 'تم تحديث النقاط'));
+    } else if (rpcError) {
+      setError(rpcError.message);
+      return;
+    } else {
+      onChanged(L('Points updated', 'تم تحديث النقاط'));
+    }
     setPoints('');
+    setReason('');
+    setHistoryKey(k => k + 1);
   };
 
   const rows: [string, React.ReactNode][] = [
@@ -119,10 +138,15 @@ export function MemberPanel({ member, bookings, events, members = [], isAr, onCl
             {L('Points', 'النقاط')}: {(member.loyalty_points || 0).toLocaleString()}
           </h4>
           <div className="flex gap-2">
-            <input type="number" min={1} value={points} onChange={e => setPoints(e.target.value)} placeholder={L('How many?', 'كم؟')} className={input} />
+            <input type="number" min={1} value={points} onChange={e => setPoints(e.target.value)} placeholder={L('How many?', 'كم؟')} className={`${input} w-28 shrink-0`} />
+            <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} placeholder={L('Why? e.g. Attended workshop', 'السبب؟ مثال: حضر ورشة')} className={input} />
+          </div>
+          <div className="mt-2 flex gap-2">
             <button type="button" disabled={busy || !points} onClick={() => changePoints(1)} className={primaryButton}>{L('Add', 'إضافة')}</button>
             <button type="button" disabled={busy || !points} onClick={() => changePoints(-1)} className={plainButton}>{L('Remove', 'خصم')}</button>
           </div>
+          <h5 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-gray-500">{L('Points history', 'سجل النقاط')}</h5>
+          <PointsHistory memberId={member.id} isAr={isAr} reloadKey={`${historyKey}-${member.loyalty_points}`} />
         </section>
 
         <section>

@@ -9,6 +9,7 @@ import { ClubFeed } from '../../components/client/ClubFeed';
 import { InviteFriend, useMemberQr } from '../../components/client/DigitalClubCard';
 import { MemberCodeSheet } from '../../components/client/home/HomeParts';
 import JoinClub from '../../components/client/JoinClub';
+import { PointsHistory } from '../../components/club/PointsHistory';
 import MyRequests from '../../components/client/MyRequests';
 import { Skeleton } from '../../components/common/uiParts';
 import { plainButton } from '../../components/crm/club/shared';
@@ -101,6 +102,7 @@ const MemberStrip = ({ member }: { member: ClubMembership }) => {
 
 export const ClientClub = () => {
   const L = useL();
+  const { i18n } = useTranslation();
   const { member, loading } = useClientAccount();
   return (
     <ClientPage hideHeader title={L('Business Club', 'نادي الأعمال')}>
@@ -115,7 +117,16 @@ export const ClientClub = () => {
             {member ? <MemberStrip member={member} /> : <JoinClub />}
             <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_300px]">
               <div className="min-w-0"><ClubFeed memberId={member?.id} /></div>
-              {member && <div><InviteFriend member={member} className="rounded-2xl" /></div>}
+              {member && (
+                <div className="space-y-4">
+                  <InviteFriend member={member} className="rounded-2xl" />
+                  <section className="rounded-2xl border border-gray-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-gray-900">{L('My points', 'نقاطي')}: {member.loyalty_points.toLocaleString('en')}</p>
+                    <p className="mb-3 mt-0.5 text-sm text-gray-500">{L('Why your points changed.', 'سبب تغيّر نقاطك.')}</p>
+                    <PointsHistory memberId={member.id} isAr={i18n.language === 'ar'} limit={30} />
+                  </section>
+                </div>
+              )}
             </div>
           </>
         )}
