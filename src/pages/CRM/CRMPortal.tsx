@@ -2055,19 +2055,21 @@ This will add the client (if not already registered), tell the department head t
       let newClientRow: any = savedClient ? { id: savedClient.id } : null;
       let clientErr: any = null;
       if (!newClientRow) {
-        const inserted = await supabase
-          .from('clients')
-          .insert([{
-            company_name: qualifyingLead.companyName || qualifyingLead.name,
-            email: qualifyingLead.email,
-            phone: qualifyingLead.phone,
-            monthly_billing: billing,
-            contract_expiry_date: expiryDate,
-            lead_id: qualifyingLead.id,
-            source: qualifyingLead.companyName ? 'b2b' : 'direct',
-          }])
-          .select()
-          .maybeSingle();
+        const row: Record<string, unknown> = {
+          company_name: qualifyingLead.companyName || qualifyingLead.name,
+          email: qualifyingLead.email,
+          phone: qualifyingLead.phone,
+          monthly_billing: billing,
+          contract_expiry_date: expiryDate,
+          lead_id: qualifyingLead.id,
+          source: qualifyingLead.companyName ? 'b2b' : 'direct',
+        };
+        let inserted = await supabase.from('clients').insert([row]).select().maybeSingle();
+        // clients.lead_id points at crm_leads; a lead from the older leads table is saved without the link
+        if (inserted.error && /lead_id/.test(inserted.error.message)) {
+          const { lead_id, ...withoutLead } = row;
+          inserted = await supabase.from('clients').insert([withoutLead]).select().maybeSingle();
+        }
         newClientRow = inserted.data;
         clientErr = inserted.error;
       }

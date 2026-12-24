@@ -545,7 +545,7 @@ export default function FieldSalesPortal() {
       const fresh = await duplicates.reload();
       if (fresh && findDuplicates(typed, fresh).some(d => d.sameCr)) return t('This company is already a client. Press "Same client, use it".', 'هذه الشركة عميل مسجل بالفعل. اضغط "نفس العميل، استخدمه".');
 
-      const { data: created, error } = await supabase.from('clients').insert([{
+      const row: Record<string, unknown> = {
         company_name: company,
         contact_person: form.contact.trim(),
         cr_number: form.cr.trim() || null,
@@ -556,8 +556,16 @@ export default function FieldSalesPortal() {
         assigned_employee_id: user?.id || null,
         ...sourceColumns(form.source),
         source: 'sales',
-      }]).select('id').single();
-      if (error) return isReferralColumnError(error.message) ? REFERRAL_SQL_MESSAGE : error.message;
+      };
+      let saved = await supabase.from('clients').insert([row]).select('id').single();
+      // clients.lead_id may point at the older lead table: save without it.
+      // The lead still knows its client (converted_client_id is set when it is won).
+      if (saved.error && /lead_id/.test(saved.error.message)) {
+        const { lead_id, ...withoutLead } = row;
+        saved = await supabase.from('clients').insert([withoutLead]).select('id').single();
+      }
+      const { data: created, error } = saved;
+      if (error || !created) return error && isReferralColumnError(error.message) ? REFERRAL_SQL_MESSAGE : error?.message || t('Client not saved.', 'لم يتم حفظ العميل.');
       await ensureCompanyDocumentFolder(created.id, company);
       return finishDeal(created.id, company, form, linked);
     }, doneText(company, form.employeeId));
