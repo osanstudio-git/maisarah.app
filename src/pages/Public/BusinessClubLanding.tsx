@@ -143,8 +143,8 @@ export const BusinessClubLanding = () => {
     routeWhatsApp({ serviceName: subject, mode: 'presales', customMessage: message });
 
   const askGeneral = () => ask('Business Club', L(
-    `Hello Maisarah Team, I would like to know more about the Business Club.${refCode ? `\nRef: ${refCode}` : ''}`,
-    `مرحباً فريق ميسرة، أود معرفة المزيد عن نادي الأعمال.${refCode ? `\nالكود المرجعي: ${refCode}` : ''}`,
+    `Hello Maisarah Team, I would like to know more about the Business Club.${refCode ? `\nInvite code: ${refCode}` : ''}`,
+    `مرحباً فريق ميسرة، أود معرفة المزيد عن نادي الأعمال.${refCode ? `\nرمز الدعوة: ${refCode}` : ''}`,
   ));
 
   const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });

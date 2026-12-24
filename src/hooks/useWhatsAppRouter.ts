@@ -99,18 +99,19 @@ export function useWhatsAppRouter() {
 
     const company = options.companyName || known?.companyName || user?.user_metadata?.company_name || '';
     const person = options.contactName || user?.user_metadata?.full_name || '';
-    // Only what is known: no "My Company" lines
+    // Only what is known: no "My Company" lines. Plain text, as WhatsApp's send page shows emoji
+    // as "?"; the tracking code stays in the click log only, not in the customer's message
     const details = [
-      company && `🏢 Company: ${company}`,
-      person && `👤 Contact: ${person}`,
-      `🔖 Ref: ${trackingRef}`,
+      company && `Company: ${company}`,
+      person && `Contact: ${person}`,
     ].filter(Boolean).join('\n');
+    const extra = details ? `\n\n${details}` : '';
 
     const message = options.customMessage
-      ? `${options.customMessage}\n\n[Ref: ${trackingRef}]`
+      ? options.customMessage
       : operational
-        ? `Hello ${toContact && known!.name ? known!.name : 'Maisarah Team'},\nI would like to request this service: *${options.serviceName}*.\n\n${details}`
-        : `Hello Maisarah Team,\nI would like to know more about *${options.serviceName}*.\n\n${details}`;
+        ? `Hello ${toContact && known!.name ? known!.name : 'Maisarah Team'},\nI would like to request this service: *${options.serviceName}*.${extra}`
+        : `Hello Maisarah Team,\nI would like to know more about *${options.serviceName}*.${extra}`;
 
     const whatsappUrl = repeated || waLink(targetPhone, message);
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
@@ -151,7 +152,7 @@ export function useWhatsAppRouter() {
     if (operational && role && role !== 'client') {
       void supabase.from('notifications').insert({
         title: `New service request: ${options.serviceName}`,
-        message: `${company || person || 'A visitor'} asked for ${options.serviceName} on WhatsApp (Ref: ${trackingRef})`,
+        message: `${company || person || 'A visitor'} asked for ${options.serviceName} on WhatsApp`,
         type: 'general',
         recipient_role: 'manager',
         is_read: false,
