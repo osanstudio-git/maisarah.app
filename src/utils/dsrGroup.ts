@@ -2,7 +2,7 @@ import { addDSREntry, generateUUID, syncDSRToCloud, updateDSREntryAsync, type DS
 import { ensureWorkForDSR } from './dsrWorks';
 import { afterSaleLinked } from './workPayment';
 import { departmentOfService } from './serviceCatalog';
-import { taxPeriodSuffix, taxServiceKind } from './taxPeriod';
+import { nameWithPeriod, periodMissing } from './workPeriod';
 
 /**
  * One payment for several services. Each service is its own register line (its own department,
@@ -13,14 +13,14 @@ import { taxPeriodSuffix, taxServiceKind } from './taxPeriod';
 export interface ExtraService {
   key: string;
   service: string;
-  tax_year: string;
-  tax_quarters: string[];
+  /** Quarter keys "2025-3" (VAT) or years "2025" (income tax), for filing/return services */
+  period: string[];
   amount: number;
 }
 
-export const newExtraService = (): ExtraService => ({ key: generateUUID(), service: '', tax_year: '', tax_quarters: [], amount: 0 });
+export const newExtraService = (): ExtraService => ({ key: generateUUID(), service: '', period: [], amount: 0 });
 
-export const extraServiceName = (x: ExtraService) => x.service.trim() + taxPeriodSuffix(x.service, x.tax_year, x.tax_quarters);
+export const extraServiceName = (x: ExtraService) => nameWithPeriod(x.service, x.period);
 
 const round = (n: number) => Number(n.toFixed(3));
 
@@ -31,9 +31,8 @@ export function extraServicesError(extras: ExtraService[], isAr: boolean): strin
   for (const [i, x] of extras.entries()) {
     const n = i + 2;
     if (!x.service.trim() || x.service === '__custom__') return isAr ? `اختر الخدمة رقم ${n}.` : `Choose service ${n}.`;
-    const kind = taxServiceKind(x.service);
-    if (kind && !x.tax_year) return isAr ? `اختر السنة للخدمة رقم ${n}.` : `Choose the year for service ${n}.`;
-    if (kind === 'vat' && x.tax_quarters.length === 0) return isAr ? `اختر ربعاً واحداً على الأقل للخدمة رقم ${n}.` : `Choose at least one quarter for service ${n}.`;
+    const noPeriod = periodMissing(x.service, x.period, isAr);
+    if (noPeriod) return isAr ? `${noPeriod} للخدمة رقم ${n}.` : `${noPeriod} for service ${n}.`;
     if (!(Number(x.amount) > 0)) return isAr ? `أدخل مبلغ الخدمة رقم ${n}.` : `Enter the amount of service ${n}.`;
   }
   return '';

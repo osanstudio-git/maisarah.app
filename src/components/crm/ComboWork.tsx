@@ -8,6 +8,8 @@ import { getLocalTodayDate, recordWorkPayment, type DSREntry } from '../../utils
 import { REPEATING_CYCLES, workMoney } from '../../utils/workPayment';
 import { plainService, SERVICE_DEPARTMENT_IDS, splitPeriod } from '../../utils/serviceCatalog';
 import BillingCycleOptions from '../common/BillingCycleOptions';
+import PeriodGrid from '../common/PeriodGrid';
+import { keepPeriod, nameWithPeriod, needsPeriod, periodMissing } from '../../utils/workPeriod';
 import WorkOverview from './WorkOverview';
 import { cycleLabel, paymentInfo, type BillingCycle } from '../../utils/billing';
 import { departmentOfJob, loadStaff, sendWorkNotices, serviceDepartment, type StaffMember, type WorkNotice } from '../../utils/assignWork';
@@ -41,6 +43,8 @@ interface Props {
 interface Row {
   key: number;
   service: string;
+  /** Quarters / years for a VAT or income tax filing */
+  period: string[];
   department: string;
   employeeId: string;
   fee: string;
@@ -76,7 +80,7 @@ interface PayForm {
 
 let nextKey = 1;
 const emptyRow = (department = ''): Row => ({
-  key: nextKey++, service: '', department, employeeId: '', fee: '',
+  key: nextKey++, service: '', period: [], department, employeeId: '', fee: '',
   cycle: '', received: '', method: 'Bank transfer', title: '', notes: '', open: false, error: '',
 });
 
@@ -315,10 +319,10 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       setMessage({ ok: false, text: t('Add at least one service.', 'أضف خدمة واحدة على الأقل.') });
       return;
     }
-    const missing = filled.filter(r => !r.department || !r.employeeId);
+    const missing = filled.filter(r => !r.department || !r.employeeId || periodMissing(r.service, r.period, isAr));
     if (missing.length) {
       setRows(prev => prev.map(r => missing.some(m => m.key === r.key)
-        ? { ...r, error: !r.department ? t('Choose the department.', 'اختر القسم.') : t('Choose the employee.', 'اختر الموظف.') }
+        ? { ...r, error: periodMissing(r.service, r.period, isAr) || (!r.department ? t('Choose the department.', 'اختر القسم.') : t('Choose the employee.', 'اختر الموظف.')) }
         : r));
       return;
     }
@@ -326,12 +330,12 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     // instead of adding a second work for the same job
     const openWorkOf = (service: string) =>
       works.find(w => isOpen(w.status) && plainService(w.title || '') === plainService(service));
-    const repeats = filled.filter(r => alreadyOpen(r.service));
+    const repeats = filled.filter(r => alreadyOpen(nameWithPeriod(r.service, r.period)));
     let reuseOpen = false;
     if (repeats.length) {
       reuseOpen = window.confirm(t(
-        `Already open for this client: ${repeats.map(r => r.service).join(', ')}\n\nOK = give the existing work to the chosen employee (no second work)\nCancel = more choices`,
-        `مفتوحة بالفعل لهذا العميل: ${repeats.map(r => r.service).join('، ')}\n\nموافق = إسناد العمل الموجود للموظف المختار (بدون عمل ثانٍ)\nإلغاء = خيارات أخرى`,
+        `Already open for this client: ${repeats.map(r => nameWithPeriod(r.service, r.period)).join(', ')}\n\nOK = give the existing work to the chosen employee (no second work)\nCancel = more choices`,
+        `مفتوحة بالفعل لهذا العميل: ${repeats.map(r => nameWithPeriod(r.service, r.period)).join('، ')}\n\nموافق = إسناد العمل الموجود للموظف المختار (بدون عمل ثانٍ)\nإلغاء = خيارات أخرى`,
       ));
       if (!reuseOpen && !window.confirm(t('Add a second work for the same service anyway?', 'إضافة عمل ثانٍ لنفس الخدمة على أي حال؟'))) return;
     }
@@ -349,13 +353,13 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
     const unpaidSaves: string[] = [];
 
     for (const row of filled) {
-      const title = row.title.trim() || row.service.trim();
+      const title = row.title.trim() || nameWithPeriod(row.service, row.period);
       const fee = Number(row.fee) || 0;
       const cycle = cycleOf(row);
       const notes = row.notes.trim();
       const payload: any = {
         title,
-        description: notes || `${row.service} for ${clientName}`,
+        description: notes || `${nameWithPeriod(row.service, row.period)} for ${clientName}`,
         client_id: client.id,
         employee_id: row.employeeId,
         department_id: row.department,
@@ -367,7 +371,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         ...(quoteId ? { quotation_id: quoteId } : {}),
       };
 
-      const existing = reuseOpen ? openWorkOf(row.service) : undefined;
+      const existing = reuseOpen ? openWorkOf(nameWithPeriod(row.service, row.period)) : undefined;
       let res: { data: { id: string } | null; error: { message: string } | null };
       if (existing) {
         // the open work gets the person, department, and the fee / quotation when it had none
@@ -610,7 +614,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                         isAr={isAr}
                         onChange={(service, department) => {
                           const dept = department || (service ? row.department : '');
-                          patch(row.key, { service, department: dept, employeeId: dept === row.department ? row.employeeId : '' });
+                          patch(row.key, { service, period: keepPeriod(row.service, service, row.period), department: dept, employeeId: dept === row.department ? row.employeeId : '' });
                         }}
                       />
                     </div>
@@ -652,12 +656,19 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                     )}
                   </div>
 
+                  {needsPeriod(row.service) && (
+                    <div className="mt-2">
+                      <label className={LABEL}>{t('Period', 'الفترة')} *</label>
+                      <PeriodGrid isAr={isAr} service={row.service} value={row.period} onChange={period => patch(row.key, { period })} />
+                    </div>
+                  )}
+
                   {row.department && !hasTeam && (
                     <p className="mt-2 text-[11px] font-semibold text-amber-700">
                       {t('No staff are set to this department, so all staff are listed.', 'لا يوجد موظفون في هذا القسم، لذلك تظهر كل الأسماء.')}
                     </p>
                   )}
-                  {alreadyOpen(row.service) && (
+                  {alreadyOpen(nameWithPeriod(row.service, row.period)) && (
                     <p className="mt-2 text-[11px] font-semibold text-amber-700">
                       {t('This service is already open for this client.', 'هذه الخدمة مفتوحة بالفعل لهذا العميل.')}
                     </p>
@@ -680,7 +691,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                     <div className="mt-2 grid gap-2 border-t border-gray-200 pt-2 sm:grid-cols-2">
                       <div className="sm:col-span-2">
                         <label className={LABEL}>{t('Task title (optional)', 'عنوان المهمة (اختياري)')}</label>
-                        <input type="text" value={row.title} placeholder={row.service} onChange={e => patch(row.key, { title: e.target.value })} className={FIELD} />
+                        <input type="text" value={row.title} placeholder={nameWithPeriod(row.service, row.period)} onChange={e => patch(row.key, { title: e.target.value })} className={FIELD} />
                       </div>
                       <div className="sm:col-span-2">
                         <label className={LABEL}>{t('Notes for the employee', 'ملاحظات للموظف')}</label>

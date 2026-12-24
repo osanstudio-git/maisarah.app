@@ -1,8 +1,8 @@
 import { Plus, X } from 'lucide-react';
 import { ServiceSelect } from '../common/ServicePicker';
-import TaxPeriodFields from '../common/TaxPeriodFields';
+import PeriodGrid from '../common/PeriodGrid';
 import { NumericInput } from '../common/NumericInput';
-import { taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
+import { keepPeriod, needsPeriod } from '../../utils/workPeriod';
 import { extrasTotal, newExtraService, type ExtraService } from '../../utils/dsrGroup';
 
 interface Props {
@@ -68,10 +68,7 @@ export default function ExtraServices({ isAr, preferDept, extras, onChange, firs
               isAr={isAr}
               preferDept={preferDept}
               value={x.service === '__custom__' ? '' : x.service}
-              onChange={service => {
-                const kind = taxServiceKind(service);
-                set(x.key, { service, tax_year: kind ? x.tax_year || defaultTaxYear(kind) : '', tax_quarters: kind === 'vat' ? x.tax_quarters : [] });
-              }}
+              onChange={service => set(x.key, { service, period: keepPeriod(x.service, service, x.period) })}
             />
           </div>
           <div className="col-span-2 sm:col-span-1">
@@ -86,13 +83,12 @@ export default function ExtraServices({ isAr, preferDept, extras, onChange, firs
               className="w-full rounded-xl border border-gray-200 bg-gray-50 p-2.5 font-bold text-blue-700 outline-none focus:border-red-700"
             />
           </div>
-          <TaxPeriodFields
-            isAr={isAr}
-            service={x.service}
-            year={x.tax_year}
-            quarters={x.tax_quarters}
-            onChange={v => set(x.key, v)}
-          />
+          {needsPeriod(x.service) && (
+            <div className="col-span-2">
+              <label className="mb-1 block font-semibold text-gray-700">{L('Period *', 'الفترة *')}</label>
+              <PeriodGrid isAr={isAr} service={x.service} value={x.period} onChange={period => set(x.key, { period })} />
+            </div>
+          )}
         </div>
       ))}
 

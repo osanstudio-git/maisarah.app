@@ -1,7 +1,7 @@
 import { waLink } from '../../utils/whatsapp';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import PeriodPicker from '../../components/common/PeriodPicker';
-import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
+import { emptyPickedPeriod, keepPeriod, pickedPeriodMissing, pickedPeriodText, type PickedPeriod } from '../../utils/workPeriod';
 import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { ClientSourceFields } from '../../components/common/ClientSourceFields';
 import { clientSplitText, emptySource, needsNoPortal, noPortalText, sourceColumns, sourceError, sourceFromRow, sourceKind, sourceLabel, isReferralColumnError, REFERRAL_SQL_MESSAGE, type SourceKind } from '../../utils/clientSource';
@@ -1099,7 +1099,7 @@ const ClientManager = () => {
   const [initialDSRPaymentMethod, setInitialDSRPaymentMethod] = useState<'Mobile Payment' | 'POS' | 'Bank transfer' | 'Cash'>('Bank transfer');
   const [initialTaskTitle, setInitialTaskTitle] = useState('');
   const [initialTaskUseCustom, setInitialTaskUseCustom] = useState(false);
-  const [initialPeriod, setInitialPeriod] = useState<{ period_year: string; period_quarters: string[]; period_custom: string }>({ period_year: '', period_quarters: [], period_custom: '' });
+  const [initialPeriod, setInitialPeriod] = useState<PickedPeriod>(emptyPickedPeriod);
   const [initialTaskCharge, setInitialTaskCharge] = useState('');
   const [initialTaskDuration, setInitialTaskDuration] = useState<BillingCycle>('quarterly');
   const [initialTaskDept, setInitialTaskDept] = useState(effectiveDeptId || 'audit');
@@ -1462,7 +1462,7 @@ const ClientManager = () => {
     setInitialDSRPaymentMethod('Bank transfer');
     setInitialTaskTitle('');
     setInitialTaskUseCustom(false);
-    setInitialPeriod({ period_year: '', period_quarters: [], period_custom: '' });
+    setInitialPeriod(emptyPickedPeriod());
     setInitialTaskCharge('');
     setInitialTaskDuration('quarterly');
     setInitialTaskDept(effectiveDeptId || 'audit');
@@ -1620,6 +1620,10 @@ const ClientManager = () => {
         type: 'err',
         text: isAr ? 'يرجى إدخال عنوان العمل / الخدمة عند تفعيل إنشاء المهمة الأولى' : 'Please enter a Job / Service Title when initiating the first task'
       });
+      return;
+    }
+    if (!editingClient && registrationStep === 2 && (createInitialTask || createInitialDSR) && pickedPeriodMissing(initialTaskTitle, initialPeriod, isAr)) {
+      setFormMsg({ type: 'err', text: pickedPeriodMissing(initialTaskTitle, initialPeriod, isAr) });
       return;
     }
 
@@ -1804,7 +1808,7 @@ const ClientManager = () => {
         }
 
         const baseTaskName = initialTaskTitle.trim() || formData.activity?.trim() || 'Initial Service';
-        const taskName = baseTaskName + periodSuffix(initialPeriod.period_year, initialPeriod.period_quarters, initialPeriod.period_custom);
+        const taskName = baseTaskName + pickedPeriodText(baseTaskName, initialPeriod);
         const taskCharge = parseFloat(initialTaskCharge) || 0;
         let createdServiceId: string | undefined;
 
@@ -3180,10 +3184,7 @@ const ClientManager = () => {
                                       setFormMsg(null);
                                       setInitialTaskTitle(title);
                                       if (dept) setInitialTaskDept(dept);
-                                      const kind = taxServiceKind(title);
-                                      if (kind && !initialPeriod.period_year && !initialPeriod.period_custom) {
-                                        setInitialPeriod(p => ({ ...p, period_year: defaultTaxYear(kind) }));
-                                      }
+                                      setInitialPeriod(p => ({ ...p, period_keys: keepPeriod(initialTaskTitle, title, p.period_keys) }));
                                     }}
                                   />
                                 </div>
@@ -3219,6 +3220,7 @@ const ClientManager = () => {
                                 year={initialPeriod.period_year}
                                 quarters={initialPeriod.period_quarters}
                                 custom={initialPeriod.period_custom}
+                                keys={initialPeriod.period_keys}
                                 onChange={setInitialPeriod}
                               />
 

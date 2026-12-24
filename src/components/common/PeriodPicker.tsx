@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { taxServiceKind } from '../../utils/taxPeriod';
+import { needsPeriod, type PickedPeriod } from '../../utils/workPeriod';
+import PeriodGrid from './PeriodGrid';
 
 interface Props {
   isAr: boolean;
@@ -7,36 +9,42 @@ interface Props {
   year: string;
   quarters: string[];
   custom: string;
-  onChange: (v: { period_year: string; period_quarters: string[]; period_custom: string }) => void;
+  /** Quarters / years of a VAT or income tax filing ("2025-3" / "2025") */
+  keys: string[];
+  onChange: (v: PickedPeriod) => void;
 }
 
 const FIELD = 'w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212]';
 
-// Year + quarters (any combination), or a custom period. Year is required for VAT and income tax.
-export default function PeriodPicker({ isAr, service, year, quarters, custom, onChange }: Props) {
+// VAT / income tax filing: quarters or years over several years (required). Other work: year + quarters, optional.
+// Either way a custom text period can be typed. A VAT registration has no period, so nothing is shown.
+export default function PeriodPicker({ isAr, service, year, quarters, custom, keys, onChange }: Props) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const kind = taxServiceKind(service);
+  const filing = needsPeriod(service);
   const [useCustom, setUseCustom] = useState(Boolean(custom));
   const now = new Date().getFullYear();
   const [otherYear, setOtherYear] = useState(false);
   const years = Array.from({ length: now + 3 - 2015 + 1 }, (_, i) => String(now + 3 - i));
   if (year && !years.includes(year) && !otherYear) years.push(year);
 
-  const set = (patch: Partial<{ period_year: string; period_quarters: string[]; period_custom: string }>) =>
-    onChange({ period_year: year, period_quarters: quarters, period_custom: custom, ...patch });
+  const set = (patch: Partial<PickedPeriod>) =>
+    onChange({ period_year: year, period_quarters: quarters, period_custom: custom, period_keys: keys, ...patch });
 
   const toggleQ = (q: string) =>
     set({ period_quarters: (quarters.includes(q) ? quarters.filter(x => x !== q) : [...quarters, q]).sort() });
+
+  if (kind && !filing) return null;
 
   return (
     <div className="rounded-xl border border-gray-100 bg-gray-50/60 p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <label className="text-[11px] font-black text-gray-600 uppercase">
-          {t('Period', 'الفترة')}{kind ? ' *' : ` (${t('optional', 'اختياري')})`}
+          {t('Period', 'الفترة')}{filing ? ' *' : ` (${t('optional', 'اختياري')})`}
         </label>
         <button
           type="button"
-          onClick={() => { const next = !useCustom; setUseCustom(next); set(next ? { period_year: '', period_quarters: [] } : { period_custom: '' }); }}
+          onClick={() => { const next = !useCustom; setUseCustom(next); set(next ? { period_year: '', period_quarters: [], period_keys: [] } : { period_custom: '' }); }}
           className="text-[11px] font-black text-[#A11212] hover:underline cursor-pointer"
         >
           {useCustom ? t('← Back to year / quarters', 'العودة إلى سنة / أرباع') : t('Custom text period…', 'فترة نصية مخصصة…')}
@@ -51,6 +59,8 @@ export default function PeriodPicker({ isAr, service, year, quarters, custom, on
           placeholder={t('free text, e.g. Jan–Mar 2026, FY 2025/26, Apr 2026 (for a plain year with quarters use the year list)', 'مثال: يناير–مارس 2026، سنة مالية 2025/26')}
           className={FIELD}
         />
+      ) : filing ? (
+        <PeriodGrid isAr={isAr} service={service} value={keys} onChange={period_keys => set({ period_keys })} />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {otherYear ? (
@@ -98,10 +108,10 @@ export default function PeriodPicker({ isAr, service, year, quarters, custom, on
           </div>
         </div>
       )}
-      {!useCustom && !year && (
+      {!useCustom && !filing && !year && (
         <p className="text-[10px] font-bold text-gray-400">{t('Pick a year (or choose Other year…) to enable the quarters.', 'اختر سنة (أو سنة أخرى…) لتفعيل الأرباع.')}</p>
       )}
-      {!useCustom && year && (
+      {!useCustom && !filing && year && (
         <p className="text-[10px] font-bold text-gray-400">{t('Select one or more quarters, or none for the full year.', 'اختر ربعاً أو أكثر، أو اتركها فارغة للسنة كاملة.')}</p>
       )}
     </div>

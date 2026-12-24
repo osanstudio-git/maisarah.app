@@ -21,6 +21,8 @@ import {
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, generateUUID, type DSREntry
 } from '../../utils/dsrSync';
 import ExtraServices from '../../components/dsr/ExtraServices';
+import PeriodGrid from '../../components/common/PeriodGrid';
+import { keepPeriod, nameWithPeriod, needsPeriod, periodMissing } from '../../utils/workPeriod';
 import { applyToGroup, extraServicesError, groupRows, groupTermsError, partsOf, saveExtraServiceLines, type ExtraService, type GroupedEntry } from '../../utils/dsrGroup';
 import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
@@ -152,6 +154,8 @@ export default function DSRRegister() {
   const [alsoCreateTask, setAlsoCreateTask] = useState(false);
   // Other services paid in the same payment (new lines only)
   const [extraServices, setExtraServices] = useState<ExtraService[]>([]);
+  /** Quarters / years of a filing or return, for a new line only (an old line keeps the period in its name) */
+  const [servicePeriod, setServicePeriod] = useState<string[]>([]);
   const [workId, setWorkId] = useState('');
   useEffect(() => { if (!isAddModalOpen) setAlsoCreateTask(false); }, [isAddModalOpen]);
   // Receipt
@@ -503,6 +507,7 @@ export default function DSRRegister() {
     setNewForm(emptyForm());
     setAddFormErrors({});
     setExtraServices([]);
+    setServicePeriod([]);
     setIsAddModalOpen(true);
   };
 
@@ -577,6 +582,8 @@ export default function DSRRegister() {
     }
     if (!newForm.service.trim()) {
       errors.service = isAr ? 'يرجى إدخال نوع الخدمة' : 'Service description is required';
+    } else if (!editing && periodMissing(newForm.service, servicePeriod, isAr)) {
+      errors.service = periodMissing(newForm.service, servicePeriod, isAr);
     }
     if (!editing && !newForm.department_id) {
       errors.department_id = isAr ? 'يرجى اختيار القسم' : 'Please select the department';
@@ -686,7 +693,7 @@ export default function DSRRegister() {
           date: newForm.date,
           employee_name: newForm.employee_name,
           employee_id: newForm.employee_id,
-          service: newForm.service.trim(),
+          service: nameWithPeriod(newForm.service, servicePeriod),
           department_id: newForm.department_id,
           company_name: finalCompanyName,
           client_id: matchedClient?.id,
@@ -1742,6 +1749,7 @@ export default function DSRRegister() {
                     invalid={Boolean(addFormErrors.service)}
                     onChange={(service, dept) => {
                       setAddFormErrors(prev => ({ ...prev, service: '' }));
+                      if (!editing) setServicePeriod(keys => keepPeriod(newForm.service, service, keys));
                       setNewForm(prev => ({ ...prev, service, department_id: dept || prev.department_id || guessDepartmentFromService(service) }));
                     }}
                   />
@@ -1766,6 +1774,13 @@ export default function DSRRegister() {
                   </select>
                   {addFormErrors.department_id && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.department_id}</p>}
                 </div>
+
+                {!editing && needsPeriod(newForm.service) && (
+                  <div className="col-span-2">
+                    <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الفترة *' : 'Period *'}</label>
+                    <PeriodGrid isAr={isAr} service={newForm.service} value={servicePeriod} onChange={keys => { setAddFormErrors(prev => ({ ...prev, service: '' })); setServicePeriod(keys); }} />
+                  </div>
+                )}
 
                 <WorkLinkSelect
                   isAr={isAr}

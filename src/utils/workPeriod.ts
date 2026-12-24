@@ -1,4 +1,4 @@
-import { taxServiceKind, type TaxKind } from './taxPeriod';
+import { periodSuffix, taxServiceKind, type TaxKind } from './taxPeriod';
 
 // The period of one piece of work. VAT: quarter keys "2025-2" (Q2 2025). Income tax: year keys "2025".
 // One task covers everything chosen, e.g. "VAT filing — Q2 2025 – Q3 2026".
@@ -49,4 +49,46 @@ export function periodText(service: string, keys: string[]): string {
 }
 
 /** A return cannot be assigned without saying which period it is for. A registration can. */
-export const needsPeriod = (service: string) => !!taxServiceKind(service) && /filing|return|إقرار/i.test(service);
+export const needsPeriod = (service: string) =>
+  !!taxServiceKind(service) && /filing|return|إقرار/i.test(service) && !hasPeriod(service);
+
+/** The name already says its period, e.g. "VAT filing (Q2 2026)" */
+const hasPeriod = (service: string) => /\bQ[1-4]\b|\b(19|20)\d\d\b/.test(service);
+
+/** Name with its period, e.g. "VAT zero filing — Q3 2024 – Q2 2026". Registration and other services keep their name. */
+export const nameWithPeriod = (service: string, keys: string[]) =>
+  service.trim() + (needsPeriod(service) ? periodText(service, keys) : '');
+
+/** Error text when a filing/return has no period chosen, or '' */
+export const periodMissing = (service: string, keys: string[], isAr: boolean) =>
+  needsPeriod(service) && keys.length === 0
+    ? taxServiceKind(service) === 'income'
+      ? (isAr ? 'اختر سنة واحدة على الأقل' : 'Choose at least one year')
+      : (isAr ? 'اختر ربعاً واحداً على الأقل' : 'Choose at least one quarter')
+    : '';
+
+/** Keeps the chosen period only while the service stays the same kind (VAT / income tax) */
+export const keepPeriod = (before: string, after: string, keys: string[]) =>
+  needsPeriod(after) && taxServiceKind(before) === taxServiceKind(after) ? keys : [];
+
+/** What a period picker holds: VAT/income tax filings use `period_keys`, other work year + quarters or free text */
+export interface PickedPeriod {
+  period_year: string;
+  period_quarters: string[];
+  period_custom: string;
+  period_keys: string[];
+}
+
+export const emptyPickedPeriod = (): PickedPeriod => ({ period_year: '', period_quarters: [], period_custom: '', period_keys: [] });
+
+/** Text added after a task name, or '' (a VAT registration has no period) */
+export function pickedPeriodText(service: string, p: PickedPeriod): string {
+  if (taxServiceKind(service) && !needsPeriod(service)) return '';
+  if (p.period_custom.trim()) return ` — ${p.period_custom.trim()}`;
+  if (needsPeriod(service)) return periodText(service, p.period_keys);
+  return periodSuffix(p.period_year, p.period_quarters, '');
+}
+
+/** Error text when a filing/return has neither quarters/years nor free text, or '' */
+export const pickedPeriodMissing = (service: string, p: PickedPeriod, isAr: boolean) =>
+  p.period_custom.trim() ? '' : periodMissing(service, p.period_keys, isAr);

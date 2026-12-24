@@ -1,5 +1,5 @@
 import PeriodPicker from '../../components/common/PeriodPicker';
-import { periodSuffix, taxServiceKind, defaultTaxYear } from '../../utils/taxPeriod';
+import { keepPeriod, pickedPeriodMissing, pickedPeriodText } from '../../utils/workPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef } from 'react';
 import { supabase } from '../../lib/supabaseClient';
@@ -186,6 +186,7 @@ export default function Transactions() {
     period_year: '',
     period_quarters: [] as string[],
     period_custom: '',
+    period_keys: [] as string[],
     client_id: '',
     department_id: effectiveDeptId || 'bookkeeping',
     charge_amount: 0,
@@ -943,6 +944,7 @@ export default function Transactions() {
       period_year: '',
       period_quarters: [],
       period_custom: '',
+      period_keys: [],
       client_id: clientsList[0]?.id || '',
       department_id: defaultDept,
       charge_amount: 0,
@@ -964,6 +966,7 @@ export default function Transactions() {
       period_year: '',
       period_quarters: [],
       period_custom: '',
+      period_keys: [],
       client_id: task.client_id || '',
       department_id: dept,
       charge_amount: Number(task.charge_amount) || Number(task.budget) || 0,
@@ -981,18 +984,13 @@ export default function Transactions() {
     setIsSavingTask(true);
     try {
       const baseTitle = taskForm.title.trim();
-      const kind = taxServiceKind(baseTitle);
-      if (!editingTask && kind && !taskForm.period_custom.trim() && !taskForm.period_year) {
-        alert(isAr ? 'يرجى اختيار السنة' : 'Please choose the year');
+      const noPeriod = editingTask ? '' : pickedPeriodMissing(baseTitle, taskForm, isAr);
+      if (noPeriod) {
+        alert(noPeriod);
         setIsSavingTask(false);
         return;
       }
-      if (!editingTask && kind === 'vat' && !taskForm.period_custom.trim() && taskForm.period_quarters.length === 0) {
-        alert(isAr ? 'يرجى اختيار ربع واحد على الأقل' : 'Please choose at least one quarter');
-        setIsSavingTask(false);
-        return;
-      }
-      const finalTitle = editingTask ? baseTitle : baseTitle + periodSuffix(taskForm.period_year, taskForm.period_quarters, taskForm.period_custom);
+      const finalTitle = editingTask ? baseTitle : baseTitle + pickedPeriodText(baseTitle, taskForm);
       const chargeVal = Number(taskForm.charge_amount) || 0;
       const basePayload: Record<string, any> = {
         title: finalTitle,
@@ -1786,7 +1784,7 @@ export default function Transactions() {
                   isAr={isAr}
                   preferDept={taskForm.department_id}
                   value={taskForm.title}
-                  onChange={(title, dept) => setTaskForm(prev => ({ ...prev, title, useCustomTitle: true, department_id: dept || prev.department_id, period_year: taxServiceKind(title) ? (prev.period_year || defaultTaxYear(taxServiceKind(title))) : prev.period_year, period_quarters: taxServiceKind(title) === 'vat' || prev.period_year ? prev.period_quarters : [] }))}
+                  onChange={(title, dept) => setTaskForm(prev => ({ ...prev, title, useCustomTitle: true, department_id: dept || prev.department_id, period_keys: keepPeriod(prev.title, title, prev.period_keys) }))}
                 />
               </div>
 
@@ -1861,6 +1859,7 @@ export default function Transactions() {
                   year={taskForm.period_year}
                   quarters={taskForm.period_quarters}
                   custom={taskForm.period_custom}
+                  keys={taskForm.period_keys}
                   onChange={v => setTaskForm(prev => ({ ...prev, ...v }))}
                 />
               )}

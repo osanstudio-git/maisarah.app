@@ -1,5 +1,5 @@
-import TaxPeriodFields from '../../components/common/TaxPeriodFields';
-import { taxServiceKind, taxPeriodSuffix, defaultTaxYear } from '../../utils/taxPeriod';
+import PeriodGrid from '../../components/common/PeriodGrid';
+import { keepPeriod, nameWithPeriod, needsPeriod, periodMissing } from '../../utils/workPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ensureWorkForDSR, serviceFilterOptions, workKey } from '../../utils/dsrWorks';
@@ -127,8 +127,7 @@ export default function EmployeeDSR() {
   const [newForm, setNewForm] = useState({
     date: getLocalTodayDate(),
     service: '',
-    tax_year: '',
-    tax_quarters: [] as string[],
+    tax_period: [] as string[],
     company_name: '',
     cr_number: '',
     b2b_partner_id: '',
@@ -400,9 +399,8 @@ export default function EmployeeDSR() {
     if (!newForm.service.trim() || newForm.service === '__custom__') {
       errors.service = isAr ? 'يرجى اختيار نوع الخدمة' : 'Please choose a service';
     } else {
-      const kind = taxServiceKind(newForm.service);
-      if (kind && !newForm.tax_year) errors.service = isAr ? 'يرجى اختيار السنة' : 'Please choose the year';
-      else if (kind === 'vat' && newForm.tax_quarters.length === 0) errors.service = isAr ? 'يرجى اختيار ربع واحد على الأقل' : 'Please choose at least one quarter';
+      const noPeriod = periodMissing(newForm.service, newForm.tax_period, isAr);
+      if (noPeriod) errors.service = noPeriod;
     }
 
     const rawCrDigits = newForm.cr_number.trim().replace(/\D/g, '');
@@ -442,7 +440,7 @@ export default function EmployeeDSR() {
     if (newForm.status !== 'Unpaid' && !confirmedNewWork.current && !extraServices.length) {
       const norm = (v?: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const company = norm(newForm.company_name);
-      const service = norm(newForm.service + taxPeriodSuffix(newForm.service, newForm.tax_year, newForm.tax_quarters));
+      const service = norm(nameWithPeriod(newForm.service, newForm.tax_period));
       const openEntry = entries
         .filter(x =>
           x.status === 'Unpaid' &&
@@ -466,7 +464,7 @@ export default function EmployeeDSR() {
           ? `لهذا العمل قيد "غير مدفوع" بالفعل بمبلغ ${amount.toFixed(3)} ر.ع. هل تضيف قيداً آخر؟`
           : `This work already has an unpaid line of OMR ${amount.toFixed(3)}. Add another one?`)))) return;
 
-      const finalServiceName = newForm.service.trim() + taxPeriodSuffix(newForm.service, newForm.tax_year, newForm.tax_quarters);
+      const finalServiceName = nameWithPeriod(newForm.service, newForm.tax_period);
 
       const cleanCR = rawCrDigits.slice(0, 7);
 
@@ -557,8 +555,7 @@ Cancel = add "${finalCompanyName}" as a new client`
       setNewForm({
         date: getLocalTodayDate(),
         service: '',
-        tax_year: '',
-        tax_quarters: [],
+        tax_period: [],
         company_name: '',
         cr_number: '',
         b2b_partner_id: '',
@@ -1535,19 +1532,23 @@ Cancel = add "${finalCompanyName}" as a new client`
                     invalid={Boolean(addFormErrors.service)}
                     onChange={service => {
                       setAddFormErrors(prev => ({ ...prev, service: '' }));
-                      setNewForm(prev => ({ ...prev, service, tax_year: taxServiceKind(service) ? (prev.tax_year || defaultTaxYear(taxServiceKind(service))) : '', tax_quarters: taxServiceKind(service) === 'vat' ? prev.tax_quarters : [] }));
+                      setNewForm(prev => ({ ...prev, service, tax_period: keepPeriod(prev.service, service, prev.tax_period) }));
                     }}
                   />
                   {addFormErrors.service && <p className="text-[11px] font-bold text-red-600 mt-1">{addFormErrors.service}</p>}
                 </div>
 
-                <TaxPeriodFields
-                  isAr={isAr}
-                  service={newForm.service}
-                  year={newForm.tax_year}
-                  quarters={newForm.tax_quarters}
-                  onChange={v => { setAddFormErrors(prev => ({ ...prev, service: '' })); setNewForm(prev => ({ ...prev, ...v })); }}
-                />
+                {needsPeriod(newForm.service) && (
+                  <div className="col-span-2">
+                    <label className="font-semibold text-gray-700 block mb-1">{isAr ? 'الفترة *' : 'Period *'}</label>
+                    <PeriodGrid
+                      isAr={isAr}
+                      service={newForm.service}
+                      value={newForm.tax_period}
+                      onChange={tax_period => { setAddFormErrors(prev => ({ ...prev, service: '' })); setNewForm(prev => ({ ...prev, tax_period })); }}
+                    />
+                  </div>
+                )}
 
                 <WorkLinkSelect
                   isAr={isAr}
