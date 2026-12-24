@@ -50,17 +50,24 @@ export const totalsOf = (deals: SalesDeal[]): SalesTotals => ({
  * The signed-in person's deals (from sales_figures.sql), and, for the manager and CRM, every sales person's totals.
  * `ready` is false when the SQL has not been run yet; the page then keeps its older figures.
  */
-export function useSalesFigures(options: { team?: boolean; reloadKey?: unknown } = {}) {
+export function useSalesFigures(options: { team?: boolean; reloadKey?: unknown; period?: { from: string; to: string } | null } = {}) {
   const [deals, setDeals] = useState<SalesDeal[]>([]);
+  /** The period was used (false: sales_deals_period.sql not run yet, so the figures are for this month) */
+  const [periodUsed, setPeriodUsed] = useState(false);
+  const from = options.period?.from || '';
+  const to = options.period?.to || '';
   const [team, setTeam] = useState<SalesPerson[]>([]);
   const [ready, setReady] = useState(false);
 
   const load = useCallback(async () => {
+    // "won" and "collected" in the chosen period; an older database only knows one month
+    const byPeriod = from ? await supabase.rpc('sales_deals', { p_from: from, p_to: to.startsWith('9999') ? null : to }) : null;
     const [mine, all] = await Promise.all([
-      supabase.rpc('sales_deals'),
+      byPeriod && !byPeriod.error ? Promise.resolve(byPeriod) : supabase.rpc('sales_deals'),
       options.team ? supabase.rpc('sales_team') : Promise.resolve({ data: [], error: null }),
     ]);
     if (mine.error) return setReady(false);
+    setPeriodUsed(!!byPeriod && !byPeriod.error);
     setDeals(((mine.data as any[]) || []).map(d => ({
       ...d,
       amount: num(d.amount), collected: num(d.collected), checking: num(d.checking), collected_in_month: num(d.collected_in_month), works: num(d.works),
@@ -70,9 +77,9 @@ export function useSalesFigures(options: { team?: boolean; reloadKey?: unknown }
       won_count: num(p.won_count), won_value: num(p.won_value), collected_in_month: num(p.collected_in_month), waiting: num(p.waiting),
     })));
     setReady(true);
-  }, [options.team]);
+  }, [options.team, from, to]);
 
   useEffect(() => { void load(); }, [load, options.reloadKey]);
 
-  return { deals, team, ready, reload: load };
+  return { deals, team, ready, periodUsed, reload: load };
 }

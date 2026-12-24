@@ -35,6 +35,8 @@ import ModernCRMDashboard from '../../components/crm/ModernCRMDashboard';
 import type { B2BPartner } from '../../components/crm/CRMB2BPartners';
 import { clientIdForQuoteName, findSavedClient } from '../../utils/clientMatch';
 import PeriodGrid from '../../components/common/PeriodGrid';
+import { DateRangeFilter } from '../../components/common/DateRangeFilter';
+import { inRange, useDateRange } from '../../utils/dateRange';
 import { needsPeriod, periodText } from '../../utils/workPeriod';
 import { taxServiceKind } from '../../utils/taxPeriod';
 import { DuplicateList, findDuplicates, useDuplicateCheck, type ExistingClient } from '../../components/crm/ClientDuplicates';
@@ -740,6 +742,7 @@ export default function CRMPortal() {
   const [quoteShowQty, setQuoteShowQty] = useState(true);
   const [quotePresentationMode, setQuotePresentationMode] = useState<'detailed' | 'simple'>('detailed');
   const [quotationSearchQuery, setQuotationSearchQuery] = useState('');
+  const [quoteRange, setQuoteRange] = useDateRange('quotations');
   const [openQuoteMenuId, setOpenQuoteMenuId] = useState<string | null>(null);
   const [quotationStatusFilter, setQuotationStatusFilter] = useState<'all' | 'pending' | 'draft' | 'approved' | 'invoiced'>('all');
   const [quoteTypeFilter, setQuoteTypeFilter] = useState<'all' | 'quote' | 'letter'>('all');
@@ -2792,6 +2795,7 @@ This will add the client (if not already registered), tell the department head t
         };
         const visibleQuotes = ofType
           .filter(q => filterMatch(q, quotationStatusFilter))
+          .filter(q => inRange(q.created_at, quoteRange))
           .filter(q =>
             !searchTerm ||
             (q.clientName || '').toLowerCase().includes(searchTerm) ||
@@ -2985,6 +2989,9 @@ This will add the client (if not already registered), tell the department head t
                       <span className={`ms-1.5 text-xs ${quotationStatusFilter === t.id ? 'text-gray-300' : 'text-gray-400'}`}>{t.count}</span>
                     </button>
                   ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <DateRangeFilter isAr={isAr} value={quoteRange} onChange={setQuoteRange} />
                 </div>
                 <div className="relative w-full md:w-72">
                   <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400" />

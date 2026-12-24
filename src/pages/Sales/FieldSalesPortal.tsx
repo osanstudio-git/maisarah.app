@@ -19,6 +19,8 @@ import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { dayOf, readAll, thisMonth } from '../../utils/officeReport';
 import { wonValues } from '../../utils/wonValue';
 import { totalsOf, useSalesFigures } from '../../utils/salesFigures';
+import { DateRangeFilter, SearchBox } from '../../components/common/DateRangeFilter';
+import { inRange, rangeDays, useDateRange, useKeptSearch } from '../../utils/dateRange';
 import { encodeLeadNotes, LEAD_STAGES, normalizeStage, parseLeadNotes, SPEC_SOURCES, STAGE_CONFIG, type SalesStage } from '../../utils/salesCrmSync';
 import { departmentOfService, getServiceGroups, plainService, SERVICE_DEPARTMENT_IDS, useServiceList } from '../../utils/serviceCatalog';
 
@@ -118,6 +120,17 @@ export default function FieldSalesPortal() {
   const [workId, setWorkId] = useState('');
   const [cancelAsk, setCancelAsk] = useState(false);
   const [workFilter, setWorkFilter] = useState<'open' | 'done' | 'all'>('open');
+  // Filters, kept while moving between pages
+  const [dashRange, setDashRange] = useDateRange('sales_dashboard', 'month');
+  const [dashSearch, setDashSearch] = useKeptSearch('sales_dashboard');
+  const [dealsShown, setDealsShown] = useState(15);
+  const [leadRange, setLeadRange] = useDateRange('sales_leads');
+  const [serviceFilter, setServiceFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [workRange, setWorkRange] = useDateRange('sales_works');
+  const [workSearch, setWorkSearch] = useKeptSearch('sales_works');
+  const [visitRange, setVisitRange] = useDateRange('sales_visits');
+  const [visitSearch, setVisitSearch] = useKeptSearch('sales_visits');
   const [detailId, setDetailId] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [picked, setTab] = useState<Tab | ''>('');
@@ -249,9 +262,14 @@ export default function FieldSalesPortal() {
   const callQuery = callSearch.trim().toLowerCase();
   const listedCalls = inFilter(callFilter).filter(l => !callQuery || `${l.contact} ${l.company} ${l.phone} ${l.email}`.toLowerCase().includes(callQuery));
   const calledToday = numbers.filter(l => dayOf(l.call!.at) === today());
-  const wonThisMonth = mine.filter(l => l.stage === 'won' && l.closed.startsWith(thisMonth()));
+  const wonThisMonth = mine.filter(l => l.stage === 'won' && (dashRange.key === 'month' ? l.closed.startsWith(thisMonth()) : inRange(l.closed, dashRange)));
   // Won deals and the money Accounts verified (sales_figures.sql). Until it is run, the lead values are shown.
-  const figures = useSalesFigures({ team: !salesOnly, reloadKey: leads });
+  const dashDays = rangeDays(dashRange);
+  const figures = useSalesFigures({ team: !salesOnly, reloadKey: leads, period: dashDays || { from: '2000-01-01', to: '9999-12-31' } });
+  // the period the money cards really show: an older database only knows this month
+  const figuresPeriod = figures.periodUsed ? dashRange : { key: 'month' as const, from: '', to: '' };
+  const dq = dashSearch.trim().toLowerCase();
+  const dashMatch = (...v: (string | undefined | null)[]) => !dq || v.some(x => String(x || '').toLowerCase().includes(dq));
   const totals = totalsOf(figures.deals);
   const omr = (v: number) => `OMR ${v.toFixed(3)}`;
 
@@ -261,6 +279,9 @@ export default function FieldSalesPortal() {
   const listed = (team ? real.filter(l => !person || l.owner === person) : mine)
     .filter(l => stageFilter === 'all' || (stageFilter === 'open' ? isOpen(l) : l.stage === stageFilter))
     .filter(l => !q || [l.contact, l.company, l.phone].some(v => v.toLowerCase().includes(q)))
+    .filter(l => inRange(l.raw?.created_at, leadRange))
+    .filter(l => !serviceFilter || plainService(l.service) === serviceFilter)
+    .filter(l => !sourceFilter || (l.raw?.source || '') === sourceFilter)
     // follow-ups that are due come first
     .sort((a, b) => Number(isDue(b)) - Number(isDue(a)) || (isDue(a) && isDue(b) ? a.followUp.localeCompare(b.followUp) : 0));
 
@@ -714,9 +735,35 @@ export default function FieldSalesPortal() {
   const weekVisits = visits.filter(v => (!v.rep_id || v.rep_id === user?.id) && String(v.created_at) >= weekAgo).length;
   // call-backs and follow-ups that are due, and numbers never called
   const attention = [...due, ...toCall.filter(l => !l.call?.tries && !isDue(l))];
+  // Dashboard: leads added in the period; won deals won in the period, or (all time) still owing
+  const dashLeads = mine.filter(l => inRange(l.raw?.created_at, dashRange) && dashMatch(l.contact, l.company, l.phone));
+  const shownDeals = figures.deals
+    .filter(d => (dashDays ? inRange(d.won_at, dashRange) : true) && dashMatch(d.company, d.ref));
+  const periodName = (r: typeof dashRange) => {
+    const names: Record<string, [string, string]> = {
+      all: ['all time', 'كل الفترات'], week: ['last 7 days', 'آخر 7 أيام'], month: ['this month', 'هذا الشهر'], last_month: ['last month', 'الشهر الماضي'],
+      quarter: ['this quarter', 'هذا الربع'], year: ['this year', 'هذه السنة'], today: ['today', 'اليوم'],
+    };
+    if (r.key === 'custom') return `${r.from || '…'} – ${r.to || '…'}`;
+    const [en, ar] = names[r.key] || names.month;
+    return t(en, ar);
+  };
   const detail = leads.find(l => l.id === detailId);
   const workShown = works.find(w => w.id === workId);
-  const shownWorks = works.filter(w => workFilter === 'all' || (workFilter === 'open' ? !workDone(w.status) : workDone(w.status)));
+  const wq = workSearch.trim().toLowerCase();
+  const shownWorks = works
+    .filter(w => workFilter === 'all' || (workFilter === 'open' ? !workDone(w.status) : workDone(w.status)))
+    .filter(w => inRange(w.created_at, workRange))
+    .filter(w => !wq || [w.title, w.client_label, names[w.employee_id]].some(v => String(v || '').toLowerCase().includes(wq)));
+  const vq = visitSearch.trim().toLowerCase();
+  const shownVisits = visits
+    .filter(v => inRange(v.created_at, visitRange))
+    .filter(v => !vq || [v.client_name, v.purpose, v.outcome, v.location, v.notes, v.rep_name].some(x => String(x || '').toLowerCase().includes(vq)));
+  // service and source choices of the leads on the list
+  const leadPool = team ? real : mine;
+  const leadServices = Array.from(new Map(leadPool.filter(l => l.service).map(l => [plainService(l.service), service(l.service)] as [string, string])).entries())
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  const leadSources = Array.from(new Set(leadPool.map(l => String(l.raw?.source || '')).filter(Boolean))).sort();
 
   return (
     <div className="mx-auto max-w-6xl space-y-3 pb-10" dir={isAr ? 'rtl' : 'ltr'}>
@@ -725,8 +772,18 @@ export default function FieldSalesPortal() {
           <h1 className="text-lg font-black text-gray-900">{dashboard ? t('Sales Dashboard', 'لوحة قيادة المبيعات') : t('Sales Leads & Calls', 'فرص ومكالمات المبيعات')}</h1>
           <p className="text-xs font-medium text-gray-500">{myName}</p>
         </div>
-        <button type="button" className={PRIMARY} onClick={() => { setMessage(null); setAddOpen(true); }}><Plus size={14} />{t('Add lead', 'إضافة فرصة')}</button>
+        {!dashboard && <button type="button" className={PRIMARY} onClick={() => { setMessage(null); setAddOpen(true); }}><Plus size={14} />{t('Add lead', 'إضافة فرصة')}</button>}
       </div>
+
+      {dashboard && (
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchBox value={dashSearch} onChange={v => { setDashSearch(v); setDealsShown(15); }} placeholder={t('Search client, company or quotation', 'ابحث بالعميل أو الشركة أو عرض السعر')} />
+          <DateRangeFilter isAr={isAr} value={dashRange} onChange={r => { setDashRange(r); setDealsShown(15); }} hide={['today']} />
+          {figures.ready && !figures.periodUsed && dashRange.key !== 'month' && (
+            <span className="text-[11px] font-bold text-amber-700">{t('Won and Collected show this month until sales_deals_period.sql is run.', 'المكسوب والمحصّل لهذا الشهر حتى يتم تشغيل sales_deals_period.sql.')}</span>
+          )}
+        </div>
+      )}
 
 
       {!dashboard && <div className={`grid ${salesOnly ? 'grid-cols-4' : 'grid-cols-5'} gap-1 rounded-xl border border-gray-200 bg-white p-1`}>
@@ -749,9 +806,9 @@ export default function FieldSalesPortal() {
             {card(t('Follow-ups due', 'متابعات مستحقة'), due.length, () => openLeads('mine'), due.length > 0)}
             {card(t('My open leads', 'فرصي المفتوحة'), mine.filter(isOpen).length, () => openLeads('mine'))}
             {card(t('Quotations asked', 'عروض أسعار مطلوبة'), mine.filter(l => isOpen(l) && quotes[l.id]).length, () => openLeads('mine'))}
-            {card(t('Won this month', 'المكسوبة هذا الشهر'), figures.ready ? totals.wonCount : wonThisMonth.length, () => openLeads('mine', 'won'))}
-            {card(t('Won value', 'قيمة المكسوب'), figures.ready ? omr(totals.wonValue) : omr(wonThisMonth.reduce((sum, l) => sum + l.value, 0)))}
-            {figures.ready && card(t('Collected this month', 'المحصّل هذا الشهر'), omr(totals.collectedInMonth))}
+            {card(`${t('Won', 'المكسوبة')} · ${periodName(figures.ready ? figuresPeriod : dashRange)}`, figures.ready ? totals.wonCount : wonThisMonth.length, () => openLeads('mine', 'won'))}
+            {card(`${t('Won value', 'قيمة المكسوب')} · ${periodName(figures.ready ? figuresPeriod : dashRange)}`, figures.ready ? omr(totals.wonValue) : omr(wonThisMonth.reduce((sum, l) => sum + l.value, 0)))}
+            {figures.ready && card(`${t('Collected', 'المحصّل')} · ${periodName(figuresPeriod)}`, omr(totals.collectedInMonth))}
             {figures.ready && card(t('Waiting for payment', 'بانتظار الدفع'), omr(totals.waiting))}
             {card(t('Visits this week', 'زيارات الأسبوع'), weekVisits, () => openLeads('visits'))}
             {card(t('Works in progress', 'أعمال قيد التنفيذ'), works.filter(w => !workDone(w.status)).length, () => openLeads('works'))}
@@ -763,8 +820,8 @@ export default function FieldSalesPortal() {
               {STAGES.map(s => (
                 <button key={s} type="button" onClick={() => openLeads('mine', s)} className="rounded-lg border border-gray-200 px-3 py-2 text-start hover:border-[#A11212] cursor-pointer">
                   <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-400">{t(STAGE_CONFIG[s].labelEn, STAGE_CONFIG[s].labelAr)}</span>
-                  <span className="block text-lg font-black text-gray-900">{mine.filter(l => l.stage === s).length}</span>
-                  <span className="block text-[11px] font-medium text-gray-500">OMR {mine.filter(l => l.stage === s).reduce((sum, l) => sum + l.value, 0).toFixed(3)}</span>
+                  <span className="block text-lg font-black text-gray-900">{dashLeads.filter(l => l.stage === s).length}</span>
+                  <span className="block text-[11px] font-medium text-gray-500">OMR {dashLeads.filter(l => l.stage === s).reduce((sum, l) => sum + l.value, 0).toFixed(3)}</span>
                 </button>
               ))}
             </div>
@@ -777,11 +834,11 @@ export default function FieldSalesPortal() {
                 {t('Collected counts only payments Accounts verified.', 'المحصّل يشمل فقط الدفعات التي تحقق منها المحاسب.')}
                 {totals.checking > 0 && ` ${t('Being checked', 'قيد التحقق')}: ${omr(totals.checking)}.`}
               </p>
-              {figures.deals.length === 0 ? (
-                <p className="text-xs font-medium text-gray-400">{t('No won deals yet.', 'لا توجد صفقات مكسوبة بعد.')}</p>
+              {shownDeals.length === 0 ? (
+                <p className="text-xs font-medium text-gray-400">{figures.deals.length ? t('No won deals in this period or search.', 'لا توجد صفقات مكسوبة في هذه الفترة أو البحث.') : t('No won deals yet.', 'لا توجد صفقات مكسوبة بعد.')}</p>
               ) : (
                 <div className="divide-y divide-gray-100">
-                  {figures.deals.filter(d => d.won_in_month || d.amount - d.collected > 0).slice(0, 15).map(d => {
+                  {shownDeals.slice(0, dealsShown).map(d => {
                     const left = Math.max(d.amount - d.collected, 0);
                     return (
                       <div key={d.deal_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-xs">
@@ -798,6 +855,11 @@ export default function FieldSalesPortal() {
                       </div>
                     );
                   })}
+                  {shownDeals.length > dealsShown && (
+                    <button type="button" onClick={() => setDealsShown(n => n + 15)} className="w-full py-2 text-xs font-bold text-[#A11212] hover:underline cursor-pointer">
+                      {t(`Show more (${shownDeals.length - dealsShown} more)`, `عرض المزيد (${shownDeals.length - dealsShown})`)}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -807,7 +869,7 @@ export default function FieldSalesPortal() {
             <p className="mb-2 text-xs font-black text-gray-900">{t('Needs attention today', 'يحتاج متابعة اليوم')}</p>
             {attention.length === 0 && <p className="text-xs font-medium text-gray-400">{t('Nothing is waiting. Well done.', 'لا شيء بالانتظار.')}</p>}
             <div className="divide-y divide-gray-100">
-              {attention.slice(0, 8).map(l => (
+              {attention.filter(l => dashMatch(l.contact, l.company, l.phone)).slice(0, 8).map(l => (
                 <div key={l.id} className="flex items-center justify-between gap-2 py-2 text-xs">
                   <button type="button" className="min-w-0 text-start cursor-pointer" onClick={() => setDetailId(l.id)}>
                     <span className="block truncate font-bold text-gray-900">{l.company || l.contact}</span>
@@ -945,6 +1007,15 @@ export default function FieldSalesPortal() {
               <option value="all">{t('All stages', 'كل المراحل')}</option>
               {STAGES.map(s => <option key={s} value={s}>{t(STAGE_CONFIG[s].labelEn, STAGE_CONFIG[s].labelAr)}</option>)}
             </select>
+            <DateRangeFilter isAr={isAr} value={leadRange} onChange={setLeadRange} label={t('Added', 'أضيفت')} />
+            <select value={serviceFilter} onChange={e => setServiceFilter(e.target.value)} aria-label={t('Service', 'الخدمة')} className={`${FIELD} !w-auto`}>
+              <option value="">{t('All services', 'كل الخدمات')}</option>
+              {leadServices.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </select>
+            <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} aria-label={t('Source', 'المصدر')} className={`${FIELD} !w-auto`}>
+              <option value="">{t('All sources', 'كل المصادر')}</option>
+              {leadSources.map(s => <option key={s} value={s}>{SPEC_SOURCES.find(x => x.id === s) ? t(SPEC_SOURCES.find(x => x.id === s)!.en, SPEC_SOURCES.find(x => x.id === s)!.ar) : s}</option>)}
+            </select>
             <button type="button" className={BUTTON} onClick={() => openRegister()}><UserPlus size={14} />{t('Register client', 'تسجيل عميل')}</button>
           </div>
 
@@ -1058,6 +1129,10 @@ export default function FieldSalesPortal() {
                 className={`rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer ${workFilter === id ? 'border-[#A11212] bg-[#A11212] text-white' : 'border-gray-200 bg-white text-gray-600 hover:border-[#A11212]'}`}>{text}</button>
             ))}
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchBox value={workSearch} onChange={setWorkSearch} placeholder={t('Search work, client or employee', 'ابحث بالعمل أو العميل أو الموظف')} />
+            <DateRangeFilter isAr={isAr} value={workRange} onChange={setWorkRange} label={t('Created', 'أنشئ')} />
+          </div>
           {shownWorks.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No works here. Works you assign, and works of your clients, show here.', 'لا توجد أعمال. تظهر هنا الأعمال التي تسندها وأعمال عملائك.')}</p>}
           <div className="grid gap-2 md:grid-cols-2">
             {shownWorks.map(w => {
@@ -1111,8 +1186,15 @@ export default function FieldSalesPortal() {
           ) : (
             <button type="button" className={`${PRIMARY} w-full`} onClick={() => setVisit(emptyVisit())}><Plus size={14} />{t('Log a visit', 'تسجيل زيارة')}</button>
           )}
+          {visits.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchBox value={visitSearch} onChange={setVisitSearch} placeholder={t('Search client, place or note', 'ابحث بالعميل أو المكان أو الملاحظة')} />
+              <DateRangeFilter isAr={isAr} value={visitRange} onChange={setVisitRange} />
+            </div>
+          )}
           {visits.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No visits yet.', 'لا توجد زيارات بعد.')}</p>}
-          {visits.slice(0, 50).map(v => (
+          {visits.length > 0 && shownVisits.length === 0 && <p className={`${CARD} text-center text-xs font-medium text-gray-400`}>{t('No visits in this period or search.', 'لا توجد زيارات في هذه الفترة أو البحث.')}</p>}
+          {shownVisits.slice(0, 50).map(v => (
             <div key={v.id} className={`${CARD} text-xs`}>
               <p className="flex justify-between gap-2"><b className="text-gray-900">{v.client_name}</b><span className="text-gray-400">{dayOf(v.created_at)} · {v.rep_name}</span></p>
               <p className="text-gray-600">{[v.purpose, v.outcome].filter(Boolean).join(' · ')}</p>

@@ -1468,6 +1468,13 @@ export default function CRMLeadManagement() {
     return true;
   }), [scopedLeads, range, ownerFilter, sourceFilter]);
   const convertedLeads = useMemo(() => viewLeads.filter(l => l.status === 'won'), [viewLeads]);
+  // the Converted tab's search (the tab count stays the full number)
+  const shownConverted = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    if (!q) return convertedLeads;
+    return convertedLeads.filter(l => [l.contact_name, l.company_name, l.phone, l.email, (l as any).interested_service, l.owner]
+      .some(v => String(v || '').toLowerCase().includes(q)));
+  }, [convertedLeads, deferredQuery]);
   const ownerOptions = useMemo(() => Array.from(new Set(scopedLeads.map(l => l.owner).filter(Boolean))).sort(), [scopedLeads]);
   const sourceOptions = useMemo(() => Array.from(new Set(scopedLeads.map(l => l.source).filter(Boolean))).sort(), [scopedLeads]);
   useEffect(() => {
@@ -1688,6 +1695,19 @@ export default function CRMLeadManagement() {
       {/* ── Period, sales person and source ─────────────────────────────── */}
       {(activeTab === 'pipeline' || activeTab === 'table' || activeTab === 'converted') && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {activeTab === 'converted' && (
+            <div className="relative min-w-[200px] flex-1">
+              <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث بالاسم أو الشركة أو الخدمة...' : 'Search lead, company, service...'}
+                aria-label={isAr ? 'بحث' : 'Search'}
+                className="w-full rounded-md border border-gray-300 bg-white px-2.5 py-2 ps-8 font-medium text-gray-700 outline-none focus:border-[#A11212]"
+              />
+            </div>
+          )}
           <select value={period} onChange={e => setPeriod(e.target.value as typeof period)} aria-label={isAr ? 'الفترة' : 'Period'} className="rounded-md border border-gray-300 bg-white px-2.5 py-2 font-medium text-gray-700 outline-none focus:border-[#A11212]">
             <option value="all">{isAr ? 'كل الفترات' : 'All time'}</option>
             <option value="month">{isAr ? 'هذا الشهر' : 'This month'}</option>
@@ -1717,7 +1737,7 @@ export default function CRMLeadManagement() {
       )}
 
       {activeTab === 'converted' && (
-        <ConvertedLeads leads={convertedLeads} values={wonValueMap} isAr={isAr} onOpenClient={id => navigate(`/crm/clients/${id}`)} onConvert={handleDirectConvertLead} />
+        <ConvertedLeads leads={shownConverted} values={wonValueMap} isAr={isAr} onOpenClient={id => navigate(`/crm/clients/${id}`)} onConvert={handleDirectConvertLead} />
       )}
 
       {/* ── Pipeline figures (the other tabs have their own) ───────────── */}
