@@ -34,6 +34,7 @@ import {
   Undo2,
   Hourglass
 } from 'lucide-react';
+import { linkLooseDSRLines, type LooseLine } from '../../utils/dsrWorks';
 import { addDSREntry, autoCreateDSREntryFromTask, getLocalTodayDate, getDSREntries, recordWorkPayment, updateDSREntry, dsrCollectedAmount } from '../../utils/dsrSync';
 import { normalizeDepartmentId, isServiceMatchingDepartment, getDepartmentServicesList } from '../../utils/departmentScoping';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
@@ -480,7 +481,9 @@ export default function Transactions() {
 
         // Step D: Auto-Register DSR Entry upon work start, unless money is already recorded for it
         const { data: inRegister } = await supabase.from('dsr_entries').select('id').eq('service_id', task.id).limit(1);
-        if (!inRegister?.length) addDSREntry({
+        // a line typed in the DSR before this work existed (or from an accepted quotation) is joined, not repeated
+        const joined = inRegister?.length ? 0 : await joinLooseLines(task);
+        if (!inRegister?.length && !joined) addDSREntry({
           id: `dsr-task-${task.id}`,
           date: new Date().toISOString().split('T')[0],
           // The employee fills in how it was paid; nothing is assumed for unpaid work
@@ -554,9 +557,19 @@ export default function Transactions() {
     void fetchTasks(true);
   };
 
+  /** Lines of this client and service in the DSR that belong to no work: asks, then joins them to this work */
+  const joinLooseLines = (task: ServiceTask) => linkLooseDSRLines(
+    { id: task.id, client_id: task.client_id, title: task.title, company_name: task.clients?.company_name },
+    (lines: LooseLine[]) => window.confirm(L2(
+      `This client already has ${lines.length === 1 ? 'a line' : `${lines.length} lines`} in the Sales Register for "${task.title}", not linked to any work:\n\n${lines.map(l => `• ${l.date} · OMR ${money3(l.amount)} · ${l.status}`).join('\n')}\n\nOK = it is this work: link it (no new line is added)\nCancel = it is a different job: add a new line`,
+      `لدى هذا العميل ${lines.length === 1 ? 'قيد' : `${lines.length} قيود`} في سجل المبيعات لـ "${task.title}" غير مرتبطة بأي عمل:\n\n${lines.map(l => `• ${l.date} · ${money3(l.amount)} ر.ع · ${l.status}`).join('\n')}\n\nموافق = هو هذا العمل: اربطه (لا يضاف قيد جديد)\nإلغاء = عمل مختلف: أضف قيداً جديداً`,
+    )),
+  );
+
   /** Makes sure the work has a line in the Sales Register. Returns true when a line was added. */
-  const ensureRegisterLine = (task: ServiceTask): boolean => {
+  const ensureRegisterLine = async (task: ServiceTask): Promise<boolean> => {
     if (task.has_dsr) return false;
+    if (await joinLooseLines(task)) return false;
     const fee = feeOf(task);
     addDSREntry({
       id: `dsr-task-${task.id}`,
@@ -672,7 +685,7 @@ export default function Transactions() {
       run: async () => {
         const error = await completeWork(reviewJob(task), team, isAr, user?.id);
         if (error) return error;
-        ensureRegisterLine(task);
+        await ensureRegisterLine(task);
         return '';
       },
       done: L2('Work completed.', 'تم إنجاز العمل.'),

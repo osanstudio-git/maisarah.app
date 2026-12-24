@@ -322,10 +322,19 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         : r));
       return;
     }
+    // A service already open for the client (e.g. made from a DSR payment): give that work to the person
+    // instead of adding a second work for the same job
+    const openWorkOf = (service: string) =>
+      works.find(w => isOpen(w.status) && plainService(w.title || '') === plainService(service));
     const repeats = filled.filter(r => alreadyOpen(r.service));
-    if (repeats.length && !window.confirm(
-      `${t('Already open for this client:', 'مفتوحة بالفعل لهذا العميل:')} ${repeats.map(r => r.service).join(', ')}\n${t('Add again?', 'إضافتها مرة أخرى؟')}`,
-    )) return;
+    let reuseOpen = false;
+    if (repeats.length) {
+      reuseOpen = window.confirm(t(
+        `Already open for this client: ${repeats.map(r => r.service).join(', ')}\n\nOK = give the existing work to the chosen employee (no second work)\nCancel = more choices`,
+        `مفتوحة بالفعل لهذا العميل: ${repeats.map(r => r.service).join('، ')}\n\nموافق = إسناد العمل الموجود للموظف المختار (بدون عمل ثانٍ)\nإلغاء = خيارات أخرى`,
+      ));
+      if (!reuseOpen && !window.confirm(t('Add a second work for the same service anyway?', 'إضافة عمل ثانٍ لنفس الخدمة على أي حال؟'))) return;
+    }
 
     setSaving(true);
     setMessage(null);
@@ -358,14 +367,31 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
         ...(quoteId ? { quotation_id: quoteId } : {}),
       };
 
-      let res = await supabase.from('services').insert([payload]).select('id').single();
-      if (res.error && quoteId && /quotation_id/.test(res.error.message)) {
-        delete payload.quotation_id;
+      const existing = reuseOpen ? openWorkOf(row.service) : undefined;
+      let res: { data: { id: string } | null; error: { message: string } | null };
+      if (existing) {
+        // the open work gets the person, department, and the fee / quotation when it had none
+        const change: any = { employee_id: row.employeeId, department_id: row.department, updated_at: new Date().toISOString() };
+        if (fee > 0 && !(Number(existing.charge_amount) || Number(existing.budget))) Object.assign(change, { charge_amount: fee, budget: fee });
+        if (quoteId && !existing.quotation_id) change.quotation_id = quoteId;
+        let upd = await supabase.from('services').update(change).eq('id', existing.id).select('id');
+        if (upd.error && /quotation_id|charge_amount/.test(upd.error.message)) {
+          const { quotation_id, charge_amount, ...basic } = change;
+          upd = await supabase.from('services').update(basic).eq('id', existing.id).select('id');
+        }
+        res = upd.error || !upd.data?.length
+          ? { data: null, error: { message: upd.error?.message || t('You may not have permission.', 'قد لا تملك الصلاحية.') } }
+          : { data: { id: existing.id }, error: null };
+      } else {
         res = await supabase.from('services').insert([payload]).select('id').single();
-      }
-      if (res.error && /charge_amount|duration_type|payment_status/.test(res.error.message)) {
-        const { charge_amount, duration_type, payment_status, ...basic } = payload;
-        res = await supabase.from('services').insert([basic]).select('id').single();
+        if (res.error && quoteId && /quotation_id/.test(res.error.message)) {
+          delete payload.quotation_id;
+          res = await supabase.from('services').insert([payload]).select('id').single();
+        }
+        if (res.error && /charge_amount|duration_type|payment_status/.test(res.error.message)) {
+          const { charge_amount, duration_type, payment_status, ...basic } = payload;
+          res = await supabase.from('services').insert([basic]).select('id').single();
+        }
       }
       if (res.error || !res.data) {
         failed[row.key] = `${t('Not saved', 'لم يتم الحفظ')}: ${res.error?.message || 'unknown error'}`;
@@ -374,7 +400,8 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
       saved.push(row.key);
       savedIds.push(res.data.id);
 
-      const job = await supabase.from('client_jobs').insert([{
+      // a reused work already has its billing record
+      const job = existing ? { error: null } : await supabase.from('client_jobs').insert([{
         client_id: client.id,
         service_type: title,
         billing_type: cycle,

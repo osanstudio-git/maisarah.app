@@ -42,7 +42,6 @@ import { createLeadForQuote, findOpenLeadFor, markLeadQuotedById } from '../../u
 import { encodeLetterNotes, letterClientData } from '../../utils/letterStore';
 import { draftNumber, isEngagementNotes, savedStudio, sendDraft, studioNotes } from '../../utils/draftDocs';
 import ImportWorksFromDSRModal from '../../components/crm/ImportWorksFromDSRModal';
-import { addDSREntry } from '../../utils/dsrSync';
 import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices, serviceDepartment, type StaffMember } from '../../utils/assignWork';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import ComboWork from '../../components/crm/ComboWork';
@@ -1363,10 +1362,10 @@ export default function CRMPortal() {
 
     const ok = window.confirm(isAr
       ? `تأكيد قبول العميل "${who}"؟
-سيتم إنشاء العميل ومهمة وقيد DSR وإشعار رئيس القسم والمحاسب.`
+سيتم إضافة العميل (إن لم يكن مسجلاً) وإشعار رئيس القسم لإسناد العمل، وإشعار المحاسب. يُضاف قيد DSR عند بدء العمل أو تسجيل دفعة.`
       : `Confirm that "${who}" accepted this quotation?
 
-This will add the client (if not already registered), a job task and an unpaid DSR entry, and notify the department head and the accountant.`);
+This will add the client (if not already registered), tell the department head to assign the work, and tell the accountant. The DSR line comes when the work starts or a payment is recorded.`);
     if (!ok) return;
     try {
       await supabase.from('quotations').update({ status: 'approved' }).eq('id', quotation.id);
@@ -1429,33 +1428,14 @@ This will add the client (if not already registered), a job task and an unpaid D
       await supabase.from('notifications').insert([{
         role: 'accountant',
         type: 'general',
-        title: 'Quotation Approved — added to the Sales Register',
-        message: `Quotation for "${quotation.clientName}" approved. Amount: OMR ${quotation.budget.toFixed(3)}.`,
+        title: 'Quotation approved',
+        message: `Quotation for "${quotation.clientName}" approved. Amount: OMR ${quotation.budget.toFixed(3)}. The Sales Register line comes when the work starts or a payment is recorded.`,
         ref_id: quotation.id,
         ref_table: 'quotations',
       }]);
 
-      // Automatically initialize in DSR (Daily Service Register) for Accounts
-      try {
-        addDSREntry({
-          date: new Date().toISOString().split('T')[0],
-          employee_name: 'Shafnas', // Default department supervisory assignment
-          service: serviceName,
-          company_name: quotation.companyName || quotation.clientName,
-          client_id: newClient ? newClient.id : undefined,
-          cr_number: quotation.registrationNumber || '',
-          amount: quotation.subtotal || quotation.budget,
-          gov_fee: 0,
-          profit: quotation.subtotal || quotation.budget,
-          status: 'Unpaid',
-          payment_date: '',
-          payment_method: '',
-          accountant_note: `Accepted from Quote #${quotation.quoteNumber || quotation.id}`,
-          invoice_issued: false,
-        });
-      } catch (dsrErr) {
-        console.warn('Error syncing DSR entry on quote acceptance:', dsrErr);
-      }
+      // No Sales Register line here: accepting is an agreement, not money. The unpaid line is added
+      // when the assigned person starts the work (linked to that work), so it is never there twice.
 
       alert(isAr
         ? `تم قبول عرض السعر رقم ${quotation.quoteNumber || quotation.id}! تم إضافة العميل وإرسال المهمة لرئيس القسم بنجاح! 🎉`
@@ -2070,23 +2050,30 @@ This will add the client (if not already registered), a job task and an unpaid D
       const selectedServices = convertForm.services.length > 0 ? convertForm.services : ['Audit'];
       const detailedService = `${selectedServices.join(', ')} (${convertForm.subType})`;
 
-      // 1. Insert client into Supabase
-      const { data: newClientRow, error: clientErr } = await supabase
-        .from('clients')
-        .insert([{
-          company_name: qualifyingLead.companyName || qualifyingLead.name,
-          email: qualifyingLead.email,
-          phone: qualifyingLead.phone,
-          monthly_billing: billing,
-          contract_expiry_date: expiryDate,
-          lead_id: qualifyingLead.id,
-          source: qualifyingLead.companyName ? 'b2b' : 'direct',
-        }])
-        .select()
-        .maybeSingle();
+      // 1. The company may already be a client (added from the DSR or another form): use it, never a second copy
+      const savedClient = await findSavedClient(qualifyingLead.companyName || qualifyingLead.name, '', isAr);
+      let newClientRow: any = savedClient ? { id: savedClient.id } : null;
+      let clientErr: any = null;
+      if (!newClientRow) {
+        const inserted = await supabase
+          .from('clients')
+          .insert([{
+            company_name: qualifyingLead.companyName || qualifyingLead.name,
+            email: qualifyingLead.email,
+            phone: qualifyingLead.phone,
+            monthly_billing: billing,
+            contract_expiry_date: expiryDate,
+            lead_id: qualifyingLead.id,
+            source: qualifyingLead.companyName ? 'b2b' : 'direct',
+          }])
+          .select()
+          .maybeSingle();
+        newClientRow = inserted.data;
+        clientErr = inserted.error;
+      }
 
       if (clientErr) throw clientErr;
-      if (newClientRow?.id) {
+      if (newClientRow?.id && !savedClient) {
         const { data: lead } = await supabase.from('crm_leads').select('notes').eq('id', qualifyingLead.id).maybeSingle();
         await copyLeadSource(newClientRow.id, lead?.notes);
       }

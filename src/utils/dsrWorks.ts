@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabaseClient';
 import { departmentOfService } from './serviceCatalog';
 import { findExactClient, type ClientLite } from './clientMatch';
-import { getDSREntries, fetchCloudDSREntries, isUUID, type DSREntry } from './dsrSync';
+import { getDSREntries, fetchCloudDSREntries, isUUID, updateDSREntryAsync, type DSREntry } from './dsrSync';
 
 /** Service name without the period text: "VAT Return — Q1 2026" -> "vat return". */
 export function workKey(service: string): string {
@@ -121,6 +121,43 @@ export async function createWorksFromCandidates(list: WorkCandidate[], status?: 
     created++;
   }
   return { created, skipped, failed };
+}
+
+export interface LooseLine { id: string; date: string; amount: number; status: string; service_name: string }
+
+/**
+ * Register lines of this client and service that belong to no work yet (e.g. a payment typed in the DSR
+ * before the work existed). When the person confirms, they are joined to this work, so starting or
+ * finishing it does not add a second line. Returns how many were joined.
+ */
+export async function linkLooseDSRLines(
+  work: { id: string; client_id?: string | null; title: string; company_name?: string | null },
+  ask: (lines: LooseLine[]) => boolean,
+): Promise<number> {
+  const key = workKey(work.title);
+  if (!key || (!work.client_id && !work.company_name)) return 0;
+  const cols = 'id, date, amount, status, service_name';
+  const [byClient, byName] = await Promise.all([
+    work.client_id
+      ? supabase.from('dsr_entries').select(cols).eq('client_id', work.client_id).is('service_id', null).limit(500)
+      : Promise.resolve({ data: [] as any[] }),
+    work.company_name
+      ? supabase.from('dsr_entries').select(cols).is('client_id', null).is('service_id', null)
+          .ilike('company_name', work.company_name.trim().replace(/[%_]/g, '\\$&')).limit(500)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const seen = new Set<string>();
+  const lines = [...(byClient.data || []), ...(byName.data || [])]
+    .filter((d: any) => !seen.has(d.id) && seen.add(d.id) && workKey(d.service_name) === key)
+    .map((d: any) => ({ id: d.id, date: d.date, amount: Number(d.amount) || 0, status: String(d.status || ''), service_name: d.service_name }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!lines.length || !ask(lines)) return 0;
+  let joined = 0;
+  for (const l of lines) {
+    const res = await updateDSREntryAsync(l.id, { service_id: work.id, ...(work.client_id ? { client_id: work.client_id } : {}) });
+    if (!res.error) joined++;
+  }
+  return joined;
 }
 
 /**

@@ -13,7 +13,8 @@ import { Modal } from '../../components/manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
 import { callTime, isCallNumber, lastCallNote, OUTCOMES as CALL_OUTCOMES, outcomeOf, RESULT_NAMES, waitingCall, type CallInfo, type CallResult, type Outcome } from '../../utils/callList';
 import { supabase } from '../../lib/supabaseClient';
-import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices } from '../../utils/assignWork';
+import { departmentOfJob, loadStaff, notifyHeadsOfServices, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
+import { workKey } from '../../utils/dsrWorks';
 import { ensureCompanyDocumentFolder } from '../../utils/companyFolder';
 import { dayOf, readAll, thisMonth } from '../../utils/officeReport';
 import { wonValues } from '../../utils/wonValue';
@@ -67,7 +68,7 @@ const phoneOf = (v: string) => (digits(v).length >= 8 ? v.trim() : '');
 
 const emptyLead = () => ({ contact: '', company: '', phone: '', email: '', cr: '', source: 'Field Sales', service: '', value: '', followUp: '', location: '', note: '' });
 const emptyVisit = () => ({ leadId: '', client: '', location: '', purpose: PURPOSES[0][0], outcome: OUTCOMES[0][0], followUp: '', notes: '' });
-const emptyClient = () => ({ company: '', contact: '', phone: '', email: '', cr: '', service: '', value: '', source: emptySource() });
+const emptyClient = () => ({ company: '', contact: '', phone: '', email: '', cr: '', service: '', value: '', employeeId: '', source: emptySource() });
 
 interface Lead {
   id: string;
@@ -109,6 +110,8 @@ export default function FieldSalesPortal() {
   const [quotes, setQuotes] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [assignTo, setAssignTo] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [works, setWorks] = useState<any[]>([]);
   const [quoteById, setQuoteById] = useState<Record<string, any>>({});
@@ -146,6 +149,7 @@ export default function FieldSalesPortal() {
       loadStaff().catch(() => []),
     ]);
     setNames(Object.fromEntries(staff.map(s => [s.id, s.name])));
+    setStaff(staff);
     // Works I assigned, and works of my own clients, so I can follow them
     if (user?.id) {
       const mineIds = new Set<string>(rows.rows.filter(r => r.assigned_to === user.id && r.converted_client_id).map(r => r.converted_client_id));
@@ -263,9 +267,11 @@ export default function FieldSalesPortal() {
   const service = (name: string) => getServiceGroups(isAr).flatMap(g => g.services).find(s => plainService(s.name) === plainService(name))?.label || name;
 
   /** Saves a change to a lead, keeping everything else stored in its notes */
-  const saveLead = async (l: Lead, change: { stage?: SalesStage; followUp?: string; log?: [string, string]; clientId?: string; value?: number; call?: CallInfo }) => {
+  const saveLead = async (l: Lead, change: { stage?: SalesStage; followUp?: string; log?: [string, string]; clientId?: string; value?: number; call?: CallInfo; workIds?: string[] }) => {
     const { userNotes, meta } = parseLeadNotes(l.raw.notes);
     const now = new Date().toISOString();
+    // the deal's works: payments on them count as this lead's collected money
+    if (change.workIds?.length) meta.work_ids = Array.from(new Set([...(meta.work_ids || []), ...change.workIds]));
     if (change.followUp !== undefined) meta.next_followup = change.followUp;
     if (change.log) {
       meta.activity_log = [{ id: `act-${Date.now()}`, timestamp: now, action: change.log[0], details: change.log[1], author: myName }, ...(meta.activity_log || [])];
@@ -312,7 +318,7 @@ export default function FieldSalesPortal() {
   const openRegister = (l?: Lead) => {
     setMessage(null);
     setClient(l
-      ? { leadId: l.id, company: l.company || l.contact, contact: l.contact, phone: l.phone, email: l.email, cr: l.raw.notes?.match(/CR Number:\s*(\d{7})/i)?.[1] || '', service: l.service, value: l.value ? String(l.value) : '', source: emptySource() }
+      ? { leadId: l.id, company: l.company || l.contact, contact: l.contact, phone: l.phone, email: l.email, cr: l.raw.notes?.match(/CR Number:\s*(\d{7})/i)?.[1] || '', service: l.service, value: l.value ? String(l.value) : '', employeeId: '', source: emptySource() }
       : { leadId: '', ...emptyClient() });
     // Fill in the partner or referrer already recorded on the lead
     if (l) sourceFromLead(l.raw.notes).then(source => setClient(c => (c && c.leadId === l.id && c.source.kind === 'direct' ? { ...c, source } : c)));
@@ -425,64 +431,78 @@ export default function FieldSalesPortal() {
     navigate(`/crm/clients/${found.id}`);
   };
 
-  const register = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!client) return;
-    const company = client.company.trim();
-    const fee = Number(client.value) || 0;
-    if (!company || !client.contact.trim() || !client.service || fee <= 0) {
-      say(false, t('Enter the company, contact person, service and contract value.', 'أدخل الشركة والشخص المسؤول والخدمة وقيمة العقد.'));
-      return;
-    }
-    const sourceProblem = sourceError(client.source, isAr);
-    if (sourceProblem) {
-      say(false, sourceProblem);
-      return;
-    }
-    const linked = leads.find(l => l.id === client.leadId);
-    const ok = await run(async () => {
-      // Checked again with a fresh list: someone may have added this client meanwhile
-      const fresh = await duplicates.reload();
-      if (fresh && findDuplicates(typed, fresh).some(d => d.sameCr)) return t('This company is already a client.', 'هذه الشركة عميل مسجل بالفعل.');
+  /** Staff who work in the service's department first; everyone when the department has no one */
+  const assignees = (serviceName: string) => {
+    const dept = departmentOfJob({ title: serviceName });
+    const team = staff.filter(s => s.departments.includes(dept));
+    return team.length ? team : staff;
+  };
 
-      const { data: created, error } = await supabase.from('clients').insert([{
-        company_name: company,
-        contact_person: client.contact.trim(),
-        cr_number: client.cr.trim() || null,
-        phone: phoneOf(client.phone) || null,
-        email: client.email.trim().toLowerCase() || null,
-        activity: client.service,
-        lead_id: linked?.id || null,
-        assigned_employee_id: user?.id || null,
-        ...sourceColumns(client.source),
-        source: 'sales',
-      }]).select('id').single();
-      if (error) return isReferralColumnError(error.message) ? REFERRAL_SQL_MESSAGE : error.message;
-      await ensureCompanyDocumentFolder(created.id, company);
+  /** Tells the person the work is now theirs, and the department head */
+  const noticeAssigned = async (employeeId: string, workIdSaved: string, serviceName: string, company: string, fee: number) => {
+    await sendWorkNotices([{
+      recipientId: employeeId,
+      serviceId: workIdSaved,
+      title: t('New work assigned to you', 'تم تكليفك بعمل جديد'),
+      message: `${serviceName} — ${company}${fee ? `. ${t('Fee', 'الأتعاب')}: OMR ${fee.toFixed(3)}` : ''}. ${t('Assigned by', 'أسندها')} ${myName}`,
+    }]);
+  };
 
-      const problems: string[] = [];
-      if (linked) {
-        const failed = await saveLead(linked, { stage: 'won', clientId: created.id, value: fee });
-        if (failed) problems.push(`${t('lead not updated', 'لم تحدث الفرصة')}: ${failed}`);
+  /**
+   * The deal's work for this client: the client's open work for the same service when there is one
+   * (made earlier from the DSR or by CRM), otherwise a new one. Never two works for one service.
+   */
+  const workForDeal = async (clientId: string, company: string, serviceName: string, fee: number, employeeId: string, linked?: Lead) => {
+    const { data: existing } = await supabase.from('services').select('id, title, status, employee_id').eq('client_id', clientId).limit(500);
+    const key = workKey(serviceName);
+    // only an open work: a finished one is an earlier job (e.g. last quarter), so this deal gets its own
+    const same = (existing || []).find((w: any) => !workDone(w.status) && workKey(w.title) === key);
+    if (same) {
+      if (employeeId && !same.employee_id) {
+        const { error } = await supabase.from('services').update({ employee_id: employeeId, updated_at: new Date().toISOString() }).eq('id', same.id);
+        if (!error) await noticeAssigned(employeeId, same.id, serviceName, company, fee);
       }
-      // an older lead may name a service that is not on the list: keep the lead's department
-      const found = departmentOfJob({ title: client.service, department_id: linked?.raw.department_id });
-      const department = SERVICE_DEPARTMENT_IDS.includes(found) ? found : null;
-      const basic = {
-        client_id: created.id,
-        title: client.service,
-        description: `${client.service} for ${company}`,
-        department_id: department,
-        budget: fee,
-        status: 'pending',
-      };
-      let work = await supabase.from('services').insert([{ ...basic, charge_amount: fee, duration_type: 'one_time' }]);
-      // an older database may not have the fee columns
-      if (work.error && /charge_amount|duration_type/.test(work.error.message)) work = await supabase.from('services').insert([basic]);
-      if (work.error) problems.push(`${t('work not created', 'لم ينشأ العمل')}: ${work.error.message}`);
+      return { id: same.id as string, created: false, error: '' };
+    }
+    // an older lead may name a service that is not on the list: keep the lead's department
+    const found = departmentOfJob({ title: serviceName, department_id: linked?.raw.department_id });
+    const department = SERVICE_DEPARTMENT_IDS.includes(found) ? found : null;
+    const basic: Record<string, unknown> = {
+      client_id: clientId,
+      title: serviceName,
+      description: `${serviceName} for ${company}`,
+      department_id: department,
+      budget: fee,
+      status: 'pending',
+      ...(employeeId ? { employee_id: employeeId } : {}),
+      ...(user?.id ? { assigned_by: user.id } : {}),
+    };
+    let work = await supabase.from('services').insert([{ ...basic, charge_amount: fee, duration_type: 'one_time' }]).select('id').maybeSingle();
+    // an older database may not have the fee or assigned-by columns
+    if (work.error && /charge_amount|duration_type|assigned_by/.test(work.error.message)) {
+      const { assigned_by, ...plain } = basic;
+      work = await supabase.from('services').insert([plain]).select('id').maybeSingle();
+    }
+    if (work.error || !work.data) return { id: '', created: false, error: work.error?.message || 'unknown error' };
+    if (employeeId) await noticeAssigned(employeeId, work.data.id, serviceName, company, fee);
+    return { id: work.data.id as string, created: true, error: '' };
+  };
+
+  /** What happens after the client is known (new or existing): work, billing record, lead won, notices */
+  const finishDeal = async (clientId: string, company: string, form: NonNullable<typeof client>, linked?: Lead): Promise<string> => {
+    const fee = Number(form.value) || 0;
+    const problems: string[] = [];
+    const work = await workForDeal(clientId, company, form.service, fee, form.employeeId, linked);
+    if (work.error) problems.push(`${t('work not created', 'لم ينشأ العمل')}: ${work.error}`);
+    if (linked) {
+      const failed = await saveLead(linked, { stage: 'won', clientId, value: fee, workIds: work.id ? [work.id] : undefined });
+      if (failed) problems.push(`${t('lead not updated', 'لم تحدث الفرصة')}: ${failed}`);
+    }
+    // the billing record goes with a new work only, so a reused work is not billed twice
+    if (work.created) {
       const job = await supabase.from('client_jobs').insert([{
-        client_id: created.id,
-        service_type: client.service,
+        client_id: clientId,
+        service_type: form.service,
         billing_type: 'one_time',
         status: 'pending',
         amount: fee,
@@ -490,16 +510,91 @@ export default function FieldSalesPortal() {
         description: `Registered by ${myName}`,
       }]);
       if (job.error) problems.push(`${t('billing record not saved', 'لم يحفظ سجل الفوترة')}: ${job.error.message}`);
+    }
+    await sendWorkNotices(staff
+      .filter(s => (s.roles.includes('crm') || s.roles.includes('manager')) && s.id !== user?.id && s.id !== form.employeeId)
+      .map(s => ({ recipientId: s.id, title: t('New client from sales', 'عميل جديد من المبيعات'), message: `${company} · ${form.service} · ${myName}` })));
+    if (!form.employeeId) await notifyHeadsOfServices([form.service], t('New work to assign', 'عمل جديد بحاجة لإسناد'), `${form.service} — ${company}`);
+    return problems.length ? `${t('Saved, but', 'تم الحفظ، لكن')} ${problems.join('; ')}` : '';
+  };
 
-      const staff = await loadStaff().catch(() => []);
-      await sendWorkNotices(staff
-        .filter(s => (s.roles.includes('crm') || s.roles.includes('manager')) && s.id !== user?.id)
-        .map(s => ({ recipientId: s.id, title: t('New client from sales', 'عميل جديد من المبيعات'), message: `${company} · ${client.service} · ${myName}` })));
-      await notifyHeadsOfServices([client.service], t('New work to assign', 'عمل جديد بحاجة لإسناد'), `${client.service} — ${company}`);
+  const formProblem = (form: NonNullable<typeof client>, needContact: boolean) => {
+    if (!form.company.trim() || (needContact && !form.contact.trim()) || !form.service || !(Number(form.value) > 0)) {
+      return t('Enter the company, contact person, service and contract value.', 'أدخل الشركة والشخص المسؤول والخدمة وقيمة العقد.');
+    }
+    return sourceError(form.source, isAr);
+  };
 
-      return problems.length ? `${t('Client saved, but', 'تم حفظ العميل، لكن')} ${problems.join('; ')}` : '';
-    }, t(`${company} is registered. CRM will assign the work.`, `تم تسجيل ${company}. سيقوم CRM بإسناد العمل.`));
+  const doneText = (company: string, employeeId: string) => employeeId
+    ? t(`${company} is registered and the work is assigned to ${names[employeeId] || ''}.`, `تم تسجيل ${company} وإسناد العمل إلى ${names[employeeId] || ''}.`)
+    : t(`${company} is registered. CRM will assign the work.`, `تم تسجيل ${company}. سيقوم CRM بإسناد العمل.`);
+
+  const register = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client) return;
+    const company = client.company.trim();
+    const problem = formProblem(client, true);
+    if (problem) {
+      say(false, problem);
+      return;
+    }
+    const form = client;
+    const linked = leads.find(l => l.id === form.leadId);
+    const ok = await run(async () => {
+      // Checked again with a fresh list: someone may have added this client meanwhile
+      const fresh = await duplicates.reload();
+      if (fresh && findDuplicates(typed, fresh).some(d => d.sameCr)) return t('This company is already a client. Press "Same client, use it".', 'هذه الشركة عميل مسجل بالفعل. اضغط "نفس العميل، استخدمه".');
+
+      const { data: created, error } = await supabase.from('clients').insert([{
+        company_name: company,
+        contact_person: form.contact.trim(),
+        cr_number: form.cr.trim() || null,
+        phone: phoneOf(form.phone) || null,
+        email: form.email.trim().toLowerCase() || null,
+        activity: form.service,
+        lead_id: linked?.id || null,
+        assigned_employee_id: user?.id || null,
+        ...sourceColumns(form.source),
+        source: 'sales',
+      }]).select('id').single();
+      if (error) return isReferralColumnError(error.message) ? REFERRAL_SQL_MESSAGE : error.message;
+      await ensureCompanyDocumentFolder(created.id, company);
+      return finishDeal(created.id, company, form, linked);
+    }, doneText(company, form.employeeId));
     if (ok) setClient(null);
+  };
+
+  /** The company is already a client (e.g. added from the DSR): win the lead on that client, no second client or work */
+  const pickExistingClient = async (found: ExistingClient) => {
+    if (!client) return;
+    const form = client;
+    const problem = formProblem(form, false);
+    if (problem) {
+      say(false, problem);
+      return;
+    }
+    const company = found.company_name || found.contact_person || form.company.trim();
+    if (!window.confirm(t(
+      `Use the existing client "${company}"?\n\nNo new client is added. Its open ${form.service} work is used if it has one.`,
+      `استخدام العميل الحالي "${company}"؟\n\nلن يُضاف عميل جديد. يُستخدم عمل ${form.service} المفتوح إن وجد.`,
+    ))) return;
+    const linked = leads.find(l => l.id === form.leadId);
+    const ok = await run(async () => {
+      if (found.is_archived) await supabase.from('clients').update({ is_archived: false }).eq('id', found.id);
+      return finishDeal(found.id, company, form, linked);
+    }, doneText(company, form.employeeId));
+    if (ok) setClient(null);
+  };
+
+  /** Give an open work to a person, or change who does it */
+  const assignWork = async (w: any, employeeId: string): Promise<string> => {
+    if (!employeeId || employeeId === w.employee_id) return '';
+    const { data, error } = await supabase.from('services')
+      .update({ employee_id: employeeId, updated_at: new Date().toISOString() }).eq('id', w.id).select('id');
+    if (error) return error.message;
+    if (!data?.length) return t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.');
+    await noticeAssigned(employeeId, w.id, w.title, w.client_label || '', Number(w.charge_amount || w.budget) || 0);
+    return '';
   };
 
   const gps = (use: (value: string) => void) => {
@@ -1021,7 +1116,7 @@ export default function FieldSalesPortal() {
       )}
 
       {workShown && (
-        <Modal title={workShown.title} isAr={isAr} onClose={() => { setWorkId(''); setCancelAsk(false); }}>
+        <Modal title={workShown.title} isAr={isAr} onClose={() => { setWorkId(''); setCancelAsk(false); setAssignTo(''); }}>
           <dl className="grid gap-x-3 gap-y-1.5 text-xs sm:grid-cols-[8.5rem_minmax(0,1fr)]">
             {([
               [t('Client', 'العميل'), workShown.client_label],
@@ -1041,7 +1136,22 @@ export default function FieldSalesPortal() {
             ))}
           </dl>
           {!workDone(workShown.status) && (
-            <div className="mt-4 border-t border-gray-100 pt-3">
+            <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3">
+              <label className="block min-w-[12rem] flex-1 text-[11px] font-bold text-gray-500">
+                {workShown.employee_id ? t('Change who does it', 'تغيير المنفذ') : t('Assign to', 'إسناد إلى')}
+                <select value={assignTo || workShown.employee_id || ''} onChange={e => setAssignTo(e.target.value)} className={`${FIELD} mt-1`}>
+                  <option value="" disabled>{t('Choose a person', 'اختر موظفاً')}</option>
+                  {assignees(workShown.title).map(s => <option key={s.id} value={s.id}>{s.name}{s.isHead ? t(' (head)', ' (رئيس القسم)') : ''}</option>)}
+                </select>
+              </label>
+              <button type="button" className={PRIMARY} disabled={busy || !assignTo || assignTo === workShown.employee_id}
+                onClick={async () => { if (await run(() => assignWork(workShown, assignTo), t('Work assigned. The person was notified.', 'تم إسناد العمل وإشعار الموظف.'))) setAssignTo(''); }}>
+                <UserCheck size={13} />{t('Save', 'حفظ')}
+              </button>
+            </div>
+          )}
+          {!workDone(workShown.status) && (
+            <div className="mt-3 border-t border-gray-100 pt-3">
               {cancelAsk ? (
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-gray-700">
                   <span>{t('Cancel this work? It is hidden, not deleted.', 'إلغاء هذا العمل؟ سيتم إخفاؤه وليس حذفه.')}</span>
@@ -1074,7 +1184,7 @@ export default function FieldSalesPortal() {
       {client && (
         <Modal title={t('Register client', 'تسجيل عميل')} isAr={isAr} onClose={() => setClient(null)}>
           <form onSubmit={register} noValidate className="grid gap-3 sm:grid-cols-2">
-            <div className="sm:col-span-2"><DuplicateList isAr={isAr} matches={duplicates.matches} unavailable={duplicates.unavailable} onOpen={openExisting} /></div>
+            <div className="sm:col-span-2"><DuplicateList isAr={isAr} matches={duplicates.matches} unavailable={duplicates.unavailable} onOpen={openExisting} onUse={pickExistingClient} /></div>
             {message && !message.ok && <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900 sm:col-span-2">{message.text}</p>}
             {label(t('Company name *', 'اسم الشركة *'), <input value={client.company} onChange={e => setClient({ ...client, company: e.target.value })} className={FIELD} />)}
             {label(t('Contact person *', 'الشخص المسؤول *'), <input value={client.contact} onChange={e => setClient({ ...client, contact: e.target.value })} className={FIELD} />)}
@@ -1085,6 +1195,12 @@ export default function FieldSalesPortal() {
             {label(t('Email', 'البريد الإلكتروني'), <input type="email" value={client.email} onChange={e => setClient({ ...client, email: e.target.value })} className={FIELD} />)}
             <div className="text-[11px] font-bold text-gray-500">{t('Service *', 'الخدمة *')}<div className="mt-1">{serviceField(client.service, name => setClient(c => c && { ...c, service: name }))}</div></div>
             {label(t('Contract value (OMR) *', 'قيمة العقد (ر.ع) *'), <input type="number" min="0" step="0.001" value={client.value} onChange={e => setClient({ ...client, value: e.target.value })} className={FIELD} />)}
+            {label(t('Assign the work to', 'إسناد العمل إلى'), (
+              <select value={client.employeeId} onChange={e => setClient({ ...client, employeeId: e.target.value })} className={FIELD}>
+                <option value="">{t('Not now (CRM assigns it)', 'ليس الآن (يسنده CRM)')}</option>
+                {assignees(client.service).map(s => <option key={s.id} value={s.id}>{s.name}{s.isHead ? t(' (head)', ' (رئيس القسم)') : ''}</option>)}
+              </select>
+            ), true)}
             <div className="sm:col-span-2"><ClientSourceFields isAr={isAr} value={client.source} onChange={source => setClient(c => c && { ...c, source })} /></div>
             <button type="submit" className={`${PRIMARY} sm:col-span-2`} disabled={busy || sameCr}>{t('Register client', 'تسجيل العميل')}</button>
           </form>

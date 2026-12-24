@@ -99,9 +99,11 @@ interface Props {
   matches: Duplicate[];
   unavailable: boolean;
   onOpen: (client: ExistingClient) => void;
+  /** When given: the deal is saved on this existing client instead of adding a new one */
+  onUse?: (client: ExistingClient) => void;
 }
 
-export function DuplicateList({ isAr, matches, unavailable, onOpen }: Props) {
+export function DuplicateList({ isAr, matches, unavailable, onOpen, onUse }: Props) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
   if (unavailable) {
     return <p className="text-[11px] font-bold text-amber-700">{t('The duplicate check could not run. Search the client list before saving.', 'تعذر التحقق من التكرار. ابحث في قائمة العملاء قبل الحفظ.')}</p>;
@@ -135,12 +137,20 @@ export function DuplicateList({ isAr, matches, unavailable, onOpen }: Props) {
               </span>
               <span className="block text-[11px] text-gray-500">{reasons(d)}{d.client.cr_number ? <> · <bdi>CR {d.client.cr_number}</bdi></> : null}</span>
             </span>
-            <button type="button" onClick={() => onOpen(d.client)} className="shrink-0 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11px] font-black text-[#800000] hover:bg-red-50 cursor-pointer">
-              {d.client.is_archived ? t('Restore and open', 'استعادة وفتح') : t('Open this client', 'فتح العميل')}
-            </button>
+            <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
+              {onUse && (
+                <button type="button" onClick={() => onUse(d.client)} className="rounded-lg bg-[#A11212] px-2.5 py-1.5 text-[11px] font-black text-white hover:bg-[#8a0f0f] cursor-pointer">
+                  {t('Same client, use it', 'نفس العميل، استخدمه')}
+                </button>
+              )}
+              <button type="button" onClick={() => onOpen(d.client)} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11px] font-black text-[#800000] hover:bg-red-50 cursor-pointer">
+                {d.client.is_archived ? t('Restore and open', 'استعادة وفتح') : t('Open this client', 'فتح العميل')}
+              </button>
+            </span>
           </li>
         ))}
       </ul>
+      {onUse && <p className="mt-2 text-[11px] text-gray-700">{t('Same company? Press "Same client, use it": no second client or work is added.', 'نفس الشركة؟ اضغط "نفس العميل، استخدمه": لن يُضاف عميل أو عمل ثانٍ.')}</p>}
       {!blocked && <p className="mt-2 text-[11px] text-amber-900">{t('If it is a different client, you can still save.', 'إذا كان عميلاً مختلفاً، يمكنك الحفظ.')}</p>}
     </div>
   );
