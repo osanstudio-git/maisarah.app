@@ -35,3 +35,25 @@ export function keptEventToBook(): string | null {
     return null;
   }
 }
+
+const INVITE_KEY = 'maisarah_club_invite';
+const INVITE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** A member's invite code from an invite link, kept so it still counts if the friend joins later */
+export function keepInviteCode(code?: string) {
+  try {
+    if (code) localStorage.setItem(INVITE_KEY, JSON.stringify({ code, at: Date.now() }));
+  } catch { /* private mode: the link still carries the code */ }
+}
+
+export function keptInviteCode(): string | undefined {
+  try {
+    const kept = JSON.parse(localStorage.getItem(INVITE_KEY) || 'null');
+    return kept && Date.now() - kept.at < INVITE_KEEP_MS ? kept.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The invite link of a member */
+export const inviteLink = (code: string) => `${window.location.origin}/business-club?ref=${encodeURIComponent(code)}`;

@@ -8,6 +8,7 @@ import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGr
 import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
 import { waLink } from '../../utils/whatsapp';
+import { keepInviteCode, keptInviteCode } from '../../utils/clubSignIn';
 import { CATEGORIES, labelOf } from '../../components/crm/club/shared';
 
 interface ClubAnnouncement {
@@ -84,7 +85,10 @@ export const BusinessClubLanding = () => {
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const [searchParams] = useSearchParams();
-  const refCode = searchParams.get('ref') || undefined;
+  // The invite code of the link, or one kept from an earlier visit (so a later join still counts)
+  const linkRef = searchParams.get('ref') || undefined;
+  const refCode = linkRef || keptInviteCode();
+  useEffect(() => keepInviteCode(linkRef), [linkRef]);
 
   const { routeWhatsApp } = useWhatsAppRouter();
 

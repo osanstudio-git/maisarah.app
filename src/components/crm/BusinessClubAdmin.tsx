@@ -109,6 +109,14 @@ export const BusinessClubAdmin = () => {
   const upcoming = events.filter(e => e.status !== 'cancelled' && !isPastEvent(e));
   const past = events.filter(e => e.status === 'cancelled' || isPastEvent(e)).reverse();
   const newMembers = members.filter(isNewMember);
+  // Invites: who brought whom
+  const nameOf = (id?: string | null) => (id ? members.find(m => m.id === id)?.full_name || '' : '');
+  const inviteCount = new Map<string, number>();
+  members.forEach(m => { if (m.referred_by) inviteCount.set(m.referred_by, (inviteCount.get(m.referred_by) || 0) + 1); });
+  const topInviters = members
+    .filter(m => inviteCount.has(m.id))
+    .sort((a, b) => (inviteCount.get(b.id) || 0) - (inviteCount.get(a.id) || 0))
+    .slice(0, 5);
 
   const query = deferredSearch.trim().toLowerCase();
   const shownMembers = members.filter(m => {
@@ -131,6 +139,8 @@ export const BusinessClubAdmin = () => {
       Client: m.client_id ? 'Yes' : 'No',
       Status: m.status,
       Points: m.loyalty_points || 0,
+      'Invited by': nameOf(m.referred_by),
+      'Friends invited': inviteCount.get(m.id) || 0,
       'Events booked': activeBookings.filter(b => b.member_id === m.id).length,
       'Events attended': activeBookings.filter(b => b.member_id === m.id && b.status === 'attended').length,
       Joined: formatDate(m.joined_date || m.created_at),
@@ -274,6 +284,24 @@ export const BusinessClubAdmin = () => {
                 </ul>
               )}
             </section>
+            {topInviters.length > 0 && (
+              <section className="lg:col-span-2">
+                <h3 className="mb-2 text-sm font-semibold text-gray-900">{L('Top inviters', 'الأكثر دعوة')}</h3>
+                <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+                  {topInviters.map(m => (
+                    <li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                      <button type="button" onClick={() => setMemberId(m.id)} className="min-w-0 text-start cursor-pointer">
+                        <span className="block truncate text-sm font-medium text-gray-900 hover:underline">{m.full_name}</span>
+                        <span className="block truncate text-xs text-gray-500">{m.company_name || m.email}</span>
+                      </button>
+                      <span className="shrink-0 text-sm text-gray-700">
+                        <b>{inviteCount.get(m.id)}</b> {L('joined', 'انضموا')} · {(m.loyalty_points || 0).toLocaleString()} {L('points', 'نقطة')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <section>
               <h3 className="mb-2 text-sm font-semibold text-gray-900">{L('Next events', 'الفعاليات القادمة')}</h3>
               {upcoming.length === 0 ? (
@@ -317,6 +345,7 @@ export const BusinessClubAdmin = () => {
                       <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">{L('Joined', 'انضم')}</th>
                       <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">{L('Type', 'النوع')}</th>
                       <th className="hidden px-4 py-2.5 text-start font-medium sm:table-cell">{L('Points', 'النقاط')}</th>
+                      <th className="hidden px-4 py-2.5 text-start font-medium lg:table-cell">{L('Invites', 'الدعوات')}</th>
                       <th className="px-4 py-2.5" />
                     </tr>
                   </thead>
@@ -328,12 +357,14 @@ export const BusinessClubAdmin = () => {
                             {m.full_name} {m.status !== 'active' && <Badge tone="red">{L('Suspended', 'موقوف')}</Badge>}
                           </p>
                           <p className="text-xs text-gray-500">{m.company_name || m.email}</p>
+                          {m.referred_by && <p className="text-xs text-gray-400">{L('Invited by', 'بدعوة من')} {nameOf(m.referred_by) || '—'}</p>}
                         </td>
                         <td className="hidden px-4 py-3 text-gray-600 md:table-cell">{formatDate(m.joined_date || m.created_at)}</td>
                         <td className="hidden px-4 py-3 md:table-cell">
                           <Badge tone={m.client_id ? 'blue' : 'gray'}>{m.client_id ? L('Client', 'عميل') : L('Not a client yet', 'ليس عميلاً')}</Badge>
                         </td>
                         <td className="hidden px-4 py-3 text-gray-600 sm:table-cell">{(m.loyalty_points || 0).toLocaleString()}</td>
+                        <td className="hidden px-4 py-3 text-gray-600 lg:table-cell">{inviteCount.get(m.id) || 0}</td>
                         <td className="px-4 py-3 text-end">
                           {welcome(m) && (
                             <a href={welcome(m)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className={whatsAppButton} title="WhatsApp">
@@ -420,7 +451,7 @@ export const BusinessClubAdmin = () => {
       </div>
 
       {selectedMember && (
-        <MemberPanel member={selectedMember} bookings={bookings} events={events} isAr={isAr} onClose={() => setMemberId('')} onChanged={done} />
+        <MemberPanel member={selectedMember} bookings={bookings} events={events} members={members} isAr={isAr} onClose={() => setMemberId('')} onChanged={done} />
       )}
       {attendanceEvent && (
         <AttendanceModal event={attendanceEvent} bookings={bookings} members={members} isAr={isAr} onClose={() => setAttendanceId('')} onChanged={() => void load()} />

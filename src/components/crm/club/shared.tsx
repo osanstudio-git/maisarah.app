@@ -14,6 +14,9 @@ export interface ClubMember {
   phone?: string | null;
   interest?: string | null;
   loyalty_points: number;
+  referral_code?: string | null;
+  /** The member who invited this one */
+  referred_by?: string | null;
   status: 'active' | 'suspended' | 'cancelled';
   joined_date?: string | null;
   created_at: string;

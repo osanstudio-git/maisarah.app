@@ -6,7 +6,9 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
 import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
-import { Lock, Mail, AlertTriangle, CheckCircle2, X, KeyRound } from 'lucide-react';
+import { Lock, Mail, AlertTriangle, CheckCircle2, X, KeyRound, Sparkles, Download } from 'lucide-react';
+import { keptInviteCode } from '../../utils/clubSignIn';
+import { isInstalledApp } from '../../utils/pwa';
 
 // The emailed reset link must work on any phone or computer. The app's normal ("pkce") links only
 // work in the browser that asked for them, so the request is sent through a client of its own.
@@ -176,6 +178,25 @@ const Login = () => {
             {isAr ? 'انضم مجاناً' : 'Join free'}
           </button>
         </p>
+        {/* Anyone can look at the club first, without an account */}
+        <button
+          type="button"
+          onClick={() => navigate('/business-club')}
+          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-red-50 px-4 text-sm font-bold text-brand-dark transition-colors hover:bg-red-100 cursor-pointer"
+        >
+          <Sparkles size={17} />
+          {isAr ? 'استكشف نادي الأعمال (بدون تسجيل دخول)' : 'Explore the Business Club (no sign-in)'}
+        </button>
+        {!isInstalledApp() && (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('show-install-prompt'))}
+            className="mx-auto mt-3 flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900 cursor-pointer"
+          >
+            <Download size={13} />
+            {isAr ? 'تثبيت التطبيق على هاتفك (iPhone و Android)' : 'Install the app on your phone (iPhone & Android)'}
+          </button>
+        )}
       </div>
 
       <ClubInboundRegisterModal
@@ -184,6 +205,7 @@ const Login = () => {
         initialMode={codeModal || 'login'}
         initialEmail={email.trim() || undefined}
         afterSignInPath={codeModal === 'join' ? '/client' : '/login'}
+        referralCode={keptInviteCode()}
       />
 
       {showForgotModal && (

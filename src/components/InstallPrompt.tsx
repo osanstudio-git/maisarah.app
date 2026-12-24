@@ -15,6 +15,8 @@ export const InstallPrompt = () => {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const iosHelp = isIos() && !deferredPrompt;
+  // Opened by the "Install the app" link where the browser has no install window to offer
+  const menuHelp = !iosHelp && !deferredPrompt;
 
   const close = () => {
     localStorage.setItem(DISMISSED_KEY, String(Date.now()));
@@ -83,8 +85,14 @@ export const InstallPrompt = () => {
           </h4>
           {iosHelp ? (
             <p className="text-[11px] text-gray-500 font-medium leading-snug mt-0.5">
-              {isAr ? 'اضغط زر المشاركة' : 'Tap Share'} <Share size={12} className="inline -mt-0.5" />{' '}
-              {isAr ? 'ثم «إضافة إلى الشاشة الرئيسية».' : 'then "Add to Home Screen".'}
+              {isAr ? 'افتح الرابط في Safari، اضغط زر المشاركة' : 'Open in Safari, tap Share'} <Share size={12} className="inline -mt-0.5" />{' '}
+              {isAr ? 'ثم «إضافة إلى الشاشة الرئيسية» ثم «إضافة».' : 'then "Add to Home Screen", then "Add".'}
+            </p>
+          ) : menuHelp ? (
+            <p className="text-[11px] text-gray-500 font-medium leading-snug mt-0.5">
+              {isInstalledApp()
+                ? (isAr ? 'التطبيق مثبت بالفعل على هذا الجهاز.' : 'The app is already installed on this device.')
+                : (isAr ? 'افتح قائمة المتصفح ⋮ واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».' : 'Open the browser menu ⋮ and choose "Install app" or "Add to Home screen".')}
             </p>
           ) : (
             <p className="text-[11px] text-gray-400 font-medium leading-tight mt-0.5 truncate">
@@ -94,7 +102,7 @@ export const InstallPrompt = () => {
         </div>
 
         {/* Install Button (not available on iPhone and iPad) */}
-        {!iosHelp && <button
+        {!iosHelp && !menuHelp && <button
           onClick={handleInstallClick}
           className="bg-[#A11212] hover:bg-[#850e0e] text-white py-1.5 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer flex-shrink-0"
         >

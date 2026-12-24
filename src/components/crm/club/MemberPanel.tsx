@@ -11,19 +11,22 @@ interface Props {
   member: ClubMember;
   bookings: Booking[];
   events: ClubEvent[];
+  /** All members, to name who invited this one and whom they invited */
+  members?: ClubMember[];
   isAr: boolean;
   onClose: () => void;
   onChanged: (message: string) => void;
 }
 
 /** Everything about one member, in a side panel */
-export function MemberPanel({ member, bookings, events, isAr, onClose, onChanged }: Props) {
+export function MemberPanel({ member, bookings, events, members = [], isAr, onClose, onChanged }: Props) {
   const L = (en: string, ar: string) => (isAr ? ar : en);
   const navigate = useNavigate();
   const [points, setPoints] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const invited = members.filter(m => m.referred_by === member.id);
   const mine = bookings.filter(b => b.member_id === member.id && b.status !== 'cancelled');
   const attended = mine.filter(b => b.status === 'attended').length;
   const link = whatsAppLink(member.phone, L(
@@ -68,6 +71,8 @@ export function MemberPanel({ member, bookings, events, isAr, onClose, onChanged
     [L('WhatsApp', 'الواتساب'), <span dir="ltr">{member.phone || '—'}</span>],
     [L('Interested in', 'مهتم بـ'), member.interest || '—'],
     [L('Joined', 'تاريخ الانضمام'), formatDate(member.joined_date || member.created_at)],
+    [L('Invited by', 'بدعوة من'), members.find(m => m.id === member.referred_by)?.full_name || '—'],
+    [L('Friends invited', 'أصدقاء دعاهم'), invited.length ? invited.map(m => m.full_name).join(', ') : '0'],
   ];
 
   return (
