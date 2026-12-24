@@ -129,7 +129,7 @@ export const buildBusinessClubWelcomeEmailHtml = ({
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #64748b; font-weight: 700;">رصيد نقاط الترحيب (Bonus Points):</td>
-            <td style="padding: 6px 0; text-align: left; font-weight: 800; color: #16a34a;">+200 نقطة مكافأة (Welcome Bonus)</td>
+            <td style="padding: 6px 0; text-align: left; font-weight: 800; color: #16a34a;">+100 نقطة مكافأة (Welcome Bonus)</td>
           </tr>
         </table>
       </div>
@@ -220,9 +220,7 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
       const randDigits = Math.floor(1000 + Math.random() * 9000);
       membershipNumber = `MBC-${year}-${randDigits}`;
 
-      const validTiers = ['silver', 'gold', 'platinum'];
-      const rawTier = (memberTier || '').toLowerCase();
-      const safeTier = validTiers.includes(rawTier) ? rawTier : 'silver';
+      // Same welcome rule for every way of joining: 100 points, community level
 
       const { error: memberInsertErr } = await supabase
         .from('business_club_members')
@@ -235,8 +233,8 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
           company_name: companyName || null,
           email: cleanEmail,
           phone: phone || null,
-          member_tier: safeTier,
-          loyalty_points: 200, // 200 welcome bonus points
+          member_tier: 'community',
+          loyalty_points: 100,
           qr_code_token: `QR-${membershipNumber}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
           status: 'active'
         }]);
