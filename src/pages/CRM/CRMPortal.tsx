@@ -203,6 +203,10 @@ export default function CRMPortal() {
     () => (salesOnly ? allQuotations.filter(q => q.createdBy === me?.id || (!!q.leadId && myLeadIds.has(q.leadId))) : allQuotations),
     [salesOnly, allQuotations, me?.id, myLeadIds],
   );
+  // A sales person's own clients change with every convert, new client or new work: load them again
+  // whenever the clients are loaded again, so a client just made is not hidden until a page reload
+  const reloadScope = myScope.reload;
+  useEffect(() => { if (salesOnly) reloadScope(); }, [salesOnly, allClients, reloadScope]);
   const b2bPartnersList = useMemo(() => {
     if (!salesOnly) return allPartners;
     const linked = new Set(clients.map(c => c.b2b_partner_id).filter(Boolean));
@@ -2331,6 +2335,16 @@ This will add the client (if not already registered), tell the department head t
 
   // Client opened from the list (route: /crm/clients/:clientId)
   const selectedClientDetail = routeClientId ? clients.find(c => c.id === routeClientId) || null : null;
+  // A sales person opening a client that is on record but not (yet) in their list: check their list
+  // again once before saying no, since it may be older than the client
+  const clientOnRecord = routeClientId ? allClients.some(c => c.id === routeClientId) : false;
+  const recheckedFor = useRef('');
+  useEffect(() => {
+    if (!salesOnly || !routeClientId || selectedClientDetail || !clientOnRecord || recheckedFor.current === routeClientId) return;
+    recheckedFor.current = routeClientId;
+    reloadScope();
+  }, [salesOnly, routeClientId, selectedClientDetail, clientOnRecord, reloadScope]);
+  const checkingClient = salesOnly && !!routeClientId && !selectedClientDetail && clientOnRecord && (!myScope.ready || !myScope.fresh);
 
   const openAssignTasksForClient = (client: Client) => {
     setSelectedClientForCombo(client.id);
@@ -2411,7 +2425,13 @@ This will add the client (if not already registered), tell the department head t
         ) : (
           <div className="rounded-xl border border-gray-200 bg-white px-6 py-14 text-center">
             <Users size={28} className="mx-auto mb-3 text-gray-300" />
-            <p className="text-sm font-medium text-gray-700">{isAr ? 'لم يتم العثور على هذا العميل' : 'This client could not be found'}</p>
+            <p className="text-sm font-medium text-gray-700">
+              {checkingClient
+                ? (isAr ? 'جارٍ فتح العميل…' : 'Opening the client…')
+                : salesOnly && clientOnRecord
+                  ? (isAr ? 'هذا العميل تابع لمسؤول مبيعات آخر' : 'This client belongs to another sales person')
+                  : (isAr ? 'لم يتم العثور على هذا العميل' : 'This client could not be found')}
+            </p>
             <button
               type="button"
               onClick={() => navigate('/crm/clients')}

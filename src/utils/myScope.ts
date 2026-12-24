@@ -23,6 +23,10 @@ export function useMyScope(userId?: string | null, myName?: string) {
   const [chosen, setScopeState] = useState<Scope>(read);
   const [clientIds, setClientIds] = useState<Set<string>>(new Set());
   const [ready, setReady] = useState(false);
+  // Bumped to load the list again (after a convert, a new client or a new work)
+  const [version, setVersion] = useState(0);
+  const [loadedVersion, setLoadedVersion] = useState(-1);
+  const reload = useCallback(() => setVersion(v => v + 1), []);
   const scope: Scope = locked ? 'mine' : chosen;
   const mine = scope === 'mine';
 
@@ -50,9 +54,10 @@ export function useMyScope(userId?: string | null, myName?: string) {
       (fromMyLeads.data || []).forEach((l: any) => { if (l.converted_client_id) ids.add(l.converted_client_id); });
       setClientIds(ids);
       setReady(true);
+      setLoadedVersion(version);
     })();
     return () => { alive = false; };
-  }, [mine, userId]);
+  }, [mine, userId, version]);
 
   const isMyWork = useCallback(
     (w: any) => !!userId && (w.assigned_by === userId || (!!w.client_id && clientIds.has(w.client_id))),
@@ -66,7 +71,11 @@ export function useMyScope(userId?: string | null, myName?: string) {
   );
 
   return useMemo(
-    () => ({ scope, setScope, mine, locked, ready: ready || !mine, isMyWork, isMyClient, isMyLead }),
-    [scope, setScope, mine, locked, ready, isMyWork, isMyClient, isMyLead]
+    () => ({
+      scope, setScope, mine, locked, ready: ready || !mine, isMyWork, isMyClient, isMyLead, reload,
+      /** The newest reload has finished */
+      fresh: !mine || loadedVersion === version,
+    }),
+    [scope, setScope, mine, locked, ready, isMyWork, isMyClient, isMyLead, reload, loadedVersion, version]
   );
 }
