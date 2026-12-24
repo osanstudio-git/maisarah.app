@@ -844,7 +844,7 @@ export default function FieldSalesPortal() {
                       <div key={d.deal_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-xs">
                         <span className="min-w-0">
                           <span className="block truncate font-bold text-gray-900">{d.company || d.ref}</span>
-                          <span className="block text-gray-500">{[d.kind === 'quotation' ? d.ref : t('Lead', 'فرصة'), d.won_at ? dayOf(d.won_at) : ''].filter(Boolean).join(' · ')}</span>
+                          <span className="block text-gray-500">{[d.kind === 'quotation' ? d.ref : d.kind === 'work' ? `${t('Direct work', 'عمل مباشر')}: ${d.ref}` : t('Lead', 'فرصة'), d.won_at ? dayOf(d.won_at) : ''].filter(Boolean).join(' · ')}</span>
                         </span>
                         <span className="flex flex-wrap gap-x-3 tabular-nums">
                           <span className="text-gray-900">{omr(d.amount)}</span>

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 
-/** One won deal: an approved quotation, or a Won lead that has no approved quotation */
+/**
+ * One won deal: an approved quotation, a Won lead that has no approved quotation, or a direct work
+ * (a work the sales person assigned himself, with no quotation and no Won lead)
+ */
 export interface SalesDeal {
-  kind: 'quotation' | 'lead';
+  kind: 'quotation' | 'lead' | 'work';
   deal_id: string;
   ref: string;
   company: string;
