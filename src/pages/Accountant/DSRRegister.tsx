@@ -24,7 +24,7 @@ import ExtraServices from '../../components/dsr/ExtraServices';
 import PeriodGrid from '../../components/common/PeriodGrid';
 import { keepPeriod, nameWithPeriod, needsPeriod, periodMissing } from '../../utils/workPeriod';
 import { applyToGroup, extraServicesError, groupRows, groupTermsError, partsOf, saveExtraServiceLines, type ExtraService, type GroupedEntry } from '../../utils/dsrGroup';
-import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit } from '../../utils/dsrSync';
+import { dsrCollectedAmount, dsrCollectedDate, dsrCollectedProfit, dsrLineValue, dsrOwedAmount, dsrOwedProfit } from '../../utils/dsrSync';
 import PaymentReceiptModal from '../../components/crm/PaymentReceiptModal';
 import TallyInvoiceDialog from '../../components/accounts/TallyInvoiceDialog';
 import { DSRExcelImportModal } from '../../components/dsr/DSRExcelImportModal';
@@ -436,6 +436,7 @@ export default function DSRRegister() {
     let totalGross = 0;
     let totalGov = 0;
     let totalProfit = 0;
+    let unpaidProfit = 0;
     let totalPaidAmt = 0;
     let unpaidCount = 0;
     let totalInvoicesIssued = 0;
@@ -443,7 +444,9 @@ export default function DSRRegister() {
     let verifiedCount = 0;
 
     filteredEntries.forEach(e => {
-      totalGross += e.amount || 0;
+      // collected + still owed: a work paid in parts counts its price once, not once per payment line
+      totalGross += dsrLineValue(e);
+      unpaidProfit += dsrOwedProfit(e);
       totalGov += e.gov_fee || 0;
       // Profit and collected are counted on the money received (Unpaid work adds nothing yet)
       totalProfit += dsrCollectedProfit(e);
@@ -462,6 +465,7 @@ export default function DSRRegister() {
       totalGross,
       totalGov,
       totalProfit,
+      unpaidProfit,
       totalPaidAmt,
       unpaidCount,
       totalInvoicesIssued,
@@ -925,7 +929,11 @@ export default function DSRRegister() {
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
           <p className="text-xs text-gray-500 font-medium">{isAr ? 'صافي الأرباح' : 'Net Profit'}</p>
           <p className="text-xl font-bold text-purple-600 mt-1">OMR {kpis.totalProfit.toFixed(3)}</p>
-          <span className="text-xs text-purple-500">{isAr ? 'هامش ميسرة' : 'Net Margin'}</span>
+          <span className="text-xs text-purple-500">
+            {kpis.unpaidProfit > 0
+              ? (isAr ? `المحصل. المتوقع مع غير المدفوع: ${(kpis.totalProfit + kpis.unpaidProfit).toFixed(3)}` : `Collected. Expected with unpaid: ${(kpis.totalProfit + kpis.unpaidProfit).toFixed(3)}`)
+              : (isAr ? 'هامش ميسرة المحصل' : 'Collected margin')}
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
@@ -1300,7 +1308,7 @@ export default function DSRRegister() {
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 rounded-lg bg-gray-50 px-3 py-2 text-xs">
-                  <span><span className="block text-gray-400">{isAr ? 'المبلغ' : 'Amount'}</span><b className="text-gray-900">{e.amount.toFixed(3)}</b></span>
+                  <span><span className="block text-gray-400">{isAr ? 'المبلغ' : 'Amount'}</span><b className="text-gray-900">{e.amount.toFixed(3)}</b>{e.status === 'Partial' && dsrOwedAmount(e) > 0 && <span className="block text-[10px] font-bold text-amber-700">{isAr ? `من ${dsrLineValue(e).toFixed(3)}` : `of ${dsrLineValue(e).toFixed(3)}`}</span>}</span>
                   <span><span className="block text-gray-400">{isAr ? 'الحكومي' : 'Gov'}</span><b className="text-gray-700">{e.gov_fee.toFixed(3)}</b></span>
                   <span><span className="block text-gray-400">{isAr ? 'الربح' : 'Profit'}</span><b className="text-emerald-600">{e.profit.toFixed(3)}</b></span>
                 </div>
@@ -1430,6 +1438,11 @@ export default function DSRRegister() {
                     {/* Amount */}
                     <td className="px-3 py-2.5 text-end font-bold text-gray-900 border-e border-gray-200 whitespace-nowrap">
                       OMR {e.amount.toFixed(3)}
+                      {e.status === 'Partial' && dsrOwedAmount(e) > 0 && (
+                        <div className="mt-0.5 rounded bg-amber-50 px-1 text-[10px] font-bold text-amber-700">
+                          {isAr ? `الإجمالي ${dsrLineValue(e).toFixed(3)} · متبقي ${dsrOwedAmount(e).toFixed(3)}` : `Total ${dsrLineValue(e).toFixed(3)} · Bal ${dsrOwedAmount(e).toFixed(3)}`}
+                        </div>
+                      )}
                     </td>
 
                     {/* Gov Fee */}

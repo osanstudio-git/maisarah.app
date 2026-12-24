@@ -16,7 +16,7 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { debounce } from '../../utils/debounce';
-import {
+import { dsrLineValue, dsrOwedAmount, dsrOwedProfit,
   getDSREntries, saveDSREntries, addDSREntry, updateDSREntry, updateDSREntryAsync, deleteDSREntry, syncDSRToCloud, fetchCloudDSREntries,
   getLocalTodayDate, getLocalDateFromTimestamp, getDSRDateRange, generateUUID, type DSREntry
 } from '../../utils/dsrSync';
@@ -329,14 +329,13 @@ export default function EmployeeDSR() {
     let verifiedCount = 0;
 
     filteredEntries.forEach(e => {
-      const contractAmt = e.total_agreed_amount || e.amount || 0;
-      totalGross += contractAmt;
+      // collected + still owed: a work paid in parts counts its price once, not once per payment line
+      totalGross += dsrLineValue(e);
       totalGov += e.gov_fee || 0;
       totalProfit += dsrCollectedProfit(e);
       totalPaidAmt += dsrCollectedAmount(e);
-      const bal = e.remaining_balance !== undefined ? e.remaining_balance : (e.status === 'Paid' ? 0 : e.amount);
-      totalReceivables += bal;
-      if (e.status !== 'Paid') unpaidProfit += Math.max(0, bal - (e.status === 'Unpaid' ? Number(e.gov_fee || 0) : 0));
+      totalReceivables += dsrOwedAmount(e);
+      unpaidProfit += dsrOwedProfit(e);
       if (e.status === 'Unpaid' || (e.remaining_balance && e.remaining_balance > 0)) unpaidCount += 1;
       if (e.verified_by_accountant) verifiedCount += 1;
     });
@@ -895,13 +894,11 @@ Cancel = add "${finalCompanyName}" as a new client`
 
         <div className="bg-white p-4 rounded-xl border border-gray-200">
           <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{isAr ? 'صافي أرباح ميسرة' : 'Net Margin'}</p>
-          <p className="text-xl font-bold text-purple-600 mt-1">
-            OMR {(statusFilter === 'all' || statusFilter === 'Unpaid' ? kpis.totalProfit + kpis.unpaidProfit : kpis.totalProfit).toFixed(3)}
-          </p>
+          <p className="text-xl font-bold text-purple-600 mt-1">OMR {kpis.totalProfit.toFixed(3)}</p>
           <span className="text-xs text-purple-500">
-            {(statusFilter === 'all' || statusFilter === 'Unpaid') && kpis.unpaidProfit > 0
-              ? (isAr ? `شامل غير المدفوع. المحصل: ${kpis.totalProfit.toFixed(3)}` : `Including unpaid. Collected: ${kpis.totalProfit.toFixed(3)}`)
-              : (isAr ? 'بعد الرسوم الحكومية' : 'After government fees')}
+            {kpis.unpaidProfit > 0
+              ? (isAr ? `المحصل. المتوقع مع غير المدفوع: ${(kpis.totalProfit + kpis.unpaidProfit).toFixed(3)}` : `Collected. Expected with unpaid: ${(kpis.totalProfit + kpis.unpaidProfit).toFixed(3)}`)
+              : (isAr ? 'المحصل، بعد الرسوم الحكومية' : 'Collected, after government fees')}
           </span>
         </div>
 
@@ -1267,9 +1264,11 @@ Cancel = add "${finalCompanyName}" as a new client`
                   {/* Amount & Remaining Balance */}
                   <td className="px-3 py-2.5 text-end font-bold text-gray-900 whitespace-nowrap">
                     <div>OMR {e.amount.toFixed(3)}</div>
-                    {e.remaining_balance && e.remaining_balance > 0 ? (
+                    {e.status === 'Partial' && dsrOwedAmount(e) > 0 ? (
                       <div className="text-[10px] text-amber-700 font-bold bg-amber-50 rounded px-1 mt-0.5">
-                        {isAr ? `متبقي: ${e.remaining_balance.toFixed(3)}` : `Bal: ${e.remaining_balance.toFixed(3)}`}
+                        {isAr
+                          ? `الإجمالي ${dsrLineValue(e).toFixed(3)} · متبقي ${dsrOwedAmount(e).toFixed(3)}`
+                          : `Total ${dsrLineValue(e).toFixed(3)} · Bal ${dsrOwedAmount(e).toFixed(3)}`}
                       </div>
                     ) : null}
                   </td>

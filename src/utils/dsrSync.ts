@@ -1397,3 +1397,14 @@ export function dsrOwedAmount(d: Pick<DSREntry, 'status' | 'amount' | 'paid_amou
   }
   return 0;
 }
+
+/**
+ * Money of one line for the totals: what was collected plus what is still owed. A work paid in parts
+ * has a line per payment and only the newest keeps the balance, so the work's price is counted once.
+ */
+export const dsrLineValue = (d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'remaining_balance' | 'total_agreed_amount'>) =>
+  dsrCollectedAmount(d) + dsrOwedAmount(d);
+
+/** Margin still to come on a line: what is owed, less the government fee when nothing is paid yet */
+export const dsrOwedProfit = (d: Pick<DSREntry, 'status' | 'amount' | 'paid_amount' | 'remaining_balance' | 'total_agreed_amount' | 'gov_fee'>) =>
+  Math.max(0, dsrOwedAmount(d) - (d.status === 'Unpaid' ? Number(d.gov_fee || 0) : 0));
