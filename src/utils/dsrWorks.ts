@@ -13,6 +13,27 @@ export function workKey(service: string): string {
     .trim();
 }
 
+/**
+ * One filter choice per service, whatever the letter case or period ("Feasibility study",
+ * "Feasibility Study", "VAT Return — Q1 2026" and "— Q2" become one choice each).
+ * `key` is matched with workKey(entry.service); `label` is the spelling used most.
+ */
+export function serviceFilterOptions(services: string[]): { key: string; label: string }[] {
+  const byKey = new Map<string, Map<string, number>>();
+  for (const s of services) {
+    const key = workKey(s);
+    if (!key) continue;
+    const spellings = byKey.get(key) || new Map<string, number>();
+    const label = baseTitle(s);
+    spellings.set(label, (spellings.get(label) || 0) + 1);
+    byKey.set(key, spellings);
+  }
+  return Array.from(byKey, ([key, spellings]) => ({
+    key,
+    label: Array.from(spellings).sort((a, b) => b[1] - a[1])[0][0],
+  })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
 function baseTitle(service: string): string {
   return (service || '').replace(/\s+[—–-]\s+.*$/, '').replace(/\s*\(.*\)\s*$/, '').trim() || service;
 }

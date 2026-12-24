@@ -2,7 +2,7 @@ import TaxPeriodFields from '../../components/common/TaxPeriodFields';
 import { taxServiceKind, taxPeriodSuffix, defaultTaxYear } from '../../utils/taxPeriod';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ensureWorkForDSR } from '../../utils/dsrWorks';
+import { ensureWorkForDSR, serviceFilterOptions, workKey } from '../../utils/dsrWorks';
 import WorkLinkSelect from '../../components/common/WorkLinkSelect';
 import { afterSaleLinked, mayAddUnpaidSale, offerToRemoveUnpaidLine } from '../../utils/workPayment';
 import { useTranslation } from 'react-i18next';
@@ -246,10 +246,8 @@ export default function EmployeeDSR() {
   }, [loadData, scopeEntries]);
 
   // Unique service titles for filter
-  const uniqueServices = useMemo(() => {
-    const set = new Set(entries.map(e => e.service).filter(Boolean));
-    return Array.from(set);
-  }, [entries]);
+  // one choice per service, whatever the letter case or period of each line
+  const uniqueServices = useMemo(() => serviceFilterOptions(entries.map(e => e.service).filter(Boolean)), [entries]);
 
   // Filtered entries
   const filteredEntries = useMemo(() => {
@@ -283,7 +281,7 @@ export default function EmployeeDSR() {
         verificationFilter === 'all' ||
         (verificationFilter === 'verified' && Boolean(e.verified_by_accountant)) ||
         (verificationFilter === 'pending' && !e.verified_by_accountant);
-      const matchSvc = serviceFilter === 'all' || e.service === serviceFilter;
+      const matchSvc = serviceFilter === 'all' || workKey(e.service) === serviceFilter;
 
       let matchDate = true;
       if (datePreset !== 'all') {
@@ -1019,7 +1017,7 @@ Cancel = add "${finalCompanyName}" as a new client`
         >
           <option value="all">{isAr ? 'جميع الخدمات' : 'All Services'}</option>
           {uniqueServices.map(svc => (
-            <option key={svc} value={svc}>{svc}</option>
+            <option key={svc.key} value={svc.key}>{svc.label}</option>
           ))}
         </select>
 

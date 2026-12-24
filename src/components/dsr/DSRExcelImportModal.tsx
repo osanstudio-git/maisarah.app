@@ -48,6 +48,8 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState({ done: 0, total: 0 });
+  // set at once on the first click, so a quick double click cannot import every row twice
+  const importingNow = useRef(false);
 
   if (!isOpen) return null;
 
@@ -120,7 +122,8 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
 
   const handleConfirmImport = async () => {
     const chosen = rows.filter((_, idx) => selectedIndices.has(idx));
-    if (chosen.length === 0 || isImporting) return;
+    if (chosen.length === 0 || isImporting || importingNow.current) return;
+    importingNow.current = true;
 
     setIsImporting(true);
     setImportProgress({ done: 0, total: chosen.length });
@@ -160,6 +163,7 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
     }
 
     setIsImporting(false);
+    importingNow.current = false;
     onImported();
 
     if (errors.length > 0) {
@@ -336,7 +340,9 @@ export const DSRExcelImportModal: React.FC<DSRExcelImportModalProps> = ({
                               <span>{r.company_name}</span>
                               {r.isDuplicate && (
                                 <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-bold">
-                                  {isAr ? 'مكرر' : 'Duplicate'}
+                                  {r.duplicateOf === 'file'
+                                    ? (isAr ? 'مكرر في هذا الملف' : 'Twice in this file')
+                                    : (isAr ? 'موجود في السجل' : 'Already in the register')}
                                 </span>
                               )}
                             </td>

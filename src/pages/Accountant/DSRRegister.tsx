@@ -2,7 +2,7 @@ import { hrConfirm } from '../../components/common/confirm';
 import { MessageBar } from '../../components/common/uiParts';
 import { ServiceSelect } from '../../components/common/ServicePicker';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ensureWorkForDSR } from '../../utils/dsrWorks';
+import { ensureWorkForDSR, serviceFilterOptions, workKey } from '../../utils/dsrWorks';
 import WorkLinkSelect from '../../components/common/WorkLinkSelect';
 import { afterSaleLinked, mayAddUnpaidSale, offerToRemoveUnpaidLine } from '../../utils/workPayment';
 import { useTranslation } from 'react-i18next';
@@ -322,10 +322,8 @@ export default function DSRRegister() {
     return Array.from(set);
   }, [entries]);
 
-  const uniqueServices = useMemo(() => {
-    const set = new Set(entries.map(e => e.service).filter(Boolean));
-    return Array.from(set);
-  }, [entries]);
+  // one choice per service, whatever the letter case or period of each line
+  const uniqueServices = useMemo(() => serviceFilterOptions(entries.map(e => e.service).filter(Boolean)), [entries]);
 
   // Filtered entries
   // Everything except the payment method, so the method totals can be compared with each other
@@ -363,7 +361,7 @@ export default function DSRRegister() {
         verificationFilter === 'all' ||
         (verificationFilter === 'verified' && e.verified_by_accountant) ||
         (verificationFilter === 'unverified' && !e.verified_by_accountant);
-      const matchSvc = serviceFilter === 'all' || e.service === serviceFilter;
+      const matchSvc = serviceFilter === 'all' || workKey(e.service) === serviceFilter;
       const matchPartner =
         partnerFilter === 'all' ||
         (partnerFilter === 'direct' ? !e.b2b_partner_name : e.b2b_partner_name === partnerFilter);
@@ -1158,7 +1156,7 @@ export default function DSRRegister() {
         >
           <option value="all">{isAr ? 'جميع الخدمات' : 'All Services'}</option>
           {uniqueServices.map(svc => (
-            <option key={svc} value={svc}>{svc}</option>
+            <option key={svc.key} value={svc.key}>{svc.label}</option>
           ))}
         </select>
 

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { DSREntry } from './dsrSync';
+import { supabase } from '../lib/supabaseClient';
 
 export interface ParsedDSRImportRow {
   rowIndex: number; // 1-based Excel row number
@@ -17,6 +18,8 @@ export interface ParsedDSRImportRow {
   accountant_note: string;
   invoice_issued: boolean;
   isDuplicate: boolean;
+  /** where the same line already is: the register, or an earlier row of this file */
+  duplicateOf?: 'register' | 'file';
 }
 
 export interface ParsedDSRExcelResult {
@@ -107,8 +110,32 @@ function normalizePaymentMethod(raw: unknown): DSREntry['payment_method'] {
   return String(raw).trim();
 }
 
-function buildDuplicateKey(date: string, company: string, service: string, amount: number): string {
-  return `${date.trim()}|${company.trim().toLowerCase()}|${service.trim().toLowerCase()}|${Number(amount || 0).toFixed(3)}`;
+const squash = (v: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * The same sale: same date, service and amount, for the same company. The company is matched by
+ * its CR when the line has one, and also by name, so a line typed with or without the CR is found.
+ */
+function duplicateKeys(date: string, company: string, service: string, amount: number, cr?: string | null): string[] {
+  const base = `${(date || '').trim().slice(0, 10)}|${squash(service)}|${Number(amount || 0).toFixed(3)}`;
+  const digits = (cr || '').replace(/\D/g, '');
+  return [`${base}|name:${squash(company)}`, ...(digits.length === 7 ? [`${base}|cr:${digits}`] : [])];
+}
+
+/** Lines already saved in the register for these dates (any staff member), so a sheet imported twice is caught */
+async function savedKeys(dates: string[]): Promise<string[]> {
+  if (!dates.length) return [];
+  const sorted = [...dates].sort();
+  const keys: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('dsr_entries')
+      .select('date, company_name, service_name, amount, cr_number')
+      .gte('date', sorted[0]).lte('date', sorted[sorted.length - 1])
+      .range(from, from + 999);
+    if (error || !data) return keys;
+    data.forEach((d: any) => keys.push(...duplicateKeys(d.date, d.company_name, d.service_name, Number(d.amount), d.cr_number)));
+    if (data.length < 1000) return keys;
+  }
 }
 
 /**
@@ -188,8 +215,10 @@ export async function parseDSRExcelFile(
   }
 
   const existingKeys = new Set(
-    existingEntries.map(e => buildDuplicateKey(e.date || '', e.company_name || '', e.service || '', Number(e.amount || 0)))
+    existingEntries.flatMap(e => duplicateKeys(e.date || '', e.company_name || '', e.service || '', Number(e.amount || 0), e.cr_number))
   );
+  // rows already met in this file
+  const fileKeys = new Set<string>();
 
   const parsedRows: ParsedDSRImportRow[] = [];
   let skippedBlankCount = 0;
@@ -223,8 +252,10 @@ export async function parseDSRExcelFile(
     const note = String(colMap.note !== undefined ? row[colMap.note] ?? '' : '').trim();
     const invoiceIssued = colMap.invoice_issued !== undefined ? parseBooleanFlag(row[colMap.invoice_issued]) : false;
 
-    const dupKey = buildDuplicateKey(normalizedDate, company || 'Valued Client', service || 'General Service', amount);
-    const isDuplicate = existingKeys.has(dupKey);
+    const keys = duplicateKeys(normalizedDate, company || 'Valued Client', service || 'General Service', amount, rawCr);
+    const duplicateOf = keys.some(k => existingKeys.has(k)) ? 'register' as const : keys.some(k => fileKeys.has(k)) ? 'file' as const : undefined;
+    keys.forEach(k => fileKeys.add(k));
+    const isDuplicate = !!duplicateOf;
     if (isDuplicate) duplicateCount++;
 
     parsedRows.push({
@@ -243,6 +274,20 @@ export async function parseDSRExcelFile(
       accountant_note: note,
       invoice_issued: invoiceIssued,
       isDuplicate,
+      duplicateOf,
+    });
+  }
+
+  // The list on screen may be only this person's lines: check the saved register too
+  const saved = new Set(await savedKeys(Array.from(new Set(parsedRows.map(r => r.date)))));
+  if (saved.size) {
+    parsedRows.forEach(r => {
+      if (r.duplicateOf === 'register') return;
+      if (duplicateKeys(r.date, r.company_name, r.service, r.amount, r.cr_number).some(k => saved.has(k))) {
+        if (!r.isDuplicate) duplicateCount++;
+        r.isDuplicate = true;
+        r.duplicateOf = 'register';
+      }
     });
   }
 
