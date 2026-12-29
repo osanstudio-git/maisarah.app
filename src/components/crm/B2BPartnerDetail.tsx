@@ -7,6 +7,7 @@ import { getPartnerData, samePartner, type PartnerClient, type PartnerClientRow 
 import { formatDateDMY } from '../common/DateDMYInput';
 import { PartnerRoleChoice, type PartnerRole } from '../dsr/PartnerRoleChoice';
 import { B2BPartnerForm } from './B2BPartnerForm';
+import { B2BQuickClient } from './B2BQuickClient';
 import type { B2BPartner } from './CRMB2BPartners';
 
 interface Props {
@@ -42,6 +43,7 @@ export function B2BPartnerDetail({
   const [period, setPeriod] = useState<Period>('all');
   const [onlyClient, setOnlyClient] = useState<PartnerClientRow | null>(null);
   const [editing, setEditing] = useState(false);
+  const [quickAdd, setQuickAdd] = useState(false);
   const [linkId, setLinkId] = useState('');
   const [linkRole, setLinkRole] = useState<PartnerRole>('b2b');
   const [busy, setBusy] = useState(false);
@@ -144,7 +146,7 @@ export function B2BPartnerDetail({
           <button type="button" onClick={() => setEditing(true)} className={button}>
             <Pencil size={15} /> {t('Edit', 'تعديل')}
           </button>
-          <button type="button" onClick={onAddClient} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] cursor-pointer">
+          <button type="button" onClick={() => setQuickAdd(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#A11212] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#860e0e] cursor-pointer">
             <UserPlus size={15} /> {t('Add client', 'إضافة عميل')}
           </button>
         </div>
@@ -353,6 +355,16 @@ export function B2BPartnerDetail({
           )}
         </div>
       </div>
+
+      {quickAdd && (
+        <B2BQuickClient
+          isAr={isAr}
+          partner={partner}
+          onClose={() => setQuickAdd(false)}
+          onSaved={() => onRefreshClients?.()}
+          onFullForm={() => { setQuickAdd(false); onAddClient(); }}
+        />
+      )}
 
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

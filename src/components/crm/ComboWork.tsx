@@ -38,6 +38,8 @@ interface Props {
   startService?: string;
   /** Told which works were saved, so a client request can be linked to them */
   onAssigned?: (workIds: string[]) => void;
+  /** Choose the department head as the employee, until someone else is picked */
+  headFirst?: boolean;
 }
 
 interface Row {
@@ -101,7 +103,7 @@ const STATUS: Record<string, [string, string, string]> = {
 
 const isOpen = (status: string) => status !== 'completed' && status !== 'cancelled';
 
-export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment, mineSwitch, startService, onAssigned }: Props) {
+export default function ComboWork({ clients, clientId, onClientChange, onChanged, isAr, embedded, lockDepartment, mineSwitch, startService, onAssigned, headFirst }: Props) {
   const lock = lockDepartment && SERVICE_DEPARTMENT_IDS.includes(lockDepartment) ? lockDepartment : '';
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const deptName = (id: string) => (isAr ? DEPARTMENTS[id]?.name_ar : DEPARTMENTS[id]?.name) || id;
@@ -133,6 +135,7 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
   const clientName = client?.companyName || client?.name || '';
   const staffName = (id?: string | null) => staff.find(s => s.id === id)?.name || '';
   const headsOf = (dept: string) => staff.filter(s => s.headOf.includes(dept));
+  const firstHead = (dept: string) => (headFirst && dept ? headsOf(dept)[0]?.id || '' : '');
 
   useEffect(() => {
     loadStaff()
@@ -614,13 +617,13 @@ export default function ComboWork({ clients, clientId, onClientChange, onChanged
                         isAr={isAr}
                         onChange={(service, department) => {
                           const dept = department || (service ? row.department : '');
-                          patch(row.key, { service, period: keepPeriod(row.service, service, row.period), department: dept, employeeId: dept === row.department ? row.employeeId : '' });
+                          patch(row.key, { service, period: keepPeriod(row.service, service, row.period), department: dept, employeeId: dept === row.department && row.employeeId ? row.employeeId : firstHead(dept) });
                         }}
                       />
                     </div>
                     <div>
                       <label className={LABEL}>{t('Department', 'القسم')}</label>
-                      <select value={row.department} disabled={!!lock} onChange={e => patch(row.key, { department: e.target.value, employeeId: '' })} className={`${FIELD} disabled:bg-gray-100`}>
+                      <select value={row.department} disabled={!!lock} onChange={e => patch(row.key, { department: e.target.value, employeeId: firstHead(e.target.value) })} className={`${FIELD} disabled:bg-gray-100`}>
                         <option value="">{t('Choose', 'اختر')}</option>
                         {SERVICE_DEPARTMENT_IDS.map(id => <option key={id} value={id}>{deptName(id)}</option>)}
                       </select>
