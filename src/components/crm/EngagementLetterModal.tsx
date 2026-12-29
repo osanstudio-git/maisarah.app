@@ -975,7 +975,7 @@ export default function EngagementLetterModal({
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
                         1. INTRODUCTION
                       </h3>
-                      <p className="text-justify">{sec1Intro}</p>
+                      <p className="text-justify whitespace-pre-line">{sec1Intro}</p>
                     </div>
 
                     {/* 2. OBJECTIVE AND SCOPE OF THE AUDIT */}
@@ -983,8 +983,8 @@ export default function EngagementLetterModal({
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
                         {isAuditDept ? '2. OBJECTIVE AND SCOPE OF THE AUDIT' : '2. OBJECTIVE AND SCOPE OF ENGAGEMENT'}
                       </h3>
-                      <p className="text-justify">{sec2ScopeP1}</p>
-                      <p className="text-justify">{sec2ScopeP2}</p>
+                      <p className="text-justify whitespace-pre-line">{sec2ScopeP1}</p>
+                      <p className="text-justify whitespace-pre-line">{sec2ScopeP2}</p>
                     </div>
 
                     {/* 3. MANAGEMENT'S RESPONSIBILITIES */}
@@ -1007,8 +1007,8 @@ export default function EngagementLetterModal({
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
                         {isAuditDept ? "4. AUDITOR'S RESPONSIBILITIES" : "4. FIRM RESPONSIBILITIES"}
                       </h3>
-                      <p className="text-justify">{sec4AuditorP1}</p>
-                      <p className="text-justify">{sec4AuditorP2}</p>
+                      <p className="text-justify whitespace-pre-line">{sec4AuditorP1}</p>
+                      <p className="text-justify whitespace-pre-line">{sec4AuditorP2}</p>
                     </div>
 
                   </div>
@@ -1072,7 +1072,7 @@ export default function EngagementLetterModal({
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
                         5. REPORTING
                       </h3>
-                      <p>{sec5ReportingP1}</p>
+                      <p className="whitespace-pre-line">{sec5ReportingP1}</p>
                       <ul className="space-y-1.5 pl-2">
                         {reportingBullets.map((b, idx) => (
                           <li key={idx} className="flex items-start gap-2.5">
@@ -1124,7 +1124,7 @@ export default function EngagementLetterModal({
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
                         7. CONFIDENTIALITY
                       </h3>
-                      <p className="text-justify">{sec7Confidentiality}</p>
+                      <p className="text-justify whitespace-pre-line">{sec7Confidentiality}</p>
                     </div>
 
                     {/* 8. ACCEPTANCE */}
@@ -1132,8 +1132,8 @@ export default function EngagementLetterModal({
                       <h3 className="font-black text-[#800000] uppercase text-xs tracking-wider font-sans">
                         8. ACCEPTANCE
                       </h3>
-                      <p>{sec8AcceptanceP1}</p>
-                      <p>{sec8AcceptanceP2}</p>
+                      <p className="whitespace-pre-line">{sec8AcceptanceP1}</p>
+                      <p className="whitespace-pre-line">{sec8AcceptanceP2}</p>
                     </div>
 
                     {/* ACKNOWLEDGEMENT & SIGNATURES */}
