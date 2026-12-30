@@ -323,13 +323,19 @@ export interface ClientDepartment {
 }
 
 /** The client list, built from the office list. A service without words above still shows, with its department's line. */
+/** Shorter names shown to clients (the office keeps its own department names) */
+const CLIENT_NAME_EN: Record<string, string> = {
+  consultancy: 'Business Advisory',
+  liquidation: 'Liquidation Services',
+};
+
 export function clientDepartments(): ClientDepartment[] {
   return CLIENT_DEPARTMENTS.filter(id => DEPARTMENTS[id]).map(id => {
     const dept = DEPARTMENTS[id];
     const [intro_en, intro_ar] = DEPARTMENT_INTRO[id] || ['', ''];
     const name_ar = dept.name_ar || dept.name;
     return {
-      id, name_en: dept.name, name_ar, intro_en, intro_ar,
+      id, name_en: CLIENT_NAME_EN[id] || dept.name, name_ar, intro_en, intro_ar,
       services: dept.services.map(name => {
         const w = WORDS[name];
         const often = w ? OFTEN[w.often] : null;

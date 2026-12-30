@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { X, MailCheck, Loader2 } from 'lucide-react';
+import { ArrowRight, X, MailCheck, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
@@ -33,7 +33,9 @@ const INTERESTS = [
   { value: 'Business advisory', ar: 'الاستشارات التجارية' },
 ];
 
-const input = 'w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#A11212]';
+const input = 'w-full rounded-xl border border-[#1c1c1e]/70 bg-white px-3 py-2 text-sm outline-none placeholder:text-gray-400 focus:border-[#A11212] focus:ring-2 focus:ring-[#A11212]/20';
+/** The main red button, with the page's raised bottom edge */
+const redButton = 'flex w-full items-center justify-center gap-2 rounded-xl border border-[#A11212] border-b-[3px] border-b-[#6e0c0c] bg-[#A11212] py-3 text-sm font-bold text-white hover:bg-[#860e0e] cursor-pointer';
 const label = 'mb-1 block text-xs font-semibold text-gray-700';
 
 /** Join the Business Club, or sign back in. No password: a 6-digit code (and a backup link) is sent by email. */
@@ -173,11 +175,16 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl">
+      <div className="flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-b-0 border-[#1c1c1e] bg-white shadow-2xl sm:rounded-3xl sm:border-b-4">
         <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">
-              {sent ? L('Check your email', 'تحقق من بريدك') : mode === 'join' ? L('Join the Business Club', 'انضم إلى نادي الأعمال') : L('Member sign in', 'دخول الأعضاء')}
+            <h3 className="text-lg font-bold leading-relaxed text-[#1c1c1e]">
+              {(() => {
+                const [before, key] = sent
+                  ? [L('Check your ', 'تحقق من '), L('email', 'بريدك')]
+                  : mode === 'join' ? [L('Join the ', 'انضم إلى '), L('Business Club', 'نادي الأعمال')] : [L('Member ', 'دخول '), L('sign in', 'الأعضاء')];
+                return <>{before}<span className="rounded-md bg-[#A11212] px-1.5 py-0.5 text-white">{key}</span></>;
+              })()}
             </h3>
             {!sent && (
               <p className="mt-0.5 text-sm text-gray-500">
@@ -223,10 +230,10 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                       return (
                         <div
                           key={i}
-                          className={`flex h-14 items-center justify-center rounded-xl border bg-white text-2xl font-bold tabular-nums text-gray-900 transition-colors ${error
+                          className={`flex h-14 items-center justify-center rounded-xl border border-b-[3px] bg-white text-2xl font-bold tabular-nums text-[#1c1c1e] transition-colors ${error
                             ? 'border-red-400 bg-red-50/50'
                             : current ? 'border-[#A11212] ring-2 ring-[#A11212]/15'
-                              : filled ? 'border-gray-400' : 'border-gray-300'}`}
+                              : filled ? 'border-[#1c1c1e]' : 'border-[#1c1c1e]/30'}`}
                         >
                           {code[i] || ''}
                         </div>
@@ -253,7 +260,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                 <button
                   type="submit"
                   disabled={busy || code.length < 6}
-                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#A11212] py-3 text-sm font-bold text-white hover:bg-[#860e0e] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                  className={`mt-4 ${redButton} disabled:cursor-default disabled:opacity-40`}
                 >
                   {busy && <Loader2 size={16} className="animate-spin" />}
                   {busy ? L('Checking…', 'جارٍ التحقق…') : L('Verify and continue', 'تحقق ومتابعة')}
@@ -279,12 +286,12 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
               {mode === 'join' && (
                 <div>
                   <label className={label}>{L('Your name', 'الاسم')} *</label>
-                  <input required value={name} onChange={e => setName(e.target.value)} className={input} autoComplete="name" />
+                  <input required value={name} onChange={e => setName(e.target.value)} className={input} autoComplete="name" placeholder={L('e.g. Ahmed Al Balushi', 'مثال: أحمد البلوشي')} />
                 </div>
               )}
               <div>
                 <label className={label}>{L('Email', 'البريد الإلكتروني')} *</label>
-                <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className={input} autoComplete="email" />
+                <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className={input} autoComplete="email" placeholder="name@company.com" dir="ltr" />
               </div>
               {mode === 'join' && (
                 <>
@@ -294,29 +301,45 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                       required
                       value={phone}
                       onChange={setPhone}
-                      selectClassName="rounded-xl border border-gray-300 bg-white px-2 py-2.5 text-sm outline-none focus:border-[#A11212] shrink-0 cursor-pointer"
-                      inputClassName={`${input} min-w-0 flex-1`}
+                      className="!gap-0 overflow-hidden rounded-xl border border-[#1c1c1e]/70 bg-white focus-within:border-[#A11212] focus-within:ring-2 focus-within:ring-[#A11212]/20"
+                      selectClassName="shrink-0 border-0 border-e border-gray-200 bg-gray-50 px-2 py-2 text-sm font-semibold text-[#1c1c1e] outline-none cursor-pointer"
+                      inputClassName="min-w-0 flex-1 border-0 bg-white px-3 py-2 text-sm outline-none placeholder:text-gray-400"
                     />
                   </div>
                   <div>
                     <label className={label}>{L('Company (optional)', 'الشركة (اختياري)')}</label>
-                    <input value={company} onChange={e => setCompany(e.target.value)} className={input} autoComplete="organization" />
+                    <input value={company} onChange={e => setCompany(e.target.value)} className={input} autoComplete="organization" placeholder={L('Your company name', 'اسم شركتك')} />
                   </div>
                   <div>
                     <label className={label}>{L('What interests you most?', 'ما أكثر ما يهمك؟')}</label>
-                    <select value={interest} onChange={e => setInterest(e.target.value)} className={input}>
-                      {INTERESTS.map(i => <option key={i.value} value={i.value}>{isAr ? i.ar : i.value}</option>)}
-                    </select>
+                    <div role="radiogroup" aria-label={L('What interests you most?', 'ما أكثر ما يهمك؟')} className="flex flex-wrap gap-2">
+                      {INTERESTS.map(i => {
+                        const on = interest === i.value;
+                        return (
+                          <button
+                            key={i.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={on}
+                            onClick={() => setInterest(i.value)}
+                            className={`rounded-full border border-b-[3px] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${on ? 'border-[#A11212] border-b-[#6e0c0c] bg-[#A11212] text-white' : 'border-[#1c1c1e] bg-white text-[#1c1c1e] hover:bg-gray-50'}`}
+                          >
+                            {isAr ? i.ar : i.value}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <label className="flex items-start gap-2 text-xs text-gray-600 cursor-pointer">
-                    <input type="checkbox" required checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-0.5 accent-[#A11212]" />
+                  <label className="-mx-2 flex items-start gap-2.5 rounded-xl p-2 text-xs leading-relaxed text-gray-600 hover:bg-gray-50 cursor-pointer">
+                    <input type="checkbox" required checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#A11212] cursor-pointer" />
                     {L('I agree to receive club updates from Maisarah by email and WhatsApp. I can stop them at any time.', 'أوافق على استلام تحديثات النادي من ميسرة عبر البريد والواتساب، ويمكنني إيقافها في أي وقت.')}
                   </label>
                 </>
               )}
-              <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A11212] py-3 text-sm font-bold text-white hover:bg-[#860e0e] disabled:opacity-60 cursor-pointer">
+              <button type="submit" disabled={busy} className={`${redButton} disabled:opacity-60`}>
                 {busy && <Loader2 size={16} className="animate-spin" />}
                 {mode === 'join' ? L('Join free', 'انضم مجاناً') : L('Send my sign-in code', 'أرسل رمز الدخول')}
+                {!busy && <ArrowRight aria-hidden size={16} className="rtl:rotate-180" />}
               </button>
 
               <p className="text-center text-sm text-gray-600">

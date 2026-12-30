@@ -100,3 +100,28 @@ body {
   .rise-in, .art-float, .tab-line, .tick-pop { animation: none; }
   .tick-draw { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Business Club page: the membership card picture moves gently (still when the phone asks for less motion) */
+.club-float { transform: rotate(-6deg); }
+.club-shine { opacity: 0; transform: skewX(-20deg); }
+.club-twinkle { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .club-float { animation: club-float 6s ease-in-out infinite; }
+  .club-shine { animation: club-shine 5s ease-in-out infinite 1.5s; }
+  .club-twinkle { animation: club-twinkle 3.2s ease-in-out infinite; }
+  .club-twinkle-late { animation-delay: 1.6s; }
+}
+@keyframes club-float {
+  0%, 100% { transform: translateY(0) rotate(-6deg); }
+  50% { transform: translateY(-10px) rotate(-4deg); }
+}
+@keyframes club-shine {
+  0% { opacity: 0; transform: translateX(0) skewX(-20deg); }
+  10% { opacity: 1; }
+  35% { opacity: 1; transform: translateX(520%) skewX(-20deg); }
+  36%, 100% { opacity: 0; transform: translateX(520%) skewX(-20deg); }
+}
+@keyframes club-twinkle {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.7); opacity: 0.55; }
+}
