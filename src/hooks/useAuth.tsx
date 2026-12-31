@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from 'react';
-import { supabase } from '../lib/supabaseClient';
-import type { Session, User } from '@supabase/supabase-js';
+import { forgetStoredSession, hasStoredSession, supabase } from '../lib/supabaseClient';
+import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js';
 import { keepEventToBook } from '../utils/clubSignIn';
+import { rememberWayOfSession } from '../utils/signInWay';
 
 type AuthContextType = {
   session: Session | null;
@@ -17,6 +18,13 @@ type AuthContextType = {
   switchPortal: (targetRole: string) => void;
   setActiveRole: (targetRole: string) => void;
 };
+
+/** Resolves when the internet comes back, or after a few seconds to try anyway */
+const connectionOrPause = () => new Promise<void>(resolve => {
+  const done = () => { clearTimeout(timer); window.removeEventListener('online', done); resolve(); };
+  const timer = setTimeout(done, 3000);
+  window.addEventListener('online', done);
+});
 
 const AuthContext = createContext<AuthContextType>({
   session: null,
@@ -76,19 +84,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     async function initializeAuth() {
       // 1. Initial session check (Supabase reads this instantly from its own localStorage)
-      const { data: { session: initialSession }, error } = await supabase.auth.getSession();
-      
+      let { data: { session: initialSession }, error } = await supabase.auth.getSession();
+
+      // The saved sign-in could not be renewed because of the connection: the person is still
+      // signed in, so keep trying instead of showing a sign-in page
+      while (mounted && error && isAuthRetryableFetchError(error) && hasStoredSession()) {
+        await connectionOrPause();
+        if (!mounted) return;
+        ({ data: { session: initialSession }, error } = await supabase.auth.getSession());
+      }
+
       if (!mounted) return;
 
-      if (error) {
-        console.error("Supabase session error:", error.message);
-        setSessionReady(true);
-        setLoading(false);
-        return;
-      }
+      // The sign-in has ended (for example, the account was signed out): continue as signed out
+      if (error) console.warn("Supabase session error:", error.message);
 
       if (initialSession) {
         setSession(initialSession);
+        rememberWayOfSession(initialSession);
         setUser(initialSession.user);
         
         // Optimistically use cached role or metadata to speed up UI loading
@@ -204,6 +217,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           .or(`id.eq.${liveUser.id},email.eq."${(liveUser.email || '').toLowerCase()}"`)
           .limit(1);
         if (blocked?.length) {
+          await supabase.auth.signOut(); // a deactivated person is signed out on every device
           await signOut();
           return;
         }
@@ -301,9 +315,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => { void supabase.removeChannel(channel); };
   }, [authUserId]);
 
+  /** Signs out this device only; the person's other phones and computers stay signed in */
   const signOut = async () => {
     try {
-      await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) forgetStoredSession(); // no connection: still signed out here
     } catch (error) {
       console.error("Error signing out from Supabase:", error);
     } finally {
@@ -321,7 +337,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setRole(null);
       setDepartmentId(null);
       setSecondaryRoles([]);
-      window.location.replace('/login');
+      window.location.replace('/'); // the start page: password page, or the Business Club for members
     }
   };
 

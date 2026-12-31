@@ -20,11 +20,21 @@ export const timedFetch: typeof fetch = (input, init) => {
   return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
 };
 
+const SESSION_KEY = 'maisarah-app-auth-token';
+
+/** True while a sign-in is saved on this device, even if it could not be renewed yet (no internet) */
+export const hasStoredSession = () => {
+  try { return !!localStorage.getItem(SESSION_KEY); } catch { return false; }
+};
+export const forgetStoredSession = () => {
+  try { localStorage.removeItem(SESSION_KEY); } catch { /* nothing was saved */ }
+};
+
 // Configuration to mitigate NavigatorLockAcquireTimeoutError and handle session stability
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   global: { fetch: timedFetch },
   auth: {
-    storageKey: 'maisarah-app-auth-token',
+    storageKey: SESSION_KEY,
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,

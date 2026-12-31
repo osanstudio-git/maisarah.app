@@ -42,7 +42,7 @@ export const InviteFriend = ({ member, className = '' }: { member: ClubMembershi
   return (
     <div className={`rounded-xl border border-gray-200 bg-white p-4 ${className}`}>
       <p className="text-sm font-semibold text-gray-900">{L('Invite a friend', 'ادعُ صديقاً')}</p>
-      <p className="mt-0.5 text-sm text-gray-500">{L('Send them your link. When they join, you get 50 points.', 'أرسل له رابطك. عند انضمامه تحصل على 50 نقطة.')}</p>
+      <p className="mt-0.5 text-sm text-gray-500">{L('Send them your link. When they join and confirm their email, you get 50 points.', 'أرسل له رابطك. عند انضمامه وتأكيد بريده تحصل على 50 نقطة.')}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <a href={waLink(null, message)} target="_blank" rel="noreferrer" className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1fb857]">
           <MessageCircle size={15} /> {L('Share on WhatsApp', 'مشاركة بالواتساب')}

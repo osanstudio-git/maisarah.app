@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState, useDeferredValue } from 'react';
-import { Loader2, PhoneForwarded, Plus, Search, X } from 'lucide-react';
+import { Download, FileSpreadsheet, Loader2, PhoneForwarded, Plus, Search, Upload, X } from 'lucide-react';
 import { Modal } from '../manager/ClientForm';
 import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabaseClient';
 import { loadStaff, sendWorkNotices, type StaffMember } from '../../utils/assignWork';
-import { callTime, lastCallNote, lastDigits, OUTCOMES, outcomeOf, parseContacts, parseSheet, tidyPhone, validEmail, type CallInfo, type Contact, type ContactKind, type Outcome } from '../../utils/callList';
+import { callTime, lastCallNote, lastDigits, OUTCOMES, outcomeOf, parseContacts, parseSheet, readSheetRows, tidyPhone, validEmail, type CallInfo, type Contact, type ContactKind, type Outcome } from '../../utils/callList';
 import { dayOf, readAll } from '../../utils/officeReport';
 import { encodeLeadNotes, normalizeStage, parseLeadNotes } from '../../utils/salesCrmSync';
 import { departmentOfService } from '../../utils/serviceCatalog';
@@ -33,6 +33,12 @@ const emptyContact = (): Contact => ({ name: '', phone: '', email: '', company: 
 const KINDS: [ContactKind, string, string][] = [['company', 'Company', 'شركة'], ['sanad', 'Sanad', 'سند'], ['b2b', 'B2B', 'شريك B2B']];
 // A new row starts with the country of the row above, so a country alone is not a contact
 const hasData = (c: Contact) => !!(c.name || c.phone || c.email || c.company || c.cr);
+// An Excel file is read in the browser; bigger lists should be split
+const MAX_ROWS = 2000;
+const MAX_FILE_MB = 5;
+// Rows are saved in groups, so a dropped connection loses at most one group
+const SAVE_GROUP = 200;
+type Check = { c: Contact; state: 'ready' | 'repeat' | 'bad'; crKnown: boolean };
 
 const COMMON_COUNTRIES = ['Oman', 'Egypt', 'India', 'Pakistan', 'Bangladesh', 'Jordan', 'Syria', 'Yemen', 'Sudan', 'Lebanon', 'UAE', 'Saudi Arabia', 'Iran', 'China'];
 
@@ -59,6 +65,8 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const [rows, setRows] = useState<Row[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [known, setKnown] = useState<Set<string>>(new Set());
+  const [knownCr, setKnownCr] = useState<Set<string>>(new Set());
+  const [importName, setImportName] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -88,6 +96,10 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
       ...all.map(r => lastDigits(r.phone)).filter(d => d.length === 8),
       ...all.map(r => String(r.email || '').trim().toLowerCase()).filter(Boolean),
     ]));
+    setKnownCr(new Set([
+      ...leads.rows.map(r => String(parseLeadNotes(r.notes).meta.cr_number || '')),
+      ...clients.rows.map(r => String(r.cr_number || '')),
+    ].map(cr => cr.replace(/\D/g, '')).filter(Boolean)));
     setRows(leads.rows.flatMap(r => {
       const { meta } = parseLeadNotes(r.notes);
       if (!meta.call) return [];
@@ -135,26 +147,94 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
   const fresh: Contact[] = [];
   const skipped: string[] = [];
   const unusable: string[] = [];
+  const checks: Check[] = [];
   const seen = new Set<string>();
+  const seenCr = new Set<string>();
   for (const c of filled) {
     const phone = c.phone.replace(/\D/g, '').length >= 8 ? tidyPhone(c.phone) : '';
     const email = validEmail(c.email) ? c.email.trim().toLowerCase() : '';
+    const cr = (c.cr || '').replace(/\D/g, '');
+    // a company can have two numbers, so a known CR is only a warning
+    const crKnown = !!cr && (knownCr.has(cr) || seenCr.has(cr));
     // every field is optional, but there must be a way to reach the person
     if ((!phone && !email) || (c.phone.trim() && !phone) || (c.email.trim() && !email)) {
       unusable.push([c.company, c.name, c.phone, c.email].filter(Boolean).join(' '));
+      checks.push({ c, state: 'bad', crKnown });
       continue;
     }
     const keys = [phone && lastDigits(phone), email].filter(Boolean);
     if (keys.some(k => known.has(k) || seen.has(k))) {
       skipped.push(phone || email);
+      checks.push({ c, state: 'repeat', crKnown });
       continue;
     }
     keys.forEach(k => seen.add(k));
+    if (cr) seenCr.add(cr);
+    checks.push({ c, state: 'ready', crKnown });
     fresh.push({
       name: c.name.trim() || (c.company || '').trim() || phone || email, phone, email,
       company: (c.company || '').trim(), country: tidyCountry(c.country), cr: (c.cr || '').replace(/\D/g, ''), kind: c.kind || 'company',
     });
   }
+
+  const crWarnings = checks.filter(k => k.crKnown && k.state === 'ready').length;
+  // the same turn-by-turn split that send() uses
+  const shareOf = (k: number) => Math.ceil((fresh.length - k) / chosen.length);
+
+  /** Reads the first sheet that has the heading row; the rows are checked before anything is sent */
+  const importFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMessage(null);
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+      setMessage({ ok: false, text: t('Please choose an Excel file (.xlsx, .xls or .csv).', 'يرجى اختيار ملف إكسل (.xlsx أو .xls أو .csv).') });
+      return;
+    }
+    if (file.size > MAX_FILE_MB * 1024 * 1024) {
+      setMessage({ ok: false, text: t(`This file is over ${MAX_FILE_MB} MB. Please split it into smaller files.`, `حجم الملف أكبر من ${MAX_FILE_MB} ميغابايت. يرجى تقسيمه إلى ملفات أصغر.`) });
+      return;
+    }
+    setBusy(true);
+    try {
+      const XLSX = await import('xlsx');
+      const book = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      let found: Contact[] | null = null;
+      let sheetName = '';
+      for (const name of book.SheetNames) {
+        const table = XLSX.utils.sheet_to_json<string[]>(book.Sheets[name], { header: 1, raw: false, defval: '', blankrows: false });
+        found = readSheetRows(table);
+        if (found) { sheetName = name; break; }
+      }
+      if (!found) {
+        setMessage({ ok: false, text: t('No heading row found. The sheet needs headings such as: Company name, Owner name, Contact, Country, CR. Download the sample sheet to see the layout.', 'لم يتم العثور على صف العناوين. يجب أن يحتوي الملف على عناوين مثل: Company name, Owner name, Contact, Country, CR. حمّل الملف النموذجي لرؤية الشكل.') });
+      } else if (!found.length) {
+        setMessage({ ok: false, text: t('The sheet has headings but no rows under them.', 'الملف يحتوي على العناوين فقط بدون صفوف.') });
+      } else if (found.length > MAX_ROWS) {
+        setMessage({ ok: false, text: t(`This sheet has ${found.length} rows. Please send at most ${MAX_ROWS} at a time.`, `يحتوي الملف على ${found.length} صفاً. يرجى إرسال ${MAX_ROWS} كحد أقصى في كل مرة.`) });
+      } else {
+        setEntries(found.map(c => ({ ...emptyContact(), ...c })));
+        setImportName(book.SheetNames.length > 1 ? `${file.name} · ${sheetName}` : file.name);
+      }
+    } catch {
+      setMessage({ ok: false, text: t('Could not open this file. It may be password-protected or damaged. Save it again in Excel and try once more.', 'تعذر فتح هذا الملف. قد يكون محمياً بكلمة مرور أو تالفاً. احفظه مرة أخرى في إكسل ثم حاول مجدداً.') });
+    }
+    setBusy(false);
+  };
+
+  const downloadSample = async () => {
+    const XLSX = await import('xlsx');
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Sl.no', 'Company name', 'Owner name', 'Contact', 'Country', 'CR', 'Type'],
+      [1, 'Example Trading LLC', 'Ahmed Ali', '91234567', 'Oman', '1234567', 'Company'],
+    ]);
+    sheet['!cols'] = [6, 30, 28, 14, 12, 12, 10].map(wch => ({ wch }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Numbers');
+    XLSX.writeFile(book, 'sales-call-numbers.xlsx');
+  };
+
+  const clearImport = () => { setImportName(''); setEntries([emptyContact()]); setMessage(null); };
 
   const change = (index: number, field: keyof Contact, value: string) =>
     setEntries(list => list.map((c, i) => (i === index ? { ...c, [field]: value } : c)));
@@ -181,7 +261,7 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
     const now = new Date().toISOString();
     // several sales people share the list in turn
     const list = fresh.map((n, i) => ({ ...n, to: chosen[i % chosen.length] }));
-    const { data, error } = await supabase.from('crm_leads').insert(list.map(n => ({
+    const toLead = (n: typeof list[number]) => ({
       contact_name: n.name,
       company_name: n.company || null,
       phone: n.phone || null,
@@ -201,15 +281,33 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
         call: { result: '', tries: 0, at: '', by: user?.id || '', sentAt: now },
         activity_log: [{ id: `act-${Date.now()}`, timestamp: now, action: 'Number sent to call', details: nameOf(n.to), author: myName }],
       }),
-    }))).select('id');
-    if (error || !data?.length) {
-      setMessage({ ok: false, text: error?.message || t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.') });
-    } else {
-      await sendWorkNotices(chosen.map(id => ({
+    });
+    let saved = 0;
+    let failure = '';
+    for (let i = 0; i < list.length; i += SAVE_GROUP) {
+      const { data, error } = await supabase.from('crm_leads').insert(list.slice(i, i + SAVE_GROUP).map(toLead)).select('id');
+      if (error || !data?.length) {
+        failure = error?.message || t('Not saved. You may not have permission.', 'لم يتم الحفظ. قد لا تملك الصلاحية.');
+        break;
+      }
+      saved += data.length;
+    }
+    const sent = list.slice(0, saved);
+    if (sent.length) {
+      await sendWorkNotices(chosen.filter(id => sent.some(n => n.to === id)).map(id => ({
         recipientId: id,
         title: t('New numbers to call', 'أرقام جديدة للاتصال'),
-        message: `${list.filter(n => n.to === id).length} · ${t('from', 'من')} ${myName}`,
+        message: `${sent.filter(n => n.to === id).length} · ${t('from', 'من')} ${myName}`,
       })));
+    }
+    if (failure) {
+      // the saved ones now show as "already in the system", so sending again sends only the rest
+      setMessage({ ok: false, text: saved
+        ? t(`${saved} of ${list.length} saved, then it stopped: ${failure}. Press Send again to send the rest; the saved ones are skipped.`, `تم حفظ ${saved} من ${list.length} ثم توقف: ${failure}. اضغط إرسال مرة أخرى لإرسال الباقي؛ سيتم تخطي المحفوظة.`)
+        : failure });
+      await refresh();
+    } else {
+      setImportName('');
       setMessage({ ok: true, text: t(`${list.length} contacts sent.`, `تم إرسال ${list.length} جهة اتصال.`) });
       setEntries([emptyContact()]);
       setService('');
@@ -402,6 +500,58 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
           <form onSubmit={send} className="space-y-3">
             {message && !message.ok && <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs font-bold text-amber-900">{message.text}</p>}
             <div>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <label className={`${BUTTON} inline-flex items-center gap-1.5 ${busy ? 'pointer-events-none opacity-40' : ''}`}>
+                  {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}{t('Import Excel', 'استيراد من إكسل')}
+                  <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" disabled={busy} onChange={importFile} />
+                </label>
+                <button type="button" className={`${BUTTON} inline-flex items-center gap-1.5`} onClick={downloadSample}><Download size={13} />{t('Download sample sheet', 'تحميل ملف نموذجي')}</button>
+              </div>
+              {importName ? (
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-700"><FileSpreadsheet size={14} className="text-emerald-700" />{importName} · {t(`${filled.length} rows`, `${filled.length} صف`)}</p>
+                    <button type="button" className={BUTTON} onClick={clearImport}>{t('Clear file', 'إزالة الملف')}</button>
+                  </div>
+                  <div className="mt-1 max-h-[45vh] overflow-auto rounded-lg border border-gray-200">
+                    <table className="w-full min-w-[680px] text-xs">
+                      <thead className="sticky top-0 bg-gray-50">
+                        <tr>
+                          <th className={TH}>#</th>
+                          <th className={TH}>{t('Company', 'الشركة')}</th>
+                          <th className={TH}>{t('Owner', 'المالك')}</th>
+                          <th className={TH}>{t('Contact', 'الهاتف')}</th>
+                          <th className={TH}>{t('Country', 'الدولة')}</th>
+                          <th className={TH}>CR</th>
+                          <th className={TH}>{t('Status', 'الحالة')}</th>
+                          <th className={TH}><span className="sr-only">{t('Remove', 'حذف')}</span></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 bg-white">
+                        {checks.map((k, i) => (
+                          <tr key={i} className={k.state === 'ready' ? '' : 'bg-gray-50/70 text-gray-400'}>
+                            <td className="px-3 py-2 text-gray-400">{i + 1}</td>
+                            <td className="px-3 py-2 font-bold text-gray-800">{k.c.company}</td>
+                            <td className="px-3 py-2 text-gray-600">{k.c.name}</td>
+                            <td className="px-3 py-2 text-gray-700" dir="ltr">{k.c.phone || k.c.email}</td>
+                            <td className="px-3 py-2 text-gray-600">{tidyCountry(k.c.country)}</td>
+                            <td className="px-3 py-2 text-gray-600" dir="ltr">{k.c.cr}</td>
+                            <td className="px-3 py-2">
+                              <span className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold ${k.state === 'ready' ? 'bg-green-50 text-green-800' : k.state === 'repeat' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700'}`}>
+                                {k.state === 'ready' ? t('Ready', 'جاهز') : k.state === 'repeat' ? t('Already in the system or repeated', 'موجود أو مكرر') : t('Needs a full phone number', 'يحتاج رقم هاتف كاملاً')}
+                              </span>
+                              {k.crKnown && k.state === 'ready' && <span className="mt-0.5 block whitespace-nowrap text-[10px] font-bold text-amber-700">{t('CR already listed', 'السجل التجاري موجود')}</span>}
+                            </td>
+                            <td className="px-2 py-2">
+                              <button type="button" className={BUTTON} aria-label={t(`Remove row ${i + 1}`, `حذف الصف ${i + 1}`)} onClick={() => setEntries(list => list.filter(x => x !== k.c))}><X size={12} /></button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (<>
               <p className="text-[11px] font-bold text-gray-500">{t('Contacts: a phone number for each. Everything else is optional.', 'جهات الاتصال: رقم هاتف لكل شخص. باقي الحقول اختيارية.')}</p>
               <div className="mt-1 max-h-[50vh] space-y-2 overflow-y-auto">
                 {entries.map((c, i) => (
@@ -428,9 +578,18 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
               <datalist id="call-countries">
                 {countries.map(c => <option key={c} value={c} />)}
               </datalist>
-              <p className="mt-1 text-[11px] font-medium text-gray-400">{t('To add many at once, copy the rows from Excel (with the heading row: Company, Owner, Contact, Country, CR) and paste into any box.', 'لإضافة عدد كبير، انسخ الصفوف من إكسل (مع صف العناوين: Company, Owner, Contact, Country, CR) والصقها في أي خانة.')}</p>
+              <p className="mt-1 text-[11px] font-medium text-gray-400">{t('To add many at once, import the Excel file, or copy the rows from Excel (with the heading row: Company, Owner, Contact, Country, CR) and paste into any box.', 'لإضافة عدد كبير، استورد ملف إكسل، أو انسخ الصفوف من إكسل (مع صف العناوين: Company, Owner, Contact, Country, CR) والصقها في أي خانة.')}</p>
+              </>)}
             </div>
-            {filled.length > 0 && (
+            {importName && filled.length > 0 && (
+              <p className="text-xs font-bold text-gray-700">
+                <span className="text-green-800">{t(`${fresh.length} ready`, `${fresh.length} جاهزة`)}</span>
+                {skipped.length > 0 && <span className="text-amber-800"> · {t(`${skipped.length} skipped (already in the system or repeated)`, `${skipped.length} تم تخطيها (موجودة أو مكررة)`)}</span>}
+                {unusable.length > 0 && <span className="text-red-700"> · {t(`${unusable.length} need a full phone number`, `${unusable.length} تحتاج رقم هاتف كاملاً`)}</span>}
+                {crWarnings > 0 && <span className="block font-medium text-amber-800">{t(`${crWarnings} with a CR already in the list. They will still be sent (one company can have two numbers).`, `${crWarnings} بسجل تجاري موجود مسبقاً. سيتم إرسالها (قد يكون للشركة رقمان).`)}</span>}
+              </p>
+            )}
+            {!importName && filled.length > 0 && (
               <p className="text-xs font-bold text-gray-700">
                 {t(`${fresh.length} ready to send`, `${fresh.length} جاهزة للإرسال`)}
                 {skipped.length > 0 && <span className="block font-medium text-amber-800">{t('Skipped, already in the system or repeated:', 'تم تخطيها لأنها موجودة أو مكررة:')} {skipped.join(', ')}</span>}
@@ -448,6 +607,9 @@ export default function SalesCalls({ isAr = false, mineOnly = false }: { isAr?: 
                   </label>
                 ))}
               </div>
+              {chosen.length > 0 && fresh.length > 0 && (
+                <p className="mt-1.5 text-[11px] font-bold text-gray-600">{chosen.map((id, k) => `${nameOf(id)}: ${shareOf(k)}`).join(' · ')}</p>
+              )}
             </fieldset>
             <button type="submit" className={`${PRIMARY} w-full`} disabled={busy || !fresh.length || !chosen.length}>
               {fresh.length ? t(`Send ${fresh.length} contacts`, `إرسال ${fresh.length} جهة اتصال`) : t('Send', 'إرسال')}

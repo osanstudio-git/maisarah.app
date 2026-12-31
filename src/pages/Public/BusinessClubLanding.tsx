@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowRight, ArrowUpRight, Check, MessageCircle, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
-import { supabase } from '../../lib/supabaseClient';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { hasStoredSession, supabase } from '../../lib/supabaseClient';
+import { useAuth } from '../../hooks/useAuth';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ServiceGroupTiles, ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
 import { clientDepartments } from '../../config/clientServices';
@@ -140,7 +141,16 @@ export const BusinessClubLanding = () => {
   const [linkFailed, setLinkFailed] = useState(() => new URLSearchParams(window.location.search).get('signin') === '1');
   const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(() =>
     linkFailed ? { mode: 'login', eventId: new URLSearchParams(window.location.search).get('book') || undefined } : null);
-  const openJoin = (eventId?: string) => setModal({ mode: 'join', eventId });
+  // Someone already signed in goes to their portal instead of the join form
+  const navigate = useNavigate();
+  const { session, role, sessionReady } = useAuth();
+  // With a weak connection the saved sign-in takes a moment to renew: they are still signed in
+  const signedIn = !!session || (!sessionReady && hasStoredSession());
+  const openJoin = (eventId?: string) => {
+    if (!signedIn) setModal({ mode: 'join', eventId });
+    else navigate(eventId && role === 'client' ? `/client?book=${encodeURIComponent(eventId)}` : '/');
+  };
+  const joinText = signedIn ? L('My portal', 'بوابتي') : L('Join free', 'انضم مجاناً');
 
   useEffect(() => {
     const load = async () => {
@@ -294,15 +304,17 @@ export const BusinessClubLanding = () => {
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <LanguageSwitcher />
-            <button type="button" onClick={() => setModal({ mode: 'login' })} className="px-2 py-2 text-xs font-semibold text-[#1c1c1e] hover:text-[#A11212] sm:text-sm cursor-pointer">
-              {L('Sign in', 'دخول')}
-            </button>
+            {!signedIn && (
+              <button type="button" onClick={() => setModal({ mode: 'login' })} className="px-2 py-2 text-xs font-semibold text-[#1c1c1e] hover:text-[#A11212] sm:text-sm cursor-pointer">
+                {L('Sign in', 'دخول')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openJoin()}
               className="inline-flex items-center justify-center rounded-xl border border-[#A11212] border-b-[3px] border-b-[#6e0c0c] bg-[#A11212] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#c01818] cursor-pointer sm:px-5 sm:py-2 sm:text-sm"
             >
-              {L('Join free', 'انضم مجاناً')}
+              {joinText}
             </button>
           </div>
         </div>
@@ -353,7 +365,7 @@ export const BusinessClubLanding = () => {
                 </li>
               ))}
             </ul>
-            <button type="button" onClick={() => openJoin()} className={`${darkButton} w-full max-w-md py-3.5`}>{L('Join free', 'انضم مجاناً')}</button>
+            <button type="button" onClick={() => openJoin()} className={`${darkButton} w-full max-w-md py-3.5`}>{joinText}</button>
           </div>
 
           {/* Picture: a membership card with orbit lines */}
@@ -434,7 +446,7 @@ export const BusinessClubLanding = () => {
 
         {/* How to join */}
         {/* A raised card like the hero; each step is its own small raised card, joined by a dashed line */}
-        <section className="rounded-3xl border border-b-4 border-[#1c1c1e] bg-white p-5 sm:p-10">
+        {!signedIn && <section className="rounded-3xl border border-b-4 border-[#1c1c1e] bg-white p-5 sm:p-10">
           <h2 className="w-fit rounded-md bg-[#A11212] px-2.5 py-1 text-xl font-bold text-white sm:text-3xl">{L('Join in three steps', 'انضم في ثلاث خطوات')}</h2>
           <ol className="relative mt-6 grid gap-4 sm:mt-8 sm:grid-cols-3 sm:gap-6">
             {/* The dashed line: down on a phone, across on a computer */}
@@ -457,7 +469,7 @@ export const BusinessClubLanding = () => {
               <MessageCircle size={16} className="text-green-600" /> {L('Ask us on WhatsApp', 'اسألنا عبر الواتساب')}
             </button>
           </div>
-        </section>
+        </section>}
 
         {/* News */}
         <section className="space-y-8">
@@ -523,7 +535,7 @@ export const BusinessClubLanding = () => {
               <p className="text-sm text-gray-600">
                 {loading ? L('Loading…', 'جارٍ التحميل…') : L('The next event will be announced soon. Join the club so you do not miss it.', 'سيتم الإعلان عن الفعالية القادمة قريباً. انضم حتى لا تفوتك.')}
               </p>
-              {!loading && <button type="button" onClick={() => openJoin()} className={`${darkButton} mt-4`}>{L('Join free', 'انضم مجاناً')}</button>}
+              {!loading && <button type="button" onClick={() => openJoin()} className={`${darkButton} mt-4`}>{joinText}</button>}
             </div>
           ) : (
             <ul className="space-y-4">
@@ -588,7 +600,7 @@ export const BusinessClubLanding = () => {
                 <span className="whitespace-nowrap rounded-md bg-[#A11212] px-1.5 sm:rounded-lg sm:px-2">{L('stay ahead', 'متقدماً')}</span>
                 {L('?', '؟')}
               </p>
-              <p className="text-sm text-gray-400">{L('Join the Maisarah Business Club free.', 'انضم إلى نادي أعمال ميسرة مجاناً.')}</p>
+              <p className="text-sm text-gray-400">{signedIn ? L('You are signed in. Your news and events are in your portal.', 'أنت مسجل الدخول. أخبارك وفعالياتك في بوابتك.') : L('Join the Maisarah Business Club free.', 'انضم إلى نادي أعمال ميسرة مجاناً.')}</p>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs font-medium text-gray-300">
                 {[L('Free', 'مجاني'), L('Tax updates', 'تحديثات الضرائب'), L('Workshops', 'ورش العمل')].map(item => (
                   <li key={item} className="flex items-center gap-1.5"><Check aria-hidden className="h-3.5 w-3.5 text-[#ff8a8a]" />{item}</li>
@@ -600,7 +612,7 @@ export const BusinessClubLanding = () => {
               onClick={() => openJoin()}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#A11212] border-b-4 border-b-[#6e0c0c] bg-[#A11212] px-8 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#c01818] cursor-pointer sm:w-auto"
             >
-              {L('Join free', 'انضم مجاناً')}
+              {joinText}
               <ArrowRight aria-hidden className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>

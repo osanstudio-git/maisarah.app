@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, ExternalLink, FileText, MessageCircle } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ExternalLink, FileText, MessageCircle, Repeat } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
 import { recentServiceRequest, useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
@@ -39,16 +39,23 @@ interface ServiceDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   onEngagementInitiated?: (service: CatalogServiceItem) => void;
+  /** 'club' = the Business Club page's raised black-and-red look. Other pages keep the soft look. */
+  look?: 'soft' | 'club';
+  /** The department icon shown beside the title (Club look) */
+  icon?: React.ReactNode;
 }
 
-const input = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#A11212]';
+const softInput = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#A11212]';
+const clubInput = 'w-full rounded-xl border border-[#1c1c1e]/70 bg-white px-3 py-2.5 text-sm outline-none placeholder:text-gray-400 focus:border-[#A11212] focus:ring-2 focus:ring-[#A11212]/20';
 
 /** One service: what it covers, and two ways to contact us. A sheet from the bottom on a phone, a window on a larger screen. */
 export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({ service, isOpen, ...rest }) =>
   // A new key per service, so nothing from the last one stays on the screen
   isOpen && service ? <ServiceSheet key={service.id} service={service} {...rest} /> : null;
 
-function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceDetailModalProps, 'isOpen' | 'service'> & { service: CatalogServiceItem }) {
+function ServiceSheet({ service, onClose, onEngagementInitiated, look = 'soft', icon }: Omit<ServiceDetailModalProps, 'isOpen' | 'service'> & { service: CatalogServiceItem }) {
+  const club = look === 'club';
+  const input = club ? clubInput : softInput;
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -87,12 +94,15 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
   const deliverables = (isAr ? service.deliverables_ar : service.deliverables_en) || [];
   const requiredDocs = (isAr ? service.required_docs_ar : service.required_docs_en) || [];
   const deadline = isAr ? service.statutory_deadline_ar : service.statutory_deadline_en;
+  const department = isAr ? service.department_ar : service.department_en;
+  const often = isAr ? service.how_often_ar : service.how_often_en;
   const facts = [
     { label: L('Department', 'القسم'), value: isAr ? service.department_ar : service.department_en },
     { label: L('How often', 'التكرار'), value: isAr ? service.how_often_ar : service.how_often_en },
     { label: L('Authority', 'الجهة الرسمية'), value: (isAr ? service.authority_ar : service.authority_en) || service.governing_authority },
     { label: L('Usual time', 'المدة المعتادة'), value: service.typical_turnaround },
-  ].filter(f => f.value);
+  // the Club look shows the department and how often as tags under the title
+  ].filter(f => f.value && !(club && (f.value === department || f.value === often)));
 
   const ask = () => {
     const { whatsappUrl } = routeWhatsApp({
@@ -130,7 +140,32 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
     setChat({ url: whatsappUrl, requested: true });
   };
 
-  const list = (heading: string, items: string[], Icon: typeof Check) => items.length > 0 && (
+  const list = (heading: string, items: string[], Icon: typeof Check) => items.length > 0 && (club ? (
+    Icon === Check ? (
+      <section>
+        <h3 className="text-sm font-bold text-gray-900">{heading}</h3>
+        <ul className="mt-2.5 space-y-2.5">
+          {items.map(item => (
+            <li key={item} className="flex items-start gap-2.5 text-sm font-medium text-gray-800">
+              <span aria-hidden className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check size={13} strokeWidth={3} /></span>
+              <span className="min-w-0 break-words">{item}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : (
+      <section className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+        <h3 className="text-sm font-bold text-gray-900">{heading}</h3>
+        <ul className="mt-2.5 space-y-2">
+          {items.map(item => (
+            <li key={item} className="flex items-start gap-2.5 text-sm text-gray-800">
+              <Icon size={16} className="mt-0.5 shrink-0 text-[#A11212]" /><span className="min-w-0 break-words">{item}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  ) : (
     <section>
       <h3 className="text-sm font-semibold text-gray-900">{heading}</h3>
       <ul className="mt-2 space-y-2">
@@ -141,7 +176,7 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
         ))}
       </ul>
     </section>
-  );
+  ));
 
   const field = (label: string, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement>) => (
     <label className="block">
@@ -155,18 +190,27 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
       title={title}
       isAr={isAr}
       onClose={onClose}
+      look={look}
+      lead={club ? icon : undefined}
+      subtitle={club && (department || often) ? (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {department && <span className="rounded-full bg-[#A11212]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#A11212]">{department}</span>}
+          {often && <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-medium text-gray-600"><Repeat size={11} className="shrink-0" />{often}</span>}
+        </div>
+      ) : undefined}
       footer={() => (
         <>
-          <button type="button" onClick={ask} className={`${sheetButton} border border-gray-300 bg-white text-gray-700 hover:bg-gray-50`}>
+          <button type="button" onClick={ask} className={`${sheetButton} ${club ? 'rounded-xl border border-b-[3px] border-[#1c1c1e] bg-white font-semibold text-gray-900 hover:bg-gray-50' : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>
             <MessageCircle size={16} className="shrink-0 text-emerald-600" />{L('Ask a question', 'اطرح سؤالاً')}
           </button>
           <button
             {...(showForm ? { type: 'submit' as const, form: 'service-request' } : { type: 'button' as const, onClick: () => (isClient ? request() : setShowForm(true)) })}
             key={showForm ? 'send' : 'start'}
             disabled={requested || sending}
-            className={`${sheetButton} bg-[#A11212] text-white hover:bg-[#860e0e]`}
+            className={`${sheetButton} ${club ? 'rounded-xl border border-[#A11212] border-b-[3px] border-b-[#6e0c0c] font-bold' : ''} bg-[#A11212] text-white hover:bg-[#860e0e]`}
           >
             {requested ? L('Requested', 'تم الطلب') : sending ? L('Sending…', 'جارٍ الإرسال…') : showForm ? L('Send on WhatsApp', 'إرسال عبر واتساب') : L('Request this service', 'اطلب هذه الخدمة')}
+            {club && !requested && !sending && <ArrowRight size={16} className="shrink-0 rtl:rotate-180" />}
           </button>
         </>
       )}
@@ -188,7 +232,7 @@ function ServiceSheet({ service, onClose, onEngagementInitiated }: Omit<ServiceD
           {list(L('Documents we need', 'المستندات المطلوبة'), requiredDocs, FileText)}
 
           {showForm && (
-            <form ref={formRef} id="service-request" onSubmit={request} className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+            <form ref={formRef} id="service-request" onSubmit={request} className={`space-y-3 p-4 ${club ? 'rounded-2xl border border-b-4 border-[#1c1c1e] bg-white' : 'rounded-xl border border-gray-200 bg-gray-50'}`}>
               <h3 className="text-sm font-semibold text-gray-900">{L('Your details', 'بياناتك')}</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 {field(L('Company name', 'اسم الشركة'), companyName, setCompanyName, { type: 'text', autoComplete: 'organization', autoFocus: true })}

@@ -51,6 +51,12 @@ interface ServicesCatalogGridProps {
   look?: 'soft' | 'club';
 }
 
+/** The department's icon in its colour, as on the service cards */
+const deptIcon = (dept: string) => {
+  const Icon = DEPT_ICON[dept] || Briefcase;
+  return <span aria-hidden className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${DEPT_TONE[dept] || 'bg-gray-100 text-gray-700'}`}><Icon size={20} /></span>;
+};
+
 /** One service: icon, how often, name, a short line, then Request and WhatsApp. `surface` changes the card's colour. */
 export const ServiceCard: React.FC<{
   service: CatalogServiceItem;
@@ -297,7 +303,12 @@ export const ServicesCatalogGrid: React.FC<ServicesCatalogGridProps> = ({
         })
       )}
 
-      <ServiceDetailModal service={open} isOpen={!!open} onClose={() => setOpen(null)} />
+      <ServiceDetailModal
+        service={open}
+        isOpen={!!open}
+        onClose={() => setOpen(null)}
+        {...(club ? { look: 'club' as const, icon: deptIcon(departments.find(d => d.services.some(s => s.id === open?.id))?.id || '') } : {})}
+      />
     </div>
   );
 };

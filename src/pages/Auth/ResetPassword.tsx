@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
+import { rememberSignInWay } from '../../utils/signInWay';
 import { MIN_PASSWORD_LENGTH, checkNewPassword, passwordErrorText } from '../../utils/password';
 
 /** What the emailed link put in the address bar. */
@@ -73,6 +74,7 @@ const ResetPassword = () => {
       setError(passwordErrorText(updateErr, isAr));
       return;
     }
+    rememberSignInWay('password');
     setSuccess(true);
     setTimeout(() => navigate('/dashboard', { replace: true }), 2500);
   };

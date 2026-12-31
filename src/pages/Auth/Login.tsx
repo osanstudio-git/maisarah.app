@@ -6,9 +6,11 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
 import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
-import { Lock, Mail, AlertTriangle, CheckCircle2, X, KeyRound, Sparkles, Download } from 'lucide-react';
+import { Lock, Mail, AlertTriangle, CheckCircle2, X, ArrowLeft, Download } from 'lucide-react';
 import { keptInviteCode } from '../../utils/clubSignIn';
 import { isInstalledApp } from '../../utils/pwa';
+import { rememberSignInWay } from '../../utils/signInWay';
+import SessionLoading from '../../components/auth/SessionLoading';
 
 // The emailed reset link must work on any phone or computer. The app's normal ("pkce") links only
 // work in the browser that asked for them, so the request is sent through a client of its own.
@@ -29,7 +31,7 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<LoginError>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // Emailed-code window: sign in, or join the club
+  // Emailed-code window for Club members
   const [codeModal, setCodeModal] = useState<ClubModalMode | null>(null);
 
   // Forgot Password Modal State (opened directly when coming from an expired reset link)
@@ -93,19 +95,16 @@ const Login = () => {
     if (signInError) {
       setError(signInError.status === 429 ? 'tooMany' : signInError.status === 400 ? 'credentials' : 'offline');
       setIsSubmitting(false);
+      return;
     }
+    rememberSignInWay('password'); // this device opens on the password page next time
     // If successful, onAuthStateChange will fetch the role and redirect
   };
 
   // Wait for session to be fully resolved before showing login form
   // This prevents the login page from flashing during refresh
   if (!sessionReady || loading || (session && !role && !error)) {
-    return (
-      <div className="min-h-screen flex flex-col justify-center items-center bg-gray-50 gap-4">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-dark"></div>
-        <p className="text-gray-500 text-sm font-medium animate-pulse">{isAr ? 'جارٍ التحقق...' : 'Authenticating...'}</p>
-      </div>
-    );
+    return <SessionLoading />;
   }
 
   const errorText: Record<Exclude<LoginError, ''>, string> = {
@@ -154,38 +153,21 @@ const Login = () => {
         </button>
       </form>
 
-      {/* Members join without a password, so they sign in with an emailed 6-digit code */}
-      <div className="mt-6">
-        <div className="flex items-center gap-3 text-xs font-medium text-gray-400">
-          <span className="h-px flex-1 bg-gray-200" />
-          {isAr ? 'أو' : 'or'}
-          <span className="h-px flex-1 bg-gray-200" />
-        </div>
-        <button
-          type="button"
-          onClick={() => setCodeModal('login')}
-          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm font-bold text-gray-800 transition-colors hover:border-gray-900 cursor-pointer"
-        >
-          <KeyRound size={17} className="text-brand-dark" />
-          {isAr ? 'أرسل لي رمز دخول بالبريد' : 'Email me a sign-in code'}
-        </button>
-        <p className="mt-2 text-center text-xs text-gray-500">
-          {isAr ? 'لأعضاء نادي الأعمال: بدون كلمة مرور.' : 'For Business Club members: no password needed.'}
-        </p>
-        <p className="mt-5 border-t border-gray-100 pt-4 text-center text-sm text-gray-600">
-          {isAr ? 'لست عضواً بعد؟' : 'Not a member yet?'}{' '}
-          <button type="button" onClick={() => setCodeModal('join')} className="font-bold text-brand-dark hover:underline cursor-pointer">
-            {isAr ? 'انضم مجاناً' : 'Join free'}
+      {/* Members have no password: they get a 6-digit code by email, or go back to the Club page */}
+      <div className="mt-7 border-t border-gray-100 pt-4 text-center">
+        <p className="text-sm text-gray-600">
+          {isAr ? 'عضو في نادي الأعمال؟' : 'Club member?'}{' '}
+          <button type="button" onClick={() => setCodeModal('login')} className="min-h-11 font-bold text-brand-dark hover:underline cursor-pointer">
+            {isAr ? 'ادخل برمز عبر البريد' : 'Sign in with an email code'}
           </button>
         </p>
-        {/* Anyone can look at the club first, without an account */}
         <button
           type="button"
           onClick={() => navigate('/business-club')}
-          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-red-50 px-4 text-sm font-bold text-brand-dark transition-colors hover:bg-red-100 cursor-pointer"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-gray-500 hover:text-gray-900 cursor-pointer"
         >
-          <Sparkles size={17} />
-          {isAr ? 'استكشف نادي الأعمال (بدون تسجيل دخول)' : 'Explore the Business Club (no sign-in)'}
+          <ArrowLeft size={15} className="rtl:rotate-180" />
+          {isAr ? 'العودة إلى نادي الأعمال' : 'Back to Business Club'}
         </button>
         {!isInstalledApp() && (
           <button
@@ -204,7 +186,7 @@ const Login = () => {
         onClose={() => setCodeModal(null)}
         initialMode={codeModal || 'login'}
         initialEmail={email.trim() || undefined}
-        afterSignInPath={codeModal === 'join' ? '/client' : '/login'}
+        afterSignInPath="/login"
         referralCode={keptInviteCode()}
       />
 

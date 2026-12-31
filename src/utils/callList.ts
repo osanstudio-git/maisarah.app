@@ -97,15 +97,9 @@ export const validEmail = (value: string) => new RegExp(`^${EMAIL.source}$`).tes
 /** Reads Company / Sanad / B2B from a typed word; anything else is a company */
 export const kindOf = (word: string): ContactKind => /sanad|سند/i.test(word) ? 'sanad' : /b2b|partner|شريك/i.test(word) ? 'b2b' : 'company';
 
-/**
- * A list copied from Excel WITH its header row. The columns are found by their headings
- * (Company, Owner, Contact / Phone, Email, Country, CR); other columns are ignored.
- * Returns null when there is no heading row, so the plain list reader is used instead.
- */
-export function parseSheet(text: string): Contact[] | null {
-  const lines = text.split('\n').map(l => l.replace(/\r$/, '')).filter(l => l.trim());
-  if (lines.length < 2 || !lines[0].includes('\t')) return null;
-  const heads = lines[0].split('\t').map(h => h.trim().toLowerCase());
+/** Finds the columns in a heading row; null when fewer than two known headings */
+function headingColumns(cells: string[]) {
+  const heads = cells.map(h => String(h ?? '').trim().toLowerCase());
   const find = (test: RegExp, skip: number[] = []) => heads.findIndex((h, i) => !skip.includes(i) && test.test(h));
   const company = find(/company/);
   const owner = find(/owner|contact person|^name$/, company < 0 ? [] : [company]);
@@ -115,20 +109,43 @@ export function parseSheet(text: string): Contact[] | null {
   const cr = find(/^cr\b|^cr$|commercial|registration/);
   const type = find(/^type$|category|kind/);
   const known = [company, owner, phone, email, country, cr].filter(i => i >= 0).length;
-  if (known < 2) return null;
-  const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] || '').trim() : '');
-  return lines.slice(1).map(line => {
-    const cells = line.split('\t');
-    return {
-      company: cell(cells, company),
-      name: cell(cells, owner),
-      phone: cell(cells, phone),
-      email: cell(cells, email),
-      country: cell(cells, country),
-      cr: cell(cells, cr).replace(/\D/g, ''),
-      kind: kindOf(cell(cells, type)),
-    };
-  }).filter(c => c.company || c.name || c.phone || c.email);
+  return known < 2 ? null : { company, owner, phone, email, country, cr, type };
+}
+
+/** "🗺 Egypt" (an Excel country cell) becomes "Egypt" */
+const plainText = (value: string) => value.replace(/[^\p{L}\p{N}\s.&'()-]/gu, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Rows of a sheet (from a pasted list or an Excel file). The heading row is found by its names
+ * (Company, Owner, Contact / Phone, Email, Country, CR) in the first 10 rows, so a title row above it is fine;
+ * other columns (Sl.no, Update...) are ignored. Returns null when no heading row is found.
+ */
+export function readSheetRows(table: string[][]): Contact[] | null {
+  let at = -1;
+  let cols: ReturnType<typeof headingColumns> = null;
+  for (let i = 0; i < Math.min(table.length, 10) && !cols; i++) {
+    cols = headingColumns(table[i] || []);
+    if (cols) at = i;
+  }
+  if (!cols) return null;
+  const c = cols;
+  const cell = (cells: string[], i: number) => (i >= 0 ? String(cells[i] ?? '').trim() : '');
+  return table.slice(at + 1).map(cells => ({
+    company: cell(cells, c.company),
+    name: cell(cells, c.owner),
+    phone: cell(cells, c.phone),
+    email: cell(cells, c.email),
+    country: plainText(cell(cells, c.country)),
+    cr: cell(cells, c.cr).replace(/\D/g, ''),
+    kind: kindOf(cell(cells, c.type)),
+  })).filter(x => x.company || x.name || x.phone || x.email);
+}
+
+/** A list copied from Excel WITH its header row; null when there is no heading row, so the plain list reader is used instead. */
+export function parseSheet(text: string): Contact[] | null {
+  const lines = text.split('\n').map(l => l.replace(/\r$/, '')).filter(l => l.trim());
+  if (lines.length < 2 || !lines[0].includes('\t')) return null;
+  return readSheetRows(lines.map(l => l.split('\t')));
 }
 
 /** A pasted list (from Excel or a message): one person a line, with a name, number and email in any order. */

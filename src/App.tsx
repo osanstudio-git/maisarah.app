@@ -1,5 +1,7 @@
 import React, { lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { lastSignInWay } from './utils/signInWay';
+import SessionLoading from './components/auth/SessionLoading';
 import { useLanguage } from './hooks/useLanguage';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 
@@ -26,6 +28,17 @@ const RoleDashboardRedirect = () => {
   if (role === 'client') return <Navigate to="/client" replace />;
   if (role === 'department_head') return <Navigate to="/hod/dashboard" replace />;
   return <Dashboard />;
+};
+
+/** The app's first page: a signed-in person's own portal, the password page for clients and staff, otherwise the Business Club */
+const StartPage = () => {
+  const { session, role, loading, sessionReady } = useAuth();
+  const { search } = useLocation();
+  if (!sessionReady || (session && !role && loading)) {
+    return <SessionLoading />;
+  }
+  if (session) return role ? <RoleDashboardRedirect /> : <Navigate to="/login" replace />;
+  return <Navigate to={lastSignInWay() === 'password' ? '/login' : `/business-club${search}`} replace />;
 };
 
 const ComingSoon = () => (
@@ -122,8 +135,8 @@ function App() {
           <Route path="/club/card/:token" element={<ClubCardCheck />} />
           <Route path="/services" element={<ServicesDirectory />} />
 
-          {/* Default Redirect based on session happens in ProtectedRoute, but we can set a root fallback */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          {/* The installed app opens here */}
+          <Route path="/" element={<StartPage />} />
 
           {/* Protected Routes wrapped in Layout */}
           <Route element={<MainLayout />}>
@@ -252,7 +265,7 @@ function App() {
           </Route>
 
           {/* 404 Catch All */}
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </PageLoader>
       </Router>

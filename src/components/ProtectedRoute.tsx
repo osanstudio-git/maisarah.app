@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import SessionLoading from './auth/SessionLoading';
 import { failedClubLinkTarget } from '../utils/clubSignIn';
 
 interface ProtectedRouteProps {
@@ -14,11 +15,7 @@ export const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
   // Without this, on page refresh session is null while getSession() is still
   // resolving, causing a premature redirect to /login.
   if (!sessionReady || (loading && !role)) {
-    return (
-      <div className="min-h-screen flex justify-center items-center bg-gray-50">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-dark"></div>
-      </div>
-    );
+    return <SessionLoading />;
   }
 
   // Not logged in (only after session is confirmed resolved)

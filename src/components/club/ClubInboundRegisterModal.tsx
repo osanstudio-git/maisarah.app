@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, X, MailCheck, Loader2 } from 'lucide-react';
+import { ArrowRight, X, MailCheck, Loader2, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import { keepEventToBook } from '../../utils/clubSignIn';
+import { rememberSignInWay } from '../../utils/signInWay';
 
 export type ClubModalMode = 'join' | 'login';
 
@@ -27,11 +28,15 @@ const RESEND_SECONDS = 60;
 
 const INTERESTS = [
   { value: 'Tax & VAT', ar: 'الضرائب والقيمة المضافة' },
+  { value: 'Income Tax', ar: 'ضريبة الدخل' },
   { value: 'Audit', ar: 'التدقيق' },
   { value: 'Bookkeeping', ar: 'مسك الدفاتر' },
   { value: 'Company setup', ar: 'تأسيس الشركات' },
   { value: 'Business advisory', ar: 'الاستشارات التجارية' },
+  { value: 'Liquidation', ar: 'التصفية' },
+  { value: 'Other', ar: 'أخرى' },
 ];
+const OTHER_MAX = 100;
 
 const input = 'w-full rounded-xl border border-[#1c1c1e]/70 bg-white px-3 py-2 text-sm outline-none placeholder:text-gray-400 focus:border-[#A11212] focus:ring-2 focus:ring-[#A11212]/20';
 /** The main red button, with the page's raised bottom edge */
@@ -49,7 +54,16 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [company, setCompany] = useState('');
-  const [interest, setInterest] = useState(INTERESTS[0].value);
+  // one or more; "Other" asks for a few words
+  const [interests, setInterests] = useState<string[]>([]);
+  const [otherText, setOtherText] = useState('');
+  const [needPick, setNeedPick] = useState(false);
+  const pickedOther = interests.includes('Other');
+  const toggleInterest = (value: string) => setInterests(list => (list.includes(value) ? list.filter(v => v !== value) : [...list, value]));
+  // saved as one line, for example "Tax & VAT, Bookkeeping, Other: Trademark registration"
+  const interestText = INTERESTS.filter(i => interests.includes(i.value))
+    .map(i => (i.value === 'Other' ? `Other: ${otherText.trim().replace(/\s+/g, ' ')}` : i.value))
+    .join(', ');
   const [agreed, setAgreed] = useState(false);
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -115,6 +129,11 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'join' && !interests.length) {
+      setNeedPick(true);
+      document.getElementById('club-interests')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -124,7 +143,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
           p_email: cleanEmail,
           p_phone: phone,
           p_company: company.trim() || null,
-          p_interest: interest,
+          p_interest: interestText,
           p_ref: referralCode || null,
         });
         if (joinError) throw joinError;
@@ -157,6 +176,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
       window.setTimeout(() => document.getElementById('club-code')?.focus(), 0);
       return;
     }
+    rememberSignInWay('code'); // this device opens on the Business Club page next time
     window.location.href = destination;
   };
 
@@ -254,6 +274,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                     className="absolute inset-0 h-full w-full cursor-text opacity-0"
                   />
                 </div>
+                <p className="mt-2 text-center text-xs text-gray-600">{L('Type the code here. You will stay signed in on this device.', 'اكتب الرمز هنا. ستبقى مسجل الدخول على هذا الجهاز.')}</p>
                 {error && (
                   <p id="club-code-error" role="alert" className="mt-2 text-sm font-medium text-red-600">{error}</p>
                 )}
@@ -311,17 +332,16 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                     <input value={company} onChange={e => setCompany(e.target.value)} className={input} autoComplete="organization" placeholder={L('Your company name', 'اسم شركتك')} />
                   </div>
                   <div>
-                    <label className={label}>{L('What interests you most?', 'ما أكثر ما يهمك؟')}</label>
-                    <div role="radiogroup" aria-label={L('What interests you most?', 'ما أكثر ما يهمك؟')} className="flex flex-wrap gap-2">
+                    <p id="club-interests" className={label}>{L('What are you interested in? (pick one or more)', 'ما الذي يهمك؟ (اختر واحداً أو أكثر)')}</p>
+                    <div role="group" aria-labelledby="club-interests" className="flex flex-wrap gap-2">
                       {INTERESTS.map(i => {
-                        const on = interest === i.value;
+                        const on = interests.includes(i.value);
                         return (
                           <button
                             key={i.value}
                             type="button"
-                            role="radio"
-                            aria-checked={on}
-                            onClick={() => setInterest(i.value)}
+                            aria-pressed={on}
+                            onClick={() => { toggleInterest(i.value); setNeedPick(false); }}
                             className={`rounded-full border border-b-[3px] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${on ? 'border-[#A11212] border-b-[#6e0c0c] bg-[#A11212] text-white' : 'border-[#1c1c1e] bg-white text-[#1c1c1e] hover:bg-gray-50'}`}
                           >
                             {isAr ? i.ar : i.value}
@@ -329,10 +349,23 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                         );
                       })}
                     </div>
+                    {needPick && <p role="alert" className="mt-1.5 text-xs font-semibold text-[#A11212]">{L('Please pick at least one.', 'يرجى اختيار واحد على الأقل.')}</p>}
+                    {pickedOther && (
+                      <input
+                        required
+                        autoFocus
+                        maxLength={OTHER_MAX}
+                        value={otherText}
+                        onChange={e => setOtherText(e.target.value)}
+                        aria-label={L('Tell us what you need', 'أخبرنا بما تحتاجه')}
+                        placeholder={L('Tell us what you need', 'أخبرنا بما تحتاجه')}
+                        className={`${input} mt-2`}
+                      />
+                    )}
                   </div>
                   <label className="-mx-2 flex items-start gap-2.5 rounded-xl p-2 text-xs leading-relaxed text-gray-600 hover:bg-gray-50 cursor-pointer">
                     <input type="checkbox" required checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#A11212] cursor-pointer" />
-                    {L('I agree to receive club updates from Maisarah by email and WhatsApp. I can stop them at any time.', 'أوافق على استلام تحديثات النادي من ميسرة عبر البريد والواتساب، ويمكنني إيقافها في أي وقت.')}
+                    {L('I agree to receive club updates from Maisarah by email and WhatsApp.', 'أوافق على استلام تحديثات النادي من ميسرة عبر البريد والواتساب.')}
                   </label>
                 </>
               )}
@@ -348,9 +381,12 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                 </button>
               </p>
               {mode === 'login' && afterSignInPath !== '/login' && (
-                <p className="text-center text-xs text-gray-500">
-                  {L('Client with a password?', 'عميل ولديك كلمة مرور؟')} <Link to="/login" className="underline">{L('Sign in here', 'ادخل من هنا')}</Link>
-                </p>
+                <div className="border-t border-gray-200 pt-4">
+                  <p className="mb-2 text-center text-xs font-semibold text-gray-600">{L('Client or staff?', 'عميل أو موظف؟')}</p>
+                  <Link to="/login" className="flex w-full items-center justify-center gap-2 rounded-xl border border-b-[3px] border-[#1c1c1e] bg-white py-3 text-sm font-bold text-[#1c1c1e] hover:bg-gray-50">
+                    <Lock aria-hidden size={15} />{L('Sign in with password', 'الدخول بكلمة المرور')}
+                  </Link>
+                </div>
               )}
             </form>
           )}
