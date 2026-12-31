@@ -10,8 +10,8 @@ const isLocal = hostname === 'localhost' || hostname.endsWith('.localhost');
 
 export const isClubSite = hostname === 'club.maisarah.net' || hostname === 'club.localhost';
 
-/** Old Club links and signed-in members on the app address move to the Club address. Turned on after testing. */
-export const moveToClubSite = import.meta.env.VITE_MOVE_TO_CLUB === 'on' && !isClubSite;
+/** Old Club links and signed-in members on the app address move to the Club address. Set to false to stop the move. */
+export const moveToClubSite = !isClubSite;
 
 const clubOrigin = isLocal ? `${protocol}//club.localhost:${port}` : 'https://club.maisarah.net';
 const appOrigin = isLocal ? `${protocol}//localhost:${port}` : isClubSite ? 'https://app.maisarah.net' : origin;
