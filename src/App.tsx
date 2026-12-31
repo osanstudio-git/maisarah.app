@@ -1,6 +1,7 @@
-import React, { lazy } from 'react';
+import React, { lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lastSignInWay } from './utils/signInWay';
+import { appUrl, clubUrl, isClubSite, moveToClubSite, withLanguage } from './utils/site';
 import SessionLoading from './components/auth/SessionLoading';
 import { useLanguage } from './hooks/useLanguage';
 import { AuthProvider, useAuth } from './hooks/useAuth';
@@ -38,8 +39,29 @@ const StartPage = () => {
     return <SessionLoading />;
   }
   if (session) return role ? <RoleDashboardRedirect /> : <Navigate to="/login" replace />;
+  if (moveToClubSite) {
+    // Members and invited friends belong on the Club address; everyone else signs in here
+    return lastSignInWay() === 'code' || new URLSearchParams(search).has('ref')
+      ? <GoTo url={clubUrl(`/${search}`)} />
+      : <Navigate to="/login" replace />;
+  }
   return <Navigate to={lastSignInWay() === 'password' ? '/login' : `/business-club${search}`} replace />;
 };
+
+/** Opens a page on the other address (Club or app) */
+const GoTo = ({ url }: { url: string }) => {
+  useEffect(() => window.location.replace(withLanguage(url)), [url]);
+  return <SessionLoading />;
+};
+
+/** An old Club link on the app address: the same page on the Club address, with its invite code */
+const MovedToClub = () => {
+  const { pathname, search } = useLocation();
+  return <GoTo url={clubUrl(`${pathname.replace(/^\/business-club\/?/, '/')}${search}`)} />;
+};
+
+/** On the Club address its page is the front page; the longer old address still works */
+const ClubFrontPage = () => <Navigate to={`/${useLocation().search}`} replace />;
 
 const ComingSoon = () => (
   <div className="flex h-full items-center justify-center p-20 text-gray-400 font-bold text-2xl bg-gray-50/50 rounded-3xl m-6 border-2 border-dashed border-gray-200">
@@ -127,12 +149,33 @@ function App() {
       <AppUpdatePrompt />
       <Router>
         <PageLoader>
+        {isClubSite ? (
+        // club.maisarah.net: only these pages exist here
+        <Routes>
+          <Route path="/" element={<BusinessClubLanding />} />
+          <Route path="/business-club" element={<ClubFrontPage />} />
+          <Route path="/club/card/:token" element={<ClubCardCheck />} />
+          <Route path="/services" element={<ServicesDirectory />} />
+          <Route element={<MainLayout />}>
+            <Route element={<ProtectedRoute allowedRoles={['client']} />}>
+              <Route path="/client" element={<ClientDashboard />} />
+              <Route path="/client/services" element={<ClientServices />} />
+              <Route path="/client/club" element={<ClientClub />} />
+              <Route path="/client/requests" element={<ClientRequestsPage />} />
+              <Route path="/client/*" element={<Navigate to="/client" replace />} />
+            </Route>
+          </Route>
+          {/* Passwords are used on the app address only */}
+          <Route path="/login" element={<GoTo url={appUrl('/login')} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        ) : (
         <Routes>
           {/* Public Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={<ResetPassword />} />
-          <Route path="/business-club" element={<BusinessClubLanding />} />
-          <Route path="/club/card/:token" element={<ClubCardCheck />} />
+          <Route path="/business-club" element={moveToClubSite ? <MovedToClub /> : <BusinessClubLanding />} />
+          <Route path="/club/card/:token" element={moveToClubSite ? <MovedToClub /> : <ClubCardCheck />} />
           <Route path="/services" element={<ServicesDirectory />} />
 
           {/* The installed app opens here */}
@@ -267,6 +310,7 @@ function App() {
           {/* 404 Catch All */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        )}
         </PageLoader>
       </Router>
     </AuthProvider>

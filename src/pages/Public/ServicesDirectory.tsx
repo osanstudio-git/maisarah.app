@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
 import { Sparkles, ShieldCheck, ArrowRight, MessageCircle, PhoneCall, LogIn } from 'lucide-react';
+import { appUrl, clubUrl, withLanguage } from '../../utils/site';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
@@ -28,9 +28,9 @@ export const ServicesDirectory = () => {
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-200/80 px-3 sm:px-8 py-2.5 sm:py-3.5 shadow-xs">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <Link to="/business-club" className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-brand-dark to-red-600 flex items-center justify-center text-white font-black text-sm shadow-md shadow-brand-dark/20 shrink-0">
+            <a href={withLanguage(clubUrl())} className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-brand-dark to-red-600 flex items-center justify-center text-white font-black text-sm shadow-md shadow-brand-dark/20 shrink-0">
               <Sparkles size={18} className="text-amber-300" />
-            </Link>
+            </a>
             <div className="min-w-0">
               <span className="text-[9px] font-black uppercase tracking-wider text-brand-dark hidden sm:block">
                 {isAr ? 'منصة ميسرة للحلول المالية والتدقيق' : 'MAISARAH FINANCIAL PLATFORM'}
@@ -44,21 +44,21 @@ export const ServicesDirectory = () => {
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <LanguageSwitcher />
 
-            <Link
-              to="/business-club"
+            <a
+              href={withLanguage(clubUrl())}
               className="px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-bold text-gray-700 hover:text-brand-dark hover:bg-gray-100 rounded-xl transition-all"
             >
               {isAr ? 'نادي الأعمال' : 'Business Club'}
-            </Link>
+            </a>
 
-            <Link
-              to="/login"
+            <a
+              href={withLanguage(appUrl('/login'))}
               className="px-2.5 py-1.5 sm:px-4 sm:py-2 bg-brand-dark hover:bg-red-800 text-white rounded-xl text-xs font-black shadow-md shadow-brand-dark/20 transition-all flex items-center gap-1.5 min-h-[36px]"
               title={isAr ? 'دخول النظام' : 'Sign In'}
             >
               <LogIn size={14} className="sm:hidden" />
               <span className="hidden sm:inline">{isAr ? 'دخول النظام' : 'Sign In'}</span>
-            </Link>
+            </a>
           </div>
         </div>
       </header>

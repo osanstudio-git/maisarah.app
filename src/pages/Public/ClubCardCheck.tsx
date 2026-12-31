@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
+import { appUrl, clubUrl, withLanguage } from '../../utils/site';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 
 /**
@@ -74,14 +75,14 @@ export default function ClubCardCheck() {
               {card.since && <div className="flex justify-between gap-3"><dt className="text-gray-500">{L('Member since', 'عضو منذ')}</dt><dd className="text-gray-900"><bdi dir="ltr">{card.since}</bdi></dd></div>}
             </dl>
             {card.number && (
-              <Link to={`/crm/club?member=${encodeURIComponent(card.number)}`} className="mt-5 inline-block text-xs font-medium text-gray-500 underline">
+              <a href={withLanguage(appUrl(`/crm/club?member=${encodeURIComponent(card.number)}`))} className="mt-5 inline-block text-xs font-medium text-gray-500 underline">
                 {L('Staff: open this member', 'للموظفين: فتح هذا العضو')}
-              </Link>
+              </a>
             )}
           </>
         )}
       </section>
-      <Link to="/business-club" className="mt-6 text-sm font-medium text-[#A11212] hover:underline">{L('About the Business Club', 'عن نادي الأعمال')}</Link>
+      <a href={withLanguage(clubUrl())} className="mt-6 text-sm font-medium text-[#A11212] hover:underline">{L('About the Business Club', 'عن نادي الأعمال')}</a>
     </main>
   );
 }

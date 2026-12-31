@@ -11,6 +11,7 @@ import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/c
 import { KIND_KEY } from '../../hooks/useClientAccount';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
 import { keepInviteCode, keptInviteCode } from '../../utils/clubSignIn';
+import { isClubSite } from '../../utils/site';
 import { CATEGORIES, labelOf } from '../../components/crm/club/shared';
 
 interface ClubAnnouncement {
@@ -139,19 +140,21 @@ export const BusinessClubLanding = () => {
     setTimeout(() => document.getElementById('services-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
   // Arriving from an emailed link that did not work: open sign-in straight away
-  const [linkFailed, setLinkFailed] = useState(() => new URLSearchParams(window.location.search).get('signin') === '1');
+  const [signIn] = useState(() => new URLSearchParams(window.location.search).get('signin'));
+  const [linkFailed, setLinkFailed] = useState(signIn === '1');
   const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(() =>
-    linkFailed ? { mode: 'login', eventId: new URLSearchParams(window.location.search).get('book') || undefined } : null);
+    // 'code': the "Sign in with an email code" link of the password page
+    signIn === '1' || signIn === 'code' ? { mode: 'login', eventId: new URLSearchParams(window.location.search).get('book') || undefined } : null);
   // A member or client already signed in goes to their portal instead of the join form.
   // Staff see the page like any visitor: their portal has nothing to do with the Club
   const navigate = useNavigate();
   const { session, role, sessionReady } = useAuth();
   // With a weak connection the saved sign-in takes a moment to renew: they are still signed in
   const signedIn = role === 'client' && (!!session || (!sessionReady && hasStoredSession()));
-  const [clubOnly] = useState(() => { try { return localStorage.getItem(KIND_KEY) === 'club'; } catch { return false; } });
+  const [clubOnly] = useState(() => { try { return isClubSite || localStorage.getItem(KIND_KEY) === 'club'; } catch { return false; } });
   const openJoin = (eventId?: string) => {
     if (!signedIn) setModal({ mode: 'join', eventId });
-    else navigate(eventId ? `/client?book=${encodeURIComponent(eventId)}` : '/');
+    else navigate(eventId ? `/client?book=${encodeURIComponent(eventId)}` : '/client');
   };
   const joinText = signedIn ? (clubOnly ? L('My Club', 'ناديّ') : L('My portal', 'بوابتي')) : L('Join free', 'انضم مجاناً');
 

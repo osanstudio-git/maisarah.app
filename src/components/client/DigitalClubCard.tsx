@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, MessageCircle, Share2 } from 'lucide-react';
+import { appUrl, clubUrl } from '../../utils/site';
 import { inviteLink } from '../../utils/clubSignIn';
 import { waLink } from '../../utils/whatsapp';
 import { useTranslation } from 'react-i18next';
@@ -14,8 +15,8 @@ export function useMemberQr(member: ClubMembership): string {
   const [qrImage, setQrImage] = useState('');
   useEffect(() => {
     const url = member.qr_code_token
-      ? `${window.location.origin}/club/card/${encodeURIComponent(member.qr_code_token)}`
-      : `${window.location.origin}/crm/club?member=${encodeURIComponent(member.membership_number)}`;
+      ? clubUrl(`/club/card/${encodeURIComponent(member.qr_code_token)}`)
+      : appUrl(`/crm/club?member=${encodeURIComponent(member.membership_number)}`);
     QRCode.toDataURL(url, { width: 480, margin: 1 }).then(setQrImage).catch(() => setQrImage(''));
   }, [member.membership_number, member.qr_code_token]);
   return qrImage;

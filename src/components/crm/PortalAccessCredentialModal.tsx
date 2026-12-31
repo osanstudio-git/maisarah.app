@@ -18,6 +18,7 @@ import {
   Building2,
   Sparkles
 } from 'lucide-react';
+import { appUrl, clubUrl } from '../../utils/site';
 import { provisionClientOrMemberAuth, type ProvisionResult } from '../../utils/clientAuthProvisioner';
 
 export interface PortalAccessTarget {
@@ -38,7 +39,7 @@ interface PortalAccessCredentialModalProps {
   target: PortalAccessTarget | null;
   onSuccess?: (result: {
     targetId: string;
-    temporaryPassword: string;
+    temporaryPassword?: string;
     membershipNumber: string;
     emailSent: boolean;
   }) => void;
@@ -71,7 +72,9 @@ export const PortalAccessCredentialModal: React.FC<PortalAccessCredentialModalPr
 
   if (!isOpen || !target) return null;
 
-  const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : 'https://maisarah.om/login';
+  // A Club member signs in on the Club address with an emailed code, a client on the app with a password
+  const isMember = target.type !== 'client';
+  const portalUrl = isMember ? clubUrl() : appUrl('/login');
 
   const handleExecuteProvision = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -101,7 +104,7 @@ export const PortalAccessCredentialModal: React.FC<PortalAccessCredentialModalPr
 
       setProvisionResult(res);
 
-      if (onSuccess && res.temporaryPassword && res.membershipNumber) {
+      if (onSuccess && res.membershipNumber) {
         onSuccess({
           targetId: target.id,
           temporaryPassword: res.temporaryPassword,
@@ -120,6 +123,24 @@ export const PortalAccessCredentialModal: React.FC<PortalAccessCredentialModalPr
     if (!provisionResult) return '';
     const tempPass = provisionResult.temporaryPassword || '—';
     const memberNum = provisionResult.membershipNumber || '—';
+
+    if (isMember) {
+      return isAr
+        ? `مرحباً ${target.name}،
+أصبحت عضواً في نادي ميسرة للأعمال.
+رقم العضوية: ${memberNum}
+رابط النادي: ${portalUrl}
+البريد الإلكتروني: ${emailInput.trim()}
+
+بدون كلمة مرور: اضغط "دخول" وأدخل بريدك وسنرسل لك رمزاً من 6 أرقام.`
+        : `Hello ${target.name},
+You are now a member of the Maisarah Business Club.
+Membership ID: ${memberNum}
+Club: ${portalUrl}
+Email: ${emailInput.trim()}
+
+No password needed: press "Sign in", enter your email and we will send you a 6-digit code.`;
+    }
 
     return isAr
       ? `🏛️ *بيانات دخول بوابة ميسرة الذكية ونادي الأعمال*
@@ -147,12 +168,11 @@ Temporary Password: ${tempPass}
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const previewUrl = typeof window !== 'undefined' ? `${window.location.origin}/business-club?ref=${target.id}` : `https://maisarah.om/business-club?ref=${target.id}`;
 
   const handleSharePreviewLink = () => {
     const msg = isAr
-      ? `🏛️ مرحباً ${target.name}،\nندعوك لتصفح نادي أعمال ميسرة والاطلاع على أحدث تعاميم الضرائب والندوات التنفيذية عبر الرابط المخصص لك:\n${previewUrl}`
-      : `🏛️ Hello ${target.name},\nYou are invited to preview the Maisarah Business Club — direct access to Oman tax circulars, VAT updates, and executive masterclasses:\n${previewUrl}`;
+      ? `🏛️ مرحباً ${target.name}،\nندعوك لتصفح نادي أعمال ميسرة والاطلاع على أحدث تعاميم الضرائب والندوات التنفيذية عبر الرابط:\n${clubUrl()}`
+      : `🏛️ Hello ${target.name},\nYou are invited to preview the Maisarah Business Club — direct access to Oman tax circulars, VAT updates, and executive masterclasses:\n${clubUrl()}`;
     window.open(waLink(target.phone, msg) || waLink(null, msg), '_blank');
   };
 
@@ -242,7 +262,9 @@ Temporary Password: ${tempPass}
                 className="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-gray-900 focus:outline-none focus:border-[#A11212] focus:ring-2 focus:ring-[#A11212]/10 transition-all font-mono"
               />
               <span className="block text-[10px] text-gray-400 font-medium mt-1">
-                {isAr ? 'سيتم إرسال بيانات الدخول وكلمة المرور المؤقتة إلى هذا البريد.' : 'Credentials & digital card will be dispatched to this address.'}
+                {isMember
+                  ? (isAr ? 'سيتم إرسال رابط النادي إلى هذا البريد. يدخل العضو برمز بدون كلمة مرور.' : 'The Club link is sent to this address. The member signs in with an emailed code, no password.')
+                  : (isAr ? 'سيتم إرسال بيانات الدخول وكلمة المرور المؤقتة إلى هذا البريد.' : 'Credentials & digital card will be dispatched to this address.')}
               </span>
             </div>
 
@@ -281,7 +303,7 @@ Temporary Password: ${tempPass}
                     {isAr ? 'دعوة نادي الأعمال عبر الواتساب' : '1-Click WhatsApp Club Invite'}
                   </span>
                   <span className="text-[10px] text-emerald-700">
-                    {isAr ? 'إرسال رابط تصفح النادي المخصص للعميل فوراً' : 'Send instant invite link (/business-club?ref=...)'}
+                    {isAr ? 'إرسال رابط النادي للعميل فوراً' : 'Send the Club link (club.maisarah.net)'}
                   </span>
                 </div>
                 <button
@@ -378,9 +400,9 @@ Temporary Password: ${tempPass}
                 </div>
 
                 <div className="flex justify-between items-center py-1">
-                  <span className="text-gray-400 font-sans">{isAr ? 'كلمة المرور المؤقتة:' : 'Temp Password:'}</span>
+                  <span className="text-gray-400 font-sans">{isMember ? (isAr ? 'الدخول:' : 'Sign in:') : (isAr ? 'كلمة المرور المؤقتة:' : 'Temp Password:')}</span>
                   <span className="bg-gray-800 px-2 py-0.5 rounded text-amber-300 font-black tracking-wider text-sm">
-                    {provisionResult.temporaryPassword || '—'}
+                    {isMember ? (isAr ? 'رمز عبر البريد' : 'Email code') : provisionResult.temporaryPassword || '—'}
                   </span>
                 </div>
               </div>

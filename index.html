@@ -19,6 +19,15 @@
 </head>
 
 <body>
+  <!-- club.maisarah.net installs as its own app, with its own name (see src/utils/site.ts) -->
+  <script>
+    if (/^club\./.test(location.hostname)) {
+      document.title = 'Maisarah Business Club';
+      var link = document.querySelector('link[rel="manifest"]');
+      if (link) link.href = '/club.webmanifest';
+      document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'Maisarah Club';
+    }
+  </script>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Download, Share } from 'lucide-react';
 import { isInstalledApp, isIos } from '../utils/pwa';
+import { isClubSite } from '../utils/site';
 
 // Once closed, do not ask again for a month
 const DISMISSED_KEY = 'maisarah_install_dismissed';
@@ -81,7 +82,7 @@ export const InstallPrompt = () => {
         {/* Text Details */}
         <div className="flex-1 min-w-[140px] sm:min-w-[180px]">
           <h4 className="text-xs sm:text-sm font-extrabold text-gray-900 tracking-tight leading-tight truncate">
-            {isAr ? 'تثبيت تطبيق ميسرة' : 'Install Maisarah App'}
+            {isClubSite ? (isAr ? 'تثبيت تطبيق نادي ميسرة' : 'Install Maisarah Club') : (isAr ? 'تثبيت تطبيق ميسرة' : 'Install Maisarah App')}
           </h4>
           {iosHelp ? (
             <p className="text-[11px] text-gray-500 font-medium leading-snug mt-0.5">
@@ -96,7 +97,7 @@ export const InstallPrompt = () => {
             </p>
           ) : (
             <p className="text-[11px] text-gray-400 font-medium leading-tight mt-0.5 truncate">
-              app.maisarah.net
+              {isClubSite ? 'club.maisarah.net' : 'app.maisarah.net'}
             </p>
           )}
         </div>

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ArrowRight, X, MailCheck, Loader2, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import { keepEventToBook } from '../../utils/clubSignIn';
+import { appUrl, withLanguage } from '../../utils/site';
+import { isStaffAccount } from '../../utils/staffAccount';
 import { forgetAccountDetails, rememberSignInWay } from '../../utils/signInWay';
 
 export type ClubModalMode = 'join' | 'login';
@@ -18,10 +19,6 @@ interface Props {
   bookEventId?: string;
   /** Shown above the form, e.g. why an emailed link did not work */
   notice?: string;
-  /** Email to fill in, e.g. what was typed on the login page */
-  initialEmail?: string;
-  /** Where to go after signing in (default /client). /login sends each role to its own home. */
-  afterSignInPath?: string;
 }
 
 const RESEND_SECONDS = 60;
@@ -44,7 +41,7 @@ const redButton = 'flex w-full items-center justify-center gap-2 rounded-xl bord
 const label = 'mb-1 block text-xs font-semibold text-gray-700';
 
 /** Join the Business Club, or sign back in. No password: a 6-digit code (and a backup link) is sent by email. */
-export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, initialMode = 'join', referralCode, bookEventId, notice, initialEmail, afterSignInPath = '/client' }) => {
+export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, initialMode = 'join', referralCode, bookEventId, notice }) => {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const L = (en: string, ar: string) => (isAr ? ar : en);
@@ -83,12 +80,11 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
     setSent(false);
     setCode('');
     setError('');
-    if (initialEmail) setEmail(initialEmail);
-  }, [isOpen, initialMode, initialEmail]);
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
-  const destination = `${window.location.origin}${afterSignInPath}${bookEventId ? `?book=${bookEventId}` : ''}`;
+  const destination = `${window.location.origin}/client${bookEventId ? `?book=${bookEventId}` : ''}`;
   const cleanEmail = email.trim().toLowerCase();
 
   const staffEmailText = L('This is a staff email. Please use a personal email.', 'هذا بريد موظف. يرجى استخدام بريد شخصي.');
@@ -188,9 +184,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
       return;
     }
     // An emailed code never opens a staff portal
-    const { data: profile } = await supabase.from('profiles').select('role, secondary_roles').eq('id', signedIn.user?.id ?? '').maybeSingle();
-    const roles: string[] = profile ? [profile.role, ...(profile.secondary_roles || [])].filter(Boolean) : [];
-    if (roles.some(r => r !== 'client')) {
+    if (await isStaffAccount(signedIn.user?.id)) {
       await supabase.auth.signOut({ scope: 'local' });
       forgetAccountDetails();
       changeEmail();
@@ -403,12 +397,12 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
                   {mode === 'join' ? L('Already a member? Sign in', 'عضو بالفعل؟ سجّل الدخول') : L('New here? Join free', 'جديد هنا؟ انضم مجاناً')}
                 </button>
               </p>
-              {mode === 'login' && afterSignInPath !== '/login' && (
+              {mode === 'login' && (
                 <div className="border-t border-gray-200 pt-4">
                   <p className="mb-2 text-center text-xs font-semibold text-gray-600">{L('Client?', 'عميل؟')}</p>
-                  <Link to="/login" className="flex w-full items-center justify-center gap-2 rounded-xl border border-b-[3px] border-[#1c1c1e] bg-white py-3 text-sm font-bold text-[#1c1c1e] hover:bg-gray-50">
+                  <a href={withLanguage(appUrl('/login'))} className="flex w-full items-center justify-center gap-2 rounded-xl border border-b-[3px] border-[#1c1c1e] bg-white py-3 text-sm font-bold text-[#1c1c1e] hover:bg-gray-50">
                     <Lock aria-hidden size={15} />{L('Sign in with password', 'الدخول بكلمة المرور')}
-                  </Link>
+                  </a>
                 </div>
               )}
             </form>

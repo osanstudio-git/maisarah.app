@@ -7,6 +7,7 @@ import { keepEventToBook, keptEventToBook } from '../utils/clubSignIn';
 import { CHATS_READ_EVENT } from '../utils/unreadMessages';
 import { forgetMyWorks, readMyWorks } from '../utils/clientWorks';
 import { useOnReturn } from './useOnReturn';
+import { clubUrl, isClubSite, moveToClubSite, withLanguage } from '../utils/site';
 import { loadClientContact } from './useWhatsAppRouter';
 
 export interface ClubMembership {
@@ -25,7 +26,7 @@ interface ClientAccount {
   /** Why the account could not be read, or null */
   failed: unknown;
   retry: () => void;
-  /** A client of the office; false for someone who only joined the Business Club */
+  /** A client of the office; false for someone who only joined the Business Club, and for everyone on the Club address */
   isFullClient: boolean;
   /** The company record the works, documents and messages belong to */
   clientId: string;
@@ -53,7 +54,7 @@ export const KIND_KEY = 'maisarah_client_kind';
 
 /** Who the signed-in client is, read once and shared by the menu and every client page. */
 export function ClientAccountProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const inPortal = useLocation().pathname.startsWith('/client');
@@ -65,7 +66,7 @@ export function ClientAccountProvider({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState<unknown>(null);
   const lastLoad = useRef(0);
   const [isFullClient, setIsFullClient] = useState(() => {
-    try { return localStorage.getItem(KIND_KEY) === 'client'; } catch { return false; }
+    try { return !isClubSite && localStorage.getItem(KIND_KEY) === 'client'; } catch { return false; }
   });
   const [clientId, setClientId] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -104,7 +105,14 @@ export function ClientAccountProvider({ children }: { children: ReactNode }) {
       }
 
       const companyId: string = linkedId || club?.client_id || '';
-      const full = profile?.client_type === 'client' || !!companyId;
+      const isClient = profile?.client_type === 'client' || !!companyId;
+      // Members have their pages on the Club address
+      if (moveToClubSite && role === 'client' && profile && !isClient) {
+        window.location.replace(withLanguage(clubUrl('/client')));
+        return false;
+      }
+      // The Club address shows only the Club: company works, payments and files are on the app address
+      const full = isClient && !isClubSite;
       setIsFullClient(full);
       try { localStorage.setItem(KIND_KEY, full ? 'client' : 'club'); } catch { /* private mode */ }
       setClientId(companyId || (full ? userId : ''));

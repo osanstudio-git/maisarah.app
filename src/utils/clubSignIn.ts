@@ -1,4 +1,5 @@
 /** Business Club sign-in by email: what has to survive the trip to the inbox and back. */
+import { clubUrl, isClubSite } from './site';
 
 // Read when the app starts, before the auth library cleans the address bar
 const arrival = new URLSearchParams(window.location.search);
@@ -13,7 +14,7 @@ const arrivedFromEmail =
 export function failedClubLinkTarget(): string | null {
   if (!arrivedFromEmail) return null;
   const event = arrival.get('book');
-  return `/business-club?signin=1${event ? `&book=${encodeURIComponent(event)}` : ''}`;
+  return `${isClubSite ? '/' : '/business-club'}?signin=1${event ? `&book=${encodeURIComponent(event)}` : ''}`;
 }
 
 const KEY = 'maisarah_club_book';
@@ -56,4 +57,4 @@ export function keptInviteCode(): string | undefined {
 }
 
 /** The invite link of a member */
-export const inviteLink = (code: string) => `${window.location.origin}/business-club?ref=${encodeURIComponent(code)}`;
+export const inviteLink = (code: string) => clubUrl(`/?ref=${encodeURIComponent(code)}`);

@@ -1,4 +1,5 @@
 import i18n from 'i18next';
+import { takeLanguageFromLink } from './utils/site';
 import { initReactI18next } from 'react-i18next';
 
 import arTranslation from './locales/ar.json';
@@ -13,6 +14,7 @@ const resources = {
   },
 };
 
+takeLanguageFromLink();
 const savedLanguage = localStorage.getItem('appLanguage') || 'ar';
 
 i18n

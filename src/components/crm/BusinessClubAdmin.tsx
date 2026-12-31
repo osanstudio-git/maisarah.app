@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { Download, Edit3, Eye, EyeOff, Loader2, MessageCircle, Plus, QrCode, Search, Trash2, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { waLink } from '../../utils/whatsapp';
+import { clubUrl } from '../../utils/site';
 import { EVENT_COLUMNS, loadMeetingLinks } from '../../utils/clubEvents';
 import { EventForm, PostForm } from './club/Forms';
 import { MemberPanel } from './club/MemberPanel';
@@ -404,7 +405,7 @@ export const BusinessClubAdmin = () => {
                   </div>
                   <div className="flex gap-1">
                     <a
-                      href={waLink(null, `${isAr ? p.title_ar || p.title : p.title}\n\n${window.location.origin}/business-club`)}
+                      href={waLink(null, `${isAr ? p.title_ar || p.title : p.title}\n\n${clubUrl()}`)}
                       target="_blank"
                       rel="noreferrer"
                       title={L('Share on WhatsApp', 'مشاركة بالواتساب')}

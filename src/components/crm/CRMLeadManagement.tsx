@@ -901,7 +901,7 @@ export default function CRMLeadManagement() {
           title: isAr ? 'تم تفعيل العضوية وبوابة العميل' : 'Portal Access & Club Membership Active',
           message: isAr
             ? `تم تفعيل حساب (${res.membershipNumber}) وإرسال بيانات الدخول إلى البريد الإلكتروني.`
-            : `Activated ${res.membershipNumber} and dispatched credentials via email.`,
+            : `Activated ${res.membershipNumber} and sent the sign-in details by email.`,
           type: 'success'
         });
         fetchLeads(true);
@@ -1943,7 +1943,9 @@ export default function CRMLeadManagement() {
                   </div>
                   <div className="bg-white/80 p-3 rounded-xl text-xs space-y-1 font-semibold border border-emerald-200/50">
                     <p><strong>{isAr ? 'رقم العضوية:' : 'Membership ID:'}</strong> <span className="font-mono text-[#A11212] font-black">{provisionResult.membershipNumber}</span></p>
-                    <p><strong>{isAr ? 'كلمة المرور المؤقتة:' : 'Temp Password:'}</strong> <span className="font-mono bg-gray-100 px-1.5 py-0.5 rounded font-bold">{provisionResult.temporaryPassword}</span></p>
+                    {provisionResult.isClient
+                      ? <p><strong>{isAr ? 'كلمة المرور المؤقتة:' : 'Temp Password:'}</strong> <span className="font-mono bg-gray-100 px-1.5 py-0.5 rounded font-bold">{provisionResult.temporaryPassword}</span></p>
+                      : <p><strong>{isAr ? 'الدخول:' : 'Sign in:'}</strong> {isAr ? 'برمز عبر البريد في' : 'with an email code at'} <bdi dir="ltr">club.maisarah.net</bdi></p>}
                     <p><strong>{isAr ? 'حالة الإرسال:' : 'Email Status:'}</strong> {provisionResult.emailSent ? (isAr ? 'تم إرسال بريد الترحيب بنجاح ✅' : 'Welcome Email Dispatched via Resend ✅') : (isAr ? 'جاهز (محاكاة محلية)' : 'Ready (Mock fallback)')}</p>
                   </div>
                 </div>
@@ -1978,7 +1980,9 @@ export default function CRMLeadManagement() {
                 <p className="font-bold text-gray-900">{isAr ? 'ماذا سيتلقى العضو عند الإرسال؟' : 'What happens upon provisioning?'}</p>
                 <p>• {isAr ? 'إنشاء حساب مستخدم في Supabase Auth مع صلاحية عميل (Client).' : 'Creates Supabase Auth credentials for the client.'}</p>
                 <p>• {isAr ? 'إصدار بطاقة عضوية رقمية فريدة في نادي ميسرة للأعمال مع 100 نقطة ترحيبية.' : 'Generates a unique digital membership ID (MBC-2026-XXXX) with 100 welcome points.'}</p>
-                <p>• {isAr ? 'إرسال بريد إلكتروني ترحيبي متجاوب مع الهواتف يحتوي على رابط البوابة وكلمة المرور المؤقتة.' : 'Dispatches a mobile-responsive welcome email with portal login credentials and temporary password.'}</p>
+                <p>• {selectedLeadForProvision?.status === 'accepted' || selectedLeadForProvision?.converted_client_id
+                  ? (isAr ? 'إرسال بريد إلكتروني ترحيبي متجاوب مع الهواتف يحتوي على رابط البوابة وكلمة المرور المؤقتة.' : 'Dispatches a mobile-responsive welcome email with portal login credentials and temporary password.')
+                  : (isAr ? 'إرسال بريد ترحيبي برابط النادي. يدخل العضو برمز عبر البريد بدون كلمة مرور.' : 'Sends a welcome email with the Club link. The member signs in with an email code, no password.')}</p>
               </div>
 
               {/* Action Buttons */}

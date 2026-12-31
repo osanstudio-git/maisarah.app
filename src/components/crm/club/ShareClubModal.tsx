@@ -3,11 +3,12 @@ import QRCode from 'qrcode';
 import { Check, Copy, Download, MessageCircle } from 'lucide-react';
 import { Modal, plainButton, primaryButton, whatsAppButton } from './shared';
 import { waLink } from '../../../utils/whatsapp';
+import { clubUrl } from '../../../utils/site';
 
 /** QR code and link that anyone can use to join the club */
 export function ShareClubModal({ isAr, onClose }: { isAr: boolean; onClose: () => void }) {
   const L = (en: string, ar: string) => (isAr ? ar : en);
-  const url = `${window.location.origin}/business-club`;
+  const url = clubUrl();
   const [image, setImage] = useState('');
   const [copied, setCopied] = useState(false);
 

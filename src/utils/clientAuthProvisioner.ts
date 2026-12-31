@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient';
 import { edgeError } from './edgeError';
+import { appUrl, clubUrl } from './site';
 
 export interface ProvisionClientParams {
   email: string;
@@ -16,7 +17,9 @@ export interface ProvisionResult {
   success: boolean;
   userId?: string;
   membershipNumber?: string;
+  /** Only for a client. A Club member signs in with an emailed code and gets no password */
   temporaryPassword?: string;
+  isClient?: boolean;
   emailSent: boolean;
   error?: string;
 }
@@ -33,6 +36,9 @@ export const generateSecureTempPassword = () => {
   return `MBC@${randStr}`;
 };
 
+/** For a new Club member's login: the account needs a password, but nobody is told it or uses it */
+const unusedPassword = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(36)).join('') + '#A1';
+
 /**
  * Builds a mobile-responsive, bilingual HTML welcome email for Maisarah Business Club & Portal
  */
@@ -48,7 +54,7 @@ export const buildBusinessClubWelcomeEmailHtml = ({
   fullName: string;
   companyName?: string | null;
   email: string;
-  tempPassword: string;
+  tempPassword?: string;
   membershipNumber: string;
   memberTier?: string;
   portalUrl: string;
@@ -90,7 +96,7 @@ export const buildBusinessClubWelcomeEmailHtml = ({
     <div class="header">
       <div style="font-size: 32px; margin-bottom: 8px;">🏛️</div>
       <h1>مرحباً بك في نادي ميسرة للأعمال</h1>
-      <p>Maisarah Business Club & Client Portal</p>
+      <p>${isClient ? 'Maisarah Business Club & Client Portal' : 'Maisarah Business Club'}</p>
     </div>
 
     <div class="content">
@@ -103,12 +109,12 @@ export const buildBusinessClubWelcomeEmailHtml = ({
       </p>
 
       <p style="font-size: 13px; line-height: 1.7; color: #475569;">
-        يسرنا انضمامك إلى <strong>نادي ميسرة للأعمال (Maisarah Business Club)</strong> وبوابة الخدمات الذكية. تم تفعيل بطاقة عضويتك الرقمية وحسابك للدخول إلى البوابة ومتابعة التحديثات الضريبية ${isClient ? 'والخدمات والفواتير' : 'والفعاليات المهنية'}.
+        يسرنا انضمامك إلى <strong>نادي ميسرة للأعمال (Maisarah Business Club)</strong>${isClient ? ' وبوابة الخدمات الذكية' : ''}. تم تفعيل بطاقة عضويتك الرقمية وحسابك للدخول إلى البوابة ومتابعة التحديثات الضريبية ${isClient ? 'والخدمات والفواتير' : 'والفعاليات المهنية'}.
       </p>
 
       <!-- Digital Card & Credentials -->
       <div class="card">
-        <div class="card-title">🔐 بيانات الدخول والبطاقة الرقمية (Portal Credentials)</div>
+        <div class="card-title">${isClient ? '🔐 بيانات الدخول والبطاقة الرقمية (Portal Credentials)' : 'بطاقة عضويتك (Your membership)'}</div>
         
         <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
           <tr>
@@ -123,10 +129,10 @@ export const buildBusinessClubWelcomeEmailHtml = ({
             <td style="padding: 6px 0; color: #64748b; font-weight: 700;">البريد الإلكتروني (Login Email):</td>
             <td style="padding: 6px 0; text-align: left; font-family: monospace; font-weight: 800; color: #0f172a;">${email}</td>
           </tr>
-          <tr>
+          ${isClient ? `<tr>
             <td style="padding: 6px 0; color: #64748b; font-weight: 700;">كلمة المرور المؤقتة (Temp Password):</td>
             <td style="padding: 6px 0; text-align: left; font-family: monospace; font-weight: 800; color: #0f172a; background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">${tempPassword}</td>
-          </tr>
+          </tr>` : ''}
           <tr>
             <td style="padding: 6px 0; color: #64748b; font-weight: 700;">رصيد نقاط الترحيب (Bonus Points):</td>
             <td style="padding: 6px 0; text-align: left; font-weight: 800; color: #16a34a;">+100 نقطة مكافأة (Welcome Bonus)</td>
@@ -136,8 +142,12 @@ export const buildBusinessClubWelcomeEmailHtml = ({
 
       <!-- Action Button -->
       <a href="${portalUrl}" class="btn">
-        🚀 تسجيل الدخول إلى بوابة ميسرة (Access Portal)
+        ${isClient ? '🚀 تسجيل الدخول إلى بوابة ميسرة (Access Portal)' : 'فتح نادي الأعمال (Open the Business Club)'}
       </a>
+      ${isClient ? '' : `<p style="font-size: 13px; line-height: 1.7; color: #475569; text-align: center;">
+        بدون كلمة مرور: أدخل بريدك الإلكتروني وسنرسل لك رمزاً من 6 أرقام.<br />
+        <span dir="ltr">No password needed: enter your email and we will send you a 6-digit code.</span>
+      </p>`}
 
       <!-- Benefits Highlights -->
       <div style="margin-top: 24px;">
@@ -151,9 +161,9 @@ export const buildBusinessClubWelcomeEmailHtml = ({
         </ul>
       </div>
 
-      <p style="font-size: 11px; color: #94a3b8; text-align: center; margin-top: 20px;">
+      ${isClient ? `<p style="font-size: 11px; color: #94a3b8; text-align: center; margin-top: 20px;">
         يرجى تغيير كلمة المرور المؤقتة فور تسجيل الدخول لأول مرة لضمان أمان حسابك.
-      </p>
+      </p>` : ''}
     </div>
 
     <div class="footer">
@@ -170,28 +180,33 @@ export const buildBusinessClubWelcomeEmailHtml = ({
  * Main Controller: Provisions Auth User, Inserts Business Club Member Record, and Dispatches Welcome Email
  */
 export async function provisionClientOrMemberAuth(params: ProvisionClientParams): Promise<ProvisionResult> {
-  const { email, fullName, companyName, phone, clientType, memberTier = 'member', clientId, leadId } = params;
+  const { email, fullName, companyName, phone, memberTier = 'member', clientId, leadId } = params;
+  // A lead that already became a client gets the client portal
+  const isClient = params.clientType === 'client' || !!clientId;
   const cleanEmail = email.trim().toLowerCase();
 
   if (!cleanEmail) {
     return { success: false, emailSent: false, error: 'Email is required for auth provisioning' };
   }
 
-  const tempPassword = generateSecureTempPassword();
+  const tempPassword = isClient ? generateSecureTempPassword() : undefined;
   let userId: string | null = null;
 
   try {
+    // Club access for someone who already has a login: their password and kind of account stay as they are
+    const { data: known } = isClient ? { data: null } : await supabase.from('profiles').select('id, client_type').eq('email', cleanEmail).maybeSingle();
+
     // ── 1. Create or Update Auth User via manage-auth Edge Function ───────────
     const { data: authRes, error: edgeErr } = await supabase.functions.invoke('manage-auth', {
       body: {
         action: 'create_user',
         email: cleanEmail,
-        password: tempPassword,
+        password: isClient ? tempPassword : known ? undefined : unusedPassword(),
         full_name: fullName,
         company_name: companyName || fullName,
         phone: phone || '',
         role: 'client',
-        client_type: clientType,
+        client_type: isClient || known?.client_type === 'client' ? 'client' : 'club_member',
         department_id: 'audit'
       }
     });
@@ -286,7 +301,7 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
     }
 
     // ── 4. Dispatch Welcome Email via Resend ──────────────────────────────────
-    const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : 'https://maisarah.om/login';
+    const portalUrl = isClient ? appUrl('/login') : clubUrl('/?signin=code');
     const emailHtml = buildBusinessClubWelcomeEmailHtml({
       fullName,
       companyName,
@@ -295,7 +310,7 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
       membershipNumber,
       memberTier,
       portalUrl,
-      isClient: clientType === 'client'
+      isClient
     });
 
     let emailSent = false;
@@ -303,7 +318,9 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
       const { data: emailData, error: emailErr } = await supabase.functions.invoke('send-email', {
         body: {
           to: cleanEmail,
-          subject: `🏛️ مرحباً بك في بوابة ميسرة ونادي الأعمال | Your Maisarah Portal Card (${membershipNumber})`,
+          subject: isClient
+            ? `🏛️ مرحباً بك في بوابة ميسرة ونادي الأعمال | Your Maisarah Portal Card (${membershipNumber})`
+            : `مرحباً بك في نادي ميسرة للأعمال | Welcome to the Maisarah Business Club (${membershipNumber})`,
           html: emailHtml
         }
       });
@@ -322,6 +339,7 @@ export async function provisionClientOrMemberAuth(params: ProvisionClientParams)
       userId,
       membershipNumber,
       temporaryPassword: tempPassword,
+      isClient,
       emailSent
     };
   } catch (err: any) {

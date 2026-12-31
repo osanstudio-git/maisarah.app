@@ -5,9 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import AuthLayout, { AuthField, Spinner, authButton } from '../../components/auth/AuthLayout';
-import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
 import { Lock, Mail, AlertTriangle, CheckCircle2, X, ArrowLeft, Download } from 'lucide-react';
 import { keptInviteCode } from '../../utils/clubSignIn';
+import { clubUrl, withLanguage } from '../../utils/site';
 import { isInstalledApp } from '../../utils/pwa';
 import { rememberSignInWay } from '../../utils/signInWay';
 import SessionLoading from '../../components/auth/SessionLoading';
@@ -31,8 +31,8 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<LoginError>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // Emailed-code window for Club members
-  const [codeModal, setCodeModal] = useState<ClubModalMode | null>(null);
+  // Club members sign in on the Club address; an invite code kept here goes with them
+  const invite = keptInviteCode();
 
   // Forgot Password Modal State (opened directly when coming from an expired reset link)
   const location = useLocation();
@@ -65,9 +65,8 @@ const Login = () => {
     }
   };
 
-  // Redirect if already logged in. The emailed-code window checks the account first, then moves on by itself
+  // Redirect if already logged in
   useEffect(() => {
-    if (codeModal) return;
     if (session && role) {
       if (role === 'manager') navigate('/manager');
       else if (role === 'hr') navigate('/hr/dashboard');
@@ -81,7 +80,7 @@ const Login = () => {
     } else if (!loading && sessionReady && session && !role) {
       setError('noRole');
     }
-  }, [session, role, loading, sessionReady, navigate, codeModal]);
+  }, [session, role, loading, sessionReady, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,7 +103,7 @@ const Login = () => {
 
   // Wait for session to be fully resolved before showing login form
   // This prevents the login page from flashing during refresh
-  if (!codeModal && (!sessionReady || loading || (session && !role && !error))) {
+  if (!sessionReady || loading || (session && !role && !error)) {
     return <SessionLoading />;
   }
 
@@ -158,18 +157,17 @@ const Login = () => {
       <div className="mt-7 border-t border-gray-100 pt-4 text-center">
         <p className="text-sm text-gray-600">
           {isAr ? 'عضو في نادي الأعمال؟' : 'Club member?'}{' '}
-          <button type="button" onClick={() => setCodeModal('login')} className="min-h-11 font-bold text-brand-dark hover:underline cursor-pointer">
+          <a href={withLanguage(clubUrl(`/?signin=code${invite ? `&ref=${encodeURIComponent(invite)}` : ''}`))} className="inline-flex min-h-11 items-center font-bold text-brand-dark hover:underline cursor-pointer">
             {isAr ? 'ادخل برمز عبر البريد' : 'Sign in with an email code'}
-          </button>
+          </a>
         </p>
-        <button
-          type="button"
-          onClick={() => navigate('/business-club')}
+        <a
+          href={withLanguage(clubUrl())}
           className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-gray-500 hover:text-gray-900 cursor-pointer"
         >
           <ArrowLeft size={15} className="rtl:rotate-180" />
           {isAr ? 'العودة إلى نادي الأعمال' : 'Back to Business Club'}
-        </button>
+        </a>
         {!isInstalledApp() && (
           <button
             type="button"
@@ -181,15 +179,6 @@ const Login = () => {
           </button>
         )}
       </div>
-
-      <ClubInboundRegisterModal
-        isOpen={codeModal !== null}
-        onClose={() => setCodeModal(null)}
-        initialMode={codeModal || 'login'}
-        initialEmail={email.trim() || undefined}
-        afterSignInPath="/login"
-        referralCode={keptInviteCode()}
-      />
 
       {showForgotModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
