@@ -22,6 +22,15 @@ export function lastSignInWay(): SignInWay | null {
   }
 }
 
+/** Removes what this browser remembers about the account: its role, portals and kind of client */
+export function forgetAccountDetails() {
+  try {
+    ['app_user_role', 'app_user_primary_role', 'app_user_secondary_roles', 'app_user_dept', 'app_user_extra_depts',
+      'maisarah_client_kind', // set by useClientAccount
+    ].forEach(key => localStorage.removeItem(key));
+  } catch { /* private mode: nothing was kept */ }
+}
+
 /** For people who were already signed in before this was kept: the session itself says how they signed in */
 export function rememberWayOfSession(session: Session | null) {
   if (!session || lastSignInWay()) return;

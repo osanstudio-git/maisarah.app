@@ -65,8 +65,9 @@ const Login = () => {
     }
   };
 
-  // Redirect if already logged in
+  // Redirect if already logged in. The emailed-code window checks the account first, then moves on by itself
   useEffect(() => {
+    if (codeModal) return;
     if (session && role) {
       if (role === 'manager') navigate('/manager');
       else if (role === 'hr') navigate('/hr/dashboard');
@@ -80,7 +81,7 @@ const Login = () => {
     } else if (!loading && sessionReady && session && !role) {
       setError('noRole');
     }
-  }, [session, role, loading, sessionReady, navigate]);
+  }, [session, role, loading, sessionReady, navigate, codeModal]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +104,7 @@ const Login = () => {
 
   // Wait for session to be fully resolved before showing login form
   // This prevents the login page from flashing during refresh
-  if (!sessionReady || loading || (session && !role && !error)) {
+  if (!codeModal && (!sessionReady || loading || (session && !role && !error))) {
     return <SessionLoading />;
   }
 

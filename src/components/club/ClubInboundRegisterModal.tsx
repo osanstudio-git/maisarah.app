@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabaseClient';
 import PhoneInputWithCode from '../common/PhoneInputWithCode';
 import { keepEventToBook } from '../../utils/clubSignIn';
-import { rememberSignInWay } from '../../utils/signInWay';
+import { forgetAccountDetails, rememberSignInWay } from '../../utils/signInWay';
 
 export type ClubModalMode = 'join' | 'login';
 
@@ -91,6 +91,8 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
   const destination = `${window.location.origin}${afterSignInPath}${bookEventId ? `?book=${bookEventId}` : ''}`;
   const cleanEmail = email.trim().toLowerCase();
 
+  const staffEmailText = L('This is a staff email. Please use a personal email.', 'هذا بريد موظف. يرجى استخدام بريد شخصي.');
+
   const sendLink = async () => {
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: cleanEmail,
@@ -137,6 +139,13 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
     setBusy(true);
     setError('');
     try {
+      // Staff open their portal with a password only. No answer (before club_block_staff_emails.sql
+      // has been run): the check after the code still stops them
+      const { data: isStaff } = await supabase.rpc('club_is_staff_email', { p_email: cleanEmail });
+      if (isStaff === true) {
+        setError(staffEmailText);
+        return;
+      }
       if (mode === 'join') {
         const { error: joinError } = await supabase.rpc('club_join', {
           p_full_name: name.trim(),
@@ -152,7 +161,9 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
       setSent(true);
     } catch (err: any) {
       const message: string = err?.message || '';
-      if (/signups not allowed|user not found/i.test(message)) {
+      if (message.includes('club_staff_email')) {
+        setError(staffEmailText);
+      } else if (/signups not allowed|user not found/i.test(message)) {
         setError(L('No account found for this email. Please join first.', 'لا يوجد حساب بهذا البريد. يرجى الانضمام أولاً.'));
       } else if (/rate limit|security purposes/i.test(message)) {
         setError(L('Please wait a minute, then try again.', 'يرجى الانتظار دقيقة ثم المحاولة مرة أخرى.'));
@@ -168,7 +179,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
     if (busy || token.length < 6) return;
     setBusy(true);
     setError('');
-    const { error: codeError } = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'email' });
+    const { data: signedIn, error: codeError } = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'email' });
     if (codeError) {
       setError(L('That code is wrong or has expired. Please try again.', 'الرمز غير صحيح أو منتهي الصلاحية. حاول مرة أخرى.'));
       setCode('');
@@ -176,6 +187,18 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
       window.setTimeout(() => document.getElementById('club-code')?.focus(), 0);
       return;
     }
+    // An emailed code never opens a staff portal
+    const { data: profile } = await supabase.from('profiles').select('role, secondary_roles').eq('id', signedIn.user?.id ?? '').maybeSingle();
+    const roles: string[] = profile ? [profile.role, ...(profile.secondary_roles || [])].filter(Boolean) : [];
+    if (roles.some(r => r !== 'client')) {
+      await supabase.auth.signOut({ scope: 'local' });
+      forgetAccountDetails();
+      changeEmail();
+      setError(staffEmailText);
+      setBusy(false);
+      return;
+    }
+    forgetAccountDetails(); // someone else, for example staff, may have been signed in on this browser
     rememberSignInWay('code'); // this device opens on the Business Club page next time
     window.location.href = destination;
   };

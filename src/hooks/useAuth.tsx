@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useRef 
 import { forgetStoredSession, hasStoredSession, supabase } from '../lib/supabaseClient';
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js';
 import { keepEventToBook } from '../utils/clubSignIn';
-import { rememberWayOfSession } from '../utils/signInWay';
+import { forgetAccountDetails, rememberWayOfSession } from '../utils/signInWay';
 
 type AuthContextType = {
   session: Session | null;
@@ -323,12 +323,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } catch (error) {
       console.error("Error signing out from Supabase:", error);
     } finally {
-      localStorage.removeItem('app_user_role');
-      localStorage.removeItem('app_user_primary_role');
-      localStorage.removeItem('app_user_secondary_roles');
-      localStorage.removeItem('app_user_dept');
-      localStorage.removeItem('app_user_extra_depts');
-      localStorage.removeItem('maisarah_client_kind'); // set by useClientAccount
+      forgetAccountDetails();
       keepEventToBook(); // an event chosen by this person is not booked for the next one
       setExtraDepartments([]);
       setProfileName(null);

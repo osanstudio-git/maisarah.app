@@ -8,6 +8,7 @@ import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { ServiceGroupTiles, ServicesCatalogGrid } from '../../components/services/ServicesCatalogGrid';
 import { clientDepartments } from '../../config/clientServices';
 import { ClubInboundRegisterModal, type ClubModalMode } from '../../components/club/ClubInboundRegisterModal';
+import { KIND_KEY } from '../../hooks/useClientAccount';
 import { useWhatsAppRouter } from '../../hooks/useWhatsAppRouter';
 import { keepInviteCode, keptInviteCode } from '../../utils/clubSignIn';
 import { CATEGORIES, labelOf } from '../../components/crm/club/shared';
@@ -141,16 +142,18 @@ export const BusinessClubLanding = () => {
   const [linkFailed, setLinkFailed] = useState(() => new URLSearchParams(window.location.search).get('signin') === '1');
   const [modal, setModal] = useState<{ mode: ClubModalMode; eventId?: string } | null>(() =>
     linkFailed ? { mode: 'login', eventId: new URLSearchParams(window.location.search).get('book') || undefined } : null);
-  // Someone already signed in goes to their portal instead of the join form
+  // A member or client already signed in goes to their portal instead of the join form.
+  // Staff see the page like any visitor: their portal has nothing to do with the Club
   const navigate = useNavigate();
   const { session, role, sessionReady } = useAuth();
   // With a weak connection the saved sign-in takes a moment to renew: they are still signed in
-  const signedIn = !!session || (!sessionReady && hasStoredSession());
+  const signedIn = role === 'client' && (!!session || (!sessionReady && hasStoredSession()));
+  const [clubOnly] = useState(() => { try { return localStorage.getItem(KIND_KEY) === 'club'; } catch { return false; } });
   const openJoin = (eventId?: string) => {
     if (!signedIn) setModal({ mode: 'join', eventId });
-    else navigate(eventId && role === 'client' ? `/client?book=${encodeURIComponent(eventId)}` : '/');
+    else navigate(eventId ? `/client?book=${encodeURIComponent(eventId)}` : '/');
   };
-  const joinText = signedIn ? L('My portal', 'بوابتي') : L('Join free', 'انضم مجاناً');
+  const joinText = signedIn ? (clubOnly ? L('My Club', 'ناديّ') : L('My portal', 'بوابتي')) : L('Join free', 'انضم مجاناً');
 
   useEffect(() => {
     const load = async () => {
@@ -600,7 +603,7 @@ export const BusinessClubLanding = () => {
                 <span className="whitespace-nowrap rounded-md bg-[#A11212] px-1.5 sm:rounded-lg sm:px-2">{L('stay ahead', 'متقدماً')}</span>
                 {L('?', '؟')}
               </p>
-              <p className="text-sm text-gray-400">{signedIn ? L('You are signed in. Your news and events are in your portal.', 'أنت مسجل الدخول. أخبارك وفعالياتك في بوابتك.') : L('Join the Maisarah Business Club free.', 'انضم إلى نادي أعمال ميسرة مجاناً.')}</p>
+              <p className="text-sm text-gray-400">{signedIn ? (clubOnly ? L('You are signed in. Your news and events are in My Club.', 'أنت مسجل الدخول. أخبارك وفعالياتك في صفحة ناديّ.') : L('You are signed in. Your news and events are in your portal.', 'أنت مسجل الدخول. أخبارك وفعالياتك في بوابتك.')) : L('Join the Maisarah Business Club free.', 'انضم إلى نادي أعمال ميسرة مجاناً.')}</p>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs font-medium text-gray-300">
                 {[L('Business Support', 'دعم الأعمال'), L('Tax Updates', 'تحديثات الضرائب'), L('Networking', 'التواصل المهني')].map(item => (
                   <li key={item} className="flex items-center gap-1.5"><Check aria-hidden className="h-3.5 w-3.5 text-[#ff8a8a]" />{item}</li>
