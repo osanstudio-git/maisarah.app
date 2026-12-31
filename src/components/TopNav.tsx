@@ -247,8 +247,8 @@ const TopNav = ({ toggleSidebar }: { toggleSidebar: () => void }) => {
       {isClient ? (
         <>
           <NavLink to="/client" end aria-label={isAr ? 'الرئيسية' : 'Home'} className="flex min-w-0 shrink-0 items-center gap-3">
-            <span className="flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-black/[0.06]">
-              <img src="/logo.png" alt="" className="h-9 w-14 object-cover" />
+            <span className="flex h-9 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-black/[0.06]">
+              <img src="/logo1.png" alt="" className="h-full w-full object-contain px-1.5" />
             </span>
             <span aria-hidden className="hidden h-6 w-px bg-gray-200 sm:block" />
             <span className="hidden truncate text-sm font-bold text-gray-900 sm:block">

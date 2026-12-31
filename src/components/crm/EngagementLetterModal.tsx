@@ -920,7 +920,7 @@ export default function EngagementLetterModal({
                         <div className="text-lg font-black text-[#800000] leading-none mt-0.5">ميسرة</div>
                       </div>
                       <img
-                        src="/logo.png"
+                        src="/logo1.png"
                         alt="Maisarah Logo"
                         className="h-10 w-auto object-contain hidden sm:inline-block"
                         onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
@@ -1053,7 +1053,7 @@ export default function EngagementLetterModal({
                         <div className="text-lg font-black text-[#800000] leading-none mt-0.5">ميسرة</div>
                       </div>
                       <img
-                        src="/logo.png"
+                        src="/logo1.png"
                         alt="Maisarah Logo"
                         className="h-10 w-auto object-contain hidden sm:inline-block"
                         onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}

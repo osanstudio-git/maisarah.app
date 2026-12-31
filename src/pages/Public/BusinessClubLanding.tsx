@@ -359,7 +359,7 @@ export const BusinessClubLanding = () => {
             </p>
             {/* What members get, in three short points */}
             <ul className="grid max-w-md grid-cols-3 gap-2">
-              {[L('Free', 'مجاني'), L('Tax updates', 'تحديثات الضرائب'), L('Workshops', 'ورش العمل')].map(x => (
+              {[L('Business Support', 'دعم الأعمال'), L('Tax Updates', 'تحديثات الضرائب'), L('Networking', 'التواصل المهني')].map(x => (
                 <li key={x} className="flex items-center justify-center gap-1 rounded-lg bg-gray-50 px-1.5 py-2 text-[11px] font-semibold text-gray-700 sm:py-2.5 sm:text-xs">
                   <Check size={12} className="shrink-0 text-green-600" /> {x}
                 </li>
@@ -602,7 +602,7 @@ export const BusinessClubLanding = () => {
               </p>
               <p className="text-sm text-gray-400">{signedIn ? L('You are signed in. Your news and events are in your portal.', 'أنت مسجل الدخول. أخبارك وفعالياتك في بوابتك.') : L('Join the Maisarah Business Club free.', 'انضم إلى نادي أعمال ميسرة مجاناً.')}</p>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs font-medium text-gray-300">
-                {[L('Free', 'مجاني'), L('Tax updates', 'تحديثات الضرائب'), L('Workshops', 'ورش العمل')].map(item => (
+                {[L('Business Support', 'دعم الأعمال'), L('Tax Updates', 'تحديثات الضرائب'), L('Networking', 'التواصل المهني')].map(item => (
                   <li key={item} className="flex items-center gap-1.5"><Check aria-hidden className="h-3.5 w-3.5 text-[#ff8a8a]" />{item}</li>
                 ))}
               </ul>

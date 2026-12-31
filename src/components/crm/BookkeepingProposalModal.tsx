@@ -157,7 +157,7 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
                 {/* Header Logo */}
                 <div className="flex justify-center items-center pt-8">
                   <div className="text-center space-y-1">
-                    <img src="/logo.png" alt="Maisarah Logo" className="h-16 object-contain mx-auto filter brightness-0 invert" />
+                    <img src="/logo1.png" alt="Maisarah Logo" className="h-16 object-contain mx-auto filter brightness-0 invert" />
                     <p className="text-xs tracking-widest font-black uppercase text-red-200">ميسرة للتدقيق والاستشارات المالية</p>
                   </div>
                 </div>
@@ -405,7 +405,7 @@ export default function BookkeepingProposalModal({ isOpen, onClose, clientData }
               <div className="proposal-page bg-gradient-to-br from-[#800E0E] via-[#A11212] to-[#5C0A0A] text-white p-10 min-h-[297mm] rounded-sm shadow-2xl flex flex-col justify-between relative">
 
                 <div className="flex justify-end pt-4">
-                  <img src="/logo.png" alt="Maisarah Logo" className="h-14 object-contain filter brightness-0 invert" />
+                  <img src="/logo1.png" alt="Maisarah Logo" className="h-14 object-contain filter brightness-0 invert" />
                 </div>
 
                 <div className="my-auto space-y-8 max-w-lg">

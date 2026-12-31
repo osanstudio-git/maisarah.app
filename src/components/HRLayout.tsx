@@ -54,7 +54,7 @@ const HRLayout = () => {
         {/* Branding */}
         <div className="p-6 border-b border-gray-100 flex flex-col items-center gap-2">
           <div className="p-3 rounded-2xl shadow-sm border border-gray-100 w-full flex items-center justify-center bg-gray-50/50">
-            <img src="/logo.png" alt="Maisarah Logo" className="h-10 object-contain" />
+            <img src="/logo1.png" alt="Maisarah Logo" className="h-10 object-contain" />
           </div>
           <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest mt-1">
             {isAr ? 'إدارة الموارد البشرية' : 'HUMAN RESOURCES'}

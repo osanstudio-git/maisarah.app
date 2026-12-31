@@ -131,8 +131,8 @@ const Sidebar = ({ isOpen, toggleSidebar }: { isOpen: boolean, toggleSidebar: ()
         `}
       >
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/10 px-4">
-          <span className="flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
-            <img src="/logo.png" alt="" className="h-9 w-14 object-cover" />
+          <span className="flex h-9 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
+            <img src="/logo1.png" alt="" className="h-full w-full object-contain px-1.5" />
           </span>
           <span className="truncate text-base font-bold">{isAr ? 'ميسرة' : 'Maisarah'}</span>
         </div>

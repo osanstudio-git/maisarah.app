@@ -212,7 +212,7 @@ export default function TaxInvoiceModal({ isOpen, onClose, clientData }: TaxInvo
                   <tbody>
                     <tr>
                       <td className="p-3 border border-slate-400 w-1/2 align-top space-y-1">
-                        <img src="/logo.png" alt="Maisarah Logo" className="h-8 object-contain mb-1" />
+                        <img src="/logo1.png" alt="Maisarah Logo" className="h-8 object-contain mb-1" />
                         <p className="font-black text-slate-900">Maisarah Auditing and Financial Consultant</p>
                         <p className="text-[10px]">C.R No: 1475532</p>
                         <p className="text-[10px]">P.O Box No: 2723, P.C, 130</p>

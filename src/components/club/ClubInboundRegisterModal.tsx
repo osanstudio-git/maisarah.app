@@ -382,7 +382,7 @@ export const ClubInboundRegisterModal: React.FC<Props> = ({ isOpen, onClose, ini
               </p>
               {mode === 'login' && afterSignInPath !== '/login' && (
                 <div className="border-t border-gray-200 pt-4">
-                  <p className="mb-2 text-center text-xs font-semibold text-gray-600">{L('Client or staff?', 'عميل أو موظف؟')}</p>
+                  <p className="mb-2 text-center text-xs font-semibold text-gray-600">{L('Client?', 'عميل؟')}</p>
                   <Link to="/login" className="flex w-full items-center justify-center gap-2 rounded-xl border border-b-[3px] border-[#1c1c1e] bg-white py-3 text-sm font-bold text-[#1c1c1e] hover:bg-gray-50">
                     <Lock aria-hidden size={15} />{L('Sign in with password', 'الدخول بكلمة المرور')}
                   </Link>

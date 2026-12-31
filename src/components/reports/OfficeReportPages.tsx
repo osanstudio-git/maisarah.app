@@ -31,7 +31,7 @@ export default function OfficeReportPages({ month, figures: f, manual: m, isAr }
     <section className="office-report-page mx-auto mb-6 flex min-h-[296mm] w-[210mm] flex-col bg-white p-[14mm] text-gray-900 shadow-xl">
       <header className="mb-5 border-b-2 border-[#A11212] pb-3">
         <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="" className="h-9 w-14 object-cover" />
+          <img src="/logo1.png" alt="" className="h-8 w-auto object-contain" />
           <div>
             <p className="text-xs font-bold">{L('Maisarah Financial Consulting & Auditing', 'ميسرة للاستشارات المالية والتدقيق')}</p>
             <p className="text-[10px] text-gray-500">{L('Monthly Office Performance Report', 'تقرير أداء المكتب الشهري')} · {now}</p>

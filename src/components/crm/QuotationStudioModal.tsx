@@ -730,7 +730,7 @@ export default function QuotationStudioModal(props: Props) {
                   {/* Top Branding Bar */}
                   <div className="flex justify-between items-start border-b-2 border-brand-dark pb-4">
                     <div className="space-y-1">
-                      <img src="/logo.png" alt="Maisarah Logo" className="h-10 object-contain" />
+                      <img src="/logo1.png" alt="Maisarah Logo" className="h-10 object-contain" />
                       <h2 className="text-lg font-black text-brand-dark tracking-tight leading-tight">
                         Maisarah Auditing and Financial Consultant
                       </h2>

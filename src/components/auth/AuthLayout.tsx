@@ -44,7 +44,7 @@ export default function AuthLayout({ isAr, children }: { isAr: boolean; children
           <LanguageSwitcher />
         </div>
         <div className="m-auto w-full max-w-sm py-6">
-          <img src="/logo.png" alt="Maisarah" className="mx-auto h-32 object-contain" />
+          <img src="/logo1.png" alt="Maisarah" className="mx-auto mb-8 h-20 w-auto object-contain" />
           {children}
         </div>
         <p className="text-center text-xs text-gray-400">© {new Date().getFullYear()} {isAr ? 'ميسرة' : 'Maisarah'}</p>
