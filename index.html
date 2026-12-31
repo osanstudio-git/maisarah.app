@@ -16,13 +16,22 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" />
   <title>Maisarah | Financial & Auditing Portal</title>
+  <!-- What WhatsApp and other apps show for a link. functions/_middleware.js changes these for club.maisarah.net -->
+  <meta name="description" content="Sign in for clients and staff" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Maisarah" />
+  <meta property="og:title" content="Maisarah | Financial & Auditing Portal" />
+  <meta property="og:description" content="Sign in for clients and staff" />
+  <meta property="og:image" content="https://app.maisarah.net/share.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
 </head>
 
 <body>
   <!-- club.maisarah.net installs as its own app, with its own name (see src/utils/site.ts) -->
   <script>
     if (/^club\./.test(location.hostname)) {
-      document.title = 'Maisarah Business Club';
+      document.title = 'Maisarah Business Club | نادي ميسرة للأعمال';
       var link = document.querySelector('link[rel="manifest"]');
       if (link) link.href = '/club.webmanifest';
       document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'Maisarah Club';

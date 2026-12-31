@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/", "/business-club", "/services", "/club/card/*"],
+  "exclude": []
+}
